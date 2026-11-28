@@ -24,7 +24,8 @@ import {
   type RunRecord,
   type WebRequest
 } from './researchEval/score'
-import { RESEARCH_MODEL, researchWeb, retryCanHelp, type WebFinding } from './subagent'
+import { RESEARCH_MODEL, legEffort, researchWeb, retryCanHelp, type WebFinding } from './subagent'
+import { effortFor } from './researchEval/effort'
 
 /**
  * LIVE evals for the research sub-agents — the instrument to run BEFORE switching the research model or the
@@ -47,6 +48,8 @@ import { RESEARCH_MODEL, researchWeb, retryCanHelp, type WebFinding } from './su
  *                           reported as stopped, not scored.
  *   PRISM_EVAL_ONLY         scenario names (or parts of them), comma-separated.
  *   PRISM_EVAL_MODEL, PRISM_EVAL_JUDGE_MODEL   the research model and the citation judge.
+ *   PRISM_EVAL_EFFORT       the legs' reasoning effort, as `researchEffort` in the model's catalogue row would set
+ *                           it (researchEval/effort.ts); default each row's own.
  * The key comes from OPENROUTER_API_KEY, else the checkout's .secrets/openrouter-key. The keys stored in the app
  * cannot serve here: the app decrypts them only for itself.
  *
@@ -85,6 +88,7 @@ import { RESEARCH_MODEL, researchWeb, retryCanHelp, type WebFinding } from './su
 
 const LIVE = process.env.PRISM_EVAL_LIVE === '1'
 const MODEL = process.env.PRISM_EVAL_MODEL || RESEARCH_MODEL
+const EFFORT = effortFor(MODEL, process.env.PRISM_EVAL_EFFORT, legEffort)
 /** The judge only reads and compares — cheap, but it must read well. Override to taste. */
 const JUDGE = process.env.PRISM_EVAL_JUDGE_MODEL || 'google/gemini-3.8-flash'
 const ONLY = (process.env.PRISM_EVAL_ONLY?.toLowerCase() ?? '')
@@ -128,6 +132,13 @@ const tap = vi.hoisted(() => ({
   failures: null as unknown[] | null,
   answered: null as { n: number } | null
 }))
+vi.mock('./models', async (importOriginal) => {
+  const { evalEffort: effort, withResearchEffort } = await import('./researchEval/effort')
+  return withResearchEffort(
+    await importOriginal<typeof import('./models')>(),
+    effort(process.env.PRISM_EVAL_EFFORT)
+  )
+})
 vi.mock('./client', async (importOriginal) => {
   const real = await importOriginal<typeof import('./client')>()
   const { lookupsIn } = await import('./researchEval/score')
@@ -734,7 +745,7 @@ describe.skipIf(!LIVE)('research evals', () => {
     if (!rows.length) return
     const summary = summarise(rows)
     console.log(
-      `\n[research-eval] model=${MODEL} judge=${JUDGE} caps ${LOOKUPS.join(', ')} × ${REPEAT} — ` +
+      `\n[research-eval] model=${MODEL} effort=${EFFORT ?? "the row's"} judge=${JUDGE} caps ${LOOKUPS.join(', ')} × ${REPEAT} — ` +
         `${rows.length} run(s), $${spent.toFixed(4)} of the $${BUDGET_USD} budget`
     )
     for (const s of summary) {
@@ -757,6 +768,7 @@ describe.skipIf(!LIVE)('research evals', () => {
       JSON.stringify(
         {
           model: MODEL,
+          ...(EFFORT ? { effort: EFFORT } : {}),
           judge: JUDGE,
           lookups: LOOKUPS,
           repeat: REPEAT,
