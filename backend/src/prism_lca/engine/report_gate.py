@@ -183,12 +183,15 @@ def gate_block(section: dict, report: dict, data: dict) -> dict | None:
     nobody was asked about is left alone — this makes an existing offer honest, it does not open a new
     front on prose the author never complained about.
     """
-    from prism_lca.engine import report_patch, report_review
+    from prism_lca.engine import report_patch, report_record, report_review
 
     refusals = gate_refusals(section, report, data, significance(report))
-    # A chapter the second reader read was stored on the contract alone (`report_review.decided`), and
-    # the store would decide the same way today: the word readings are the reader's, not a refusal.
-    if report_review.current_review(section):
+    # A chapter accepted on the contract alone (`report_review.decided`) is judged on it today as well:
+    # the word readings belong to whoever answered for them then — the second reader, or the client
+    # that wrote the text — and are not a refusal. The recorded rule decides, not whether the chapter
+    # carries a review record: that record also holds the typed numbers kept for the author, and a
+    # chapter nobody read counted as read once it had one.
+    if report_record.contract_decides(section):
         refusals = report_review.contract(refusals)
     if not refusals:
         return None
@@ -336,18 +339,18 @@ def run_section_proposal(
     missing fact belongs in the metadata or the sentence belongs in the bin. Storing only happens when
     the gate is clean, so a chapter in the report always resolves.
 
-    ``keep_origin`` stores the text without claiming it: the chapter keeps who wrote it and when. For a
-    repair the author carries out on someone else's chapter ("Replace" on a typed number), never for a
-    text a writer proposes — which is why it is an argument here and not a field of the request.
+    ``keep_origin`` stores the text without claiming it: the chapter keeps who wrote it, and the text is
+    judged and recorded under the rule the chapter was accepted under (`report_record`) instead of by
+    what this request says about a reader. For a repair the author carries out on someone else's
+    chapter ("Replace" on a typed number), never for a text a writer proposes — which is why it is an
+    argument here and not a field of the request.
     """
-    from datetime import UTC
-    from datetime import datetime as _dt
-
     from prism_lca.engine import (
         gate_journal,
         report_data,
         report_numbers,
         report_prompts,
+        report_record,
         report_review,
         report_staleness,
         report_typed_numbers,
@@ -364,6 +367,21 @@ def run_section_proposal(
     # The brief's snapshot has to be this one, or the pins below bind against numbers the writer never
     # saw. Checked for store=false too: a check against moved numbers is a wrong answer.
     report_pipeline.require_snapshot(database, report_id, report, body.snapshot_id)
+    # …and the wording it was written against has to be the one stored, when the text is to be stored.
+    # The store refuses a moved text itself, under its lock — but only after the gate has passed, so a
+    # draft held since an earlier wording was first sent round the findings of a text that could not be
+    # stored whatever its author changed. Asked first, the answer is the one that matters.
+    if body.store and body.expected_text_version is not None:
+        from prism_lca.engine.report_store import text_version
+
+        if text_version(section.get("text")) != body.expected_text_version:
+            raise PrismError(
+                f"Section '{report_audit.chapter_label(section)}' changed after this text was written — another "
+                "write landed first. Nothing was overwritten; reload to see the stored wording.",
+                code="report_text_moved",
+                status_code=409,
+                hint="Read the chapter again and write against its current text.",
+            )
     # A copy, because the snapshot is shared between requests now and `looked_up` belongs to this one.
     data = dict(shared)
     if body.lookups:
@@ -437,7 +455,13 @@ def run_section_proposal(
     bindings = report_data.bindings_for(body.text, data)
     text = body.text
     # Who decides: a chapter a second model has read passes on the contract alone (`report_review`).
-    reviewed = bool(body.reviewed_by)
+    # A repair is judged as the chapter it repairs was — its rule and who answered under it carry over.
+    if keep_origin:
+        rule, answers = report_record.rule(section), report_record.accepted_by(section)
+    else:
+        rule = report_record.CONTRACT_READ if body.reviewed_by else report_record.GATE
+        answers = body.reviewed_by
+    reviewed = rule != report_record.GATE
     verdict = report_review.decided(
         report_prompts.check_proposal(
             text,
@@ -551,7 +575,8 @@ def run_section_proposal(
         # approved without anybody having decided about it.
         keep_typed = placed is not None
         typed_points = placed or []
-    reading = report_review.record(body.review, body.reviewed_by, text) if reviewed else None
+    # A reading only where a reader read: the rule can be the contract without one.
+    reading = report_review.record(body.review, body.reviewed_by, text) if body.reviewed_by else None
     if typed_points:
         review = body.review or {}
         reading = report_review.record(
@@ -568,18 +593,17 @@ def run_section_proposal(
                 "kind": section.get("kind", "prose"),
                 "text": text,
                 "expected_text_version": body.expected_text_version,
-                # Who wrote the chapter. A repair by the author leaves it as it was: a model still wrote
-                # every other word, so the chapter still needs the author's release and still stamps the
-                # export a draft until it has it (`report_staleness.expert_review_with_reason`).
-                **(
-                    {}
-                    if keep_origin
-                    else {
-                        "source": "ai" if body.model else "user",
-                        "model": body.model,
-                        "generated_at": _dt.now(UTC).isoformat(),
-                    }
+                # Who wrote the chapter. A repair by the author leaves that as it was: somebody else
+                # still wrote every other word, so the chapter still needs the author's release and
+                # still stamps the export a draft until it has it (`report_record.needs_release`).
+                **({} if keep_origin else report_record.written(body.model)),
+                # Who made this wording, and the rule it was accepted under — what the list of earlier
+                # wordings names it by, and what a later judgement of the stored text goes by.
+                "changed": report_record.changed(
+                    report_record.MODEL if body.model and not keep_origin else report_record.AUTHOR,
+                    None if keep_origin else body.model,
                 ),
+                "accepted": report_record.accepted(rule, answers, text),
                 # The fingerprint the chapters written from this one compare against (V423): a later
                 # correction changes `text` but not this, so it does not stale the summary.
                 "written_sha": report_staleness.written_fingerprint({"text": text}),
@@ -625,7 +649,7 @@ def run_section_proposal(
             report_audit.note(
                 audit,
                 "write_report_chapter",
-                # A repair is the author's action on a chapter that stays the model's — "Write" would
+                # A repair is the author's action on a chapter that stays whose it was — "Write" would
                 # claim the author wrote it, and the log has to agree with the chapter about that.
                 f"{'Repair' if keep_origin else 'Write'} chapter '{report_audit.chapter_label(section)}' in "
                 f"report '{report_audit.report_label(report)}' "

@@ -749,6 +749,8 @@ export async function writeAll(opts: {
     // Kept outside the try: if the storing call throws, the generated — and paid-for — text is
     // returned as a draft instead of vanishing into the catch. Same rescue the renderer used to do.
     let written: Awaited<ReturnType<typeof writeSection>> | null = null
+    // What the brief was built on — returned with every outcome, so a text kept as a draft knows it.
+    let against: Pick<WriteAllOutcome, 'snapshot_id' | 'text_version'> = {}
     const checkPath = `${opts.base}/sections/${id}/proposal`
     // Stamped, not guessed at: whether the lanes actually overlap and where a chapter's minutes go
     // (brief vs model vs store) is only answerable from these lines — a 48-minute live run
@@ -767,6 +769,7 @@ export async function writeAll(opts: {
         `${opts.base}/sections/${id}/${mode === 'update' ? 'update-brief' : 'brief'}`,
         {}
       )) as WriteBrief
+      against = { snapshot_id: brief.snapshot_id, text_version: brief.text_version }
       briefMs = Date.now() - t0
       written = await writeSection({
         brief,
@@ -799,7 +802,8 @@ export async function writeAll(opts: {
           figure: null,
           findings: written.findings,
           attempts: written.attempts,
-          incomplete: true
+          incomplete: true,
+          ...against
         }
       }
       const verdict = (await opts.api('POST', checkPath, {
@@ -839,7 +843,8 @@ export async function writeAll(opts: {
         findings: (verdict?.findings ?? written.findings) as Finding[],
         attempts: written.attempts,
         review: written.review ?? null,
-        update: written.update
+        update: written.update,
+        ...against
       }
     } catch (e) {
       console.log(
@@ -855,7 +860,8 @@ export async function writeAll(opts: {
         lookups: written?.lookups,
         figure: written?.figure ?? null,
         findings: written?.findings ?? [],
-        error: e instanceof Error ? e.message : String(e)
+        error: e instanceof Error ? e.message : String(e),
+        ...against
       }
     }
   }

@@ -37,9 +37,9 @@ describe('the confirmation before a chapter is rewritten', () => {
   })
 
   // This is why it can be a confirmation and not a warning — and why it is not `danger`.
-  it('names the way back, by the words the row and the diff dialog actually use', () => {
+  it('names the way back, by the words the chapter and the diff dialog actually use', () => {
     const spec = writeConfirmSpec(written, false, () => {})
-    expect(spec?.message).toContain('“before” on the chapter’s row')
+    expect(spec?.message).toContain('“Earlier wording” in the chapter')
     expect(spec?.message).toContain('Put it back')
     expect(spec?.danger).toBeUndefined()
   })

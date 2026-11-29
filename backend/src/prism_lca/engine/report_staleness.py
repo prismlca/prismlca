@@ -25,7 +25,12 @@ import json
 import re
 from typing import Any
 
-from prism_lca.engine import report_claims, report_prompts, report_sentences, report_typed_numbers
+from prism_lca.engine import (
+    report_claims,
+    report_prompts,
+    report_sentences,
+    report_typed_numbers,
+)
 from prism_lca.engine import report_data as rd
 from prism_lca.engine import report_tornado as rtor
 from prism_lca.engine.report_bindings import printed_number
@@ -1173,7 +1178,7 @@ def _judge(  # noqa: C901 — the verdict per kind of finding is one decision ta
     # chapter just written (`report_review`). Once the figures move, the reading no longer covers them.
     from prism_lca.engine import report_review
 
-    read = bool(section and report_review.current_review(section)) and (
+    read = bool(section and report_review.reading(section)) and (
         isinstance(stored, dict) and stored.get("values") == current["values"]
     )
     if words and not read:
@@ -1515,56 +1520,6 @@ def worst(found: list[dict[str, Any]]) -> str:
     return "none"
 
 
-
-def expert_review(section: dict[str, Any], remedy: str, current_values: str | None = None) -> str | None:
-    """Whether a model-written chapter stands released by its author, or still waits for that.
-
-    The gate verifies figures, placeholders and simple relations; it cannot verify what a sentence means.
-    That remains the author's job, and this is the record of it: ``None`` for a chapter no model wrote
-    (the author wrote it, there is nobody else to release it), ``"released"`` while the author's mark
-    holds, ``"pending"`` otherwise.
-
-    The mark holds only while two things are true. The wording is the one the author released — a patch,
-    a rewrite or a hand edit lapses it — and the check reports nothing under it: the same placeholder text
-    prints other figures after a recalculation, and a release that survived that would be a release of
-    numbers the author never saw. Marks from older versions carry no ``release``
-    flag; they record a reading, not a release, and count as pending until the author confirms once more.
-
-    "Nothing under it moved" is read off the figures, not off the remedy: the first real use of this
-    rule (V393) changed a parameter, five chapters reported "the numbers moved" at severity
-    none, and every release stood — the remedy was still "none". So the mark records the ``values`` hash
-    of the chapter's cited figures at release time (`components`), and the release holds only while the
-    chapter's figures hash to the same. A mark without that hash is a reading, not a release.
-    """
-    status, _reason = expert_review_with_reason(section, remedy, current_values)
-    return status
-
-
-def expert_review_with_reason(
-    section: dict[str, Any], remedy: str, current_values: str | None = None
-) -> tuple[str | None, str | None]:
-    """`expert_review` plus WHY a chapter is pending — the tooltip's text (V396).
-
-    In the first real use of this rule three chapters stood on "expert review pending" with no visible finding
-    at all: their release had lapsed because the figures had moved since it was given, and nothing on
-    the row said so. Reasons: ``never`` (no release yet, or a reading from before the release existed),
-    ``text`` (the wording changed since the release), ``values`` (the figures the chapter cites moved
-    since the release), ``findings`` (the check reports something under it). None when released or when
-    no model wrote the chapter.
-    """
-    if not (section.get("model") or section.get("source") == "ai"):
-        return None, None
-    reviewed = section.get("reviewed") or {}
-    if not reviewed.get("release") or not reviewed.get("values"):
-        return "pending", "never"
-    if (reviewed.get("text") or "") != (section.get("text") or ""):
-        return "pending", "text"
-    if current_values is not None and reviewed["values"] != current_values:
-        return "pending", "values"
-    if remedy != "none":
-        return "pending", "findings"
-    return "released", None
-
 __all__ = [
     "BAND_EDGES",
     "PRIMARY_RANKED",
@@ -1580,8 +1535,6 @@ __all__ = [
     "caption_state",
     "caption_verdicts",
     "captions_text",
-    "expert_review",
-    "expert_review_with_reason",
     "sources_of",
     "with_sources",
     "unresolved_after",

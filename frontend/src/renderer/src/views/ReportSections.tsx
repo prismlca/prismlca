@@ -14,6 +14,7 @@ import { SparkleIcon } from '../components/icons'
 import WriteAllPlanDialog from './report/WriteAllPlanDialog'
 import QuestionsPanel from './report/QuestionsPanel'
 import ReadDiffDialog from './report/ReadDiffDialog'
+import { earlierWordings } from '../lib/report/revisions'
 import ChapterEditorSheet from './report/ChapterEditorSheet'
 import ChapterList from './report/ChapterList'
 import AddChapterControl from './report/AddChapterControl'
@@ -1312,11 +1313,15 @@ export default function ReportSections({
         <ReadDiffDialog
           diff={readDiff}
           onClose={() => setReadDiff(null)}
-          onPutBack={() => {
-            const back = readDiff.before
+          onPutBack={(back) => {
             const target = readDiff.section
             setReadDiff(null)
-            void mutate('POST', `${base}/sections/${target.id}`, { kind: target.kind, text: back })
+            void mutate('POST', `${base}/sections/${target.id}`, {
+              kind: target.kind,
+              text: back,
+              // The wording the dialog compared against: a write that landed since is not overwritten.
+              expected_text_version: target.text_version
+            })
           }}
           onMarkRead={() => {
             const target = readDiff.section
@@ -1378,7 +1383,7 @@ export default function ReportSections({
             .flatMap((f) => f.points ?? [])}
           onEarlier={(s) => {
             setOpenId(null)
-            setReadDiff({ section: s, before: s.previous?.text ?? '', kind: 'previous' })
+            setReadDiff({ section: s, before: earlierWordings(s)[0]?.text ?? '', kind: 'previous' })
           }}
           onFix={(s) => {
             setOpenId(null)

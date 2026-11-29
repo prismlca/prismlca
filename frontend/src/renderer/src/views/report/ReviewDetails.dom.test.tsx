@@ -143,3 +143,22 @@ describe('what the second reader made of a chapter', () => {
     expect(kept).toEqual([['Each bottle weighs 8.5 kg.', 'Measured', { offset: 19, occurrence: undefined }]])
   })
 })
+
+describe('a held draft the report moved under', () => {
+  it('says so in its own words, not as the writer’s failure', () => {
+    const detail = 'This draft was written against an earlier wording of “Discussion”. The draft is kept.'
+    render(
+      <ReviewDetails
+        section={chapter([])}
+        draft={[{ kind: 'draft_outdated', detail }]}
+        busy={false}
+        onKeep={async () => {}}
+        onReplace={async () => {}}
+        onFix={() => {}}
+      />
+    )
+    expect(screen.getByText(detail)).toBeTruthy()
+    expect(screen.queryByText(/could not finish/)).toBeNull()
+    expect(screen.queryByText('Details')).toBeNull()
+  })
+})

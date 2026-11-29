@@ -216,29 +216,42 @@ def new_render_token(key: str, report: dict, inputs: dict) -> str:
         # held across a model edit let /pdf or /preview typeset pre-edit numbers with no staleness
         # signal — "a token cannot outlive the click that made it" was only true while nothing changed.
         _RENDER_INPUTS[token] = (key, report, inputs, lca.model_generation())
+        # …and the definition's own stamp pins it to the stored text: every write to a report moves
+        # `updated`, so a token minted before a chapter changed is told apart when it is spent.
         while len(_RENDER_INPUTS) > _RENDER_INPUTS_MAX:
             _RENDER_INPUTS.popitem(last=False)
     return token
 
 
-def render_token_state(key: str, token: str | None) -> str:
-    """``fresh`` (spendable), ``stale`` (minted for this report, but the model moved since) or
-    ``unknown`` (never minted, or already pushed out of the small cache). Only the middle one says the
-    caller's figures are wrong; the last says nothing either way."""
+def render_token_state(key: str, token: str | None, definition: dict | None = None) -> str:
+    """``fresh`` (spendable), ``stale`` (minted for this report, but the model moved since),
+    ``redefined`` (minted for an earlier state of the stored `definition`) or ``unknown`` (never
+    minted, or already pushed out of the small cache). The two in the middle say the charts drawn
+    from this token may be wrong for what would be typeset now; the last says nothing either way."""
     with _CACHES_LOCK:
         entry = _RENDER_INPUTS.get(token or "")
     if entry is None or entry[0] != key:
         return "unknown"
-    return "stale" if entry[3] != lca.model_generation() else "fresh"
+    if entry[3] != lca.model_generation():
+        return "stale"
+    if definition is not None and definition.get("updated") != entry[1].get("updated"):
+        return "redefined"
+    return "fresh"
 
 
-def spend_render_token(key: str, token: str | None, figures: dict | None, references: list | None):
+def spend_render_token(
+    key: str, token: str | None, figures: dict | None, references: list | None, *, definition: dict | None = None
+):
     """The inputs a token stands for, with this request's figures merged in — or None if unknown.
 
     The figures are the one part that legitimately differs between the two halves: the first render did
     not have them yet, because they are drawn from what it returned. The token is only honoured for the
     report it was minted for — spending it on another report's URL would typeset the wrong document and
     poison that report's preview cache.
+
+    `definition` is the stored report as it stands now (a short report has none). A token minted for an
+    earlier state of it — a chapter rewritten, edited or put back in between — would typeset the text
+    that is no longer stored, so it is not honoured and the caller computes afresh.
     """
     with _CACHES_LOCK:
         entry = _RENDER_INPUTS.get(token or "")
@@ -247,6 +260,8 @@ def spend_render_token(key: str, token: str | None, figures: dict | None, refere
     _, report, inputs, generation = entry
     if generation != lca.model_generation():
         return None  # the model moved since the mint — recompute rather than typeset stale numbers
+    if definition is not None and definition.get("updated") != report.get("updated"):
+        return None  # the report was written to since the mint — typeset what is stored now
     inputs = dict(inputs)
     inputs["figures"] = figures or {}
     inputs["method_references"] = references or []

@@ -131,7 +131,7 @@
  "limits.title": "Limites",
  "references.cited": "Sources citées dans cette étude",
  "references.cited_where": "Citée dans",
- "caption.cited_sources": "Sources enregistrées pour les processus et paramètres propres à l'étude",
+ "caption.cited_sources": "Sources citées dans les processus et paramètres propres à l'étude et dans les chapitres de ce rapport",
  "references.researched": "Sources recherchées pendant la modélisation",
  "references.researched_for": "Recherchée pour",
  "caption.researched_sources": "Sources web consultées pour cette étude, enregistrées par les outils de recherche",

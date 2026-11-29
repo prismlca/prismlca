@@ -90,8 +90,12 @@ class RenderRequest(BaseModel):
     #: default refusal is the export gate — a client document with "[missing: …]" in it should be a
     #: decision, never a surprise on page 26.
     allow_gaps: bool = False
-    #: Deliverables only: the author exports before approving every chapter, or with gaps. Every page then
-    #: says "Draft" — a document sent round for comments must not pass for the finished one.
+    #: Deliverables only: export although chapters a model wrote still wait for the author's release.
+    #: Refused otherwise, and such an export is a draft whatever `draft` says (`report_release`).
+    allow_review: bool = False
+    #: Deliverables only: stamp every page "Draft" although nothing requires it — a document sent round
+    #: for comments must not pass for the finished one. An export with gaps or with chapters waiting for
+    #: release is stamped without being asked: that is decided from the stored report, not here.
     draft: bool = False
 
 
@@ -742,31 +746,33 @@ def document(
     `use_token` spends the render token that `/sources` handed out, so drawing the charts and
     typesetting them is one interaction and costs one study rather than two.
     """
+    key = report_snapshot.preview_key(database, report_id)
+    # The definition as it is stored now: a token minted before the report changed stands for another
+    # document, and is not spent.
+    definition = ReportStore().get(database, report_id) if use_token and body.render_token else None
     spent = (
         report_snapshot.spend_render_token(
-            report_snapshot.preview_key(database, report_id),
-            body.render_token,
-            body.figures,
-            body.method_references,
+            key, body.render_token, body.figures, body.method_references, definition=definition
         )
-        if use_token
+        if definition is not None
         else None
     )
-    if (
-        use_token
-        and spent is None
-        and body.figures
-        and report_snapshot.render_token_state(report_snapshot.preview_key(database, report_id), body.render_token)
-        == "stale"
-    ):
-        # The figures were drawn from the numbers this token stood for; recomputing the numbers and
-        # typesetting those figures beside them made a document of two model states.
-        raise PrismError(
-            "The model changed since this preview was computed; the charts no longer match the numbers.",
-            code="report_preview_stale",
-            status_code=409,
-            hint="Reload the preview, then export again.",
-        )
+    if definition is not None and spent is None and body.figures:
+        # The figures were drawn from what this token stood for. Recomputing and typesetting them
+        # beside it made a document of two states: of the model, when that moved — or of the report,
+        # when its amount, its subjects or a chapter's own figure changed after they were drawn.
+        state = report_snapshot.render_token_state(key, body.render_token, definition)
+        if state in ("stale", "redefined"):
+            raise PrismError(
+                "The model changed since this preview was computed; the charts no longer match the numbers."
+                if state == "stale"
+                else "The report changed since its charts were drawn; they may no longer match what it prints.",
+                code="report_preview_stale",
+                status_code=409,
+                hint="Reload the preview, then export again."
+                if state == "stale"
+                else "Export again — the charts are drawn afresh for the report as it is now.",
+            )
     # Through the module attribute on purpose: `render_inputs` is the seam the tests replace to
     # count or fake the expensive build, and a direct name here would dodge their patch.
     report, inputs = spent if spent else render_inputs(database, report_id, body)

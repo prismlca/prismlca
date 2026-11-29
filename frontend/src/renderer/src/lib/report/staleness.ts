@@ -95,6 +95,17 @@ export function reviewRefusal(pending: number): string {
   )
 }
 
+/**
+ * Which question an export refusal of the backend asks, or null when the error is not one: chapters
+ * that wait for approval (`report_release_pending`) or placeholders that would print as gaps
+ * (`report_has_gaps`). The backend decides both from the stored report, so it can refuse over a
+ * chapter that changed after this page last loaded — "Export anyway" then answers that question.
+ */
+export function exportRefusal(error: unknown): 'review' | 'gaps' | null {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === 'report_release_pending' ? 'review' : code === 'report_has_gaps' ? 'gaps' : null
+}
+
 /** Where the study behind a running check stands — `GET …/progress`, see `report_snapshot.build_progress`. */
 export interface CheckProgress {
   done: number

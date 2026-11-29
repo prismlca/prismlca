@@ -374,6 +374,9 @@ export interface WriteAllOutcome {
   review?: ChapterReview | null
   /** An update's outcome: edited, or found still right as it stood. */
   update?: 'edited' | 'unchanged'
+  /** What the text was written against (the brief's): a draft kept from it carries both. */
+  snapshot_id?: string
+  text_version?: string
 }
 
 /** What the renderer may know about a provider key. Deliberately not the key: it stays in the main

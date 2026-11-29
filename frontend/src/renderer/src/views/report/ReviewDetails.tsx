@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Finding } from '../../../../shared/ipc'
 import { currentReview } from '../../lib/report/chapterStatus'
-import { plainFinding, plainReason } from '../../lib/report/findingText'
+import { DRAFT_OUTDATED, heldDraftNote, plainFinding } from '../../lib/report/findingText'
 import type { ReportSection } from '../../lib/report/model'
 import TypedNumberPoint from './TypedNumberPoint'
 import type { Place } from './useReviewPoints'
@@ -48,8 +48,8 @@ export default function ReviewDetails({
   if (draft)
     return (
       <div className="rsec-findings rsec-review-draft" style={{ paddingLeft: 10 }}>
-        <p style={{ margin: 0 }}>The writer could not finish this chapter: {plainReason(draft)}</p>
-        {draft.length ? (
+        <p style={{ margin: 0 }}>{heldDraftNote(draft)}</p>
+        {draft.some((f) => f.kind !== DRAFT_OUTDATED) ? (
           <details className="rsec-review-log">
             <summary>Details</summary>
             <ul>

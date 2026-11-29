@@ -12,8 +12,20 @@
  * localStorage is in this app: losing it costs the draft, never the report, and every access is guarded.
  * Only chapters holding a draft are kept; the remarks on stored chapters stay per session as before.
  */
+import type { ChapterReview } from '../../../../shared/ipc'
 
-export type Draft = { text: string; model?: string; lookups?: unknown[]; figure?: unknown }
+export type Draft = {
+  text: string
+  model?: string
+  lookups?: unknown[]
+  figure?: unknown
+  /** The second reading the text got; gone once the author edits the draft. */
+  review?: ChapterReview | null
+  /** What the draft was written against — the brief's snapshot and the chapter's wording then. Handed back
+   *  on "Check & store", so the backend refuses a draft whose numbers or chapter have moved since. */
+  snapshot_id?: string
+  expected_text_version?: string
+}
 export type Finding = { kind: string; detail: string }
 
 type Entry = Draft & { findings?: Finding[] }
@@ -48,7 +60,8 @@ export function loadDrafts(base: string): {
 /**
  * Mirror the drafts (and their findings) of one report. An empty set removes the key. When the quota is
  * hit, the text is what matters: a second attempt drops the lookups and the figure request, which only
- * make the gate's job easier — the author can still read, edit and re-check the text.
+ * make the gate's job easier — the author can still read, edit and re-check the text. What the draft was
+ * written against stays with it either way.
  */
 export function saveDrafts(
   base: string,
@@ -62,7 +75,15 @@ export function saveDrafts(
         .map(([id, d]) => [
           id,
           lean
-            ? { text: d.text, model: d.model, findings: findings[id] ?? [] }
+            ? {
+                text: d.text,
+                model: d.model,
+                // Small, and what keeps the draft from being stored over a newer wording or against
+                // other numbers: they stay with the text whatever else has to go.
+                snapshot_id: d.snapshot_id,
+                expected_text_version: d.expected_text_version,
+                findings: findings[id] ?? []
+              }
             : { ...d, findings: findings[id] ?? [] }
         ])
     )

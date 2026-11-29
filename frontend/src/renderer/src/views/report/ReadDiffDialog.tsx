@@ -1,25 +1,31 @@
+import { useState } from 'react'
 import Overlay from '../../components/Overlay'
 import { wordDiff } from '../../lib/wordDiff'
 import { chapterLabel, type ReportSection } from '../../lib/report/model'
+import { earlierWordings, revisionLabel } from '../../lib/report/revisions'
 
 /** What moved since the author last read this chapter — the answer to "is this still the
  * report I know?", shown rather than asserted. `kind` says which question the diff answers:
- * what moved since the author marked the chapter read, or what its last change did to it. */
+ * what moved since the author marked the chapter read (`before` is that text), or what the chapter's
+ * changes did to it — then the author picks which of its earlier wordings to compare and put back. */
 export default function ReadDiffDialog({
-  diff,
+  diff: given,
   onClose,
   onPutBack,
   onMarkRead
 }: {
   diff: { section: ReportSection; before: string; kind?: 'reviewed' | 'previous' }
   onClose: () => void
-  /** Put the earlier wording back — the parent runs it through its mutation queue. */
-  onPutBack: () => void
+  /** Put this earlier wording back — the parent runs it through its mutation queue. */
+  onPutBack: (text: string) => void
   onMarkRead: () => void
 }): JSX.Element {
+  const earlier = given.kind === 'previous' ? earlierWordings(given.section) : []
+  const [picked, setPicked] = useState(0)
+  const diff = { ...given, before: earlier[picked]?.text ?? given.before }
   const title =
     diff.kind === 'previous'
-      ? `What changed in “${chapterLabel(diff.section)}”`
+      ? `Earlier wordings of “${chapterLabel(diff.section)}”`
       : `Since you approved “${chapterLabel(diff.section)}”`
   return (
     <Overlay onClose={onClose} className="modal sheet rsec-patch" label={title}>
@@ -32,6 +38,24 @@ export default function ReadDiffDialog({
         </button>
       </div>
       <div className="rsec-patch-body">
+        {earlier.length > 1 ? (
+          <label className="rsec-earlier">
+            <span>Compare with</span>
+            <select
+              aria-label="Earlier wording"
+              value={picked}
+              onChange={(e) => setPicked(Number(e.target.value))}
+            >
+              {earlier.map((revision, n) => (
+                <option key={n} value={n}>
+                  {revisionLabel(revision)}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : earlier.length === 1 ? (
+          <p className="hint rsec-earlier-one">{revisionLabel(earlier[0])}</p>
+        ) : null}
         {(() => {
           // A word diff earns its keep on targeted edits — a correction, a re-linked figure.
           // After a wholesale rewrite the two texts share almost nothing, and the "diff" is the
@@ -46,7 +70,7 @@ export default function ReadDiffDialog({
               <>
                 <p className="hint rsec-patch-lead">
                   {diff.kind === 'previous'
-                    ? 'This chapter was rewritten wholesale — the two versions share too little for a word-by-word diff to mean anything, so here they are whole.'
+                    ? 'The two versions share too little for a word-by-word diff to mean anything, so here they are whole.'
                     : 'This chapter was rewritten wholesale since you approved it — the two versions share too little for a word-by-word diff, so here they are whole.'}{' '}
                   Nothing here is written or stored — it is a view of two versions.
                 </p>
@@ -68,7 +92,7 @@ export default function ReadDiffDialog({
                       word is only obviously a removal once you know that. */}
               <p className="hint rsec-patch-lead">
                 {diff.kind === 'previous'
-                  ? 'The wording this chapter had before its last change, against what it says now.'
+                  ? 'An earlier wording of this chapter, against what it says now.'
                   : 'What this chapter said when you approved it, against what it says now.'}{' '}
                 <del>Struck through</del> was taken out, <ins>underlined</ins> was added; everything else is
                 unchanged. Nothing here is written or stored — it is a view of two versions.
@@ -90,14 +114,14 @@ export default function ReadDiffDialog({
       </div>
       <div className="sheet-foot">
         <div className="acts">
-          {/* Only for the previous wording: putting a version back is a text change like any
-                    other, so it goes through the same call — and the version it replaces becomes the
-                    new "previous", which is what makes this reversible rather than a one-way door. */}
+          {/* Only for an earlier wording: putting a version back is a text change like any other,
+                    so it goes through the same call — and the version it replaces joins the earlier
+                    wordings, which is what makes this reversible rather than a one-way door. */}
           {diff.kind === 'previous' ? (
             <button
               className="btn"
-              title="Put the earlier wording back. The present one becomes the version you can return to."
-              onClick={onPutBack}
+              title="Put this wording back, with the figures it was written about. The present one joins the earlier wordings, so you can return to it."
+              onClick={() => onPutBack(diff.before)}
             >
               Put it back
             </button>

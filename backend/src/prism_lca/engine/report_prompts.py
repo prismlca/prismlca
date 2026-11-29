@@ -854,9 +854,9 @@ def _offer_references(add: Callable[[str, str, str], None], section: dict[str, A
     # collectors the renderer calls (`report_sources`), *called* rather than re-derived: a second
     # answer to "which sources count" is an answer waiting to disagree with the document.
     add("t-references", "table", "the background database, the method families and the standards")
-    cited = report_sources.cited_sources(data)
+    cited = report_sources.cited_sources(data, report)
     if cited:
-        add("t-sources", "table", "the sources the study's own notes cite, and where each is cited")
+        add("t-sources", "table", "the sources the study's notes and the chapters cite, and where each is cited")
     if report_sources.researched_sources(data, exclude={url for url, _ in cited}):
         add("t-web-research", "table", "the web sources the study's research consulted")
 

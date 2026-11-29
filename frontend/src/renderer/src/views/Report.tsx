@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, ApiError } from '../lib/api'
+import { api } from '../lib/api'
 import { useQuery } from '../lib/server/useQuery'
 import { fetchQuery } from '../lib/server/useQuery'
 import {
@@ -29,7 +29,7 @@ import { errMsg } from '../lib/errors'
 
 import { figuresFromSnapshot, type MethodReference, type SourcesSnapshot } from '../lib/report/figures'
 import { shortTornadoBody } from './report/TornadoOption'
-import { reviewRefusal } from '../lib/report/staleness'
+import { exportRefusal, reviewRefusal } from '../lib/report/staleness'
 
 /** Re-exported for the figure editor and the report model, which imported them from here. */
 export type { ContributionSubject, ContributionView, FigureSpec } from '../lib/report/figures'
@@ -625,8 +625,9 @@ export default function Report({
             method_references: references,
             render_token: token,
             allow_gaps: allowGaps,
-            // Past either gate it is a draft, and every page says so.
-            draft: allowGaps || reviewPending > 0
+            // The author's answer to "chapters wait for your approval — export anyway?". Whether the
+            // document is a draft is the backend's decision, from the chapters as they are stored.
+            allow_review: allowReview
           }
         )
         setGapExport(null)
@@ -639,8 +640,10 @@ export default function Report({
         setDelivered({ filename: r.filename, kb: Math.round(bytes.length / 1024), state: 'handoff' })
       } catch (e) {
         // The export gate: gaps in a deliverable refuse by default; exporting anyway is a visible choice.
-        if (e instanceof ApiError && e.code === 'report_has_gaps')
-          setGapExport({ kind: 'pdf', reason: 'gaps', allowReview })
+        // So is a chapter that waits for approval — refused by the backend when it changed after this
+        // page last looked.
+        const ask = exportRefusal(e)
+        if (ask) setGapExport({ kind: 'pdf', reason: ask, allowReview })
         setError(errMsg(e))
       } finally {
         setBusy(false)
@@ -743,13 +746,13 @@ export default function Report({
           method_references: references,
           render_token: token,
           allow_gaps: allowGaps,
-          draft: allowGaps || reviewPending > 0
+          allow_review: allowReview
         })
         setGapExport(null)
         saveBase64(r.filename, r.base64, 'application/zip')
       } catch (e) {
-        if (e instanceof ApiError && e.code === 'report_has_gaps')
-          setGapExport({ kind: 'bundle', reason: 'gaps', allowReview })
+        const ask = exportRefusal(e)
+        if (ask) setGapExport({ kind: 'bundle', reason: ask, allowReview })
         setError(errMsg(e))
       } finally {
         setBusy(false)

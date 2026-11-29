@@ -891,3 +891,13 @@
 .rtor-ind { display: flex; flex-direction: column; gap: 4px; padding-left: 20px; }
 .rtor-range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .rtor-range input[type='number'] { width: 4.5em; }
+
+/* The picker over a chapter's earlier wordings (views/report/ReadDiffDialog.tsx): one line above the
+   comparison — which wording, until when it stood and who made it. */
+.rsec-earlier { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font-size: var(--fs-sec); color: var(--muted); }
+.rsec-earlier select { flex: 1; min-width: 0; font: inherit; font-size: var(--fs-body); padding: 6px 9px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r); }
+.rsec-earlier select:hover { border-color: var(--border-strong); }
+.rsec-earlier select:focus { outline: none; border-color: var(--green-ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 24%, transparent); }
+.rsec-earlier-one { margin: 0 0 14px; }

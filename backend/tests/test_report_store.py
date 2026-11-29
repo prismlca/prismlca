@@ -462,24 +462,24 @@ def test_the_wording_a_change_replaced_is_kept(client, token, project):
 
     # Nothing to keep the first time: an empty chapter had no wording to lose.
     client.post(url, json={"kind": "prose", "text": "First wording."}, headers=token)
-    assert stored().get("previous") is None
+    assert stored()["revisions"] == []
 
     client.post(url, json={"kind": "prose", "text": "Second wording."}, headers=token)
-    assert stored()["previous"]["text"] == "First wording."
+    assert [r["text"] for r in stored()["revisions"]] == ["First wording."]
 
-    # One step, not a history: the next change replaces it.
+    # A history, newest first: the next change joins it (`test_report_revisions` holds the rest).
     client.post(url, json={"kind": "prose", "text": "Third wording."}, headers=token)
-    assert stored()["previous"]["text"] == "Second wording."
+    assert [r["text"] for r in stored()["revisions"]] == ["Second wording.", "First wording."]
 
     # Putting it back is an ordinary text change, so the round trip is reversible both ways.
     client.post(url, json={"kind": "prose", "text": "Second wording."}, headers=token)
     back = stored()
     assert back["text"] == "Second wording."
-    assert back["previous"]["text"] == "Third wording."
+    assert [r["text"] for r in back["revisions"]] == ["Third wording.", "First wording."]
 
-    # A save that changes nothing must not throw the earlier wording away.
+    # A save that changes nothing must not throw the earlier wordings away.
     client.post(url, json={"kind": "prose", "text": "Second wording."}, headers=token)
-    assert stored()["previous"]["text"] == "Third wording."
+    assert [r["text"] for r in stored()["revisions"]] == ["Third wording.", "First wording."]
 
 
 def test_replacing_the_chapter_list_is_refused_once_a_chapter_holds_text(client, token, project):

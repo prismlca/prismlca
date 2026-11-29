@@ -27,7 +27,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
-from prism_lca.engine import report_claims
+from prism_lca.engine import report_claims, report_record, report_revisions
 from prism_lca.engine._store import JsonFileStore, now_iso
 from prism_lca.engine.report_i18n import chapter_name
 
@@ -237,7 +237,7 @@ SECTION_CARRIED_FIELDS = (
 
 #: What a stored chapter carries about its own past — restored by `replace_sections`, never taken from a
 #: structure (a saved default or an outline must not hand one report's history to the next).
-SECTION_HISTORY_FIELDS = ("previous", "written_sha", "ai_review")
+SECTION_HISTORY_FIELDS = ("written_sha", "ai_review")
 
 
 def _section(spec: dict[str, Any], order: int) -> dict[str, Any]:
@@ -277,10 +277,18 @@ def text_version(text: str | None) -> str:
 
 
 def with_text_versions(report: dict[str, Any]) -> dict[str, Any]:
-    """The report with `text_version` on every section — what the client reads and echoes on a write."""
+    """The report as the client reads it: `text_version` on every section, which it echoes on a write,
+    and the earlier wordings as one list, whichever way the chapter stores them."""
     return {
         **report,
-        "sections": [{**s, "text_version": text_version(s.get("text"))} for s in report.get("sections") or []],
+        "sections": [
+            {
+                **{k: v for k, v in s.items() if k != "previous"},
+                "text_version": text_version(s.get("text")),
+                "revisions": report_revisions.listed(s),
+            }
+            for s in report.get("sections") or []
+        ],
     }
 
 
@@ -709,7 +717,10 @@ class ReportStore(JsonFileStore):
                         "ai_review",
                         # The text as last WRITTEN (writer store, hand edit) — what summarising chapters
                         # compare against; a correction leaves it alone (V423).
-                        "written_sha"}
+                        "written_sha",
+                        # Who wrote the chapter from outside the app, who made its present wording and
+                        # how that wording was accepted (`report_record`) — written with the text.
+                        "client", "changed", "accepted"}
         allowed = content_keys | {
             "title", "locked", "prompt_override", "extra_instructions", "kind",
             # "This is how I knew it": the text the author last read, kept so PrismLCA can show what has
@@ -824,19 +835,16 @@ class ReportStore(JsonFileStore):
                 # block above because a rewrite brings its own `based_on` and would slip through it.
                 if "text" in patch and "correction_tried" not in patch:
                     s.pop("correction_tried", None)
-                # The wording that is about to be replaced, kept so it can be shown back. A rewrite is
-                # the one operation in this panel that destroys something the author may have spent an
-                # afternoon on, and "what did it say before?" had no answer at all — the read-marker
-                # diff only covers a chapter the author had explicitly marked. One string per chapter,
-                # overwritten by the next change: this is a safety net for the last step, not a history.
-                # Its pins come along: put back after a recalculation, the old wording has to print
-                # the members it was written about, and its indices may no longer say which those are.
-                if "text" in patch:
-                    was = s.get("text") or ""
-                    if was.strip() and was != (patch.get("text") or ""):
-                        s["previous"] = {"text": was, "at": now_iso(), "bindings": pins_before or {}}
+                # The wording that is about to be replaced joins the chapter's earlier wordings, and an
+                # earlier wording stored again brings its own record back (`report_revisions`).
+                history = report_revisions.on_text_change(s, patch, pins_before, now_iso()) if "text" in patch else {}
                 for key, value in patch.items():
                     if key in allowed:
+                        s[key] = value
+                for key, value in history.items():
+                    if value is None:
+                        s.pop(key, None)
+                    else:
                         s[key] = value
                 if "figures" in patch and "figure" not in patch:
                     # The list is the authority; the single `figure` is only what a report written
@@ -887,12 +895,18 @@ class ReportStore(JsonFileStore):
                     code="report_outline_would_discard",
                     hint="Apply a structure to a fresh report, or clear those chapters first.",
                 )
-            # A chapter restored from a bundle keeps its history too: the wording before the last rewrite
-            # (what "compare with the previous version" shows), the fingerprint of the text as written,
-            # and what the second reader made of it. `_section` builds chapters from a structure, which
-            # has none of these, and so a round trip lost them.
+            # A chapter restored from a bundle keeps its history too: its earlier wordings (what "Earlier
+            # wording" offers), the fingerprint of the text as written, what the second reader made of it,
+            # and its record of who wrote it and how it was accepted. `_section` builds chapters from a
+            # structure, which has none of these, and so a round trip lost them. The two a foreign file
+            # could misuse — the wordings and the record — are taken in the stored shape only.
             report["sections"] = [
-                {**_section(s, i), **{k: s[k] for k in SECTION_HISTORY_FIELDS if s.get(k) is not None}}
+                {
+                    **_section(s, i),
+                    **{k: s[k] for k in SECTION_HISTORY_FIELDS if s.get(k) is not None},
+                    **report_record.clean(s),
+                    **({"revisions": kept} if (kept := report_revisions.clean(report_revisions.listed(s))) else {}),
+                }
                 for i, s in enumerate(specs)
             ]
             report["updated"] = now_iso()

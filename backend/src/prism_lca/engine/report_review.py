@@ -140,13 +140,27 @@ def answered(report: dict[str, Any]) -> list[dict[str, str]]:
 
 
 def current_review(section: dict[str, Any]) -> dict[str, Any] | None:
-    """The chapter's reading, while it still describes the text the chapter has."""
+    """The chapter's record of points, while it still describes the text the chapter has.
+
+    The points are the second reader's and the typed numbers kept for the author; the record exists
+    for either. Whether somebody READ the chapter is `reading`.
+    """
     from prism_lca.engine.report_store import text_version
 
     review = section.get("ai_review")
     if isinstance(review, dict) and review.get("text_version") == text_version(section.get("text")):
         return review
     return None
+
+
+def reading(section: dict[str, Any]) -> dict[str, Any] | None:
+    """The second reader's reading of the text the chapter has — None when nobody read it.
+
+    A record without a reader holds only the numbers the writer left typed out. Deciding about those
+    is the author's bookkeeping and says nothing about the sentences around them, so it is no reading.
+    """
+    review = current_review(section)
+    return review if review and review.get("reviewer") else None
 
 
 def update_brief(section: dict[str, Any], report: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
