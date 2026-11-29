@@ -2,8 +2,8 @@
 
 The Report page has two tabs. "Full reports (AI)" are stored reports whose chapters the AI writer drafts;
 "Short reports (w/o AI)" are built from the model's data alone, every time, and are not stored. This page
-maps the short report and what a full report offers without a model; having a chapter written costs
-money and is not driven in a check.
+maps the short report, what a full report offers without a model, and how an external agent reads a
+report and opens it at a chapter; having a chapter written costs money and is not driven in a check.
 
 ## Sub-features
 
@@ -21,6 +21,11 @@ money and is not driven in a check.
   A draft written against an earlier wording of the chapter is refused, and the note under it says so.
 - "Render PDF" and "Export sources" ask before exporting while chapters a model wrote wait for
   "Approve report"; "Export anyway" exports with "Draft" on every page.
+- The chapter list of a full report: one row per chapter with its title, its state and its controls
+  (write, edit, lock, delete); drag a row or use its handle to reorder.
+- For an external agent (MCP): `report_read` lists the reports of the session's model and reads their
+  chapters, and `canvas_view` action="open_page" page="report" with `chapter` switches the window to this
+  page, selects the report and scrolls to that chapter's row, which is outlined for a moment.
 
 ## How to get there
 
@@ -76,6 +81,46 @@ first entry.
   accessibility tree: check the saved PDF.
 - `"role=spinbutton:Amount (functional unit)"` takes the amount; scenarios to compare are tick boxes
   named by the scenario.
+
+A full report and an agent's jump to one of its chapters. Creating a report is free; it starts with the
+standard chapters, all empty:
+
+```sh
+node scripts/control-prism.mjs click "css=.navitem >> has-text=Report"
+node scripts/control-prism.mjs click "role=tab:Full reports (AI)"
+node scripts/control-prism.mjs click "role=button:New report"
+node scripts/control-prism.mjs wait value "role=combobox:Report" "/^rep-/"
+node scripts/control-prism.mjs wait visible "role=button:Edit this chapter >> nth=0"
+```
+
+The agent's side needs the MCP server, switched on like a person does it:
+
+```sh
+node scripts/control-prism.mjs click "role=button:Settings"
+node scripts/control-prism.mjs click "css=.modal-backdrop >> role=navigation >> role=button:AI"
+node scripts/control-prism.mjs click "css=.modal-backdrop >> role=navigation >> role=button:/MCP$/"
+node scripts/control-prism.mjs click "role=checkbox:Let external agents drive PrismLCA (MCP server)"
+node scripts/control-prism.mjs wait visible "text~=Listening on"
+node scripts/control-prism.mjs press Escape
+```
+
+The server's address and token are then in `mcp-endpoint.json` in the session's `userData` folder (`status`
+names it). Any MCP client pointed there can call `report_read` with action="list", then `canvas_view` with
+action="open_page", page="report" and chapter="Conclusions" from another page. What a person sees:
+
+```sh
+node scripts/control-prism.mjs click "css=.navitem >> has-text=Model"
+#   … the client calls canvas_view action="open_page" page="report" chapter="Conclusions" …
+node scripts/control-prism.mjs wait visible "role=tab:Full reports (AI)"
+node scripts/control-prism.mjs wait count "css=.rsec-item.jumped" 1
+node scripts/control-prism.mjs wait count "css=.rsec-item.jumped" 0
+```
+
+- The outlined row is there for about two and a half seconds: start the `wait count … 1` before the call,
+  or it is over. The row's title is a text field, so `has-text=` does not find it by its name; the row's
+  buttons carry the chapter's name (`"role=button:/^Reorder Conclusions/"`).
+- A chapter is named by its title, its kind or its id. With two reports in the model, `report` has to say
+  which; the tool's refusal lists them.
 
 ## Gotchas
 

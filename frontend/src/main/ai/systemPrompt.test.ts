@@ -218,3 +218,24 @@ describe('the chart rule', () => {
     expect(p.indexOf(CHART_RULE.trim())).toBeLessThan(p.indexOf('Every user turn opens'))
   })
 })
+
+describe('the report sentence of the system prompt', () => {
+  it('tells the chat it has no report tool, in the words it always had', () => {
+    const chat = buildSystemPrompt(base)
+    expect(chat).toContain(
+      'Reports are written and rendered on the **Report page** — chapters, themes, title page, *Write report*, *Approve report*, *Render PDF* — and you have no tool for any of it. The same goes for importing a background database (ecoinvent, BAFU), exporting to Excel, and the AI settings. Asked for one of those: say plainly'
+    )
+    expect(chat).not.toContain('report_read')
+    expect(buildSystemPrompt({ ...base, reportRead: false })).toBe(chat)
+  })
+
+  it('names report_read only where it is offered, and still says what stays with the user', () => {
+    const external = buildSystemPrompt({ ...base, reportRead: true })
+    expect(external).toContain('You can READ them with `report_read`')
+    expect(external).toContain('you have no tool to write, change, approve or render a report')
+    // Not a bare refusal: it reads the chapter and proposes, and says that the report is unchanged.
+    expect(external).toContain('read it, then answer with what you found and the wording you propose')
+    expect(external).toContain("Asked for one of those: say plainly that it is the user's to do")
+    expect(external).not.toContain('you have no tool for any of it')
+  })
+})

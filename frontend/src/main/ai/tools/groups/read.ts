@@ -711,7 +711,11 @@ export const readTools: Tool[] = [
       // Enabled ones only — the same list the system prompt offers. A skill switched off in Settings
       // (or the chat's "+" menu) used to be served here anyway when asked for by name, so the switch
       // hid it without withholding it.
-      const r = await ctx.api('GET', '/api/v1/ai/skills?enabled=true')
+      // …and the same audience: a skill written for external agents names tools the chat does not have.
+      const r = await ctx.api(
+        'GET',
+        `/api/v1/ai/skills?enabled=true${ctx.external ? '&audience=external' : ''}`
+      )
       const skills = (r?.skills ?? []) as Array<{
         id: string
         name: string

@@ -181,10 +181,10 @@ export default function ExternalAgentsSettings(): JSX.Element {
       </label>
       <p className="settings-hint">
         On = an AI client on this computer that you connect yourself — Claude Code, Codex, Claude Desktop —
-        can read and change your models through the same tools as the assistant, under your eyes: every change
-        is logged under the client’s name and can be undone, and the client asks here before anything that
-        cannot be. What the client reads goes to <b>its</b> AI provider, not through PrismLCA — that is the
-        client’s contract with its provider, not ours (<PrivacyLink plain />
+        can read and change your models through the same tools as the assistant, and read your reports, under
+        your eyes: every change is logged under the client’s name and can be undone, and the client asks here
+        before anything that cannot be. What the client reads goes to <b>its</b> AI provider, not through
+        PrismLCA — that is the client’s contract with its provider, not ours (<PrivacyLink plain />
         ). Off = nothing listens. A client you have configured starts PrismLCA itself when it is not running.
       </p>
       {enabled ? (

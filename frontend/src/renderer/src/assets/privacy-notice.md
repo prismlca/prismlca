@@ -64,9 +64,9 @@ Nothing leaves your computer unless you switch a feature on, enter an API key, o
 
 ### External agents (MCP)
 
-*Trigger:* the switch **Let external agents drive PrismLCA (MCP server)** under Settings → AI → MCP, off until you turn it on. While it is on, an AI client on this computer that you connected yourself — Claude Code, Codex, Claude Desktop — can read and change your models through the same tools as the assistant. Every change is logged under the client's name and can be undone; before an operation that cannot be undone, the client has to ask you in PrismLCA.
+*Trigger:* the switch **Let external agents drive PrismLCA (MCP server)** under Settings → AI → MCP, off until you turn it on. While it is on, an AI client on this computer that you connected yourself — Claude Code, Codex, Claude Desktop — can read and change your models through the same tools as the assistant, and read the reports of a model. Every change is logged under the client's name and can be undone; before an operation that cannot be undone, the client has to ask you in PrismLCA.
 *Sent to:* nowhere by PrismLCA. The client runs on your computer and reaches PrismLCA over a local connection (127.0.0.1) that never leaves it. What the client does with the answers — typically, send them to its own AI provider — is governed by that client and by your contract with its provider, not by PrismLCA.
-*Data:* whatever the client asks for: model contents, search results from the background databases, calculation results, study metadata.
+*Data:* whatever the client asks for: model contents, search results from the background databases, calculation results, study metadata, and report chapters — their text, the values they print, the rows of their tables and figures, your instructions to the writer and the open points noted under them.
 *Legal basis:* Art. 6(1)(b) GDPR — you switch the connection on; the client's provider is your own contract with them.
 
 ### Links

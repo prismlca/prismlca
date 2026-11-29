@@ -157,11 +157,13 @@ Every page has the same four sections:
 - [parameters.md](parameters.md) — the Parameters page: named values, formulas, allowed values, groups.
 - [scenarios.md](scenarios.md) — the Scenarios page: parameter overrides over the baseline.
 - [lcia.md](lcia.md) — the LCIA page: comparing characterisation factors, methods of your own.
-- [report.md](report.md) — the Report page's short report (without AI).
+- [report.md](report.md) — the Report page: the short report (without AI), a full report's chapter list, and
+  how an external agent reads a report and opens it at a chapter.
 - [settings.md](settings.md) — the Settings sheet.
 - [background.md](background.md) — the setup screen, the import wizard and the Background data sheet.
 
-Not mapped yet: full reports (AI). A change there gets its page in the same pull request.
+Not mapped yet: writing, updating and approving full reports (AI). A change there gets its page in the same
+pull request.
 
 ## Exploring before a release
 

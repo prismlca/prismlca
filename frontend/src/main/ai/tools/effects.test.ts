@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { ORIENTATION_TOOL } from '../../mcp/catalog'
+import { MCP_ONLY_TOOLS, ORIENTATION_TOOL } from '../../mcp/ownTools'
 import { MUTATING_TOOLS, PARALLEL_SAFE_TOOLS, TOOLS } from './registry'
 import { ACTION_PARAM, TOOL_EFFECTS, changesStructure, effectOf, toolAnnotations } from './effects'
 
 type Props = Record<string, { description?: string; enum?: string[]; items?: { properties?: Props } }>
 
+/** Every tool a session can run: the registry, and the MCP-only ones an external client gets on top. */
+const SPECS = [...TOOLS, ...MCP_ONLY_TOOLS].map((t) => t.spec.function)
+
 const propsOf = (name: string): Props =>
-  ((TOOLS.find((t) => t.spec.function.name === name)?.spec.function.parameters as { properties?: Props })
-    ?.properties ?? {}) as Props
+  ((SPECS.find((f) => f.name === name)?.parameters as { properties?: Props })?.properties ?? {}) as Props
 
 /**
  * The actions a spec offers, read from the schema: an `enum` if there is one, otherwise the
@@ -24,15 +26,18 @@ function schemaActions(prop: { description?: string; enum?: string[] }): string[
     .sort()
 }
 
-const names = TOOLS.map((t) => t.spec.function.name)
+const names = SPECS.map((f) => f.name)
 
 describe('tool effects', () => {
-  it('classify every registered tool, and nothing else but the MCP bootstrap tool', () => {
+  it('classify every registered tool and every MCP-only tool, and nothing else', () => {
     for (const n of names) expect(TOOL_EFFECTS[n], n).toBeDefined()
-    // `orientation` is MCP-only (mcp/catalog.ts) and a read; without its row the fail-closed default
+    for (const n of Object.keys(TOOL_EFFECTS)) expect(names, n).toContain(n)
+    // `orientation` is MCP-only (mcp/ownTools.ts) and a read; without its row the fail-closed default
     // showed it as IRREVERSIBLE in the External-agents drawer.
-    for (const n of Object.keys(TOOL_EFFECTS)) expect([...names, ORIENTATION_TOOL], n).toContain(n)
     expect(effectOf(ORIENTATION_TOOL, {})).toBe('read')
+    // Reading a report is a read in every action, and the client is told so.
+    for (const action of ['list', 'read', 'find']) expect(effectOf('report_read', { action })).toBe('read')
+    expect(toolAnnotations('report_read')).toEqual({ readOnlyHint: true, destructiveHint: false })
   })
 
   it('list exactly the actions each schema offers', () => {

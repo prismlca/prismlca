@@ -1,6 +1,7 @@
 /**
  * The tool catalogue an external MCP client sees: the in-app tools, minus the ones that only make
- * sense with our own chat around them, plus one MCP-only tool that stands in for the system prompt.
+ * sense with our own chat around them, plus the few MCP-only tools (`ownTools.ts`) — the one that
+ * stands in for the system prompt, and the report tools.
  *
  * Built from the same registry as the chat (`ai/tools`), never a second list — the parity test in
  * catalog.test.ts holds every api/ui tool of docs/ai-tool-manifest.json to this. The three sub-agent
@@ -12,6 +13,7 @@
 import { TOOLS, TOOL_BY_NAME } from '../ai/tools'
 import { toolCatalog } from '../ai/tools/catalog'
 import { toolAnnotations } from '../ai/tools/effects'
+import { MCP_ONLY_NAMES, MCP_ONLY_TOOLS, ORIENTATION_TOOL } from './ownTools'
 
 export const MCP_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
   'research_bom',
@@ -42,17 +44,6 @@ export const MCP_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
 // no model lifecycle, no `delete_model`) reaches the MCP server not at all: an external agent is meant
 // to work across models — it opens, creates and compares them, and it keeps its own session, so it
 // cannot lose a chat the way the in-app assistant would. Its sessions send no `X-Prism-Model`.
-
-/** The MCP-only bootstrap tool — what the system prompt is to the in-app chat. */
-export const ORIENTATION_TOOL = 'orientation'
-
-export const ORIENTATION_DESCRIPTION =
-  'CALL THIS FIRST, before any other PrismLCA tool. Returns what PrismLCA is, the model this session ' +
-  'works on with its study scope (goal, functional unit, boundaries), the background databases ' +
-  'released to you, the skills you can load with get_skill, and the modelling rules the in-app ' +
-  'assistant follows (sign conventions, method choice, units, what is undoable). Without it you ' +
-  'will model against conventions you do not know. Cheap and read-only; call it again after ' +
-  'switching models.'
 
 export interface McpToolDef {
   name: string
@@ -101,7 +92,7 @@ export interface CatalogOpts {
 
 /** Whether a tool name may be called through MCP at all (before any per-session switch). */
 export function isMcpTool(name: string): boolean {
-  if (name === ORIENTATION_TOOL) return true
+  if (MCP_ONLY_NAMES.has(name)) return true
   return name in TOOL_BY_NAME && !MCP_EXCLUDED_TOOLS.has(name)
 }
 
@@ -112,13 +103,22 @@ export function isMcpTool(name: string): boolean {
 export function mcpToolDefs(o: CatalogOpts = {}): McpToolDef[] {
   const disabled = new Set(o.disabledTools ?? [])
   const labels = new Map(toolCatalog().map((e) => [e.name, e.label] as const))
-  const orientation: McpToolDef = {
-    name: ORIENTATION_TOOL,
-    title: 'Orientation',
-    description: ORIENTATION_DESCRIPTION,
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
-  }
+  // The MCP-only tools are not in the chat's registry, so neither its switches (Settings → AI →
+  // Tools lists registry tools) nor its feature gates apply to them.
+  const own = MCP_ONLY_TOOLS.map((t): McpToolDef => {
+    const name = t.spec.function.name
+    const { description, note } = mcpDescription(t.spec.function.description)
+    return {
+      name,
+      title: t.title,
+      description,
+      inputSchema: t.spec.function.parameters,
+      annotations: { ...toolAnnotations(name), idempotentHint: true },
+      ...(note ? { _note: note } : {})
+    }
+  })
+  const first = own.filter((t) => t.name === ORIENTATION_TOOL)
+  const last = own.filter((t) => t.name !== ORIENTATION_TOOL)
   const rest = TOOLS.filter((t) => {
     const name = t.spec.function.name
     if (MCP_EXCLUDED_TOOLS.has(name) || disabled.has(name)) return false
@@ -141,5 +141,5 @@ export function mcpToolDefs(o: CatalogOpts = {}): McpToolDef[] {
       ...(annotations.destructiveHint ? { _meta: { 'anthropic/requiresUserInteraction': true } } : {})
     }
   })
-  return [orientation, ...rest]
+  return [...first, ...rest, ...last]
 }

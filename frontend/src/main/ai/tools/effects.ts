@@ -35,14 +35,17 @@ export const ACTION_PARAM: Record<string, string> = {
   edit_lcia_method: 'action',
   manage_method_family: 'action',
   edit_tags: 'action',
-  canvas_view: 'action'
+  canvas_view: 'action',
+  report_read: 'action'
 }
 
 /** tool name → action → effect; '*' for tools without an action parameter */
 export const TOOL_EFFECTS: Record<string, Record<string, ToolEffect>> = {
-  // MCP-only (catalog.ts): answered by the session itself, nothing is written. Without a row the
+  // MCP-only (mcp/ownTools.ts): answered by the session itself, nothing is written. Without a row the
   // fail-closed default labelled every session's first call IRREVERSIBLE in the drawer.
   orientation: { '*': 'read' },
+  // MCP-only (mcp/ownTools.ts): the three routes behind it store nothing.
+  report_read: { list: 'read', read: 'read', find: 'read' },
   list_models: { '*': 'read' },
   get_current_model: { '*': 'read' },
   // POST /search/activities is a query; the run memory (`searched`) is not user state.

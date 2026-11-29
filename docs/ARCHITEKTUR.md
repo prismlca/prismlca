@@ -411,7 +411,10 @@ Format of each ADR: **Context · Decision · Alternatives · Consequences**.
   that finds or launches the running app. The catalogue is defined once (`main/ai/tools`); what the
   MCP server does not expose (the assistant's sub-agents, planning list and chat-title tool, whose
   job belongs to the external client) is listed with reasons in `main/mcp/catalog.ts`, and a parity
-  test holds both sides to `docs/ai-tool-manifest.json`. MCP calls are audited under the client's
+  test holds both sides to `docs/ai-tool-manifest.json`. The other direction is a short list of its own
+  (`main/mcp/ownTools.ts`): `orientation`, which stands in for the system prompt, and the tools for
+  reports (`report_read`), which the in-app assistant does not get because the Report page's writer does
+  that work inside the app — with the reasons beside the list and a ceiling of its own. MCP calls are audited under the client's
   name and can be undone in the app.
 - **Alternatives**: a separate AI path (rejected — divergence and maintenance risk).
 - **Consequences**: the API has to be atomic, clearly named and well documented; the command/audit

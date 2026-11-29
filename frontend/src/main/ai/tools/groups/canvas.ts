@@ -228,7 +228,7 @@ export const canvasTools: Tool[] = [
       function: {
         name: 'canvas_view',
         description:
-          'Change what the app shows, without touching the model. action="jump" centres and selects a process (code); "layout" re-arranges all nodes; "clear" removes the read-only background reference boxes from the VIEW (nothing is deleted); "remove" removes one of them (code); "show" brings the PrismLCA window to the front — do this before a question or a confirmation the user must answer there; "open_model" opens another model (database) and makes it the active one; "open_page" opens a page (page): overview, model, parameters, scenarios, lcia, results or report.',
+          'Change what the app shows, without touching the model. action="jump" centres and selects a process (code); "layout" re-arranges all nodes; "clear" removes the read-only background reference boxes from the VIEW (nothing is deleted); "remove" removes one of them (code); "show" brings the PrismLCA window to the front — do this before a question or a confirmation the user must answer there; "open_model" opens another model (database) and makes it the active one; "open_page" opens a page (page): overview, model, parameters, scenarios, lcia, results or report — with page="report", chapter (and report, when the model has several) opens that report and scrolls to the chapter.',
         parameters: obj(
           {
             action: str('One of: jump | layout | clear | remove | show | open_model | open_page.'),
@@ -236,6 +236,12 @@ export const canvasTools: Tool[] = [
             database: str('Model to open (action=open_model).'),
             page: str(
               'Page to open (action=open_page): overview | model | parameters | scenarios | lcia | results | report.'
+            ),
+            report: str(
+              'With page="report": the report to show, by name or id. Not needed while the model has one.'
+            ),
+            chapter: str(
+              'With page="report": the chapter to scroll to, by its title ("Conclusions"), its kind or its id.'
             )
           },
           ['action']

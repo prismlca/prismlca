@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { renderHook, waitFor } from '@testing-library/react'
 import { makePrism } from '../test/prism'
 import { useMcpUiTools, type McpUiToolsDeps } from './useMcpUiTools'
+import { pendingReportJump, requestReportJump } from '../views/report/reportJump'
 
 /**
  * `canvas_view open_model` as an external agent reaches it. The React copy of the database list is
@@ -62,5 +63,61 @@ describe('open_model from an external agent', () => {
     t.open('ecoinvent')
     await waitFor(() => expect(t.results).toHaveLength(2))
     expect(t.results[1].result).toEqual({ error: '"ecoinvent" is a background database, not a model.' })
+  })
+})
+
+describe('open_page at a report chapter', () => {
+  function setupPage() {
+    const results: Array<{ ok: boolean; result: unknown }> = []
+    const fixture = makePrism(
+      {},
+      { ai: { uiResult: (_id: string, ok: boolean, result: unknown) => results.push({ ok, result }) } }
+    )
+    ;(window as unknown as { prism: unknown }).prism = fixture.prism
+    const setView = vi.fn()
+    renderHook(() =>
+      useMcpUiTools({
+        activeDb: 'Shampoo',
+        databases: [],
+        view: 'model',
+        setView,
+        openModel: () => {},
+        refreshDatabases: async () => [],
+        selected: [],
+        resultsTab: 'overview'
+      })
+    )
+    const open = (args: Record<string, unknown>): void =>
+      fixture.emitUiTool({ reqId: 'r1', name: 'open_page', args, sessionId: 's1' })
+    return { results, setView, open }
+  }
+
+  it('hands the report and the chapter to the Report page and switches to it', async () => {
+    requestReportJump({ database: '∅', report: '∅' })
+    const t = setupPage()
+    t.open({ page: 'report', database: 'Shampoo', report: 'rep-1', chapter: 'sec-a' })
+    await waitFor(() => expect(t.results).toHaveLength(1))
+    expect(t.results[0].result).toEqual({ ok: true, view: 'report' })
+    expect(t.setView).toHaveBeenCalledWith('report')
+    expect(pendingReportJump()).toEqual({ database: 'Shampoo', report: 'rep-1', chapter: 'sec-a' })
+  })
+
+  it('refuses a report of a model the window does not show, and stays where it is', async () => {
+    requestReportJump({ database: '∅', report: '∅' })
+    const t = setupPage()
+    t.open({ page: 'report', database: 'Other', report: 'rep-9', chapter: 'sec-a' })
+    await waitFor(() => expect(t.results).toHaveLength(1))
+    expect((t.results[0].result as { error: string }).error).toMatch(
+      /window shows the model "Shampoo".*belongs to "Other".*open_model/
+    )
+    expect(t.setView).not.toHaveBeenCalled()
+    expect(pendingReportJump()).toEqual({ database: '∅', report: '∅' })
+  })
+
+  it('opens a plain page as before', async () => {
+    const t = setupPage()
+    t.open({ page: 'results' })
+    await waitFor(() => expect(t.results).toHaveLength(1))
+    expect(t.setView).toHaveBeenCalledWith('results')
   })
 })

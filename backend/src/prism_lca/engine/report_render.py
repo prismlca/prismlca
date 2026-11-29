@@ -1201,6 +1201,9 @@ def blocks_for(
             )
             missing += gaps
             blocks.append(rm.prose(comment))
+        # Whose blocks these are, for a reader of one chapter (`report_reading`); no renderer reads it.
+        for block in blocks[section_start:]:
+            block.setdefault("section", sid)
 
     if outline_block is not None:
         blocks.append(outline_block)
@@ -1606,4 +1609,6 @@ def render_sources(
         "missing_placeholders": sorted(set(missing)),
         "unexplained_abbreviations": unexplained,
         "data": data,
+        # The document as blocks, for a reader of its tables and figure captions (`report_reading`).
+        "blocks": blocks,
     }
