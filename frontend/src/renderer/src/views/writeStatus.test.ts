@@ -64,6 +64,21 @@ describe('the wait for one chapter, in words', () => {
     )
   })
 
+  // It used to fall through to "collecting the numbers" for as long as the reader read.
+  it('says when the second reader is reading, and when it reads again', () => {
+    expect(line({ phase: 'reviewing', round: 1 })).toBe(
+      'Writing “Interpretation” — the second reader is reading it · 12 s'
+    )
+    expect(line({ phase: 'reviewing', round: 2 })).toContain('reading it again (2)')
+    expect(stageBrief({ phase: 'reviewing', round: 1 })).toBe('second reader')
+  })
+
+  it('takes the verb of what is running', () => {
+    expect(writeStatus('Interpretation', { phase: 'sent' }, 3, 'Revising')).toBe(
+      'Revising “Interpretation” — waiting for the model · 3 s'
+    )
+  })
+
   it('covers the two steps the writer knows nothing about', () => {
     expect(line({ phase: 'brief' })).toContain('collecting the numbers')
     expect(line({ phase: 'storing' })).toContain('storing')

@@ -45,7 +45,8 @@ import { continueAnswer, incompleteReason, MAX_SECTION_ANSWERS } from './writer/
 import { converse } from './writer/dialogue'
 import { clean } from './writer/text'
 import { writerSystem, writerUser } from './writer/messages'
-import { settleUpdate, type UpdateBrief } from './writer/update'
+import { editStopped, settleUpdate } from './writer/update'
+import type { WriteBrief } from './writer/brief'
 import { cacheable, explicitCache, inShape, logCache, type CallShape } from './writer/promptCache'
 
 export { lookupBudget } from './writer/lookups'
@@ -112,86 +113,6 @@ const LAST_LOOKUP =
  */
 const LOOKUP_CHARS = 30_000
 
-export interface WriteBrief {
-  kind?: string
-  /** This chapter's writer may search the literature (engine/report_prompts.build_brief): the report
-   *  allows it and the chapter is the introduction or the interpretation. */
-  literature?: boolean
-  /** The snapshot this brief's numbers come from, and the wording the chapter had. Both go back with
-   *  every proposal: the gate refuses a write whose snapshot moved, the store one whose text did. */
-  snapshot_id?: string
-  text_version?: string
-  /**
-   * Stored study text → the text this document prints, for every string a translation moved. Used to
-   * rewrite a LOOKUP answer before the model reads it: the snapshot is translated, the model is not,
-   * and `get_process_details` answers out of the model — see `asPrinted` (V260).
-   */
-  printed_names?: Record<string, string>
-  /**
-   * Facts about THIS report's situation the writer must respect before writing — the ISO 14044
-   * comparative-assertion guard, the weak-difference threshold, "one subject compares nothing". The
-   * backend has always sent them; not forwarding them meant the writer produced exactly the sentences
-   * the gate then flagged, and the flags are advisory — nothing but the author's eye caught them.
-   */
-  cautions?: string[]
-  /** Named derivations the report can compute at typesetting time (sum, diff, percent, change, factor). */
-  derivations?: string[]
-  /** Chart sources a chapter may ask to have drawn, and the numeric fields allowed for each. */
-  figure_sources?: Record<string, string[]>
-  figure_kinds?: string[]
-  /**
-   * The label a chart asked for in this write will carry, so the paragraph can point at it. It depends on
-   * what the chapter already draws, so it could not be guessed — and a guess that missed bought an
-   * `unknown_reference` for the very chart the write had commissioned.
-   */
-  figure_ref?: string
-  /**
-   * What this chapter *already* shows — the tables and figures printed with it, each with the reference to
-   * use. A comment chapter's assignment says "comment on the analysis below the table"; without this the
-   * writer never learned what that table is, so it either ignored the figure beside it or described it.
-   */
-  renders?: { ref: string; kind: string; shows: string }[]
-  title?: string
-  language?: string
-  prompt?: string
-  /** The author's additional instructions for this chapter, also inside `prompt`; repeated last. */
-  author_instructions?: string
-  invariants?: string
-  study?: Record<string, unknown>
-  placeholders?: string[]
-  /**
-   * The other chapters, for the two whose job is to sum the document up. As STORED — placeholders
-   * unresolved — so a summary copies `{{results.0.score}}` rather than the number it prints, which is
-   * both what keeps it correct after a recompute and what gets it past the gate.
-   */
-  written?: Array<{ title: string; text: string }>
-  /**
-   * This report's chapters with one clause each, `this_one` on the writer's own, and where each
-   * framing fact is settled. Seven of nine chapters are written blind and in parallel, so a writer
-   * that does not know a Goal & Scope chapter exists has no choice but to define the functional unit
-   * again — which it did, five times over (V256).
-   */
-  document_plan?: {
-    chapters?: Array<Record<string, string>>
-    settled_elsewhere?: Record<string, string>
-  }
-  /**
-   * The server's own selection of snapshot values for the writer (`report_prompts.brief_facts`).
-   * Preferred over the local selection below: it lives beside the prompts and the gate, so the
-   * three cannot drift — the local one had, and the writer was being told to read fields
-   * (`checks`, `trade_offs`, the process notes) it was never handed.
-   */
-  facts?: Record<string, unknown>
-  data?: Record<string, unknown>
-  /** What the author answered when a writer asked — part of the study record from then on. */
-  author_answers?: Array<{ question: string; answer: string }>
-  /**
-   * Present on an update brief (`…/update-brief`): the chapter as it stands and what changed under
-   * it. The writer then answers with replacements, not with a new chapter (writer/update.ts).
-   */
-  update?: UpdateBrief
-}
-
 export interface WriteSectionOpts {
   brief: WriteBrief
   model?: string
@@ -246,6 +167,10 @@ export interface WriteSectionResult {
   review?: ChapterReview | null
   /** An update's outcome: the chapter was edited, or found still right as it stood. */
   update?: 'edited' | 'unchanged'
+  /** A revision the writer declined, in its words: nothing was checked, nothing is to be stored. */
+  declined?: string
+  /** A revision whose writer says the chapter states nothing new — the summary need not read it again. */
+  claimsUnchanged?: boolean
 }
 
 /**
@@ -554,14 +479,17 @@ async function writeSectionInner(opts: WriteSectionOpts, draft: Draft): Promise<
     }
   }
 
-  // An update answers with replacements to the chapter as it stands, not with a chapter: turn the answer
-  // into the updated text before anything else reads it. A reply that cannot be applied, twice over,
-  // leaves the chapter as it was — kept, with the reason, never overwritten by a failed answer.
+  // An update — or a revision the author asked for — answers with replacements to the chapter as it
+  // stands, not with a chapter: turn the answer into the updated text before anything else reads it. A
+  // reply that cannot be applied, twice over, leaves the chapter as it was — kept, with the reason, never
+  // overwritten by a failed answer; so does a revision the writer declined.
   let updated: WriteSectionResult['update']
+  let claimsUnchanged = false
   if (brief.update) {
     const answer = await settleUpdate({
       raw: text,
       original: brief.update.text,
+      request: brief.update.request,
       model,
       messages,
       shape,
@@ -570,19 +498,21 @@ async function writeSectionInner(opts: WriteSectionOpts, draft: Draft): Promise<
       maxTokens: opts.maxTokens
     })
     assertLive()
-    if (answer.kind === 'refused') {
+    if (answer.kind === 'refused' || answer.kind === 'declined') {
       return {
         text: brief.update.text,
         model,
         lookups,
-        findings: [{ kind: 'update_failed', detail: `The update could not be applied: ${answer.error}` }],
+        findings: [editStopped(answer, brief.update)],
         attempts: 2,
         figure: null,
-        incomplete: true
+        incomplete: true,
+        ...(answer.kind === 'declined' ? { declined: answer.why } : {})
       }
     }
     text = answer.text
     updated = answer.kind
+    claimsUnchanged = answer.kind === 'edited' && answer.changesClaims === false
   }
 
   // The chapter may end with a figure request. Split it off before anything else looks at the prose:
@@ -675,7 +605,9 @@ async function writeSectionInner(opts: WriteSectionOpts, draft: Draft): Promise<
     review: settled.review,
     // Judged by the text that is stored, not by the first answer: an "unchanged" the gate or the reader
     // then revised is an edited chapter.
-    update: updated && (settled.text === clean(brief.update?.text ?? '') ? 'unchanged' : 'edited')
+    update: updated && (settled.text === clean(brief.update?.text ?? '') ? 'unchanged' : 'edited'),
+    // The writer's word covers its own answer. A fix the reader asked for afterwards may change a claim.
+    ...(claimsUnchanged && settled.text === text ? { claimsUnchanged } : {})
   }
 }
 

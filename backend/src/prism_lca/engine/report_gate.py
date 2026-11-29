@@ -13,6 +13,8 @@ deliberately web-free (see `report_audit`'s own docstring).
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 from pydantic import BaseModel
 
 from prism_lca.engine import report_audit, report_pipeline
@@ -54,8 +56,15 @@ class ProposalRequest(BaseModel):
     review: dict | None = None
     #: Store even though typed numbers are left, when nothing else is: each becomes an open point for the
     #: author (`report_typed_numbers`). The writer asks for it on its final store, after its own
-    #: attempts are spent; a check (store=false) ignores it.
+    #: attempts are spent; a check (store=false) answers whether the store would keep them (`storable`).
     keep_numbers: bool = False
+    #: A revision the author asked for in their own words ("Revise…" in the chapter editor). It changes
+    #: what they asked about and nothing else, so the freshness check's findings over the chapter stay
+    #: standing, and a chapter that needs an update is refused (`revision_holds`).
+    revise: bool = False
+    #: The revision's writer says it changed how the chapter puts things, not what it states. The
+    #: chapters that sum this one up then keep their record of it (`written_sha`), as after a correction.
+    claims_unchanged: bool = False
 
 
 def known_method_families() -> list[str]:
@@ -330,6 +339,72 @@ def caption_record(before: dict, after: dict, report: dict, data: dict) -> dict:
     }
 
 
+def _among(lookup: dict, lookups: list[dict]) -> bool:
+    """The same lookup — tool and arguments — is already in the list."""
+    return any(lookup.get("name") == other.get("name") and lookup.get("args") == other.get("args") for other in lookups)
+
+
+class RevisionHolds(NamedTuple):
+    """What a revision leaves standing (`revision_holds`): the open findings and the old record they are
+    kept from, both in today's positions, and the lookups that keep a dataset finding observable."""
+
+    findings: list[dict]
+    record: dict | None
+    lookups: list[dict]
+
+
+def revision_holds(section: dict, report: dict, data: dict) -> RevisionHolds:
+    """The freshness findings a revision the author asked for leaves standing over the chapter, and the
+    record they are kept from — both in today's positions.
+
+    A revision changes what the author named — a paragraph shorter, a claim put more carefully — and its
+    store stamps the chapter against today's numbers like any write. For the sentences it left alone that
+    stamp would be a lie: the rank still moved, the wording check still applies. So every open finding
+    keeps its old record (`keep_stale`), as it does after a correction that did not address it. The
+    revision was written on the chapter rebased into today's positions (`update_brief`), so the findings
+    and the old record are rebased the same way (`report_rebase.rebase_record`), the leaders a wording
+    finding was raised against included.
+
+    A changed dataset is noticed through the chapter's lookup of it, which the update brief leaves out once
+    its documentation has moved (`report_review._still_true`). Stored without it, the dataset would drop
+    out of the comparison and its warning with it; so while that warning stands, the chapter's lookups of
+    datasets travel on with the revision.
+
+    A chapter that needs an update is refused: what went false under it is the update's to put right,
+    and a revision about something else would be stored over a chapter the author was told is wrong.
+    Captions keep their own record, which a text write does not touch (`caption_record`).
+    """
+    from prism_lca.engine import report_rebase, report_staleness
+
+    found = report_staleness.verdicts(section, report, data, known_method_families())
+    if any(f.get("severity") == "rewrite" for f in found):
+        raise PrismError(
+            f"Chapter '{report_audit.chapter_label(section)}' needs an update first — a result it cites is "
+            "gone, or the methods have changed. Update it, then revise the result.",
+            code="report_needs_update",
+            status_code=409,
+            hint="Run Update on this chapter; a revision only changes what was asked for.",
+        )
+    pins = section.get("bindings") or {}
+    held = []
+    for finding in found:
+        if finding.get("severity") != "review" or finding.get("in") == "caption":
+            continue
+        moved = dict(finding)
+        if finding.get("path"):
+            moved["path"] = report_rebase.rebase_key(str(finding["path"]), data, pins) or finding["path"]
+        if isinstance(finding.get("was"), dict):
+            moved["was"] = report_rebase.rebase_keys(finding["was"], data, pins)
+        held.append(moved)
+    datasets = any(f.get("kind") == "sources" and f.get("source") == "datasets" for f in held)
+    lookups = [
+        lookup
+        for lookup in section.get("lookups") or []
+        if datasets and isinstance(lookup, dict) and lookup.get("name") == "get_process_details"
+    ]
+    return RevisionHolds(held, report_rebase.rebase_record(section.get("based_on"), data, pins), lookups)
+
+
 def run_section_proposal(
     audit, database: str, report_id: str, section_id: str, body: ProposalRequest, *, keep_origin: bool = False
 ) -> dict:
@@ -382,6 +457,8 @@ def run_section_proposal(
                 status_code=409,
                 hint="Read the chapter again and write against its current text.",
             )
+    # What the freshness check still holds against the chapter stays held through a revision.
+    holds = revision_holds(section, report, shared) if body.revise else RevisionHolds([], None, [])
     # A copy, because the snapshot is shared between requests now and `looked_up` belongs to this one.
     data = dict(shared)
     if body.lookups:
@@ -558,9 +635,8 @@ def run_section_proposal(
     # each number an open point of the chapter's reading (V461). Anything else left keeps the chapter out —
     # a placeholder that does not resolve or a reference to nothing breaks the document, whoever decides.
     left = holding(verdict)
-    keep_typed = (
-        body.store and body.keep_numbers and bool(left) and all(f.get("kind") == "literal_number" for f in left)
-    )
+    typed_only = body.keep_numbers and bool(left) and all(f.get("kind") == "literal_number" for f in left)
+    keep_typed = body.store and typed_only
     typed_points: list[dict] = []
     if keep_typed:
         lang = report.get("lang", "en")
@@ -605,13 +681,22 @@ def run_section_proposal(
                 ),
                 "accepted": report_record.accepted(rule, answers, text),
                 # The fingerprint the chapters written from this one compare against (V423): a later
-                # correction changes `text` but not this, so it does not stale the summary.
-                "written_sha": report_staleness.written_fingerprint({"text": text}),
+                # correction changes `text` but not this, so it does not stale the summary — nor does a
+                # revision whose writer says it changed how the chapter says things, not what.
+                "written_sha": report_staleness.written_fingerprint(
+                    section if body.revise and body.claims_unchanged else {"text": text}
+                ),
                 # Components rather than one hash over everything: the remedy for a share that
                 # changed class is not the remedy for a study that changed its impact methods, and a
-                # single fingerprint cannot tell them apart (engine/report_staleness).
-                "based_on": report_staleness.with_sources(
-                    report_staleness.components(text, bindings, report, shared), section, report, shared, body.lookups
+                # single fingerprint cannot tell them apart (engine/report_staleness). A revision keeps
+                # the old entries of the findings still standing over the chapter (`revision_holds`).
+                "based_on": report_staleness.keep_stale(
+                    report_staleness.with_sources(
+                        report_staleness.components(text, bindings, report, shared),
+                        section, report, shared, body.lookups,
+                    ),
+                    holds.record,
+                    holds.findings,
                 ),
                 "bindings": bindings,
                 # The captions' own record, only when this write changed a caption (an appended
@@ -627,7 +712,11 @@ def run_section_proposal(
                 # fact pass — without them stored, every later surgical patch was refused over an
                 # unsupported_fact in a sentence it never touched. The advisory findings answer "what
                 # did the gate wave through here", which an author or reviewer could not reconstruct.
-                "lookups": body.lookups or [],
+                # A revision adds the dataset lookups a standing warning is observed through (`revision_holds`).
+                "lookups": [
+                    *(body.lookups or []),
+                    *(lookup for lookup in holds.lookups if not _among(lookup, body.lookups or [])),
+                ],
                 "findings": [f for f in verdict.get("findings", []) if f],
                 # What the second reader checked and how each point ended; none for an unread write, so
                 # an old reading cannot stand beside a text it never saw. Typed numbers kept for the
@@ -648,12 +737,14 @@ def run_section_proposal(
         if stored:
             report_audit.note(
                 audit,
-                "write_report_chapter",
+                "revise_report_chapter" if body.revise else "write_report_chapter",
                 # A repair is the author's action on a chapter that stays whose it was — "Write" would
                 # claim the author wrote it, and the log has to agree with the chapter about that.
-                f"{'Repair' if keep_origin else 'Write'} chapter '{report_audit.chapter_label(section)}' in "
+                f"{'Repair' if keep_origin else 'Revise' if body.revise else 'Write'} chapter "
+                f"'{report_audit.chapter_label(section)}' in "
                 f"report '{report_audit.report_label(report)}' "
-                f"({section.get('kind', 'prose')}, {report_audit.size(text)}"
+                + ("at the author's request " if body.revise else "")
+                + f"({section.get('kind', 'prose')}, {report_audit.size(text)}"
                 + (f", {len(typed_points)} typed number(s) left to check" if typed_points else "")
                 + f"{report_audit.with_model(model)})",
                 database=database,
@@ -684,4 +775,7 @@ def run_section_proposal(
         "stored": stored,
         **({"text": text} if repaired else {}),
         **({"typed_numbers": len(typed_points)} if typed_points else {}),
+        # A check answers whether the store would take this text — typed numbers kept for the author
+        # included, which `ok` alone cannot say (`keep_numbers`).
+        **({} if body.store else {"storable": bool(verdict["ok"] or typed_only)}),
     }

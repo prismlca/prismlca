@@ -22,10 +22,15 @@ import {
   writeAll,
   writeAllAnswers,
   writeSection,
-  type WriteBrief,
   type WriteSectionOpts
 } from '../ai/reportWriter'
-import { providerDefaults } from '../ai/models'
+import type { WriteBrief } from '../ai/writer/brief'
+import { estimateRevision, type Price } from '../ai/writer/estimate'
+import { lookupBudget } from '../ai/writer/lookups'
+import { fetchPricing, getApiKey } from '../ai/client'
+import { priceOn } from '../ai/directModels'
+import { getModels, providerDefaults } from '../ai/models'
+import { PROVIDER_CAPS } from '../../shared/providerCaps'
 import { getActiveProvider } from '../ai/providers/state'
 import { recordUsage } from '../ai/usage'
 import { researchWeb, type CostSink } from '../ai/subagent'
@@ -240,6 +245,41 @@ export function registerReportIpc(deps: AiIpcDeps, controllers: RunControllers):
         if (controllers.get(key) === controller) controllers.delete(key)
       }
     }
+  )
+
+  /**
+   * What a revision will roughly cost, before it runs ("Revise…" in the chapter editor): the prompts as
+   * they will be sent, at the writer's and the reader's prices (writer/estimate.ts). A direct provider's
+   * price is its list price; OpenRouter's is asked there — the lookup the Models table makes, under the
+   * same routing settings and kept for the same hour — and only with an OpenRouter key.
+   */
+  const pricesOf = async (ids: string[]): Promise<Record<string, Price | null | undefined>> => {
+    const models = ids.map((id) => getModels().find((m) => m.id === id))
+    const out: Record<string, Price | null | undefined> = {}
+    const live: string[] = []
+    ids.forEach((id, i) => {
+      const m = models[i]
+      if (m && PROVIDER_CAPS[m.provider ?? 'openrouter'].pricing === 'list') out[id] = priceOn(m) ?? null
+      else live.push(id)
+    })
+    if (live.length && getApiKey('openrouter')) Object.assign(out, await fetchPricing(live))
+    return out
+  }
+  ipcMain.handle(
+    'ai:reviseEstimate',
+    async (_e, payload: { brief: WriteBrief; model?: string; checkPath: string }) =>
+      estimateRevision({
+        brief: payload.brief,
+        writer: modelForActive(payload.model) || providerDefaults(getActiveProvider()).writerFallback,
+        reader: secondReader(),
+        lookups: lookupBudget(payload.brief) > 0,
+        literature: Boolean(payload.brief.literature),
+        reviewPath: payload.checkPath.replace(/\/proposal$/, '/review-brief'),
+        api: await backendApi(),
+        prices: pricesOf,
+        label: (id) => getModels().find((m) => m.id === id)?.label ?? id,
+        ceiling: getSettings().maxCostUsd
+      })
   )
 
   /**

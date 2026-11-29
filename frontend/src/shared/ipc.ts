@@ -354,6 +354,19 @@ export interface ChapterReview {
   hints: Record<string, { fixed?: number; dismissed?: number }>
 }
 
+/** What a revision will roughly cost, said before it runs (main/ai/writer/estimate.ts). */
+export interface RevisionEstimate {
+  /** The writing and the reading model, by name. */
+  writer: string
+  reader: string
+  /** Dollars, from one answer and one reading to the usual round after them; null when a price is unknown. */
+  cost: { low: number; typical: number } | null
+  /** The models whose price is not known, by name. */
+  unpriced: string[]
+  /** The run's spend ceiling (Settings → AI → Limits); 0 = none. */
+  ceiling: number
+}
+
 /** One chapter's fate in a "Write all" run — everything the panel needs to show it. */
 export interface WriteAllOutcome {
   id: string

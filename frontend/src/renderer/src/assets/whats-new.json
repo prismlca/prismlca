@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-11-29",
+    "title": "Revise a report chapter in your own words",
+    "details": "\"Revise…\" in the chapter editor asks the writer for a targeted change, such as \"shorten the second paragraph\" or \"say this more carefully\". The check and the second reader read the result as they read any chapter; you see the estimated cost before the run and the changed sentences against the old ones before anything is stored."
+  },
+  {
+    "date": "2026-11-29",
     "title": "External agents can read your reports",
     "details": "An AI client connected over MCP (Settings → AI → MCP) can now read the reports of a model with the new tool report_read: each chapter with its placeholders and what they print today, the tables and figures printed with it, and what the freshness check reports. It can also open the Report page at a chapter for you. Reading only: writing, approving and rendering stay with you."
   },

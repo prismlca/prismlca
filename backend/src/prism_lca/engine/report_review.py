@@ -197,6 +197,10 @@ def update_brief(section: dict[str, Any], report: dict[str, Any], data: dict[str
             for i in review.get("issues") or []
             if i.get("status") == "open"
         ],
+        # Whether something went false under the chapter that only an update may put right — a revision
+        # the author asks for is refused then (`report_gate.revision_holds`), so it is said before any
+        # model is paid to write one.
+        "needs_update": any(f.get("severity") == "rewrite" for f in found),
     }
     brief["author_answers"] = answered(report)
     return brief

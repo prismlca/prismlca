@@ -92,7 +92,12 @@ export function elapsedLabel(seconds: number): string {
  *  interrupt work that was about to finish. */
 export const THINKING_LONG_S = 360
 
-export function writeStatus(label: string, stage: WriteStage | null, seconds: number): string {
+export function writeStatus(
+  label: string,
+  stage: WriteStage | null,
+  seconds: number,
+  verb = 'Writing'
+): string {
   const what = ((): string => {
     switch (stage?.phase) {
       case 'sent':
@@ -113,6 +118,10 @@ export function writeStatus(label: string, stage: WriteStage | null, seconds: nu
         return 'checking the text against the numbers'
       case 'revising':
         return `refused by the check, revising (attempt ${stage.attempt})`
+      case 'reviewing':
+        return stage.round > 1
+          ? `the second reader is reading it again (${stage.round})`
+          : 'the second reader is reading it'
       case 'storing':
         return 'storing'
       default:
@@ -121,7 +130,7 @@ export function writeStatus(label: string, stage: WriteStage | null, seconds: nu
         return 'collecting the numbers'
     }
   })()
-  return `Writing “${label}” — ${what} · ${elapsedLabel(seconds)}`
+  return `${verb} “${label}” — ${what} · ${elapsedLabel(seconds)}`
 }
 
 /**
@@ -145,6 +154,8 @@ export function stageBrief(stage: WriteStage | null): string {
       return 'checking'
     case 'revising':
       return `revising ${stage.attempt}`
+    case 'reviewing':
+      return 'second reader'
     case 'storing':
       return 'storing'
     case 'sent':

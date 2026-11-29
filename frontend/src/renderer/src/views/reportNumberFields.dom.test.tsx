@@ -136,7 +136,8 @@ describe('ChapterEditorSheet → the inventory rows saved on blur', () => {
           askWrite={() => {}}
           loadPrompts={async () => {}}
           onReplaceNumber={async () => {}}
-          movedNumbers={[]}
+          database="m"
+          onRevised={() => {}}
           onKeepPoint={async () => {}}
           onFix={() => {}}
           onEarlier={() => {}}

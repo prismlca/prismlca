@@ -91,4 +91,47 @@ def rebase(text: str, data: dict[str, Any], bindings: dict[str, dict[str, Any]] 
     return PLACEHOLDER.sub(token, text)
 
 
-__all__ = ["GONE_PREFIX", "rebase", "today"]
+def rebase_key(key: str, data: dict[str, Any], bindings: dict[str, dict[str, Any]] | None) -> str | None:
+    """A key of the chapter's freshness record — a path, a binding key or a derivation token — in
+    today's positions, or None when a member it names is gone."""
+    moved: dict[str, str] = {}
+    for path in paths_in_token(key):
+        now = today(path, data, bindings or {})
+        if now is None:
+            return None
+        if now != path:
+            moved[path] = now
+    return _PATH.sub(lambda p: moved.get(p.group(0), p.group(0)), key) if moved else key
+
+
+def rebase_keys(entries: dict[str, Any], data: dict[str, Any], bindings: dict[str, dict[str, Any]] | None) -> dict[str, Any]:
+    """A map keyed by paths, binding keys or ranked-list heads, re-keyed into today's positions; an entry
+    about a member that is gone is dropped."""
+    moved: dict[str, Any] = {}
+    for key, entry in entries.items():
+        now = rebase_key(str(key), data, bindings)
+        if now is not None:
+            moved[now] = entry
+    return moved
+
+
+def rebase_record(record: Any, data: dict[str, Any], bindings: dict[str, dict[str, Any]] | None) -> Any:
+    """The chapter's freshness record (`based_on`) with its per-position entries in today's positions.
+
+    A rebased text is stored with a fresh record keyed by today's positions, so whatever is kept from the
+    old record has to be keyed the same way — the box's old rank must land under the path that cites the
+    box today, or the finding about it is filed under a path the text no longer has and disappears. An
+    entry about a member that is gone is dropped: nothing in a rebased text cites it any more.
+    """
+    if not isinstance(record, dict) or not bindings:
+        return record
+    out = dict(record)
+    # The leaders are keyed by ranked list; a list inside a pinned member moves with it.
+    for part in ("bands", "ranks", "leaders"):
+        entries = record.get(part)
+        if isinstance(entries, dict):
+            out[part] = rebase_keys(entries, data, bindings)
+    return out
+
+
+__all__ = ["GONE_PREFIX", "rebase", "rebase_key", "rebase_keys", "rebase_record", "today"]

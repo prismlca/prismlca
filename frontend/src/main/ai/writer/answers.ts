@@ -1,7 +1,7 @@
 /** What a chapter costs in model answers, and what makes an answer a chapter: patch, continuation, finish. */
 import type { Finding, WritePhase } from '../../../shared/ipc'
 import type { ChatMessage } from '../providers/types'
-import type { WriteBrief } from '../reportWriter'
+import type { WriteBrief } from './brief'
 import type { CostSink } from '../subagent'
 import { lookupBudget, MAX_LOOKUPS } from './lookups'
 import { askInShape, type CallShape } from './promptCache'

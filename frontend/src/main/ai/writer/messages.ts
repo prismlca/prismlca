@@ -4,7 +4,7 @@
  * the lookup guidance and the assignment read the same for a fresh chapter and for an update.
  */
 import type { Lookup } from '../../../shared/ipc'
-import type { WriteBrief } from '../reportWriter'
+import type { WriteBrief } from './brief'
 import { madeWith } from './heldResearch'
 import { lookupBudget, writerTools } from './lookups'
 import { updateAssignment } from './update'

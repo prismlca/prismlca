@@ -17,6 +17,7 @@ import type {
   BackendExit,
   ChapterReview,
   KeyStatus,
+  RevisionEstimate,
   WriteAllOutcome,
   WritePhaseEvent,
   PendingAsk
@@ -318,7 +319,12 @@ const api = {
         figure: Record<string, unknown> | null
         incomplete?: boolean
         review?: ChapterReview | null
+        declined?: string
+        claimsUnchanged?: boolean
       }>,
+    /** What a revision will roughly cost, before it runs ("Revise…" in the chapter editor). */
+    reviseEstimate: (payload: { brief: unknown; model?: string; checkPath: string }) =>
+      ipcRenderer.invoke('ai:reviseEstimate', payload) as Promise<RevisionEstimate>,
     /**
      * What the chapter writer is doing right now — see reportWriter.WritePhase. `id` is present only
      * for a chapter inside a "Write all" run, so the panel can tell one lane of four from the single

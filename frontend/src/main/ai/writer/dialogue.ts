@@ -26,7 +26,7 @@ import type {
   ReviewQuestion,
   WritePhase
 } from '../../../shared/ipc'
-import type { WriteBrief } from '../reportWriter'
+import type { WriteBrief } from './brief'
 import { applyPatch, MAX_REVISIONS } from './answers'
 import { READER_SYSTEM, read, readerBrief, type RaisedIssue, type ReviewBrief } from './reviewer'
 import { askInShape, cacheable, explicitCache, type CallShape } from './promptCache'
@@ -148,7 +148,7 @@ function pointLines(points: Point[]): string[] {
 }
 
 /** The writer's assignment after a reading: answer each point, by a fix or by a reason. */
-export function answerPrompt(points: Point[], authorInstructions?: string): string {
+export function answerPrompt(points: Point[], authorInstructions?: string, request?: string): string {
   return [
     'A second reader checked the chapter against the data and the study. Points:',
     ...pointLines(points),
@@ -162,6 +162,10 @@ export function answerPrompt(points: Point[], authorInstructions?: string): stri
       ? [
           `A fix stays within the author's instructions for this chapter — ${authorInstructions} — so say it in as few words as it needs.`
         ]
+      : []),
+    // A revision: the reader's points do not reopen what the author asked for.
+    ...(request
+      ? [`A fix keeps what the author asked for in this revision — ${request} — and does not undo it.`]
       : []),
     'Reply with JSON only:',
     '{"replacements": [{"old": "<text from your chapter, verbatim>", "new": "<replacement>"}], ' +
@@ -475,7 +479,10 @@ export async function converse(opts: DialogueOpts): Promise<DialogueResult> {
     // ---- the writer answers ----
     opts.tick({ phase: 'revising', attempt: attempts + 1 }, true)
     opts.messages.push({ role: 'assistant', content: text })
-    opts.messages.push({ role: 'user', content: answerPrompt(stillOpen, brief.author_instructions) })
+    opts.messages.push({
+      role: 'user',
+      content: answerPrompt(stillOpen, brief.author_instructions, brief.update?.request?.trim())
+    })
     const raw = await ask()
     if (raw === null) break
     const answer = parseAnswer(raw)
