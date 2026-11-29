@@ -1350,6 +1350,7 @@ export default function ReportSections({
           open={open}
           report={report}
           base={base}
+          database={database}
           error={error}
           drafts={drafts}
           findings={findings}
@@ -1378,9 +1379,7 @@ export default function ReportSections({
           loadPrompts={loadPrompts}
           onKeepPoint={keepPoint}
           onReplaceNumber={replaceNumber}
-          movedNumbers={(stale[open.id]?.findings ?? [])
-            .filter((f) => f.kind === 'kept_numbers')
-            .flatMap((f) => f.points ?? [])}
+          stale={stale[open.id]}
           onEarlier={(s) => {
             setOpenId(null)
             setReadDiff({ section: s, before: earlierWordings(s)[0]?.text ?? '', kind: 'previous' })
@@ -1389,6 +1388,7 @@ export default function ReportSections({
             setOpenId(null)
             void updateOne(s)
           }}
+          onRevised={() => void Promise.all([load(), loadStaleness()]).then(() => onChanged?.())}
           onClose={() => setOpenId(null)}
         />
       ) : null}

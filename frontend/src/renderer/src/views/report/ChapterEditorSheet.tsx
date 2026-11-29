@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import FigureEditor from '../FigureEditor'
 import Busy from '../../components/Busy'
 import { ChartIcon, InfoIcon } from '../../components/icons'
@@ -9,11 +10,14 @@ import {
   LCI_PARTS,
   type ReportSection,
   type ResolvedPart,
-  type StoredReportFull
+  type StoredReportFull,
+  WRITABLE
 } from '../../lib/report/model'
 import ReviewDetails from './ReviewDetails'
+import ReviseDialog from './ReviseDialog'
 import type { Place } from './useReviewPoints'
-import type { TypedPlace } from '../../lib/report/staleness'
+import type { StaleChapter } from '../../lib/report/staleness'
+import { reviseBlocker } from '../../lib/report/revise'
 import { earlierWordings } from '../../lib/report/revisions'
 import { writeStatus, writeTooltip, type WriteStage } from '../../lib/report/writeStatus'
 import { indicatorLabel } from '../../lib/methods'
@@ -33,6 +37,7 @@ export default function ChapterEditorSheet({
   open,
   report,
   base,
+  database,
   error,
   drafts,
   findings,
@@ -55,14 +60,16 @@ export default function ChapterEditorSheet({
   loadPrompts,
   onKeepPoint,
   onReplaceNumber,
-  movedNumbers,
+  stale,
   onFix,
   onEarlier,
+  onRevised,
   onClose
 }: {
   open: ReportSection
   report: StoredReportFull
   base: string
+  database: string
   /** The panel's error line sits BEHIND this overlay — whatever failed while it is open shows here. */
   error: string | null
   drafts: Record<string, { text: string; model?: string; lookups?: unknown[]; figure?: unknown }>
@@ -88,14 +95,29 @@ export default function ChapterEditorSheet({
   /** Keep a sentence the second reader still doubts, as written. */
   onKeepPoint: (section: ReportSection, quote: string, reason?: string, place?: Place) => Promise<void>
   onReplaceNumber: (section: ReportSection, quote: string, path: string, place?: Place) => Promise<void>
-  /** Kept numbers of the open chapter whose values have moved since (the out-of-date check's `quotes`). */
-  movedNumbers: TypedPlace[]
+  /** What the out-of-date check says about the open chapter: its kept numbers whose values have moved,
+   *  and whether it needs an update before it can be revised. */
+  stale?: StaleChapter
   /** Have the writer fix what the second reader still doubts — an update of this one chapter. */
   onFix: (section: ReportSection) => void
   /** What this chapter said before its last changes, with "Put it back". */
   onEarlier: (section: ReportSection) => void
+  /** A revision was stored: reload the report and its freshness. */
+  onRevised: () => void
   onClose: () => void
 }): JSX.Element {
+  const [revising, setRevising] = useState(false)
+  const movedNumbers = (stale?.findings ?? [])
+    .filter((f) => f.kind === 'kept_numbers')
+    .flatMap((f) => f.points ?? [])
+  // Why "Revise…" cannot run right now, or null — said on the button rather than hidden behind it.
+  const reviseWhy = reviseBlocker({
+    section: open,
+    stale,
+    answers: report.answers,
+    draft: Boolean(drafts[open.id]),
+    busy: writing !== null || runActive
+  })
   // The blur is the save. Escape unmounted the box without one, and everything typed since the last
   // click-out was gone on the next load — so the focused field is blurred first, which
   // runs its onBlur synchronously, and only then does the sheet go.
@@ -616,6 +638,16 @@ export default function ChapterEditorSheet({
             </span>
           ) : null}
           <div className="acts">
+            {WRITABLE.has(open.kind) ? (
+              <button
+                className="btn"
+                disabled={reviseWhy !== null}
+                title={reviseWhy ?? 'Ask the writer for a targeted change to this chapter, in your own words'}
+                onClick={() => setRevising(true)}
+              >
+                Revise…
+              </button>
+            ) : null}
             <button
               className="btn primary"
               disabled={writing !== null || runActive || open.locked}
@@ -627,6 +659,15 @@ export default function ChapterEditorSheet({
           </div>
         </div>
       </DialogBox>
+      {revising ? (
+        <ReviseDialog
+          base={base}
+          database={database}
+          section={open}
+          onStored={onRevised}
+          onClose={() => setRevising(false)}
+        />
+      ) : null}
     </div>
   )
 }

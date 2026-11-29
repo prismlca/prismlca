@@ -2,7 +2,7 @@
  * A chapter writer's lookups: which tools it carries, how often it may look — what a chapter has to
  * explain decides that — and how an answer reads before the writer sees it.
  */
-import type { WriteBrief } from '../reportWriter'
+import type { WriteBrief } from './brief'
 
 /**
  * What a chapter may look up: the read-only tools offered to its writer. One registry with the chat

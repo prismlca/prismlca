@@ -6,6 +6,7 @@ import type {
   AttachmentMeta,
   ChapterReview,
   KeyStatus,
+  RevisionEstimate,
   ToolTrace,
   WriteAllOutcome,
   WritePhaseEvent
@@ -256,7 +257,20 @@ export const aiWriteSection = (
   incomplete?: boolean
   /** What writer and second reader settled; sent with the store as `review`/`reviewed_by`. */
   review?: ChapterReview | null
+  /** A revision the writer declined, in its words. */
+  declined?: string
+  /** A revision whose writer says the chapter states nothing new. */
+  claimsUnchanged?: boolean
 }> => window.prism.ai.writeSection({ brief, model, database, checkPath })
+
+/** What a revision of this chapter will roughly cost, before it runs. */
+export const aiReviseEstimate = (
+  brief: unknown,
+  model: string | undefined,
+  checkPath: string
+): Promise<RevisionEstimate> => window.prism.ai.reviseEstimate({ brief, model, checkPath })
+
+export type { RevisionEstimate } from '../../../shared/ipc'
 
 // The wire shape (phase union + the id a "Write all" run stamps on) lives in shared/ipc.ts as
 // WritePhaseEvent; this side has always called it WritePhase, so the name is kept as an alias.

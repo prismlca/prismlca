@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { writerUser } from './messages'
 import { answerPrompt } from './dialogue'
-import type { WriteBrief } from '../reportWriter'
+import type { WriteBrief } from './brief'
 
 const ASKED = 'Write for a product manager: three short paragraphs in plain language.'
 

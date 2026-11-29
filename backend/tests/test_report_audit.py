@@ -679,6 +679,7 @@ EXPECTED_ACTIONS = {
     "set_report_basis",
     # the chapters
     "write_report_chapter",
+    "revise_report_chapter",
     "refuse_report_chapter",
     "correct_report_chapter",
     "refuse_report_correction",

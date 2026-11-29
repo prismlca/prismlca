@@ -17,6 +17,12 @@ report and opens it at a chapter; having a chapter written costs money and is no
   text box loses the focus. Every change keeps the wording it replaces: "Earlier wording" in the editor
   lists the last ten with who made each and when, compares the one picked with the present text, and
   "Put it back" restores it.
+- "Revise…" in the chapter editor asks the writer for a targeted change in the author's own words. Before
+  the run the dialog shows the estimated cost and the chapter's additional instructions, which still
+  apply; after it, the changed sentences against the old ones as the document prints them, and "Store
+  revision" or "Discard". A declined request or a refused result says why and stores nothing. The button
+  is disabled, with the reason as its tooltip, on a locked or empty chapter, while a writer runs, while a
+  draft is held, on a chapter that needs an update, and while a question to the author is open.
 - A text the check refused is held as a draft in the chapter editor ("Check & store", "Discard draft").
   A draft written against an earlier wording of the chapter is refused, and the note under it says so.
 - "Render PDF" and "Export sources" ask before exporting while chapters a model wrote wait for
@@ -69,6 +75,18 @@ node scripts/control-prism.mjs select "role=combobox:Earlier wording" "/First wo
 node scripts/control-prism.mjs click "role=button:Put it back"
 node scripts/control-prism.mjs click "role=button:Edit this chapter >> nth=1"
 node scripts/control-prism.mjs wait value "role=dialog:Introduction >> role=textbox:Text" "First wording."
+```
+
+Up to the run, "Revise…" costs nothing: the dialog, its estimate (priced at the writer's and the
+reader's prices — with OpenRouter they are asked there, which needs `--keys`) and closing it again.
+
+```sh
+node scripts/control-prism.mjs click "role=button:Edit this chapter >> nth=1"
+node scripts/control-prism.mjs click "role=button:Revise…"
+node scripts/control-prism.mjs wait visible "text~=Estimated cost:"
+node scripts/control-prism.mjs type "role=textbox:What should change" "Shorten the first sentence."
+node scripts/control-prism.mjs wait enabled "role=dialog:/^Revise “/ >> role=button:Revise"
+node scripts/control-prism.mjs press Escape
 ```
 
 The picker (`"role=combobox:Earlier wording"`) appears from the second earlier wording on; with one, the
@@ -134,6 +152,9 @@ node scripts/control-prism.mjs wait count "css=.rsec-item.jumped" 0
   report (the executive summary is `nth=0`). The dialog is named after the chapter.
 - A held draft's "Check & store" sits inside the text box's label, so its role name is the whole label:
   target it as `"role=dialog:Introduction >> css=button.btn.sm >> has-text=Check & store"`.
+- "Revise" in the revise dialog starts a paid run (a writer's answer and at least one reading): not driven
+  unless asked. Without a price — no OpenRouter key in the session — the dialog says the cost cannot be
+  estimated instead of the estimate. A disabled "Revise…" names its reason in its `title`.
 - A chapter a model wrote, and a held draft, cannot be made without a paid call. To prove the export
   refusal or a draft's refusal, prepare the chapter through the proposal endpoint (`window.prism.api` in
   `read`), or the draft in the window's draft cache followed by `restart`, and say that it was prepared.

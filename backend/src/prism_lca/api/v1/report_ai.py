@@ -98,6 +98,9 @@ class ResolveRequest(RenderRequest):
     #: Fragments to work out instead of the chapter itself — the two halves of each proposed
     #: replacement, so a correction can be read as the document will print it.
     texts: list[str] | None = None
+    #: The fragments are in today's positions — a revision's, written on the chapter rebased like an
+    #: update — so they print by position, as the store will bind them, not through the chapter's pins.
+    pins: bool = True
 
 
 @router.post(
@@ -126,7 +129,7 @@ def section_resolved(
     if section is None:
         raise PrismError(f"No section '{section_id}'.", code="report_section_not_found", status_code=404)
     lang = report.get("lang", "en")
-    bindings = section.get("bindings")
+    bindings = section.get("bindings") if body.pins else None
     if body.texts is not None:
         # `plain`: this is read by a person in a dialog, not compiled — see `resolve` (V167).
         return {
