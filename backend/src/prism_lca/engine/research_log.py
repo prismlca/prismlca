@@ -20,8 +20,8 @@ Stored as one JSON file in the active project's ``prism_meta`` dir, keyed by for
 the same pattern as chats and scenarios. Recording is idempotent per (question, finding text), so
 a re-run of the same research does not double the list; a bill-of-materials check and a web figure
 check are the exception and are appended every time, dated, because the log is a history of what was asked and found, not a
-current state of knowledge. Not undoable on purpose: this is a log of what was looked up, like the
-chat itself, not a piece of the model.
+current state of knowledge. A part a bill-of-materials call finds again is still stored once — in the latest call's
+entry. Not undoable on purpose: this is a log of what was looked up, like the chat itself, not a piece of the model.
 """
 from __future__ import annotations
 
@@ -516,12 +516,44 @@ def _add_user_statement(stored: dict, repeat: dict) -> bool:
     return True
 
 
+def _is_bom(entry: dict) -> bool:
+    """Whether an entry is a bill-of-materials call's — the same test the review dossier makes."""
+    return "bom_check" in entry or str(entry.get("question") or "").startswith("Bill of materials:")
+
+
+def _take_over(entry: dict, fresh: list[dict], known: dict, stored: list[dict]) -> None:
+    """Give a bill-of-materials call's entry every part it counted, the ones found before included.
+
+    A part found again is one stored finding (merged with what the repeat brought), and it now lives in the entry
+    of the latest call that found it — taken out of the entry that held it. That entry keeps its check and what
+    only it found; one left with neither (logged before the checks existed) goes, its context with it — the part
+    stands under the call that found it last. The readers rank a product's masses by the call they belong to: the
+    health check prints the newest rows whole, the review dossier never only counts the newest call's. Left in the
+    first entry, a part the latest call confirmed would be the first to be cut.
+    """
+    question = entry["question"]
+    own = {id(f) for f in fresh}
+    findings: list[dict] = []
+    for f in entry["findings"]:
+        if id(f) in own:
+            findings.append(f)
+            continue
+        holder, held = known[(question, f["text"])]
+        if any(x is held for x in findings):
+            continue
+        holder["findings"] = [x for x in holder["findings"] if x is not held]
+        if not holder["findings"] and "bom_check" not in holder and "web_check" not in holder:
+            stored[:] = [e for e in stored if e is not holder]
+        findings.append(held)
+    entry["findings"] = findings
+
+
 def _restore_evicted(kept: list[dict], repeated: list[tuple[dict, list[dict]]]) -> None:
     """Give a new entry back the repeated findings whose first record the trim just evicted.
 
-    A repeat is stored once, in the entry that first found it. Once the log is full, the entry a repeat
-    appends pushes the oldest out — possibly the one holding the finding the repeat confirmed — and the
-    log would then hold neither copy.
+    A web finding asked again is stored once, in the entry that first found it. Once the log is full, the entry a
+    repeat appends pushes the oldest out — possibly the one holding the finding the repeat confirmed — and the
+    log would then hold neither copy. (A bill-of-materials repeat is in the new entry already: `_take_over`.)
     """
     present = {(e.get("question"), f.get("text")) for e in kept for f in e.get("findings") or []}
     for entry, dropped in repeated:
@@ -548,21 +580,23 @@ class ResearchLogStore(JsonFileStore):
     def record(self, database: str, entries: list) -> dict:
         """Append what is new, skip what is already there; returns ``{added, total}``.
 
-        An entry with a bill-of-materials or a web figure check is appended every time, with only its new
-        findings: the check is that call's own result, and a repeat that found the same masses may still have
-        settled a part or met another version. A repeated part that brings other figures for it the
-        stored one lacks hands them to the stored one (``_add_alternatives``), one that brings a page
-        for a part stored without any hands that over too (``_add_sources``), one the user stated marks the
-        stored part so (``_add_user_statement``), and one whose page a lookup now backs says so
+        An entry with a bill-of-materials or a web figure check is appended every time: the check is that call's
+        own result, and a repeat that found the same masses may still have settled a part or met another version.
+        A finding is stored once all the same. A web question's entry keeps only its new findings; a
+        bill-of-materials call's entry takes over the parts it found again from the entry that held them
+        (``_take_over``), so the latest call holds everything it counted. A repeated part that brings other
+        figures for it the stored one lacks hands them to the stored one (``_add_alternatives``), one that brings
+        a page for a part stored without any hands that over too (``_add_sources``), one the user stated marks
+        the stored part so (``_add_user_statement``), and one whose page a lookup now backs says so
         (``_add_backed_verdict``).
         """
         with self._lock:
             data = self._load()
             stored = list(data.get(database) or [])
             # Dedup key is (question, finding text): the same question asked again with a NEW finding
-            # is worth keeping; the same finding twice is not.
+            # is worth keeping; the same finding twice is not. The value is (holding entry, finding).
             known = {
-                (e.get("question"), f.get("text")): f
+                (e.get("question"), f.get("text")): (e, f)
                 for e in stored
                 for f in e.get("findings") or []
             }
@@ -576,7 +610,7 @@ class ResearchLogStore(JsonFileStore):
                 fresh = [f for f in entry["findings"] if (entry["question"], f["text"]) not in known]
                 for f in entry["findings"]:
                     if f not in fresh:
-                        held = known[(entry["question"], f["text"])]
+                        _holder, held = known[(entry["question"], f["text"])]
                         widened |= _add_sources(held, f)
                         widened |= _add_alternatives(held, f)
                         widened |= _add_check(held, f)
@@ -584,10 +618,13 @@ class ResearchLogStore(JsonFileStore):
                         widened |= _add_backed_verdict(held, f)
                 if not fresh and "bom_check" not in entry and "web_check" not in entry:
                     continue
-                repeated.append((entry, [f for f in entry["findings"] if f not in fresh]))
-                entry["findings"] = fresh
-                for f in fresh:
-                    known[(entry["question"], f["text"])] = f
+                if _is_bom(entry):
+                    _take_over(entry, fresh, known, stored)
+                else:
+                    repeated.append((entry, [f for f in entry["findings"] if f not in fresh]))
+                    entry["findings"] = fresh
+                for f in entry["findings"]:
+                    known[(entry["question"], f["text"])] = (entry, f)
                 stored.append(entry)
                 added += 1
             if added or widened:

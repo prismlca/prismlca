@@ -159,10 +159,11 @@ def test_a_bom_call_repeated_with_the_same_findings_is_a_second_dated_entry(proj
     assert store.record("bom2", [call])["added"] == 1
     assert store.record("bom2", [call])["added"] == 1
     first, second = store.list("bom2")
-    assert first["findings"][0]["note"].startswith("0.9 × 0.4")
-    assert first["findings"][0]["cited_by_search"] is False
-    # The finding is not stored twice; the check is — the log keeps each call, not a current state.
-    assert second["findings"] == [] and second["bom_check"] == first["bom_check"]
+    # The finding is not stored twice; the check is — the log keeps each call, not a current state. The part lives
+    # in the latest call's entry, the earlier one keeps its check.
+    assert first["findings"] == [] and second["bom_check"] == first["bom_check"]
+    assert second["findings"][0]["note"].startswith("0.9 × 0.4")
+    assert second["findings"][0]["cited_by_search"] is False
     assert second["asked"]
     # A web question asked again with nothing new is still not a second row.
     assert store.record("bom2", [ENTRY])["added"] == 1
@@ -285,6 +286,85 @@ def test_a_repeat_keeps_its_finding_when_the_full_log_evicts_the_first_record(pr
         "frame: 9 kg"
     ]
     assert entries[-1]["findings"][0]["mass_kg"] == 9.0
+    # A web question asked again with its figure check keeps its first record; evicted, it comes back with the repeat.
+    store.record("full-web", [WEB_CHECKED])
+    store.record("full-web", [{"question": f"q{i}", "findings": [{"text": f"f{i}"}]} for i in range(MAX_ENTRIES - 1)])
+    store.record("full-web", [WEB_CHECKED])
+    entries = store.list("full-web")
+    assert len(entries) == MAX_ENTRIES and entries[-1]["question"] == WEB_CHECKED["question"]
+    assert [f["text"] for f in entries[-1]["findings"]] == [WEB_CHECKED["findings"][0]["text"]]
+
+
+def _parts(prefix: str, n: int, *, start: int = 0) -> list[dict]:
+    return [{"text": f"{prefix} {i}: {1 + i / 100:g} kg", "sources": [f"https://e.org/{prefix}/{i}"],
+             "component": f"{prefix} {i}", "mass_kg": 1 + i / 100} for i in range(start, start + n)]
+
+
+def _call(product: str, findings: list[dict], summary: str = "checked") -> dict:
+    return {"question": f"Bill of materials: {product}", "findings": findings, "bom_check": {"summary": summary}}
+
+
+def test_a_bom_call_that_finds_parts_again_holds_every_part_it_counted(project):
+    """The readers rank a product's masses by the call they belong to — the health check prints the newest rows whole,
+    the review dossier never only counts the newest call's. A part found again lives in the latest call's entry, in
+    the order that call gave it, and the earlier call keeps its check and what it alone found."""
+    store = ResearchLogStore()
+    first = _parts("part", 100)
+    store.record("again", [_call("rack", first, "first")])
+    store.record("again", [_call("shelf", _parts("board", 25), "shelf")])
+    # A third call finds 99 of the hundred again, in another order, and one new part.
+    again = [*reversed(first[1:]), *_parts("new", 1)]
+    assert store.record("again", [_call("rack", again, "third")]) == {"added": 1, "total": 3}
+    rack1, shelf, rack3 = store.list("again")
+    assert [f["text"] for f in rack1["findings"]] == [first[0]["text"]] and rack1["bom_check"]["summary"] == "first"
+    assert len(shelf["findings"]) == 25
+    assert [f["text"] for f in rack3["findings"]] == [f["text"] for f in again]
+    # The last one found too: nothing of the first call's parts is left with it but its check.
+    store.record("again", [_call("rack", first, "fourth")])
+    entries = store.list("again")
+    assert [len(e["findings"]) for e in entries] == [0, 25, 1, 100]
+    assert [e["bom_check"]["summary"] for e in entries] == ["first", "shelf", "third", "fourth"]
+    assert [f["text"] for f in entries[-1]["findings"]] == [f["text"] for f in first]
+
+
+def test_a_part_found_again_moves_with_what_the_log_knows_of_it(project):
+    """The stored finding moves — merged with the repeat — never the raw repeat: a page, other figures and the user's
+    statement it gained stay with it. Several calls in one record pass it on to the last."""
+    store = ResearchLogStore()
+    sourced = {"text": "frame: 9 kg", "sources": ["https://e.org/f"], "component": "frame", "mass_kg": 9,
+               "source_class": "official", "alternatives_kg": [8.5]}
+    store.record("merge", [_call("rack", [sourced])])
+    bare = {"text": "frame: 9 kg", "sources": [], "unsourced": True, "component": "frame", "mass_kg": 9}
+    stated = {**bare, "origin": "user", "unsourced": False, "alternatives_kg": [9.4]}
+    store.record("merge", [_call("rack", [bare], "second"), _call("rack", [stated], "third")])
+    entries = store.list("merge")
+    assert [len(e["findings"]) for e in entries] == [0, 0, 1]
+    held = entries[-1]["findings"][0]
+    assert held["sources"] == ["https://e.org/f"] and held["source_class"] == "official"
+    assert held["alternatives_kg"] == [8.5, 9.4] and held["origin"] == "user" and "unsourced" not in held
+    # Another product's part of the same text, and another figure for the same part, are other findings.
+    store.record("merge", [_call("stand", [sourced]), _call("rack", [{**sourced, "text": "frame: 9.2 kg"}])])
+    entries = store.list("merge")
+    assert [(e["question"], [f["text"] for f in e["findings"]]) for e in entries[-3:]] == [
+        ("Bill of materials: rack", ["frame: 9 kg"]),
+        ("Bill of materials: stand", ["frame: 9 kg"]),
+        ("Bill of materials: rack", ["frame: 9.2 kg"]),
+    ]
+
+
+def test_an_entry_left_with_nothing_of_its_own_goes(project):
+    """An entry without a check (logged before the checks existed, or from a bundle) whose every part a later call
+    found again holds nothing any more, and goes; with a check it stays, for the check is that call's own result."""
+    store = ResearchLogStore()
+    store.replace("legacy", [{"question": "Bill of materials: rack", "findings": _parts("part", 3),
+                              "context": "EAN 1", "asked": "2026-11-01T18:00:00Z"}])
+    store.record("legacy", [_call("rack", _parts("part", 2))])
+    assert [len(e["findings"]) for e in store.list("legacy")] == [1, 2]
+    store.record("legacy", [_call("rack", _parts("part", 3))])
+    checked, latest = store.list("legacy")
+    assert checked["findings"] == [] and checked["bom_check"] == {"summary": "checked"}
+    # Its context goes with it: the parts stand under the call that found them last.
+    assert len(latest["findings"]) == 3 and "context" not in latest
 
 
 def test_a_repeated_part_hands_the_stored_one_the_other_figures_it_found(project):
@@ -297,12 +377,12 @@ def test_a_repeated_part_hands_the_stored_one_the_other_figures_it_found(project
     store.record("alt", [call])
     store.record("alt", [{**call, "findings": [{**label, "alternatives_kg": [0.00015, 0.0006]}]}])
     first, second = store.list("alt")
-    # The counted figure itself is no other figure; the second entry still holds only its check.
-    assert first["findings"][0]["alternatives_kg"] == [0.00015] and second["findings"] == []
-    # A web finding repeated with nothing new still writes nothing; one that only widens a part is saved.
+    # The counted figure itself is no other figure; the part moved to the second entry, the first keeps its check.
+    assert second["findings"][0]["alternatives_kg"] == [0.00015] and first["findings"] == []
+    # An entry without a check that repeats with nothing new still writes nothing; one that only widens a part is saved.
     assert store.record("alt", [{"question": "Bill of materials: soap", "findings": [label]}])["added"] == 0
     store.record("alt", [{"question": "Bill of materials: soap", "findings": [{**label, "alternatives_kg": [0.0008]}]}])
-    assert store.list("alt")[0]["findings"][0]["alternatives_kg"] == [0.00015, 0.0008]
+    assert store.list("alt")[1]["findings"][0]["alternatives_kg"] == [0.00015, 0.0008]
     assert len(store.list("alt")) == 2
 
 
@@ -349,22 +429,23 @@ def test_a_repeated_part_with_a_page_hands_it_to_the_one_stored_without(project)
                "source_class": "industry", "note": "manufacturer sheet", "alternatives_kg": [3.8]}
     store.record("src", [{**call, "findings": [sourced], "bom_check": {"summary": "second"}}])
     first, second = store.list("src")
-    held = first["findings"][0]
+    held = second["findings"][0]
     assert held["sources"] == ["https://e.org/s"] and "unsourced" not in held
     assert held["source_class"] == "industry" and held["note"] == "manufacturer sheet"
     # What the stored finding found beside its figure stays beside the repeat's.
     assert held["alternatives_kg"] == [3.8, 4.4]
-    assert second["findings"] == []
+    assert first["findings"] == []
+    # Moving on to a third call that brings the bare figure again, the part keeps its page.
     store.record("src", [{**call, "findings": [bare], "bom_check": {"summary": "third"}}])
-    assert store.list("src")[0]["findings"][0]["sources"] == ["https://e.org/s"]
-    assert "unsourced" not in store.list("src")[0]["findings"][0]
+    assert store.list("src")[2]["findings"][0]["sources"] == ["https://e.org/s"]
+    assert "unsourced" not in store.list("src")[2]["findings"][0]
     # A substance of which only some kilograms had a page takes a repeat whose pages back all of it.
     partial = {"text": "water (91.9 %): 0.4595 kg", "sources": ["https://s/sles"], "unsourced_kg": 0.35,
                "component": "water", "mass_kg": 0.4595}
     soap = {"question": "Bill of materials: soap", "findings": [partial], "bom_check": {"summary": "first"}}
     store.record("src", [soap])
     store.record("src", [{**soap, "findings": [{**partial, "unsourced_kg": None, "sources": ["https://s/mp01"]}]}])
-    held = next(e for e in store.list("src") if e["question"] == "Bill of materials: soap")["findings"][0]
+    held = [e for e in store.list("src") if e["question"] == "Bill of materials: soap"][-1]["findings"][0]
     assert held["sources"] == ["https://s/mp01"] and "unsourced_kg" not in held
 
 

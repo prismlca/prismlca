@@ -241,4 +241,42 @@ describe('the largest bill-of-materials call, from the recipe to the review doss
     }
     expect(healthBesideResearch(health, section)).toBe(health)
   })
+
+  it('reaches the review dossier whole when a later call finds every part again', () => {
+    // As test_bom_log_path.py has the research log store it: each part once, in the latest call's entry; the first
+    // call keeps its check, another product's call stands between them.
+    const bench = {
+      question: 'Bill of materials: garden bench',
+      asked: '2026-11-15T18:00:00Z',
+      findings: Array.from({ length: 25 }, (_, i) => ({
+        text: `Bench part ${i + 1} (steel): ${1 + i} kg`,
+        sources: [`https://bench.example/p${i}`],
+        source_class: 'media',
+        component: `Bench part ${i + 1}`,
+        mass_kg: 1 + i
+      })),
+      bom_check: { summary: 'Checked against the given total of 325 kg: 325 kg' }
+    }
+    const web = Array.from({ length: 12 }, (_, q) => ({
+      question: `Recycled content of the material of assembly ${q + 1} in Europe?`,
+      asked: '2026-11-15T18:00:00Z',
+      findings: [{ text: `The European average is ${20 + q} %.`, sources: [`https://web.example/q${q}`] }]
+    }))
+    const section = researchSection([
+      { ...entry, findings: [], asked: '2026-11-14T18:00:00Z' },
+      bench,
+      ...web,
+      { ...entry, asked: '2026-11-16T18:00:00Z' }
+    ])
+    const lines = section.split('\n')
+    for (const f of counted)
+      expect(
+        lines.some(
+          (l) => l.startsWith('- ') && l.includes(f.component!.slice(0, 40)) && l.includes(`${f.mass_kg} kg`)
+        ),
+        `${f.component}: ${f.mass_kg} kg`
+      ).toBe(true)
+    expect(section).not.toContain('more lines not shown')
+    expect(section).toContain('(+25 earlier part masses not listed: 25 media)')
+  })
 })
