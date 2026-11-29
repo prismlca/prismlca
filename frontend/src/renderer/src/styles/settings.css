@@ -237,8 +237,8 @@
 .allowlist-add .btn { flex: none; padding-top: 0; padding-bottom: 0; }
 .allowlist-editor > .settings-hint { margin: 8px 0 0; }
 .allowlist-editor > .settings-hint:first-child { margin: 0 0 10px; }
-/* "What is new in …" on About (views/settings/ReleaseNotes.tsx): a newer version's release notes, folded
-   under their summary. The summary keeps the hint's voice; the notes take the body colour on a quiet panel,
+/* "What is new …" on About (views/settings/ReleaseNotes.tsx): the release notes since the installed version,
+   folded under their summary. The summary keeps the hint's voice; the notes take the body colour on a quiet panel,
    because a list of twenty items in hint grey is hard to read. Bullets are the browser's, in hint grey. */
 .update-notes > summary { cursor: pointer; width: fit-content; }
 .update-notes > summary:hover { color: var(--text); }
@@ -259,3 +259,10 @@
 .release-notes pre { margin: 0 0 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
   background: var(--surface); overflow-x: auto; white-space: pre; font-family: var(--mono); }
 .release-notes pre code { font-size: inherit; }
+/* Several versions' notes: each under its own heading, set apart by a rule, newest first. The headings inside
+   one version's notes are h6, a step below the version's own. */
+.release-notes-version + .release-notes-version { margin-top: 14px; padding-top: 12px;
+  border-top: 1px solid var(--border); }
+.release-notes-version > h5 { font-size: var(--fs-base); }
+.release-notes-version > :last-child { margin-bottom: 0; }
+.release-notes h6 { margin: 12px 0 6px; font-size: var(--fs-body); font-weight: 600; color: var(--muted); }

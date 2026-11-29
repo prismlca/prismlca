@@ -1,16 +1,20 @@
 /**
- * The release notes the About page shows under "What is new in …". GitHub's release feed carries each
+ * The release notes the About page shows under "What is new …". GitHub's release feed carries each
  * release's notes as the HTML GitHub renders from their Markdown, and electron-updater hands that HTML on as
- * it is: one string, or one entry per version. The window never gets the HTML. This module reads the few
- * structures release notes are written in — headings, paragraphs, lists, bold, italics, code and links —
- * into plain data (`ReleaseNotes`, shared/updates.ts), and the page builds its own elements from that data
- * (views/settings/ReleaseNotes.tsx). Every other tag is dropped and its text kept, so nothing in a feed can
- * put markup, scripts or styles into the window.
+ * it is: one entry per version newer than the installed one (`fullChangelog`, main/updater.ts), or one
+ * string. The window never gets the HTML. This module reads the few structures release notes are written
+ * in — headings, paragraphs, lists, bold, italics, code and links — into plain data (`ReleaseNotes`,
+ * shared/updates.ts), and the page builds its own elements from that data (views/settings/ReleaseNotes.tsx).
+ * Every other tag is dropped and its text kept, so nothing in a feed can put markup, scripts or styles into
+ * the window.
  */
-import type { NoteBlock, NoteSpan, ReleaseNotes } from '../shared/updates'
+import type { NoteBlock, NoteSpan, ReleaseNotes, VersionNotes } from '../shared/updates'
 
-/** Longer notes are cut after a whole item or paragraph, and the page points to the release page. */
+/** One version's longer notes are cut after a whole item or paragraph, and the page points to its release page. */
 export const MAX_NOTES_CHARS = 8000
+/** The notes of all versions together. Ten releases of the usual few thousand characters fit — as many as
+ *  GitHub's feed lists; versions beyond it are left to the releases page. */
+export const MAX_TOTAL_NOTES_CHARS = 24_000
 /** A list nested deeper than this continues as part of the list it sits in. */
 const MAX_LIST_DEPTH = 3
 /** Notes are read up to this length. Real ones are a few kilobytes; electron-updater also takes notes from
@@ -228,6 +232,12 @@ export function parseNotesHtml(html: string): NoteBlock[] {
 const textLength = (spans: NoteSpan[]): number => spans.reduce((n, s) => n + s.text.length, 0)
 type TextBlock = Exclude<NoteBlock, { kind: 'list' }>
 const blockLength = (b: TextBlock): number => (b.kind === 'code' ? b.text.length : textLength(b.spans))
+const notesLength = (blocks: NoteBlock[]): number =>
+  blocks.reduce(
+    (n, b) =>
+      n + (b.kind === 'list' ? b.items.reduce((m, item) => m + notesLength(item), 0) : blockLength(b)),
+    0
+  )
 
 /** The first `n` characters of the spans, with an ellipsis. */
 function shorten(spans: NoteSpan[], n: number): NoteSpan[] {
@@ -243,7 +253,7 @@ function shorten(spans: NoteSpan[], n: number): NoteSpan[] {
 }
 
 /** The blocks up to `budget` characters of text, cut after a whole paragraph or item. */
-export function clipNotes(blocks: NoteBlock[], budget: number): ReleaseNotes {
+export function clipNotes(blocks: NoteBlock[], budget: number): { blocks: NoteBlock[]; cut?: true } {
   let left = budget
   let cut = false
   let read = false
@@ -285,20 +295,42 @@ export function clipNotes(blocks: NoteBlock[], budget: number): ReleaseNotes {
   return cut ? { blocks: kept, cut: true } : { blocks: kept }
 }
 
-/** The notes electron-updater reports (`releaseNotes`: an HTML string, or `{ version, note }` per version
- *  with `fullChangelog`) as blocks for the About page; undefined when there is nothing to show. */
-export function readReleaseNotes(raw: unknown): ReleaseNotes | undefined {
-  const blocks: NoteBlock[] = []
-  if (typeof raw === 'string') blocks.push(...parseNotesHtml(raw))
-  else if (Array.isArray(raw))
-    for (const entry of raw) {
-      if (!entry || typeof entry !== 'object') continue
-      const { version, note } = entry as { version?: unknown; note?: unknown }
-      const own = typeof note === 'string' ? parseNotesHtml(note) : []
-      if (!own.length) continue
-      if (typeof version === 'string' && version)
-        blocks.push({ kind: 'heading', spans: [{ text: `Version ${version}` }] })
-      blocks.push(...own)
-    }
-  return blocks.length ? clipNotes(blocks, MAX_NOTES_CHARS) : undefined
+/** The notes a tag that never became a release carries in the feed: its tag message, as
+ *  release/prepare.mjs writes it. Nobody installed that version, and its notes say nothing. */
+function tagMessageOnly(blocks: NoteBlock[], version: string): boolean {
+  const [b] = blocks
+  return (
+    blocks.length === 1 &&
+    b.kind === 'paragraph' &&
+    b.spans.map((s) => s.text).join('') === `PrismLCA ${version}`
+  )
+}
+
+/**
+ * The notes electron-updater reports, as blocks for the About page; undefined when there is nothing to show.
+ * `raw` is a list of `{ version, note }`, newest first, for the versions in the feed after the installed one up
+ * to the one found (`version`) — or one release's notes as a string, which belong to `version`.
+ */
+export function readReleaseNotes(raw: unknown, version: string): ReleaseNotes | undefined {
+  if (typeof raw === 'string') {
+    const blocks = parseNotesHtml(raw)
+    return blocks.length ? { versions: [{ version, ...clipNotes(blocks, MAX_NOTES_CHARS) }] } : undefined
+  }
+  if (!Array.isArray(raw)) return undefined
+  const versions: VersionNotes[] = []
+  let left = MAX_TOTAL_NOTES_CHARS
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue
+    const { version: v, note } = entry as { version?: unknown; note?: unknown }
+    if (typeof v !== 'string' || !v || typeof note !== 'string') continue
+    const blocks = parseNotesHtml(note)
+    if (!blocks.length || tagMessageOnly(blocks, v)) continue
+    const notes = clipNotes(blocks, MAX_NOTES_CHARS)
+    const n = notesLength(notes.blocks)
+    // The newest notes are always shown; an older version that does not fit ends the list.
+    if (versions.length && n > left) break
+    versions.push({ version: v, ...notes })
+    left -= n
+  }
+  return versions.length ? { versions } : undefined
 }

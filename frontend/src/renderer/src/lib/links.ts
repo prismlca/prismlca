@@ -23,6 +23,12 @@ export const NEWS_URL = 'https://www.prismlca.com/news.html'
 /** The source repository. */
 export const GITHUB_URL = 'https://github.com/prismlca/prismlca'
 
+/** Every release with its notes, newest first. */
+export const RELEASES_URL = `${GITHUB_URL}/releases`
+
+/** One release's page: its notes and downloads. */
+export const releasePage = (version: string): string => `${RELEASES_URL}/tag/v${version}`
+
 /** The lead developer's LinkedIn profile — the name in the overview's footer and in Settings → About links to it. */
 export const LINKEDIN_URL = 'https://www.linkedin.com/in/jonas-harth-529278a4/'
 

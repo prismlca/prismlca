@@ -95,6 +95,7 @@ class FakeUpdater extends EventEmitter {
   autoDownload = true
   autoInstallOnAppQuit = true
   disableWebInstaller = false
+  fullChangelog = false
   declare verifyUpdateCodeSignature: unknown
   constructor() {
     super()
@@ -323,16 +324,43 @@ describe('the manual update check', () => {
       current: '1.2.0',
       version: '1.3.0',
       notes: {
-        blocks: [{ kind: 'paragraph', spans: [{ text: 'Faster & ' }, { text: 'better', strong: true }] }]
+        versions: [
+          {
+            version: '1.3.0',
+            blocks: [{ kind: 'paragraph', spans: [{ text: 'Faster & ' }, { text: 'better', strong: true }] }]
+          }
+        ]
       }
     })
     expect(fake.autoDownload).toBe(false)
+    // The feed's notes of every version since the installed one, not only the newest.
+    expect(fake.fullChangelog).toBe(true)
     // Install-on-quit is the updater module's own (V-2/V-4), never electron-updater's.
     expect(fake.autoInstallOnAppQuit).toBe(false)
     expect(fake.downloadUpdate).not.toHaveBeenCalled()
     // Every change is pushed to the window: checking, then the answer.
     expect(sent.map((e) => (e.state as { phase: string }).phase)).toEqual(['checking', 'available'])
     expect(sent.every((e) => e.channel === 'updates:event')).toBe(true)
+  })
+
+  it("reports each skipped version's notes, also when the check resolves without an event", async () => {
+    fake.checkForUpdates.mockImplementation(async () => ({
+      isUpdateAvailable: true,
+      updateInfo: {
+        version: '1.4.0',
+        releaseNotes: [
+          { version: '1.4.0', note: '<p>Newest</p>' },
+          { version: '1.3.0', note: '<p>Skipped</p>' }
+        ]
+      }
+    }))
+    const s = await call('updates:check')
+    expect(s.notes).toEqual({
+      versions: [
+        { version: '1.4.0', blocks: [{ kind: 'paragraph', spans: [{ text: 'Newest' }] }] },
+        { version: '1.3.0', blocks: [{ kind: 'paragraph', spans: [{ text: 'Skipped' }] }] }
+      ]
+    })
   })
 
   it('borrows the system proxy settings for the check and the download only', async () => {

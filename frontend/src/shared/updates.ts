@@ -23,11 +23,17 @@ export type UpdateState =
   | { phase: 'error'; current: string; message: string; restart?: boolean; version?: string }
 
 /**
- * A newer version's release notes as data, not HTML: main reads them from the release feed
- * (main/releaseNotes.ts) and the About page builds its own elements from them. `cut`: the notes were longer
- * than the page shows; the rest is on the release page.
+ * What is new since the installed version, as data, not HTML: main reads the release notes from the release
+ * feed (main/releaseNotes.ts) and the About page builds its own elements from them. `versions`: the version
+ * found and the ones between it and the installed version that have notes, newest first. Whether they reach
+ * back to the installed version is not known — the feed lists only the newest releases and tags, and older
+ * versions are left out past a length — so with several versions the page points to the releases page too.
  */
-export type ReleaseNotes = { blocks: NoteBlock[]; cut?: true }
+export type ReleaseNotes = { versions: VersionNotes[] }
+
+/** One version's release notes. `cut`: they were longer than the page shows; the rest is on that version's
+ *  release page. */
+export type VersionNotes = { version: string; blocks: NoteBlock[]; cut?: true }
 
 /** One block of the notes. A list item is a sequence of blocks: its text, and any list nested in it.
  *  A code block keeps its lines and indentation. */

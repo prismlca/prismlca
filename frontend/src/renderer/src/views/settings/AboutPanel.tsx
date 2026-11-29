@@ -3,7 +3,7 @@ import PrivacyLink from '../overview/PrivacyLink'
 import LicenceLink from '../overview/LicenceLink'
 import { AboutLinks, LeadDeveloper } from './AboutLinks'
 import { ReleaseNotes } from './ReleaseNotes'
-import { GITHUB_URL, openLink } from '../../lib/links'
+import { GITHUB_URL, openLink, releasePage } from '../../lib/links'
 import type { UpdateState } from '../../../../shared/updates'
 import type { BuildInfo } from '../../../../shared/buildInfo'
 
@@ -81,7 +81,6 @@ export function AboutPanel(): JSX.Element {
   }
 
   const busy = st?.phase === 'checking' || st?.phase === 'downloading' || st?.phase === 'installing'
-  const releasePage = (version: string): string => `${GITHUB_URL}/releases/tag/v${version}`
   return (
     <>
       <h4>PrismLCA</h4>
@@ -173,8 +172,12 @@ export function AboutPanel(): JSX.Element {
           )}
           {st.notes ? (
             <details className="settings-hint update-notes">
-              <summary>What is new in {st.version}</summary>
-              <ReleaseNotes notes={st.notes} releaseUrl={releasePage(st.version)} />
+              <summary>
+                {st.notes.versions.length > 1
+                  ? `What is new since ${st.current}`
+                  : `What is new in ${st.notes.versions[0].version}`}
+              </summary>
+              <ReleaseNotes notes={st.notes} />
             </details>
           ) : null}
         </>
