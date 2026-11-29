@@ -1,5 +1,10 @@
 [
   {
+    "date": "2026-11-29",
+    "title": "Release notes of every version you skipped",
+    "details": "When Settings → About finds a newer version, \"What is new since …\" now shows the release notes of the versions between yours and the new one, newest first, each under its own heading, formatted as written with bullets and links that open in the browser. Below them, a link leads to the releases page with the notes of every earlier release."
+  },
+  {
     "date": "2026-11-28",
     "title": "Charts in the assistant's answers",
     "details": "When the assistant finishes a larger task with calculated results, its answer now closes with a chart of the main figures: bars for comparisons and contributions, credits included as negative bars, or a pie for the shares of one total. For a shorter question, ask for one. The icon in the chart's corner saves it as a PNG."

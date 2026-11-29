@@ -341,6 +341,9 @@ async function loadUpdater(): Promise<AutoUpdater> {
     autoUpdater.setFeedURL({ provider: 'generic', url: BUILD.feedUrl })
   autoUpdater.autoDownload = false
   autoUpdater.disableWebInstaller = true
+  // The notes of every version since the installed one, not only the newest: someone who skipped a few
+  // releases reads what all of them changed. They come from the release feed the check reads anyway.
+  autoUpdater.fullChangelog = true
   // Install-on-quit is ours (`before-quit` below): electron-updater's would start the installer
   // with the backend still running (V-2) and swap the AppImage unsafely (V-4).
   autoUpdater.autoInstallOnAppQuit = false
@@ -349,7 +352,7 @@ async function loadUpdater(): Promise<AutoUpdater> {
       phase: 'available',
       current: current(),
       version: info.version,
-      notes: readReleaseNotes(info.releaseNotes),
+      notes: readReleaseNotes(info.releaseNotes, info.version),
       ...(installKind() === 'manual' ? { manualOnly: true } : {})
     })
   )
@@ -418,7 +421,7 @@ export async function checkForUpdates(): Promise<UpdateState> {
           phase: 'available',
           current: current(),
           version: info.version,
-          notes: readReleaseNotes(info.releaseNotes),
+          notes: readReleaseNotes(info.releaseNotes, info.version),
           ...(installKind() === 'manual' ? { manualOnly: true } : {})
         })
       else if (result) setState({ phase: 'up-to-date', current: current(), checkedAt: Date.now() })

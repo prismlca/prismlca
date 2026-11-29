@@ -567,7 +567,11 @@ describe('Settings → About', () => {
             phase: 'available',
             current: '1.2.0',
             version: '1.3.0',
-            notes: { blocks: [{ kind: 'paragraph', spans: [{ text: 'A long text.' }] }] }
+            notes: {
+              versions: [
+                { version: '1.3.0', blocks: [{ kind: 'paragraph', spans: [{ text: 'A long text.' }] }] }
+              ]
+            }
           }),
           check: vi.fn(),
           onEvent: () => () => {}

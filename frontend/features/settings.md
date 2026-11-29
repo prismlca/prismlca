@@ -15,7 +15,9 @@ no Save. "Reset" puts the page shown back to its defaults. It opens over whateve
   Usage & costs.
 - AI (a group): Provider, Models, Limits, Chat, MCP, Skills, Tools, Usage & costs.
 - About: version ("Copy version info"), licence and privacy notices, and the update check; when a newer
-  version is found, its release notes fold out under "What is new in …" as headings and bulleted items.
+  version is found, its release notes fold out under "What is new in …" as headings and bulleted items —
+  after skipped releases under "What is new since …", the notes of every version in between under their
+  own headings, newest first.
 
 ## How to get there
 

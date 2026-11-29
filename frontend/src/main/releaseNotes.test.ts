@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { NoteBlock } from '../shared/updates'
-import { clipNotes, decodeEntities, MAX_NOTES_CHARS, parseNotesHtml, readReleaseNotes } from './releaseNotes'
+import {
+  clipNotes,
+  decodeEntities,
+  MAX_NOTES_CHARS,
+  MAX_TOTAL_NOTES_CHARS,
+  parseNotesHtml,
+  readReleaseNotes
+} from './releaseNotes'
 
 /** The start of a real release's notes as GitHub's feed carries them: Markdown rendered to HTML, every line
  *  break of the wrapped changelog a `<br>`, issue references as links with GitHub's own attributes. */
@@ -180,37 +187,81 @@ describe('clipNotes', () => {
 })
 
 describe('readReleaseNotes', () => {
-  it('reads one release, or one heading per version from a full changelog', () => {
-    expect(readReleaseNotes('<p>Faster</p>')).toEqual({ blocks: [para('Faster')] })
+  it("reads one release's notes, which belong to the version found", () => {
+    expect(readReleaseNotes('<p>Faster</p>', '1.3.0')).toEqual({
+      versions: [{ version: '1.3.0', blocks: [para('Faster')] }]
+    })
+  })
+
+  it('reads every version since the installed one, newest first, as electron-updater lists them', () => {
     expect(
-      readReleaseNotes([
-        { version: '1.3.0', note: '<p>Newest</p>' },
-        { version: '1.2.1', note: '' },
-        { version: '1.2.0', note: null },
-        { note: '<p>No version</p>' },
-        'junk'
-      ])
+      readReleaseNotes(
+        [
+          { version: '1.3.0', note: '<p>Newest</p>' },
+          { version: '1.2.2', note: '' },
+          { version: '1.2.1', note: null },
+          { note: '<p>No version</p>' },
+          'junk',
+          { version: '1.2.0', note: '<h3>Fixes</h3><ul><li>Oldest</li></ul>' }
+        ],
+        '1.3.0'
+      )
     ).toEqual({
-      blocks: [{ kind: 'heading', spans: [{ text: 'Version 1.3.0' }] }, para('Newest'), para('No version')]
+      versions: [
+        { version: '1.3.0', blocks: [para('Newest')] },
+        {
+          version: '1.2.0',
+          blocks: [{ kind: 'heading', spans: [{ text: 'Fixes' }] }, list([para('Oldest')])]
+        }
+      ]
+    })
+  })
+
+  it('leaves out a tag that never became a release: the feed carries only its tag message', () => {
+    // As GitHub's feed lists a tag without a release (release/prepare.mjs writes the message).
+    const notes = readReleaseNotes(
+      [
+        { version: '0.9.15', note: '<p>Changes since v0.9.12</p>' },
+        { version: '0.9.14', note: '<p>PrismLCA 0.9.14</p>' },
+        { version: '0.9.13', note: '<p>PrismLCA 0.9.13</p>' }
+      ],
+      '0.9.15'
+    )
+    expect(notes?.versions.map((v) => v.version)).toEqual(['0.9.15'])
+    // A release whose notes merely mention another version's name keeps them.
+    expect(readReleaseNotes([{ version: '1.0.1', note: '<p>PrismLCA 1.0.0</p>' }], '1.0.1')).toEqual({
+      versions: [{ version: '1.0.1', blocks: [para('PrismLCA 1.0.0')] }]
     })
   })
 
   it('says nothing when there is nothing to show', () => {
-    expect(readReleaseNotes(undefined)).toBeUndefined()
-    expect(readReleaseNotes(null)).toBeUndefined()
-    expect(readReleaseNotes('   ')).toBeUndefined()
-    expect(readReleaseNotes('<p> </p>')).toBeUndefined()
-    expect(readReleaseNotes([])).toBeUndefined()
+    expect(readReleaseNotes(undefined, '1.3.0')).toBeUndefined()
+    expect(readReleaseNotes(null, '1.3.0')).toBeUndefined()
+    expect(readReleaseNotes('   ', '1.3.0')).toBeUndefined()
+    expect(readReleaseNotes('<p> </p>', '1.3.0')).toBeUndefined()
+    expect(readReleaseNotes([], '1.3.0')).toBeUndefined()
+    expect(readReleaseNotes([{ version: '1.3.0', note: '' }], '1.3.0')).toBeUndefined()
   })
 
-  it('cuts notes longer than the page shows', () => {
+  it("cuts one version's notes longer than the page shows", () => {
     const items = Array.from(
       { length: 200 },
       (_, i) => `<li>${String(i).padStart(3, '0')} ${'w'.repeat(60)}</li>`
     )
-    const notes = readReleaseNotes(`<ul>${items.join('')}</ul>`)!
-    expect(notes.cut).toBe(true)
-    const kept = (notes.blocks[0] as Extract<NoteBlock, { kind: 'list' }>).items
+    const notes = readReleaseNotes(`<ul>${items.join('')}</ul>`, '1.3.0')!
+    const [only] = notes.versions
+    expect(only.cut).toBe(true)
+    const kept = (only.blocks[0] as Extract<NoteBlock, { kind: 'list' }>).items
     expect(kept.length).toBe(Math.floor(MAX_NOTES_CHARS / 64))
+  })
+
+  it('cuts each version on its own, and leaves older versions out once all of them are long', () => {
+    // Each version's notes are longer than one version may take, so each is cut to MAX_NOTES_CHARS.
+    const long = `<p>${'a'.repeat(100)}</p>`.repeat(Math.ceil(MAX_NOTES_CHARS / 100) + 5)
+    const raw = ['1.5.0', '1.4.0', '1.3.0', '1.2.0'].map((version) => ({ version, note: long }))
+    const notes = readReleaseNotes(raw, '1.5.0')!
+    const fit = Math.floor(MAX_TOTAL_NOTES_CHARS / MAX_NOTES_CHARS)
+    expect(notes.versions.map((v) => v.version)).toEqual(['1.5.0', '1.4.0', '1.3.0', '1.2.0'].slice(0, fit))
+    expect(notes.versions.every((v) => v.cut)).toBe(true)
   })
 })
