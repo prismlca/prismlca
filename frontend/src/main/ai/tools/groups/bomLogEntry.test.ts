@@ -6,7 +6,8 @@ import type { BomItem, BomLeg } from '../../bomAnswer'
 import { weighBom } from '../../bomBalance'
 import { parseRecipeAnswer } from '../../bomRecipe'
 import { RECIPE_LINE_CAP, weighRecipe } from '../../recipeBalance'
-import { bomLogEntry } from './bomLogEntry'
+import { RECIPE_SUBSTANCE_CAP } from '../../recipeSubstances'
+import { bomLogEntry, NOTE_CHARS } from './bomLogEntry'
 import { researchTools } from './research'
 import { MAX_COMPONENTS, itemCapFor } from '../../researchBom'
 import { MAX_KNOWN_PARTS } from '../../bomKnownParts'
@@ -158,7 +159,7 @@ describe('the research log entry of a bill-of-materials call', () => {
 })
 
 describe('the research log keeps what the largest call counts', () => {
-  it('has room for every part entry and every recipe line, before the other figures', () => {
+  it('has room for every part entry and every recipe substance, before the other figures', () => {
     // The backend cuts an entry's findings at MAX_FINDINGS; a counted mass cut there would be missing where the
     // health check, the review and the report look for it.
     const py = readFileSync(
@@ -167,7 +168,11 @@ describe('the research log keeps what the largest call counts', () => {
     )
     const backendCap = Number(/^MAX_FINDINGS = (\d+)$/m.exec(py)?.[1])
     expect(backendCap).toBeGreaterThan(0)
-    expect(itemCapFor(MAX_COMPONENTS, MAX_KNOWN_PARTS) + RECIPE_LINE_CAP).toBeLessThanOrEqual(backendCap)
+    expect(itemCapFor(MAX_COMPONENTS, MAX_KNOWN_PARTS) + RECIPE_SUBSTANCE_CAP).toBeLessThanOrEqual(backendCap)
+    // A recipe that splits nothing hands on one substance per line: the cap must not cut such a recipe.
+    expect(RECIPE_LINE_CAP).toBeLessThanOrEqual(RECIPE_SUBSTANCE_CAP)
+    // A merged substance's note is cut at whole contributions here, not mid-number by the backend.
+    expect(Number(/^NOTE_CHARS = (\d+)$/m.exec(py)?.[1])).toBe(NOTE_CHARS)
   })
 })
 

@@ -15,6 +15,7 @@ import type { RecipeLeg, RecipeLine, RecipeRequest, RecipeUnit, ContentsMass, Fo
 import { urlKey } from './citationBook'
 import { versionsContradict } from './bomVersions'
 import { endBracket, inciEntries, listNames } from './inciList'
+import { RECIPE_SUBSTANCE_CAP, tradeFormsKeptWhole } from './recipeSubstances'
 
 /** Closed within this share of the denominator: two percentage points on a percent recipe — the sources' rounding. */
 const CLOSE_TOL = 0.02
@@ -431,21 +432,42 @@ export function weighRecipe(
     )
 
   const lineSource = (l: RecipeLine): string | undefined => l.source_url ?? f?.source_url
+  const handed = lines.slice(0, RECIPE_LINE_CAP)
+  // The name a line is booked under when it is not split: the rest carries the lines dosed without an amount. A trade
+  // form the substance cap keeps whole is named as one: under a substance's name ("Sodium laureth sulfate", dosed as a
+  // 70 % paste), the log would merge the paste's kilograms with that substance split from another form.
+  const wholeName = (l: RecipeLine, tradeForm = false): string => {
+    const name = tradeForm ? `${l.trade_form?.name || l.name} (trade form)` : l.name
+    return rest?.line === l && carried.length ? [name, ...carried.map((c) => c.name)].join(' + ') : name
+  }
+  // Only lines with kilograms become substances; without a mass the recipe hands on shares, one per line.
+  const keptWhole = massKg
+    ? tradeFormsKeptWhole(
+        handed.flatMap((l, i) => {
+          const s = share(i)
+          if (s === undefined) return []
+          const parts = splitOf(l) ? l.trade_form!.constituents.map((c) => c.name) : undefined
+          return [{ line: l, share: s, whole: wholeName(l, !!parts), ...(parts ? { parts } : {}) }]
+        })
+      )
+    : new Set<RecipeLine>()
   const items: BomItem[] = []
   const split: string[] = []
-  const out: RecipeLineOut[] = lines.slice(0, RECIPE_LINE_CAP).map((l, i) => {
+  const out: RecipeLineOut[] = handed.map((l, i) => {
     const s = share(i)
     const tf = l.trade_form
-    const isSplit = splitOf(l)
+    const isSplit = splitOf(l) && !keptWhole.has(l)
     const tfName = tf?.name || l.name
     if (isSplit) split.push(tfName)
     const tfNote = !tf
       ? undefined
       : !tf.constituents.length
         ? 'composition of the trade form not stated — booked as dosed'
-        : !isSplit
-          ? `its datasheet's constituents add up to ${r2(tf.constituents.reduce((t, c) => t + c.pct, 0))} %, not 100 — booked as dosed`
-          : undefined
+        : keptWhole.has(l)
+          ? `booked as dosed: split, the recipe would hand on more than ${RECIPE_SUBSTANCE_CAP} substances, and its share is among the smallest`
+          : !isSplit
+            ? `its datasheet's constituents add up to ${r2(tf.constituents.reduce((t, c) => t + c.pct, 0))} %, not 100 — booked as dosed`
+            : undefined
     const printedRest =
       rest?.line === l && l.amount !== undefined && l.unit ? inBasis(l, l.amount) : undefined
     const restNote =
@@ -479,9 +501,8 @@ export function weighRecipe(
               ] as [number, number])
             : undefined
         // The rest carries the lines dosed without an amount: its mass is theirs too, and it is booked as what it is.
-        const carries = rest?.line === l && carried.length ? carried.map((c) => c.name) : []
         items.push({
-          component: carries.length ? [l.name, ...carries].join(' + ') : l.name,
+          component: wholeName(l, keptWhole.has(l)),
           material: l.inci ?? '',
           mass_kg: r6(s * massKg),
           share_pct: pct(s * 100),
@@ -577,6 +598,17 @@ export function weighRecipe(
   if (cut)
     notes.push(
       `The recipe listed ${cut} further lines beyond the ${RECIPE_LINE_CAP} handed on; they are counted in its closure.`
+    )
+  // Said with what to do where a constituent matters: told only that a form stayed whole, a model whose study needs
+  // its preservative as a substance set out to research the recipe again.
+  if (keptWhole.size)
+    notes.push(
+      `Recipe: ${[...keptWhole].map((l) => `"${l.trade_form?.name || l.name}"`).join(', ')} handed on as dosed — ` +
+        `whole, with ${keptWhole.size === 1 ? 'its' : 'their'} full mass, not split into constituents: split, the ` +
+        `recipe would hand on more than ${RECIPE_SUBSTANCE_CAP} substances, so the trade forms with the smallest ` +
+        'shares stay whole. Each such line lists its constituents (recipe.lines[].trade_form.constituents, pct of ' +
+        'the trade form); where the study needs one as a substance of its own, book it from there: its pct of the ' +
+        "trade form's kilograms, taken off the trade form's input."
     )
 
   const kindWords =

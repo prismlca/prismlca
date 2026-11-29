@@ -365,12 +365,30 @@ def test_a_check_a_derivation_a_container_and_an_alternative_are_never_rows():
     assert record.parts == 1 and _rows(record) == ["- boards (HDF) (5 pieces): 7.65 kg — x"]
 
 
-def test_a_long_log_lists_its_newest_rows_and_counts_the_rest():
-    entries = [_bom(f"product {i}", *[_part(f"part {i}.{j}", 1 + j) for j in range(8)]) for i in range(10)]
+def test_a_long_log_lists_its_newest_rows_whole_older_ones_short_and_counts_the_rest():
+    entries = [
+        _bom(f"product {i}", *[_part(f"part {i}.{j}", 1 + j, sources=["https://maker.example/sheet"]) for j in range(13)])
+        for i in range(10)
+    ]
     record = _run(entries, [], [])
-    assert record.parts == 80 and len(_rows(record)) == health_bom.MAX_ROWS
-    assert "(20 earlier part masses are on record and not listed here; the 60 most recent follow.)" in record.message
-    assert _rows(record)[-1] == "- part 9.7: 8 kg" and "part 0.0" not in record.message
+    listed = health_bom.MAX_ROWS + health_bom.SHORT_ROWS
+    assert record.parts == 130 and len(_rows(record)) == listed
+    assert "(10 earlier part masses are on record and not listed here; the 120 most recent follow.)" in record.message
+    assert "(The first 60 rows below are older and printed short — part and mass only;" in record.message
+    rows = _rows(record)
+    # The oldest listed rows short, the newest whole — with their source.
+    assert rows[0] == "- part 0.10: 11 kg" and "part 0.9:" not in record.message
+    assert rows[-1] == "- part 9.12: 13 kg — maker.example/sheet"
+
+
+def test_a_row_too_old_to_list_keeps_its_remark():
+    entries = [_bom("old rack", _part("ground pegs", 0.2))] + [
+        _bom(f"product {i}", *[_part(f"part {i}.{j}", 1 + j) for j in range(12)]) for i in range(10)
+    ]
+    record = _run(entries, [{"name": "m_pegs", "amount": 0.2, "unit": "kg"}], [("kilogram", 0.2, "")])
+    assert "ground pegs" not in "\n".join(_rows(record))
+    assert "Remarks on the ones not listed: 'ground pegs' (0.2 kg): parameter 'm_pegs' has this value" in record.message
+    assert any(r.startswith("'ground pegs' (0.2 kg)") for r in record.remarks)
 
 
 def test_long_names_are_cut_and_the_mass_stays():

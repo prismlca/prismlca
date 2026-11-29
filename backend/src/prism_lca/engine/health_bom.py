@@ -51,9 +51,13 @@ _BOM_TEXT = re.compile(r"^(.+?):\s*([0-9]+(?:\.[0-9]+)?)\s*kg\s*$")
 #: unit conversion costs (200 g against 0.2 kg), never a neighbouring mass.
 _SAME_VALUE = 1e-3
 
-#: Rows one entry prints. A model's research is a handful of calls of two to twelve parts; beyond this the
-#: oldest rows are counted, not printed, and the entry says so.
+#: Rows one entry prints whole, the most recent first in line. A model's research is a handful of calls of two to
+#: twelve parts; the older rows beyond these are printed short.
 MAX_ROWS = 60
+#: Older rows printed short — part and mass. With the whole ones, the largest call a bill-of-materials research
+#: makes (a hundred counted masses, research_log.MAX_FINDINGS) is always listed in full; beyond both, the oldest
+#: rows are counted, not printed, and the entry says so.
+SHORT_ROWS = 60
 #: Same-valued parameters one row names.
 _NAMED_PARAMETERS = 3
 
@@ -195,6 +199,21 @@ def _row_line(row: _Row) -> str:
     )
 
 
+def _short_line(row: _Row) -> str:
+    """An older row in short form: the part, its mass, and whether a page backs it."""
+    f = row.finding
+    bare = f.get("unsourced_kg")
+    return "".join(
+        [
+            f"- {row.label}: {row.mass:g} kg",
+            " — NO SOURCE" if f.get("unsourced") else "",
+            f" — NO SOURCE for {bare:g} kg of it"
+            if isinstance(bare, (int, float)) and not isinstance(bare, bool) and not f.get("unsourced")
+            else "",
+        ]
+    )
+
+
 def _may_be_the_part(unit: str) -> bool:
     """Whether an input in ``unit`` can be a part. A unit we have no dimension for counts: unknown is no
     evidence of a service."""
@@ -312,22 +331,36 @@ def research_on_record(database: str, exchanges: list[Exchange]) -> OnRecord | N
         stored = []
     mass_params = _mass_parameters(stored)
 
-    shown = rows[-MAX_ROWS:]
+    shown = rows[-(MAX_ROWS + SHORT_ROWS):]
+    short = max(0, len(shown) - MAX_ROWS)
+    unlisted = rows[: len(rows) - len(shown)]
     lines: list[str] = [_head(len(rows))]
-    if len(shown) < len(rows):
-        lines.append(
-            f"({len(rows) - len(shown)} earlier part masses are on record and not listed here; the "
-            f"{len(shown)} most recent follow.)"
-        )
     remarks: list[str] = []
+    # A row too old to print keeps its remark: a parameter that holds a researched mass and leads to no input is
+    # the one thing this check observes, and the row's age does not make it less true.
+    for row in unlisted:
+        remark = _remark(row, mass_params, stored, exchanges)
+        if remark:
+            remarks.append(f"'{row.label}' ({row.mass:g} kg): {remark}.")
+    if unlisted:
+        lines.append(
+            f"({len(unlisted)} earlier part masses are on record and not listed here; the "
+            f"{len(shown)} most recent follow.)"
+            + (f" Remarks on the ones not listed: {' '.join(remarks)}" if remarks else "")
+        )
+    if short:
+        lines.append(
+            f"(The first {short} rows below are older and printed short — part and mass only; they count as much "
+            "as the rows printed in full.)"
+        )
     product: str | None = None
-    for row in shown:
+    for index, row in enumerate(shown):
         if row.product != product:
             product = row.product
             dates = list(dict.fromkeys(r.asked for r in shown if r.product == product and r.asked))
             asked = f" (asked {', '.join(dates)})" if dates else ""
             lines.append(f"For '{_cap(product, _PRODUCT_CHARS)}'{asked}:")
-        lines.append(_row_line(row))
+        lines.append(_short_line(row) if index < short else _row_line(row))
         remark = _remark(row, mass_params, stored, exchanges)
         if remark:
             lines.append(f"    Remark: {remark}.")

@@ -100,6 +100,25 @@ function alternativeFindings(result: Partial<BomResult>): Item[] {
 }
 
 const MIX_SOURCES = 5
+/** What the backend keeps of a finding's note (`research_log.NOTE_CHARS`); bomLogEntry.test.ts holds the two together. */
+export const NOTE_CHARS = 240
+
+/**
+ * The note of a substance merged from several contributions: whole contributions as long as the backend keeps the
+ * note, the rest counted. Cut by the backend instead, water from twenty solutions ended on "+ 0.0".
+ */
+function mergedNote(of: string, from: string[]): string {
+  if (from.length < 2) return of
+  const kept: string[] = []
+  for (const [i, c] of from.entries()) {
+    const left = from.length - i - 1
+    if (`${of}; ${[...kept, c].join(' + ')}${left ? ` + ${left} more` : ''}`.length > NOTE_CHARS) break
+    kept.push(c)
+  }
+  const left = from.length - kept.length
+  if (!kept.length) return `${of}; ${from.length} contributions`
+  return `${of}; ${kept.join(' + ')}${left ? ` + ${left} more` : ''}`
+}
 
 /**
  * A recipe's ingredients, once per substance: water added and water of a surfactant solution are two contributions
@@ -139,7 +158,7 @@ function recipeFindings(result: Partial<BomResult>): Item[] {
         ...(!sources.length ? { unsourced: true } : bareKg > 0 ? { unsourced_kg: bareKg } : {}),
         ...(first.source_class ? { source_class: first.source_class } : {}),
         ...(first.confidence ? { confidence: first.confidence } : {}),
-        note: `${of}${parts.length > 1 ? `; ${from.join(' + ')}` : ''}`,
+        note: mergedNote(of, from),
         component: first.component,
         mass_kg: mass
       }
