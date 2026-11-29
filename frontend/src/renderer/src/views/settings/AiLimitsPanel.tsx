@@ -151,13 +151,14 @@ export function AiLimitsPanel(): JSX.Element {
           </>
         ) : (
           <>
-            Searches and pages one request of a research agent may look up. Each lookup is another pass of the
-            research model over everything it has gathered so far — that, more than the search fee, is what
-            research costs. One web-research call sends one to three requests per question, so at most{' '}
-            {3 * maxResearch} with the limit above; a bill-of-materials research sends a few per component.
-            The chat shows what the research of a run has cost, and the cost limit below ends a research that
-            outgrows it. Default {DEFAULT_RESEARCH_WEB_LOOKUPS}; 0 = no cap of ours, only the provider’s own:
-            OpenRouter stops at {MAX_WEB_LOOKUPS_PER_ANSWER}, Anthropic sets none.
+            Searches and pages one request of a research agent may look up. Each lookup costs a search fee and
+            another pass of the research model over everything it has gathered so far: with a low-priced
+            research model the fees are most of what research costs, with an expensive one the passes. One
+            web-research call sends one to three requests per question, so at most {3 * maxResearch} with the
+            limit above; a bill-of-materials research sends a few per component. The chat shows what the
+            research of a run has cost, and the cost limit below ends a research that outgrows it. Default{' '}
+            {DEFAULT_RESEARCH_WEB_LOOKUPS}; 0 = no cap of ours, only the provider’s own: OpenRouter stops at{' '}
+            {MAX_WEB_LOOKUPS_PER_ANSWER}, Anthropic sets none.
           </>
         )}
       </p>

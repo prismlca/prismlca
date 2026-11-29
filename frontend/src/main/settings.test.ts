@@ -116,11 +116,11 @@ describe('the app settings store', () => {
       s.resetSettingsCache()
       return s.getSettings().researchWebLookups
     }
-    expect(s.getSettings().researchWebLookups).toBe(8)
+    expect(s.getSettings().researchWebLookups).toBe(12)
     expect(stored(4)).toBe(4)
     expect(stored(0)).toBe(0)
     expect(stored(500)).toBe(30) // the provider's own ceiling
-    expect(stored('many')).toBe(8) // garbage reads as the default
+    expect(stored('many')).toBe(12) // garbage reads as the default
   })
 
   it('writes through and reads back', () => {
@@ -685,5 +685,27 @@ describe('the provider allowlist', () => {
     s.setSettings({ providerAllowlistOn: false, providerAllowlistRemoved: ['novita'] })
     expect(s.getSettings().providerAllowlistOn).toBe(false)
     expect(s.getSettings().providerAllowlistRemoved).toEqual(['novita'])
+  })
+})
+
+describe('schema 7: the lookup caps rise from 8 to 12', () => {
+  it('lifts a stored 8 in both caps and writes it back', () => {
+    writeFileSync(FILE, JSON.stringify({ schema: 6, webLookupsPerAnswer: 8, researchWebLookups: 8 }))
+    s.resetSettingsCache()
+    expect(s.getSettings()).toMatchObject({ webLookupsPerAnswer: 12, researchWebLookups: 12 })
+    const raw = JSON.parse(readFileSync(FILE, 'utf-8'))
+    expect(raw).toMatchObject({ webLookupsPerAnswer: 12, researchWebLookups: 12 }) // persisted, so it runs once
+  })
+
+  it('leaves any other figure alone, 0 ("no cap") included', () => {
+    writeFileSync(FILE, JSON.stringify({ schema: 6, webLookupsPerAnswer: 0, researchWebLookups: 4 }))
+    s.resetSettingsCache()
+    expect(s.getSettings()).toMatchObject({ webLookupsPerAnswer: 0, researchWebLookups: 4 })
+  })
+
+  it('never migrates twice: an 8 chosen under schema 7 stays', () => {
+    writeFileSync(FILE, JSON.stringify({ schema: 7, webLookupsPerAnswer: 8, researchWebLookups: 8 }))
+    s.resetSettingsCache()
+    expect(s.getSettings()).toMatchObject({ webLookupsPerAnswer: 8, researchWebLookups: 8 })
   })
 })

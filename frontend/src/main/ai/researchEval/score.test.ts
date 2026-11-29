@@ -13,6 +13,7 @@ import {
   fitsLabel,
   labelFound,
   lookupsIn,
+  lookupsText,
   otherVersionKeptApart,
   partValues,
   partsSumWithin,
@@ -20,7 +21,8 @@ import {
   SKIPPED_FOR_BUDGET,
   summarise,
   type ReferencePart,
-  type RunRecord
+  type RunRecord,
+  type WebRequest
 } from './score'
 
 const item = (component: string, mass_kg: number, more: Partial<BomItem> = {}): BomItem => ({
@@ -456,18 +458,34 @@ describe('what the judge reads', () => {
 })
 
 describe('lookups and the tally', () => {
-  it('reads web lookups from both report shapes', () => {
+  it('reads web lookups as the transports hand them on, and keeps what OpenRouter says was asked for', () => {
+    // OpenRouter at a cap of eight, asked thirteen times: the transport hands on eight; thirteen and the
+    // generation id stay with the request, so a cap that stops holding still shows.
     expect(
-      lookupsIn({ server_tool_use_details: { web_search_requests: 2, tool_calls_executed: 2 } })
-    ).toEqual({
-      search: 2,
-      fetch: 0
-    })
+      lookupsIn({
+        server_tool_use: { web_search_requests: 8 },
+        server_tool_use_details: { web_search_requests: 13, tool_calls_executed: 17 },
+        generation_id: 'gen-1'
+      })
+    ).toEqual({ search: 8, fetch: 0, asked: 13, gen: 'gen-1' })
     expect(lookupsIn({ server_tool_use: { web_search_requests: 3, web_fetch_requests: 1 } })).toEqual({
       search: 3,
       fetch: 1
     })
     expect(lookupsIn({ cost: 0.01 })).toBeNull()
+  })
+
+  it('says in the log line when a model asked past the cap, and stays quiet when it did not', () => {
+    const at = (search: number, asked?: number): WebRequest => ({
+      search,
+      fetch: 0,
+      ...(asked ? { asked } : {})
+    })
+    expect(lookupsText([at(8, 13), at(5, 5)])).toBe(
+      'lookups per tool and request ≤ 8 (searches asked for: up to 13, the rest refused at the cap)'
+    )
+    expect(lookupsText([at(4, 4), at(2)])).toBe('lookups per tool and request ≤ 4')
+    expect(lookupsText({ lookupsMax: 8, askedMax: 0 })).toBe('lookups per tool and request ≤ 8')
   })
 
   it('gives each gate its hit rate per scenario and cap, leaving out n/a and stopped runs', () => {
@@ -505,5 +523,6 @@ describe('lookups and the tally', () => {
     expect(four.atCap).toEqual({ requests: 3, of: 6 })
     expect(s.find((x) => x.lookups === 8)!.atCap).toEqual({ requests: 1, of: 2 })
     expect(four.lookupsMax).toBe(4)
+    expect(four.askedMax).toBe(0) // nothing reported apart: no claim about what was asked
   })
 })

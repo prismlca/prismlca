@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { openrouterTransport } from './openrouter'
+import { sizeOfRound } from '../contextBudget'
+import { openRouterLookups, openrouterTransport } from './openrouter'
 import { assistantToolTurn, type ChatMessage, type StreamChatOpts } from './types'
 
 /**
@@ -110,6 +111,64 @@ describe('openrouter buildRequest — web lookups', () => {
     const tools = toolsOf({ ...base, webSearch: true, webLookupsCap: 2, tools: [fn] })
     expect(tools[0]).toEqual(fn)
     expect(tools.slice(1).map((t) => t.type)).toEqual(['openrouter:web_search', 'openrouter:web_fetch'])
+  })
+})
+
+describe('openrouter interpret — the searches of a reply', () => {
+  // The usage chunk as OpenRouter streams it (measured): its own field, searches asked for, refused ones included.
+  const usageChunk = (asked: number): unknown => ({
+    id: 'gen-9',
+    provider: 'Together',
+    choices: [],
+    usage: {
+      prompt_tokens: 375_000,
+      completion_tokens: 900,
+      cost: 0.12,
+      server_tool_use_details: {
+        web_search_requests: asked,
+        tool_calls_requested: asked + 4,
+        tool_calls_executed: asked + 4
+      }
+    }
+  })
+  const usageOf = (opts: StreamChatOpts, asked: number): Record<string, unknown> => {
+    const state = openrouterTransport.createState(opts)
+    const ev = openrouterTransport.interpret(usageChunk(asked), state).find((e) => e.type === 'usage')
+    return (ev as { usage: Record<string, unknown> }).usage
+  }
+
+  it('hands the searches on as server_tool_use, never more than the cap the request sent', () => {
+    // Asked thirteen times at a cap of eight: eight ran and were billed, five were refused.
+    const u = usageOf({ ...base, webSearch: true, webLookupsCap: 8 }, 13)
+    expect(u.server_tool_use).toEqual({ web_search_requests: 8 })
+    expect(u.generation_id).toBe('gen-9')
+    expect(u.server_tool_use_details).toBeDefined() // the raw report stays beside it
+    expect(usageOf({ ...base, webSearch: true, webLookupsCap: 8 }, 3).server_tool_use).toEqual({
+      web_search_requests: 3
+    })
+  })
+
+  it('takes the count as it comes without a cap of ours, and adds nothing when nothing was searched', () => {
+    expect(usageOf({ ...base, webSearch: true, webLookupsCap: 0 }, 13).server_tool_use).toEqual({
+      web_search_requests: 13
+    })
+    expect(usageOf({ ...base, webSearch: true, webLookupsCap: 8 }, 0)).not.toHaveProperty('server_tool_use')
+    expect(openRouterLookups({ cost: 0.01 }, 8)).toEqual({ cost: 0.01 })
+  })
+
+  it('leaves a report that names its lookups itself as it is', () => {
+    const own = { server_tool_use: { web_search_requests: 2, web_fetch_requests: 1 } }
+    expect(
+      openRouterLookups({ ...own, server_tool_use_details: { web_search_requests: 9 } }, 8)
+    ).toMatchObject(own)
+  })
+
+  it('lets the context meter see the searches: the summed passes are not taken for the conversation', () => {
+    const u = usageOf({ ...base, webSearch: true, webLookupsCap: 8 }, 10) as Parameters<typeof sizeOfRound>[0]
+    const before = { promptTokens: 80_000, chars: 300_000 }
+    const round = sizeOfRound(u, 320_000, before)
+    expect(round?.tokens).toBeLessThan(100_000)
+    expect(round?.measured).toBe(before) // the last real count stays
   })
 })
 
