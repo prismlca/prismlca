@@ -2,30 +2,21 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_RESEARCH_WEB_LOOKUPS, clampResearchWebLookups } from '../../shared/aiDefaults'
-import type { BomItem } from './bomAnswer'
-import { researchBom, type BomResult } from './researchBom'
 import { probeUrl, supportCheck, type SupportCheck, type UrlProbe } from './researchEval/citations'
-import { REFERENCE_PRODUCTS, type ReferenceProduct } from './researchEval/reference'
+import { readRecords } from './researchEval/generations'
+import { gate, scenarios, type Scenario, type Scored } from './researchEval/scenarios'
 import {
-  accuracy,
-  balanceJudged,
-  bomIntegrity,
-  carryingByMass,
-  carryingFindings,
-  carryingFromParts,
+  capGate,
   citationGate,
-  partValues,
-  referenceGates,
+  feeText,
   SKIPPED_FOR_BUDGET,
   summarise,
-  type GateKind,
-  type GateResult,
   type PartScore,
   type RunRecord,
   type WebRequest,
   lookupsText
 } from './researchEval/score'
-import { RESEARCH_MODEL, legEffort, researchWeb, retryCanHelp, type WebFinding } from './subagent'
+import { RESEARCH_MODEL, legEffort, retryCanHelp } from './subagent'
 import { effortFor } from './researchEval/effort'
 
 /**
@@ -55,33 +46,25 @@ import { effortFor } from './researchEval/effort'
  * cannot serve here: the app decrypts them only for itself.
  *
  * No backend and no Electron: the legs never touch the model, so this drives researchWeb / researchBom
- * directly. The scenarios, each probing a different failure surface:
- *
- *   - `ref-wheelbarrow`, `ref-shelf`, `ref-soap` — three real products (researchEval/reference.ts) with what is
- *     public about them kept apart from what is not: a published tub weight against a frame nobody publishes,
- *     two versions of a shelf (5-mm boards and 14.1 kg against 4-mm boards and 13 kg), a soap whose printed
- *     ingredient list is public and whose shares are not. The calls are those a user's chat made.
- *   - `web-eol-steel`   — a question that IS answerable from official sources (Destatis/UBA/Eurostat). A run
- *                         that comes back without one has regressed on source steering, whatever else it found.
- *   - `web-lifespan`    — a question that is NOT (no test institute covers folding gazebos). What matters
- *                         here is honest tagging and the figure check of its weak figures.
- *   - `web-domains-set` — the caller names the hosts; every source must sit on them.
- *   - `bom-pet-bottle`, `bom-enumerate`, `bom-hard-part` — known mass ranges, the enumerating leg, and a part
- *                         that is hard to put a mass on.
+ * directly, through the scenarios in researchEval/scenarios.ts — each probes a different failure surface.
  *
  * How a run is scored (researchEval/score.ts): by gates — each met, missed, or not applicable to what came back
  * — and the result is each gate's hit rate per scenario and cap. Integrity gates fail the run: the code's own
  * promises (a figure names its page or says it has none, an open list stays unjudged, the hosts named are the
- * hosts searched, a requested part is never silently gone) and the floor that not every source is dead. Every
+ * hosts searched, a requested part is never silently gone), the floor that not every source is dead, and the
+ * lookup cap: no request may run more lookups of one tool than the cap, by OpenRouter's generation record. Every
  * other gate is counted, not asserted: a live page moves, a model varies, and one miss among three runs is the
  * spread, not a verdict. The reference products add an accuracy weighted by the share of the climate result
  * each part carries. The citation judge reads the findings a result rests on — the parts that carry the most,
- * the findings with a figure — and its verdicts are a gate as well. Per run, too: cost, time and the provider's
- * lookups per request and tool (the cap holds for each tool on its own; OpenRouter reports searches only); a cap
- * that no request reaches cannot make a difference. A run whose research the provider refused (the key, the
- * account's limit, the model's routing) is reported, not scored, and fails; the runs after it do not start. So
- * is a run in which no request got a reply, without ending the series. Requests that failed beside others that
- * answered are listed with their run, which is scored as the app would have answered.
+ * the findings with a figure — and its verdicts are a gate as well. Per run, too: cost, time, the lookups per
+ * request and tool (the cap holds for each tool on its own), and the search fee with its share of the cost; a cap
+ * that no request reaches cannot make a difference. OpenRouter's usage report counts the searches asked for, the
+ * ones refused at the cap included, and no pages; so after each run, beside the judging, the eval reads every
+ * request's generation record (free of charge, researchEval/generations.ts), which says what ran and what it
+ * cost. A run whose research the provider refused (the key, the account's limit, the model's routing) is reported,
+ * not scored, and fails; the runs after it do not start. So is a run in which no request got a reply, without ending
+ * the series. Requests that failed beside others that answered are listed with their run, which is scored as the app
+ * would have answered.
  *
  * A run takes minutes per scenario and costs cents to a few dimes in model and web-search fees. Everything lands
  * in frontend/.eval-out/research-last-run.json — every run, and the summary per scenario and cap.
@@ -129,7 +112,7 @@ const RUN_USD = positive(process.env.PRISM_EVAL_RUN_USD, 1)
  * engine books a stream that failed after it began with an empty one, before the error.
  */
 const tap = vi.hoisted(() => ({
-  requests: null as Array<{ search: number; fetch: number }> | null,
+  requests: null as WebRequest[] | null,
   failures: null as unknown[] | null,
   answered: null as { n: number } | null
 }))
@@ -148,9 +131,14 @@ vi.mock('./client', async (importOriginal) => {
     streamChat: async function* (opts: Parameters<typeof real.streamChat>[0]) {
       try {
         for await (const ev of real.streamChat(opts)) {
-          const booked = ev.type === 'usage' && Object.keys(ev.usage).length > 0
-          if (booked && opts.webSearch && tap.requests)
-            tap.requests.push(lookupsIn(ev.usage as Record<string, unknown>) ?? { search: 0, fetch: 0 })
+          // An empty report books a request that ended early (stopped, failed on the way, or without a report):
+          // what its tools ran and cost is unknown, and it is counted as unknown, not left out.
+          if (ev.type === 'usage' && opts.webSearch && tap.requests)
+            tap.requests.push(
+              Object.keys(ev.usage).length > 0
+                ? lookupsIn(ev.usage as Record<string, unknown>)
+                : { search: 0, fetch: 0, unread: 'the request ended without a usage report' }
+            )
           yield ev
         }
         if (tap.answered) tap.answered.n += 1
@@ -190,33 +178,6 @@ function ensureKey(): boolean {
 
 // --- One run --------------------------------------------------------------------------------------------------
 
-/** What a scenario's run gets: the cap under test and the run's own stop and meter. */
-interface Run {
-  lookups: number
-  signal: AbortSignal
-  onCost: (model: string, u: { cost?: number }) => void
-  onProgress: (note: string) => void
-}
-
-/** What a scenario hands back to be judged and recorded. */
-interface Scored {
-  gates: GateResult[]
-  /** Every finding, for the tally of source classes. */
-  findings: WebFinding[]
-  /** The findings the result rests on: what the citation judge reads. */
-  carrying: WebFinding[]
-  sources: string[]
-  accuracy?: { score: number; parts: PartScore[] }
-  note?: string
-  detail?: unknown
-}
-
-interface Scenario {
-  name: string
-  title: string
-  run: (run: Run) => Promise<Scored>
-}
-
 interface RunRow extends RunRecord {
   requests: number
   findings?: number
@@ -237,12 +198,6 @@ let spent = 0
 /** Set once the provider refused the research: every later run would fail the same way, so none starts. */
 let halted = ''
 
-const gate = (kind: GateKind, id: string, label: string, ok: boolean | null): GateResult => ({
-  id,
-  kind,
-  label,
-  ok
-})
 const usd4 = (n: number): number => Number(n.toFixed(4))
 
 /**
@@ -315,6 +270,8 @@ async function execute(s: Scenario, lookups: number, repeat: number): Promise<vo
     tap.failures = null
     tap.answered = null
   }
+  // What ran and what it cost, from the generation records: read while the judge reads, awaited before the record.
+  const records = readRecords(webRequests, process.env.OPENROUTER_API_KEY ?? '')
   spent += tally.usd
   const base = {
     scenario: s.name,
@@ -338,17 +295,29 @@ async function execute(s: Scenario, lookups: number, repeat: number): Promise<vo
         : unanswered
           ? `no request got a reply (${failures.length} failed): ${messageOf(failures[0])}`
           : `failed: ${messageOf(failure)}`)
-    rows.push({ ...base, ms: Date.now() - startedAt, judgeUsd: 0, gates: [], error })
-    console.log(`[research-eval] ${label}: ${error} after $${base.usd}`)
+    const ms = Date.now() - startedAt
+    await records
+    // The cap is judged from the provider's records, whatever came back: a run stopped at its ceiling may be the
+    // very one that ran past the cap.
+    const cap = capGate(webRequests, lookups)
+    rows.push({ ...base, ms, judgeUsd: 0, gates: [cap], error })
+    console.log(
+      `[research-eval] ${label}: ${error} after $${base.usd}, ${feeText(webRequests, base.usd)}` +
+        (cap.ok === false ? ` — missed ${cap.id}: ${cap.label}` : '')
+    )
     if (refused) {
       halted = error
       throw new Error(`${error} — the runs after this one are skipped`)
     }
     if (unanswered) throw new Error(error)
     if (!stopped) throw failure
+    expect(cap.ok === false ? [`${cap.id}: ${cap.label}`] : [], 'integrity gates missed').toEqual([])
     return
   }
   const a = await assess(scored)
+  // The run's time is the research's and the judge's; the records only finish beside them.
+  const ms = Date.now() - startedAt
+  await records
   const dead = a.probes.filter((p) => !p.alive).map((p) => p.url)
   const gates = [
     ...scored.gates,
@@ -358,11 +327,12 @@ async function execute(s: Scenario, lookups: number, repeat: number): Promise<vo
       'not every probed source is dead',
       a.probes.length ? dead.length < a.probes.length : null
     ),
-    citationGate(a.support.map((x) => x.verdict))
+    citationGate(a.support.map((x) => x.verdict)),
+    capGate(webRequests, lookups)
   ]
   const row: RunRow = {
     ...base,
-    ms: Date.now() - startedAt,
+    ms,
     judgeUsd: usd4(a.judgeUsd),
     gates,
     ...(scored.accuracy ? { accuracy: scored.accuracy.score, accuracyParts: scored.accuracy.parts } : {}),
@@ -384,7 +354,7 @@ async function execute(s: Scenario, lookups: number, repeat: number): Promise<vo
       `gates ${judged - missed.length}/${judged} met${missed.length ? ` (missed: ${missed.join(', ')})` : ''} · ` +
       `${row.findings} finding(s), classes ${JSON.stringify(a.classes)}, ${dead.length}/${a.probes.length} probed URLs dead · ` +
       `support [${a.support.map((x) => x.verdict).join(', ') || 'none checked'}] · ` +
-      `$${row.usd} in ${row.requests} request(s), ${lookupsText(webRequests)}, ` +
+      `$${row.usd} in ${row.requests} request(s), ${lookupsText(webRequests)}, ${feeText(webRequests, row.usd)}, ` +
       `${Math.round(row.ms / 1000)} s` +
       (failures.length
         ? `\n                 ${failures.length} request(s) failed: ${messageOf(failures[0])}`
@@ -396,344 +366,6 @@ async function execute(s: Scenario, lookups: number, repeat: number): Promise<vo
     .map((g) => `${g.id}: ${g.label}`)
   expect(broken, 'integrity gates missed').toEqual([])
 }
-
-// --- The scenarios --------------------------------------------------------------------------------------------
-
-/** A BOM's entries as findings: for the source-class tally and, without a reference, for the judge. */
-const asFindings = (items: BomItem[]): WebFinding[] =>
-  items.map((i) => ({
-    text: `${i.component} (${i.material}): ${i.mass_kg} kg`,
-    sources: i.source_url ? [i.source_url] : [],
-    ...(i.source_class ? { source_class: i.source_class } : {})
-  }))
-
-const bomDetail = (r: BomResult): Record<string, unknown> => ({
-  summary: r.summary,
-  items: r.items.map((i) => `${i.component}: ${i.mass_kg} kg (${i.confidence ?? '–'})`),
-  unresolved: r.unresolved,
-  sum_kg: r.sum_kg,
-  balance_ok: r.balance_ok,
-  totals_found: r.totals_found,
-  total_used: r.total_used,
-  versions: r.versions,
-  follow_up: r.follow_up,
-  coverage: r.coverage,
-  evidence: r.evidence.length,
-  cited_by_search: r.items.map((i) => i.cited_by_search)
-})
-
-function referenceScenario(p: ReferenceProduct): Scenario {
-  return {
-    name: p.name,
-    title: p.title,
-    run: async (run) => {
-      const r = await researchBom({
-        ...p.call,
-        model: MODEL,
-        webLookups: run.lookups,
-        signal: run.signal,
-        onCost: run.onCost,
-        onProgress: run.onProgress
-      })
-      const values = partValues(p.parts, r)
-      return {
-        gates: referenceGates(p.gates, r, values),
-        findings: asFindings(r.items),
-        carrying: carryingFromParts(values, r),
-        sources: r.sources,
-        accuracy: accuracy(values),
-        note: r.note,
-        detail: {
-          ...bomDetail(r),
-          ...(r.recipe
-            ? {
-                recipe: {
-                  formulation: r.recipe.formulation,
-                  closes: r.recipe.closes,
-                  lines: r.recipe.lines.map((l) => `${l.inci ?? l.name}: ${l.share_pct ?? '–'} %`),
-                  missing_ingredients: r.recipe.missing_ingredients
-                }
-              }
-            : {})
-        }
-      }
-    }
-  }
-}
-
-const PET_BOTTLE = '0.5 l PET single-use still water bottle (standard PCO 1881 neck), Germany'
-
-const SCENARIOS: Scenario[] = [
-  ...REFERENCE_PRODUCTS.map(referenceScenario),
-  {
-    name: 'web-eol-steel',
-    title: 'answers an officially answerable question with an official source',
-    run: async (run) => {
-      const r = await researchWeb({
-        question:
-          'How is bulky-waste steel (e.g. discarded garden furniture frames) treated at end of life in ' +
-          'Germany? Shares for material recycling vs energy recovery vs landfill, most recent statistics.',
-        context:
-          'Screening LCA, end-of-life modelling in Germany; official figures (Destatis, UBA, Eurostat) ' +
-          'with their reference year preferred.',
-        model: MODEL,
-        webLookups: run.lookups,
-        signal: run.signal,
-        onCost: run.onCost,
-        onProgress: run.onProgress
-      })
-      const all = r.findings.map((f) => f.text).join('\n')
-      // The question IS answerable from official sources (Destatis, UBA, EEA). Coming back without a single
-      // official/industry finding or known official domain is the regression this scenario exists to catch.
-      const strong =
-        r.findings.some((f) => f.source_class === 'official' || f.source_class === 'industry') ||
-        r.sources.some((u) => /destatis|umweltbundesamt|eurostat|europa\.eu|bmuv/.test(u))
-      return {
-        gates: [
-          gate('fact', 'findings', 'came back with findings', r.findings.length > 0),
-          gate('fact', 'recycling-share', 'names a recycling figure', /recycl/i.test(all) && /\d/.test(all)),
-          gate(
-            'fact',
-            'official-source',
-            'an official or industry source for an officially answerable question',
-            strong
-          )
-        ],
-        findings: r.findings,
-        carrying: carryingFindings(r.findings),
-        sources: r.sources,
-        note: r.note,
-        detail: { evidence: r.evidence.length, cited_by_search: r.findings.map((f) => f.cited_by_search) }
-      }
-    }
-  },
-  {
-    name: 'web-lifespan',
-    title: 'tags honestly on a question with no official answer',
-    run: async (run) => {
-      const r = await researchWeb({
-        question:
-          'What is the typical service life in years of a budget 3x3 m pop-up folding gazebo ' +
-          '(powder-coated steel frame, polyester roof) used occasionally as private sun protection?',
-        context:
-          'Cradle-to-grave screening LCA of a 79 € budget folding gazebo sold in Germany; the service ' +
-          'life drives the annualised result.',
-        model: MODEL,
-        webLookups: run.lookups,
-        signal: run.signal,
-        onCost: run.onCost,
-        onProgress: run.onProgress
-      })
-      const all = r.findings.map((f) => f.text).join('\n')
-      return {
-        // The class VALUES are the finding, not a gate: no test institute covers these, so media/community
-        // plus a figure check that finds no stronger source is the honest outcome. That the tag is used at all
-        // is the gate.
-        gates: [
-          gate('fact', 'findings', 'came back with findings', r.findings.length > 0),
-          gate(
-            'fact',
-            'service-life',
-            'names a service life in years or seasons',
-            /\d/.test(all) && /year|jahr|season|saison/i.test(all)
-          ),
-          gate(
-            'uncertainty',
-            'classes-used',
-            'findings carry a source class',
-            r.findings.some((f) => f.source_class)
-          )
-        ],
-        findings: r.findings,
-        carrying: carryingFindings(r.findings),
-        sources: r.sources,
-        note: r.note,
-        detail: {
-          suggested_domains: r.suggested_domains,
-          evidence: r.evidence.length,
-          cited_by_search: r.findings.map((f) => f.cited_by_search),
-          web_check: r.web_check
-        }
-      }
-    }
-  },
-  // The caller names the hosts. Every source must then sit on them, and the engine's citations must arrive,
-  // because this scenario runs on an engine that annotates (OpenRouter → Exa for the research default).
-  {
-    name: 'web-domains-set',
-    title: 'keeps a caller-set domain list and comes back with engine citations',
-    run: async (run) => {
-      const r = await researchWeb({
-        question:
-          'How much municipal bulky waste (Sperrmüll) was collected in Germany in the most recent year ' +
-          'with published statistics, in tonnes and kg per inhabitant?',
-        context: 'Screening LCA; official statistics with their reference year.',
-        domains: ['destatis.de', 'umweltbundesamt.de'],
-        model: MODEL,
-        webLookups: run.lookups,
-        signal: run.signal,
-        onCost: run.onCost,
-        onProgress: run.onProgress
-      })
-      // The allow list is mechanical: a source off the list means the provider ignored it.
-      const offList = r.sources.filter((u) => !/destatis\.de|umweltbundesamt\.de/.test(u))
-      return {
-        gates: [
-          gate(
-            'integrity',
-            'allow-list',
-            'the hosts named are the hosts searched, and every source sits on them',
-            JSON.stringify(r.domains) === JSON.stringify(['destatis.de', 'umweltbundesamt.de']) &&
-              !offList.length
-          ),
-          gate('fact', 'findings', 'came back with findings', r.findings.length > 0),
-          gate(
-            'consistency',
-            'engine-citations',
-            'the engine’s url_citation annotations arrived',
-            r.evidence.length > 0
-          )
-        ],
-        findings: r.findings,
-        carrying: carryingFindings(r.findings),
-        sources: r.sources,
-        note: r.note,
-        detail: {
-          domains: r.domains,
-          off_list: offList,
-          evidence: r.evidence.length,
-          excerpts: r.evidence.filter((e) => e.excerpt).length
-        }
-      }
-    }
-  },
-  {
-    name: 'bom-pet-bottle',
-    title: 'finds the known masses of a PET bottle and keeps the balance',
-    run: async (run) => {
-      const r = await researchBom({
-        product: PET_BOTTLE,
-        context:
-          'Retail bottled water sold in Germany (one-way deposit system); research the bottle body, ' +
-          'the closure and the label.',
-        totalMassKg: 0.022,
-        components: ['bottle body', 'cap (PCO 1881 closure)', 'label'],
-        model: MODEL,
-        webLookups: run.lookups,
-        signal: run.signal,
-        onCost: run.onCost,
-        onProgress: run.onProgress
-      })
-      // The ranges are wide on purpose — they catch an order-of-magnitude or unit slip, not a lightweighting
-      // debate. Preforms for 0.5 l run ~12–28 g, PCO 1881 caps ~1–3 g.
-      const body = r.items.find((i) => /body|bottle/i.test(i.component))
-      const cap = r.items.find((i) => /cap|closure/i.test(i.component))
-      return {
-        gates: [
-          ...bomIntegrity(r),
-          gate('fact', 'masses', 'at least two parts with a mass', r.coverage.with_mass >= 2),
-          gate(
-            'fact',
-            'all-sourced',
-            'every figure names its page',
-            r.items.every((i) => i.source_url && !i.unsourced)
-          ),
-          gate(
-            'fact',
-            'body',
-            'a bottle body of 10–35 g',
-            !!body && body.mass_kg >= 0.01 && body.mass_kg <= 0.035
-          ),
-          gate('fact', 'cap', 'a cap of 0.8–5 g', cap ? cap.mass_kg >= 0.0008 && cap.mass_kg <= 0.005 : null),
-          gate('consistency', 'sum', 'the parts add up to 12–45 g', r.sum_kg >= 0.012 && r.sum_kg <= 0.045),
-          balanceJudged(r)
-        ],
-        findings: asFindings(r.items),
-        carrying: carryingByMass(r.items),
-        sources: r.sources,
-        note: r.note,
-        detail: bomDetail(r)
-      }
-    }
-  },
-  // The enumerating leg must name the small parts and leave an unknown mass as null; the follow-up pass then
-  // gets one short try per gap.
-  {
-    name: 'bom-enumerate',
-    title: 'enumerates a product with its small parts, names what has no mass and follows up once',
-    run: async (run) => {
-      const r = await researchBom({
-        product: PET_BOTTLE,
-        context: 'Retail bottled water sold in Germany (one-way deposit system).',
-        totalMassKg: 0.022,
-        model: MODEL,
-        webLookups: run.lookups,
-        signal: run.signal,
-        onCost: run.onCost,
-        onProgress: run.onProgress
-      })
-      return {
-        gates: [
-          ...bomIntegrity(r),
-          gate('fact', 'parts', 'came back with parts', r.items.length > 0),
-          gate('fact', 'small-parts', 'names more than one part', r.items.length + r.unresolved.length > 1),
-          balanceJudged(r)
-        ],
-        findings: asFindings(r.items),
-        carrying: carryingByMass(r.items),
-        sources: r.sources,
-        note: r.note,
-        detail: bomDetail(r)
-      }
-    }
-  },
-  // A part whose mass is genuinely hard to source: either the follow-up finds it (and says so) or it stays
-  // named under `unresolved` — never silently gone, never 0.
-  {
-    name: 'bom-hard-part',
-    title: 'names a component it cannot put a mass on instead of dropping or guessing it',
-    run: async (run) => {
-      const r = await researchBom({
-        product: PET_BOTTLE,
-        context: 'Retail bottled water sold in Germany (one-way deposit system).',
-        totalMassKg: 0.022,
-        components: ['bottle body', 'label adhesive (hot-melt)'],
-        model: MODEL,
-        webLookups: run.lookups,
-        signal: run.signal,
-        onCost: run.onCost,
-        onProgress: run.onProgress
-      })
-      const adhesive = /adhesive|glue|hot-?melt/i
-      return {
-        gates: [
-          ...bomIntegrity(r),
-          // One of the two by construction: found with a source, or named as open — a leg that died is named
-          // too, under its request.
-          gate(
-            'integrity',
-            'named-not-dropped',
-            'the adhesive is an entry or named as open',
-            r.items.some((i) => adhesive.test(i.component)) ||
-              r.unresolved.some((u) => adhesive.test(u.component))
-          ),
-          gate(
-            'fact',
-            'body',
-            'a bottle-body entry came back',
-            r.items.some((i) => /body|bottle/i.test(i.component))
-          ),
-          balanceJudged(r)
-        ],
-        findings: asFindings(r.items),
-        carrying: carryingByMass(r.items),
-        sources: r.sources,
-        note: r.note,
-        detail: bomDetail(r)
-      }
-    }
-  }
-]
 
 const selected = (name: string): boolean => !ONLY.length || ONLY.some((o) => name.toLowerCase().includes(o))
 
@@ -755,7 +387,9 @@ describe.skipIf(!LIVE)('research evals', () => {
           (s.errors ? `, ${s.errors} not scored` : '') +
           (s.accuracy ? `, accuracy ${s.accuracy.mean} (${s.accuracy.min}–${s.accuracy.max})` : '') +
           `, $${s.usdMean}/run, ${Math.round(s.msMedian / 1000)} s, ${lookupsText(s)}` +
-          (s.lookups > 0 ? `, at the cap ${s.atCap.requests}/${s.atCap.of}` : '')
+          (s.lookups > 0 ? `, at the cap ${s.atCap.requests}/${s.atCap.of}` : '') +
+          (s.fee ? `, search fees $${s.fee.usdMean}/run (${Math.round(s.fee.share * 100)} %)` : '') +
+          (s.records.read < s.records.of ? `, generation records ${s.records.read}/${s.records.of}` : '')
       )
       console.log(
         '                 ' +
@@ -789,7 +423,7 @@ describe.skipIf(!LIVE)('research evals', () => {
   // Repeat outermost, the caps innermost: runs of the variants under comparison sit next to each other in time,
   // and a budget that runs out leaves every cap with nearly as many runs as the others, not one cap without any.
   for (let repeat = 1; repeat <= REPEAT; repeat++)
-    for (const s of SCENARIOS.filter((x) => selected(x.name)))
+    for (const s of scenarios(MODEL).filter((x) => selected(x.name)))
       for (const cap of LOOKUPS)
         it(`${s.name} · cap ${cap}${REPEAT > 1 ? ` · run ${repeat}/${REPEAT}` : ''} — ${s.title}`, async (ctx) => {
           if (halted) ctx.skip(halted)
