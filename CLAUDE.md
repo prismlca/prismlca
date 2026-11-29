@@ -70,8 +70,9 @@ overlapping selectors. CSS is deliberately not formatted by Prettier.
 - **Chat and MCP share tools and prompt**: one catalogue, opt-out in `frontend/src/main/mcp/catalog.ts`
   (`MCP_EXCLUDED_TOOLS`), a parity test against the manifest. Whoever changes a tool, a prompt rule or an
   effect declaration (`tools/effects.ts`) decides in the same commit what the MCP server gets of it, and
-  writes the reason next to the exclusion list when the answer is "nothing". Loop behaviour (compaction,
-  nudges, transcript, focus mode, Continue) belongs to the chat; an MCP client brings its own.
+  writes the reason next to the exclusion list when the answer is "nothing". A tool only MCP clients get
+  goes on the short list in `mcp/ownTools.ts`, with the reason the chat does not get it. Loop behaviour
+  (compaction, nudges, transcript, focus mode, Continue) belongs to the chat; an MCP client brings its own.
 - **No new giant files**: such files grow by accretion — every feature puts its block where the state
   already lives, until a component has 2000 lines and only a dedicated refactoring round helps. So decide
   before writing where new code belongs:

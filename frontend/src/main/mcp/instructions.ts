@@ -61,6 +61,8 @@ export interface OrientationOpts {
   toolNotes?: Record<string, string>
   /** Today's local date (YYYY-MM-DD); absent = taken from the clock. The chat has it on every turn. */
   today?: string
+  /** Whether the session offers `report_read` (it does unless the catalogue ever drops it). */
+  reportRead?: boolean
 }
 
 /**
@@ -119,7 +121,9 @@ export function buildOrientation(o: OrientationOpts): string {
     studyLanguage: o.studyLanguage,
     // The chat's per-turn note (study language, today's date) never reaches a client: the language
     // rule names the recorded language instead, and today's date stands in the session block below.
-    perTurnNote: false
+    perTurnNote: false,
+    // An external session reads reports (mcp/ownTools.ts); the chat's sentence says it has no tool.
+    reportRead: o.reportRead === true
   })
   const at = prompt.indexOf(FIRST_HEADING)
   const body = stripBullets(at >= 0 ? prompt.slice(at + 2) : prompt)

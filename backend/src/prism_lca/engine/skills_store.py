@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 
 from prism_lca.engine._store import JsonFileStore, read_json, write_json_atomic
-from prism_lca.engine.builtin_skills import BUILTIN_IDS, BUILTIN_SKILLS
+from prism_lca.engine.builtin_skills import BUILTIN_IDS, BUILTIN_SKILLS, EXTERNAL
 from prism_lca.errors import PrismError
 
 SKILLS_FILE = "ai_skills.json"
@@ -53,8 +53,16 @@ class SkillStore(JsonFileStore):
             out.append(skill)
         return out
 
-    def list(self, enabled_only: bool = False) -> list[dict]:
+    def list(self, enabled_only: bool = False, audience: str = "chat") -> list[dict]:
+        """The skills one reader is offered.
+
+        `audience` "chat" (the default, so a new caller cannot leak them by forgetting) leaves out the
+        skills written for external agents only; "external" is an external agent's session and gets
+        every skill; "all" is the settings list, where the user reads and switches each one.
+        """
         skills = self._builtins() + self._load()
+        if audience == "chat":
+            skills = [s for s in skills if s.get("audience") != EXTERNAL]
         return [s for s in skills if s.get("enabled", True)] if enabled_only else skills
 
     def create(self, name: str, description: str, content: str) -> dict:

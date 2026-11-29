@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-11-29",
+    "title": "External agents can read your reports",
+    "details": "An AI client connected over MCP (Settings → AI → MCP) can now read the reports of a model with the new tool report_read: each chapter with its placeholders and what they print today, the tables and figures printed with it, and what the freshness check reports. It can also open the Report page at a chapter for you. Reading only: writing, approving and rendering stay with you."
+  },
+  {
+    "date": "2026-11-29",
     "title": "Earlier wordings of a report chapter",
     "details": "A chapter now keeps its last ten wordings instead of one. \"Earlier wording\" in the chapter editor lists them with who made each and when, compares the one you pick with the present text, and puts it back together with the figures it was written about. Web addresses cited in a chapter's text now appear in the sources table of the References chapter, with the chapter that cites them."
   },

@@ -21,6 +21,7 @@ from prism_lca.api.v1 import (
     report,
     report_ai,
     report_palettes,
+    report_reading,
     report_review,
     scenarios,
     search,
@@ -51,6 +52,8 @@ api_router.include_router(report_ai.router)
 api_router.include_router(report_review.router)
 # The colour sets, built-in and the user's own: the same `/report` prefix, no database in their paths.
 api_router.include_router(report_palettes.router)
+# What an external agent reads of a report (the `report_read` tool): list, chapters in full, search.
+api_router.include_router(report_reading.router)
 api_router.include_router(export.router)
 api_router.include_router(interop.router)
 api_router.include_router(search.router)

@@ -15,6 +15,12 @@ from pathlib import Path
 _SKILLS_DIR = Path(__file__).resolve().parent.parent / "assets" / "skills"
 
 
+#: `audience` of a skill written for external agents (MCP sessions) only. A skill without the field
+#: is for everyone. The in-app chat is never offered an external-only skill: it names tools the chat
+#: does not have, and a model told about a tool it cannot call tries to call it.
+EXTERNAL = "external"
+
+
 def _content(skill_id: str) -> str:
     """Read once at import — module import yields finished strings, exactly as the literals did."""
     return (_SKILLS_DIR / f"{skill_id}.md").read_text(encoding="utf-8")
@@ -157,6 +163,23 @@ BUILTIN_SKILLS: list[dict] = [
         "content": _content("builtin-the-app"),
         "enabled": True,
         "builtin": True,
+    },
+    {
+        "id": "builtin-report-reading",
+        "name": "Reading a report",
+        "description": (
+            "How to read a PrismLCA report through report_read: the chapter kinds, the source with its "
+            "placeholders beside the printed text, what each placeholder stands for (paths, the _text "
+            "forms, references, rank declarations, derivations, pins), the tables and figures printed "
+            "with a chapter, the staleness check's verdicts, and how to get from a printed figure or a "
+            "name back to its placeholder. Load it before you read, check or propose wording for a "
+            "report chapter."
+        ),
+        "content": _content("builtin-report-reading"),
+        "enabled": True,
+        "builtin": True,
+        # Names a tool only an external agent's session has (the MCP-only `report_read`).
+        "audience": EXTERNAL,
     },
 ]
 

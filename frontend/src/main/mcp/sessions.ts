@@ -16,7 +16,9 @@ import type { Skill } from '../ai/systemPrompt'
 import type { McpApprovalMode, McpCallRecord, McpSessionSnapshot } from '../../shared/ipc'
 import { buildOrientation } from './instructions'
 import { approvalRequest, historyVerb, type ForeignStep } from './approvalRequest'
-import { MCP_EXCLUDED_TOOLS, ORIENTATION_TOOL, isMcpTool, mcpToolDefs, type McpToolDef } from './catalog'
+import { MCP_EXCLUDED_TOOLS, isMcpTool, mcpToolDefs, type McpToolDef } from './catalog'
+import { MCP_ONLY_RUNNABLE, ORIENTATION_TOOL } from './ownTools'
+import { REPORT_READ_TOOL } from './reportRead'
 
 /** What the backend accepts as a client label (commands.py CLIENT_LABEL_RE); anything else is dropped. */
 const LABEL_ALLOWED = /[^\p{L}\p{N}_ .\-/:]/gu
@@ -134,6 +136,8 @@ export class McpSession {
       },
       activeDb,
       disabledTools: s.disabledTools,
+      extraTools: MCP_ONLY_RUNNABLE,
+      external: true,
       repeatEscape: 'the same call three times in a row was refused; change the arguments or stop.',
       // Recorded as provenance where a tool writes prose (the study's goal & scope): the client's
       // label is the honest answer to "which model wrote this" when PrismLCA does not know the model.
@@ -352,7 +356,8 @@ export class McpSession {
           this.approvedStep = null
         }
         if (oc.ok && oc.mutated) this.deps.onMutated(this.activeDb)
-        if (oc.ok && name === 'get_skill') oc = withoutChatOnlyTools(oc)
+        if (oc.ok && name === 'get_skill')
+          oc = withReportReading(withoutChatOnlyTools(oc), this.offered.has(REPORT_READ_TOOL))
         if (oc.ok && name === 'check_model_health') oc = withoutChatOnlyAdvice(oc)
         // The backend refused because the app moved to another project: this session's model is
         // not there any more. It ends here; the client reconnects and gets the current project.
@@ -389,7 +394,7 @@ export class McpSession {
   private async orientation(): Promise<ToolOutcome> {
     const startedAt = Date.now()
     const api = this.tools.ctx.api
-    const skillsBody = await api('GET', '/api/v1/ai/skills?enabled=true').catch(() => null)
+    const skillsBody = await api('GET', '/api/v1/ai/skills?enabled=true&audience=external').catch(() => null)
     const skills: Skill[] = Array.isArray(skillsBody?.skills) ? skillsBody.skills : []
     let study: Record<string, unknown> | null = null
     let studyLanguage: string | undefined
@@ -416,6 +421,7 @@ export class McpSession {
       eurostat: this.offered.has('eurostat_eol'),
       study,
       clientName: this.clientName,
+      reportRead: this.offered.has(REPORT_READ_TOOL),
       toolNotes: Object.fromEntries(
         this.catalog.filter((t) => t._note).map((t) => [t.name, t._note as string])
       )
@@ -440,6 +446,23 @@ function withoutChatOnlyTools(oc: ToolOutcome): ToolOutcome {
     body.note =
       `These skills mention ${named.map((t) => `\`${t}\``).join(', ')}, which this session does not have: ` +
       'skip those steps (or do them with your own means) and say so in your answer — do not call them.'
+    return { ...oc, result: JSON.stringify(body) }
+  } catch {
+    return oc
+  }
+}
+
+/**
+ * The skill about the app is written for the in-app chat, which has no report tool, and says so in
+ * as many words ("You have no tools here at all"). A session that can read reports is told once,
+ * beside the loaded text, what holds for it instead.
+ */
+function withReportReading(oc: ToolOutcome, offered: boolean): ToolOutcome {
+  if (!oc.ok || !offered || !/Report\*\* — the document\. \*\*You have no tools here/.test(oc.result))
+    return oc
+  try {
+    const body = JSON.parse(oc.result) as Record<string, unknown>
+    body.reports_in_this_session = `The app skill says the assistant has no tools on the Report page. That is the in-app assistant: this session can READ reports with \`${REPORT_READ_TOOL}\` (list, read, find). Writing, updating, approving and rendering remain the user's.`
     return { ...oc, result: JSON.stringify(body) }
   } catch {
     return oc

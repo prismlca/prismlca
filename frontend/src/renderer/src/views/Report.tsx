@@ -29,6 +29,7 @@ import { errMsg } from '../lib/errors'
 
 import { figuresFromSnapshot, type MethodReference, type SourcesSnapshot } from '../lib/report/figures'
 import { shortTornadoBody } from './report/TornadoOption'
+import { useReportJump } from './report/reportJump'
 import { exportRefusal, reviewRefusal } from '../lib/report/staleness'
 
 /** Re-exported for the figure editor and the report model, which imported them from here. */
@@ -313,6 +314,9 @@ export default function Report({
   useEffect(() => {
     if (listedFor === activeDb && storedId && !stored.some((r) => r.id === storedId)) setStoredId('')
   }, [stored, storedId, setStoredId, listedFor, activeDb])
+  // "Open the Report page at this chapter", asked from outside the page (views/report/reportJump.ts).
+  const showFull = useCallback(() => setTab('full'), [setTab])
+  useReportJump({ activeDb, listedFor, stored, reload: loadStored, showFull, select: setStoredId })
 
   // Switching reports must not leave the previous document's page on screen — nor its placeholder
   // gaps and glossary warnings, which used to sit under the new report until its next render.

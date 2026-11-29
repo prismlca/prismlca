@@ -15,6 +15,7 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { MUTATING_TOOLS, TOOLS, toolCatalog } from '../src/main/ai/tools'
+import { MCP_ONLY_TOOLS } from '../src/main/mcp/ownTools'
 
 // `surface` is a field on the Tool itself (tools.ts) — this script used to keep its own name
 // lists, and they drifted: canvas_view was listed by its four IMPL action names (not tool names),
@@ -42,7 +43,15 @@ const manifest = {
       mutating: MUTATING_TOOLS.has(f.name),
       parameters: f.parameters
     }
-  })
+  }),
+  // What an external MCP client gets on top (src/main/mcp/ownTools.ts): never offered to the
+  // in-app assistant, and not counted in `tool_count`.
+  mcp_only_tools: MCP_ONLY_TOOLS.map((t) => ({
+    name: t.spec.function.name,
+    label: t.title,
+    description: t.spec.function.description,
+    parameters: t.spec.function.parameters
+  }))
 }
 
 const out = join(process.cwd(), '..', 'docs', 'ai-tool-manifest.json')

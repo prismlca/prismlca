@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { MCP_EXCLUDED_TOOLS, ORIENTATION_TOOL, isMcpTool, mcpToolDefs } from './catalog'
+import { TOOL_BY_NAME } from '../ai/tools'
+import { MCP_EXCLUDED_TOOLS, isMcpTool, mcpToolDefs } from './catalog'
+import { MCP_ONLY_TOOLS, ORIENTATION_TOOL } from './ownTools'
 
 type ManifestTool = { name: string; surface?: 'api' | 'ui' | 'subagent' }
 const manifest = JSON.parse(
@@ -20,9 +22,33 @@ describe('MCP tool catalogue', () => {
       else if (MCP_EXCLUDED_TOOLS.has(t.name)) expect(names.has(t.name), t.name).toBe(false)
       else expect(names.has(t.name), t.name).toBe(true)
     }
-    // Exactly one MCP-only addition: the bootstrap tool.
-    const extra = [...names].filter((n) => !manifest.tools.some((t) => t.name === n))
-    expect(extra).toEqual([ORIENTATION_TOOL])
+    // On top of the chat's tools: exactly the MCP-only ones, the bootstrap tool first and the report
+    // tools after everything the chat shares.
+    const extra = all.map((t) => t.name).filter((n) => !manifest.tools.some((t) => t.name === n))
+    expect(extra).toEqual(MCP_ONLY_TOOLS.map((t) => t.spec.function.name))
+    expect(extra).toEqual([ORIENTATION_TOOL, 'report_read'])
+    expect(all.at(-1)!.name).toBe('report_read')
+  })
+
+  it('keeps the MCP-only tools out of the chat registry, and lists them in the manifest apart', () => {
+    for (const t of MCP_ONLY_TOOLS)
+      expect(t.spec.function.name in TOOL_BY_NAME, t.spec.function.name).toBe(false)
+    const listed = (manifest as { mcp_only_tools?: Array<{ name: string; description: string }> })
+      .mcp_only_tools
+    expect(listed?.map((t) => t.name)).toEqual(MCP_ONLY_TOOLS.map((t) => t.spec.function.name))
+    for (const t of MCP_ONLY_TOOLS)
+      expect(listed?.find((x) => x.name === t.spec.function.name)?.description).toBe(
+        t.spec.function.description
+      )
+  })
+
+  it('annotates the report reader as read-only and takes it away with nothing the chat switches', () => {
+    const reader = all.find((t) => t.name === 'report_read')!
+    expect(reader.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true })
+    expect(reader.title).toBe('Read reports')
+    expect(reader._meta).toBeUndefined()
+    expect(reader._note).toBeUndefined()
+    expect(reader.inputSchema).toHaveProperty('properties.action')
   })
 
   it('puts orientation first and keeps our JSON schemas unchanged', () => {
@@ -63,6 +89,7 @@ describe('MCP tool catalogue', () => {
 
   it('isMcpTool follows the same rule', () => {
     expect(isMcpTool(ORIENTATION_TOOL)).toBe(true)
+    expect(isMcpTool('report_read')).toBe(true)
     expect(isMcpTool('get_current_model')).toBe(true)
     expect(isMcpTool('research_web')).toBe(false)
     expect(isMcpTool('no_such_tool')).toBe(false)

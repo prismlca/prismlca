@@ -456,7 +456,9 @@ export const appendMessages = (db: string, id: string, messages: ChatMessage[]):
 export const deleteChat = (db: string, id: string): Promise<unknown> =>
   api('POST', `/api/v1/ai/chats/${enc(db)}/${enc(id)}/delete`)
 
-export const listSkills = (): Promise<{ skills: Skill[] }> => api('GET', '/api/v1/ai/skills')
+// `audience=all`: the settings list shows every skill, the ones written for external agents included —
+// the chat's own list (the default) leaves those out.
+export const listSkills = (): Promise<{ skills: Skill[] }> => api('GET', '/api/v1/ai/skills?audience=all')
 export const createSkill = (name: string, description: string, content: string): Promise<Skill> =>
   api('POST', '/api/v1/ai/skills', { name, description, content })
 export const updateSkill = (

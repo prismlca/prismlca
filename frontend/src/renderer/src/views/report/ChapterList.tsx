@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { LockIcon, PencilIcon, SparkleIcon, TrashIcon, UnlockIcon } from '../../components/icons'
 import {
   chapterLabel,
@@ -13,6 +13,7 @@ import {
 import type { StaleChapter } from '../../lib/report/staleness'
 import { chapterState } from '../../lib/report/chapterStatus'
 import { writeTooltip } from '../../lib/report/writeStatus'
+import { useChapterJump } from './reportJump'
 
 /** The chapter list itself: the pinned title-page row, the generated-lists row, one draggable row
  * per chapter with its badges and offers. (The drag state lives here —
@@ -68,6 +69,13 @@ export default function ChapterList({
   /** Where the dragged chapter would land: an id plus which side of it. A gap, not a target. */
   const [overId, setOverId] = useState<string | null>(null)
   const [overBefore, setOverBefore] = useState(true)
+  /** The rows by chapter id, for a jump from outside the page to scroll to (reportJump.ts). */
+  const rows = useRef(new Map<string, HTMLElement>())
+  const jumped = useChapterJump(
+    report.id,
+    report.sections.map((s) => s.id),
+    (id) => rows.current.get(id) ?? null
+  )
 
   /**
    * Drop the dragged chapter into the gap above or below `targetId`.
@@ -202,10 +210,15 @@ export default function ChapterList({
                     ? 'drop-above'
                     : 'drop-below'
                   : '',
-                s.locked ? 'locked' : ''
+                s.locked ? 'locked' : '',
+                jumped === s.id ? 'jumped' : ''
               ]
                 .filter(Boolean)
                 .join(' ')}
+              ref={(el) => {
+                if (el) rows.current.set(s.id, el)
+                else rows.current.delete(s.id)
+              }}
               draggable={!pinned}
               onDragStart={(e) => {
                 // Summary and abbreviations are pinned front matter: the renderer places them

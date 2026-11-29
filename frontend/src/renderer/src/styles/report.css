@@ -901,3 +901,6 @@
 .rsec-earlier select:focus { outline: none; border-color: var(--green-ink);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 24%, transparent); }
 .rsec-earlier-one { margin: 0 0 14px; }
+/* A chapter the page was asked to show from outside (an assistant's "open the report at this chapter"):
+   marked for a moment so the eye finds the row the list scrolled to, then back to normal by itself. */
+.rsec-item.jumped { outline: 2px solid var(--green); outline-offset: 1px; background: var(--green-soft); }

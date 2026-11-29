@@ -15,7 +15,7 @@
  * context window, and what it does with an image or a transcript. Those differ between a chat turn
  * and an MCP call, and neither is a rule about running a tool.
  */
-import { MUTATING_TOOLS, TOOL_BY_NAME, type ToolCtx } from './tools'
+import { MUTATING_TOOLS, TOOL_BY_NAME, type Tool, type ToolCtx } from './tools'
 import {
   makeRepeatGuard,
   stripOwnClosingTags,
@@ -66,6 +66,13 @@ export interface ToolSessionOpts {
   modelScope?: ModelScope
   /** Tools switched off — not offered AND not executed, whatever a model remembers. */
   disabledTools?: Iterable<string>
+  /**
+   * Tools this session runs beyond the registry — the MCP-only ones (`mcp/ownTools.ts`). They pass
+   * through every check a registry tool passes; the chat passes none.
+   */
+  extraTools?: Readonly<Record<string, Tool>>
+  /** An external agent's session (MCP), see `ToolCtx.external`. */
+  external?: boolean
   /** The escape sentence the repeat guard tells the model after the third identical call. */
   repeatEscape?: string
   model?: string
@@ -289,6 +296,7 @@ export function createToolSession(o: ToolSessionOpts): ToolSession {
     ui: o.ui,
     activeDb: o.activeDb,
     scope: o.modelScope,
+    external: o.external === true,
     model: o.model,
     webSearchAllowed: o.webSearchAllowed,
     distancesAvailable: o.distancesAvailable === true && !!o.distances,
@@ -320,7 +328,11 @@ export function createToolSession(o: ToolSessionOpts): ToolSession {
   const repeats = makeRepeatGuard(o.repeatEscape ?? 'answer the user with what you already have.')
 
   const run: ToolSession['run'] = async (name, rawArgs, opts) => {
-    const tool = Object.hasOwn(TOOL_BY_NAME, name) ? TOOL_BY_NAME[name] : undefined
+    const tool: Tool | undefined = Object.hasOwn(TOOL_BY_NAME, name)
+      ? TOOL_BY_NAME[name]
+      : o.extraTools && Object.hasOwn(o.extraTools, name)
+        ? o.extraTools[name]
+        : undefined
     const startedAt = Date.now()
     const argText = typeof rawArgs === 'string' ? rawArgs : rawArgs ? JSON.stringify(rawArgs) : ''
     // Set when the repeat guard itself refused: its message is not an answer worth quoting later.
@@ -371,7 +383,7 @@ export function createToolSession(o: ToolSessionOpts): ToolSession {
       // byte-identical calls in one round still count as two.
       // Polling a job IS the same call again, by design: the guard that catches a model looping on
       // a refused edit must not stop the one legitimate repeat.
-      if (!isPoll(name, parsed)) guard()
+      if (!isPoll(name, parsed) && !tool.repeatable) guard()
       // The declared schema, checked here for every tool (argSchema.ts) — after the repeat guard,
       // so a model re-sending the same invalid call still runs into the block instead of the same
       // diagnosis a fourth time, and after the tag check, whose cause outranks any schema symptom.

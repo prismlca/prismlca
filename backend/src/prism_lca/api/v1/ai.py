@@ -6,7 +6,7 @@ model-specific.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends
 from pydantic import BaseModel, Field
@@ -221,8 +221,10 @@ class UpdateSkillRequest(BaseModel):
 
 
 @router.get("/skills", summary="List AI skills")
-def list_skills(enabled: bool = False) -> dict:
-    return {"skills": _skills.list(enabled_only=enabled)}
+def list_skills(enabled: bool = False, audience: Literal["chat", "external", "all"] = "chat") -> dict:
+    """`audience`: "chat" (default) without the skills written for external agents, "external" for an
+    external agent's session, "all" for the settings list."""
+    return {"skills": _skills.list(enabled_only=enabled, audience=audience)}
 
 
 @router.post("/skills", summary="Create an AI skill (Markdown guidance)")

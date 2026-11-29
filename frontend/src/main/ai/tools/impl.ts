@@ -4,6 +4,7 @@
 import type { Tool, ToolCtx } from './context'
 import { geoName, isAggregate } from '../../../shared/geographyNames'
 import { AI, S, cap, oneScenario } from './format'
+import { openPage } from './groups/reportPage'
 import { formulaKept } from './formulaKept'
 import { ruleFor } from './paramRule'
 import { NEEDS_A_LOOK, NEEDS_A_LOOK_FLOOR, NEEDS_A_LOOK_TOP_N } from './advice/hotspots'
@@ -600,7 +601,7 @@ export const IMPL: Record<string, Tool['run']> = {
     if (r && typeof r === 'object' && !('error' in r)) ctx.activeDb = String(a.database)
     return S(r)
   },
-  switch_page: async (a, ctx) => S(await ctx.ui('open_page', { page: a.page }))
+  switch_page: async (a, ctx) => openPage(a, ctx)
 }
 
 /**

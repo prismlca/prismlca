@@ -15,6 +15,7 @@ import { splitId } from '../lib/canvas'
 import type { ViewKey } from './AppSidebar'
 import type { ResultsTab } from '../views/results/ResultsTabs'
 import { CANVAS_UI_TOOLS } from './useCanvasUiTools'
+import { requestReportJump } from '../views/report/reportJump'
 
 /** Requests the Workbench answers for ANY origin (the chat panel never sees them). */
 export const WORKBENCH_UI_TOOLS: ReadonlySet<string> = new Set(['open_model', 'open_page', 'get_state'])
@@ -94,9 +95,24 @@ export function useMcpUiTools(deps: McpUiToolsDeps): void {
           }
           case 'open_page': {
             const page = String(msg.args.page ?? '')
+            const report = typeof msg.args.report === 'string' ? msg.args.report : ''
+            const database = typeof msg.args.database === 'string' ? msg.args.database : ''
             if (!PAGES.has(page))
               result = { error: `Unknown page "${page}". One of: ${[...PAGES].join(', ')}.` }
+            else if (page === 'report' && report && database !== d.activeDb)
+              // The Report page shows the reports of the model the window has open.
+              result = {
+                error: `The window shows the model "${d.activeDb ?? 'none'}", and that report belongs to "${database}". Open that model first (canvas_view action="open_model").`
+              }
             else {
+              if (page === 'report' && report)
+                requestReportJump({
+                  database,
+                  report,
+                  ...(typeof msg.args.chapter === 'string' && msg.args.chapter
+                    ? { chapter: msg.args.chapter }
+                    : {})
+                })
               d.setView(page as ViewKey)
               result = { ok: true, view: page }
             }

@@ -42,6 +42,9 @@ export interface ToolCtx {
    * The own model is `activeDb` — read live, so a rename carries the fence along.
    */
   scope?: ModelScope
+  /** Set for an external agent's session (MCP): the skills written for external agents only are
+   *  offered there and nowhere else (`get_skill`). */
+  external?: boolean
   /** The chat model driving this run — recorded as provenance where a tool writes prose that a
    *  reader may want to attribute (the study's goal & scope, V128). */
   model?: string
@@ -205,6 +208,12 @@ export interface Tool {
    * already drifted (canvas_view was listed by its four IMPL action names, which are not tools).
    */
   surface?: 'ui' | 'subagent'
+  /**
+   * The same call sent again unchanged is meaningful: its answer moves without this session doing
+   * anything (a computation finishing in the background, a report the user edits in the app). The
+   * repeat guard lets it through, as it does a job's status poll.
+   */
+  repeatable?: boolean
   /**
    * Returns a string result, {image} for a vision screenshot (with `result` when the text beside it says
    * more than that it was taken), {result, transcript} where

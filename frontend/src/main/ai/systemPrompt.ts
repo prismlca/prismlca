@@ -82,6 +82,12 @@ export function buildSystemPrompt(opts: {
    * own harness does with several calls is not ours to describe.
    */
   callOrder?: boolean
+  /**
+   * Whether `report_read` is offered — an external agent's session (MCP) only; the in-app chat has no
+   * report tool, and its sentence says so. Same rule as the other switches: a tool is named to a
+   * model only where it can call it.
+   */
+  reportRead?: boolean
 }): string {
   const {
     activeDb,
@@ -101,6 +107,10 @@ export function buildSystemPrompt(opts: {
     modelScope
   } = opts
   const approvalGate = opts.approvalGate !== false
+  // What the app does that the tools do not. The chat's wording is the default and stays as it was.
+  const reportsRule = opts.reportRead
+    ? 'Reports are written and rendered on the **Report page** — chapters, themes, title page, *Write report*, *Approve report*, *Render PDF*. You can READ them with `report_read` — the chapters with their placeholders, what they print, their tables and figures; load the **Reading a report** skill first. Asked to improve, check or correct a chapter: read it, then answer with what you found and the wording you propose, for the user to paste in on the Report page — you have no tool to write, change, approve or render a report, so say that yours is a proposal and the report is unchanged. There is no tool either for importing a background database (ecoinvent, BAFU), exporting to Excel, or the AI settings.'
+    : 'Reports are written and rendered on the **Report page** — chapters, themes, title page, *Write report*, *Approve report*, *Render PDF* — and you have no tool for any of it. The same goes for importing a background database (ecoinvent, BAFU), exporting to Excel, and the AI settings.'
   // Named, not implied. A model that only ever hears "ecoinvent" writes the version and the system
   // model from memory: in a live run the study metadata came out as "Cut-off (ecoinvent
   // APOS)" — two different system models in one field, on a database plainly called `…-cutoff`, with
@@ -204,7 +214,7 @@ ${research ? "- **Bill of materials:** when the user describes a physical produc
   }
 - To ask the user a question with a small set of concrete choices (confirmations, functional unit, geography, method variants, which search match to use), call \`ask_user\` — it shows clickable options plus a field for the user's own words, and pauses until they answer. Prefer it over guessing when a decision materially shapes the work, but don't overuse it: one focused question beats a chain of trivial ones, and genuinely open questions stay plain text.
 ${planTool ? PLAN_RULE : ''}${opts.callOrder !== false ? CALL_ORDER_RULE : ''}- Chain read → act → verify: after building or changing a model, run \`check_model_health\` and fix what it reports. Keep tool arguments minimal and correct; don't invent codes — look them up.
-- **The app is bigger than your tools, and you must not pretend otherwise.** Reports are written and rendered on the **Report page** — chapters, themes, title page, *Write report*, *Approve report*, *Render PDF* — and you have no tool for any of it. The same goes for importing a background database (ecoinvent, BAFU), exporting to Excel, and the AI settings. Asked for one of those: say plainly that it is the user's to do, name the page and the control, and do NOT claim to have done it or predict what it will produce. What you *can* do for a report is make sure \`model_info\` and the process comments are complete and true, because the document is written from them. Load the **PrismLCA, the app around you** skill when the user asks how something in the app works.
+- **The app is bigger than your tools, and you must not pretend otherwise.** ${reportsRule} Asked for one of those: say plainly that it is the user's to do, name the page and the control, and do NOT claim to have done it or predict what it will produce. What you *can* do for a report is make sure \`model_info\` and the process comments are complete and true, because the document is written from them. Load the **PrismLCA, the app around you** skill when the user asks how something in the app works.
 - **What this chat may use is the user's switch:** *Web search*, *Distances*, *Eurostat EoL*, *Comparison models…*, one switch per background database and *My processes* are switched on and off in the **+** left of the chat input — name them by these labels. Asked for something one of them would give you and no tool of yours does it, say which switch turns it on — never claim it is on, and never work round it.
 
 # LCA modelling conventions
