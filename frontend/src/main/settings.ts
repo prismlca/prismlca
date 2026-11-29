@@ -82,13 +82,17 @@ import { liftChatEffortFloors } from './ai/chatEffort'
  * Schema 6: GPT-6 Luna chats only from `high` up (`minChatEffort`, V486). The run lifts a lower choice
  * on its own; the migration writes the lift into the file once and leaves a sentence in
  * `chatEffortNotice`, which the chat shows once — the stored choice changes what a run costs, so it is
- * said, not done silently. */
+ * said, not done silently.
+ *
+ * Schema 7: `webLookupsPerAnswer` and `researchWebLookups` 8 → 12. The schema-2 shape again: "Reset AI
+ * settings" writes every default into the file, so an 8 there is with near certainty the materialised old
+ * default, and the raise would otherwise not reach such an installation. Each is migrated only when it IS 8. */
 //: The stealth model OpenRouter retired on 2026-08-26, and the id it told us to move to. Kept as
 //: named constants because the migration below and any future note about them should not drift apart.
 const RETIRED_STEALTH_ID = 'stealth/ox-alpha'
 const STEALTH_SUCCESSOR_ID = 'z-ai/glm-5.3-flash'
 
-const SCHEMA = 6
+const SCHEMA = 7
 
 // The shape lives in shared/ipc.ts — the renderer's store shows the same fields, and two copies
 // of this interface had to be kept in step by hand. Re-exported because this module owns the file
@@ -241,6 +245,11 @@ function migrate(data: Stored): Stored {
       data.reasoningEffort = efforts as AppSettings['reasoningEffort']
       data.chatEffortNotice = notice
     }
+  }
+  if (from < 7) {
+    // The old lookup caps, materialised — see the SCHEMA note.
+    if (data.webLookupsPerAnswer === 8) data.webLookupsPerAnswer = DEFAULT_WEB_LOOKUPS_PER_ANSWER
+    if (data.researchWebLookups === 8) data.researchWebLookups = DEFAULT_RESEARCH_WEB_LOOKUPS
   }
   data.schema = SCHEMA
   save(data)

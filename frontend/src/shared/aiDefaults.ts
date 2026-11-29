@@ -163,15 +163,21 @@ export const MAX_MIN_THROUGHPUT = 500
  * Why a cap at all: a server tool is not a cheap side call. OpenRouter runs the model again with the
  * whole conversation after every lookup, and the round's usage sums those passes — in one
  * measured run a single round reported 375k prompt tokens for an 85k conversation (three passes,
- * 0.24 $ instead of 0.06 $). The most any round was seen to use is two lookups; eight per tool leaves
- * room for a real search-and-open sequence without letting one answer run to thirty passes
- * (OpenRouter's own default). 0 = send no cap and take the provider's default (Anthropic has none).
+ * 0.24 $ instead of 0.06 $). The most any chat round was seen to use is two lookups; twelve per tool
+ * leaves room for a real search-and-open sequence, also for a model that searches and reads a lot,
+ * without letting one answer run to thirty passes (OpenRouter's own default). 0 = send no cap and take
+ * the provider's default (Anthropic has none).
  *
  * OpenRouter and OpenAI count the cap per request. Anthropic counts it across the tool loop — every
- * request whose last message holds only tool results continues the turn — so there the eight hold for the
+ * request whose last message holds only tool results continues the turn — so there the cap holds for the
  * whole answer to a message until the app adds a note of its own.
+ *
+ * OpenRouter holds the cap, but its usage report does not show it: `web_search_requests` counts the
+ * searches the model asked for, including the ones refused once the cap was reached. Over 214 research
+ * requests at a cap of eight the report said up to fourteen, while the searches and pages OpenRouter
+ * billed (its generation record) never went past eight; some models keep asking after the refusal.
  */
-export const DEFAULT_WEB_LOOKUPS_PER_ANSWER = 8
+export const DEFAULT_WEB_LOOKUPS_PER_ANSWER = 12
 export const MAX_WEB_LOOKUPS_PER_ANSWER = 30
 
 /** Whole number 0…MAX; anything unreadable reads as the default (0 means "no cap"). */
@@ -189,15 +195,20 @@ export function clampWebLookups(value: unknown, fallback = DEFAULT_WEB_LOOKUPS_P
  * carried 4.2 to 5.0 million input tokens per run on one model (350,000 to 700,000 per request),
  * three times what the whole chat cost.
  *
- * Eight, the chat's value, on one measured bill-of-materials order of six components per variant: the
- * model that reads most took 2.6 million input tokens and $0.80 without a cap, 1.2 million and $0.67
- * with eight, 0.65 million and $0.41 with four; a model that searches little by itself was hardly
- * touched by eight. Four was cheaper again, but with a cap one or two of the six components needed a
- * second request where none did without, and one run at four lost the heaviest part — too few runs to
- * call four safe, so the default stays where the runaway ends. 0 = send no cap and take the provider's
- * default.
+ * On one measured bill-of-materials order of six components per variant, the model that reads most took
+ * 2.6 million input tokens and $0.80 without a cap, 1.2 million and $0.67 with eight, 0.65 million and
+ * $0.41 with four; a model that searches little by itself was hardly touched by eight. Four was cheaper
+ * again, but with a cap one or two of the six components needed a second request where none did without,
+ * and one run at four lost the heaviest part — too few runs to call four safe.
+ *
+ * Twelve, the chat's value: at eight, the models that search and read most ended nearly every research
+ * request at the cap (one of them 77 of 79, on both tools), while the default research model reached it
+ * in 5 of 104. Twelve gives the thorough ones room and leaves the frugal one where it was; the runaway to
+ * thirty stays cut. For a cheap model the search fee is most of what a request costs (about nine tenths
+ * of it on the default research model), so the cap bounds the fee as much as the passes. 0 = send no cap
+ * and take the provider's default.
  */
-export const DEFAULT_RESEARCH_WEB_LOOKUPS = 8
+export const DEFAULT_RESEARCH_WEB_LOOKUPS = 12
 
 export function clampResearchWebLookups(value: unknown): number {
   return clampWebLookups(value, DEFAULT_RESEARCH_WEB_LOOKUPS)

@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-11-29",
+    "title": "More room for web lookups, counted under OpenRouter",
+    "details": "Web lookups per reply and per research request now default to 12 instead of 8, and a stored 8 moves up with them (Settings → AI → Chat and Limits). Under OpenRouter the chat now shows the \"Web lookups by the provider\" row as well, with the searches that ran; one the model asks for beyond the cap is refused and not counted."
+  },
+  {
+    "date": "2026-11-29",
     "title": "Release notes of every version you skipped",
     "details": "When Settings → About finds a newer version, \"What is new since …\" now shows the release notes of the versions between yours and the new one, newest first, each under its own heading, formatted as written with bullets and links that open in the browser. Below them, a link leads to the releases page with the notes of every earlier release."
   },

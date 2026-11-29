@@ -444,11 +444,11 @@ describe('Settings → the AI pages show the store, not a copy of it', () => {
       overrides: OVERRIDES
     })
     const cap = screen.getByLabelText('Web lookups per reply') as HTMLInputElement
-    fireEvent.change(cap, { target: { value: '12' } })
-    expect(prism.settings.webLookupsPerAnswer).toBe(12)
+    fireEvent.change(cap, { target: { value: '5' } }) // anything but the default
+    expect(prism.settings.webLookupsPerAnswer).toBe(5)
     fireEvent.change(cap, { target: { value: '' } })
     expect(cap.value).toBe('') // still typing: nothing written yet
-    expect(prism.settings.webLookupsPerAnswer).toBe(12)
+    expect(prism.settings.webLookupsPerAnswer).toBe(5)
     fireEvent.blur(cap)
     expect(cap).toHaveValue(DEFAULT_WEB_LOOKUPS_PER_ANSWER)
     // Again, now that the stored value already IS the default: the blur must still hand the field back.

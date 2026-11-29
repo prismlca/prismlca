@@ -22,7 +22,8 @@ import {
   type GateResult,
   type PartScore,
   type RunRecord,
-  type WebRequest
+  type WebRequest,
+  lookupsText
 } from './researchEval/score'
 import { RESEARCH_MODEL, legEffort, researchWeb, retryCanHelp, type WebFinding } from './subagent'
 import { effortFor } from './researchEval/effort'
@@ -383,7 +384,7 @@ async function execute(s: Scenario, lookups: number, repeat: number): Promise<vo
       `gates ${judged - missed.length}/${judged} met${missed.length ? ` (missed: ${missed.join(', ')})` : ''} · ` +
       `${row.findings} finding(s), classes ${JSON.stringify(a.classes)}, ${dead.length}/${a.probes.length} probed URLs dead · ` +
       `support [${a.support.map((x) => x.verdict).join(', ') || 'none checked'}] · ` +
-      `$${row.usd} in ${row.requests} request(s), lookups per tool and request ≤ ${Math.max(0, ...webRequests.map((w) => Math.max(w.search, w.fetch)))}, ` +
+      `$${row.usd} in ${row.requests} request(s), ${lookupsText(webRequests)}, ` +
       `${Math.round(row.ms / 1000)} s` +
       (failures.length
         ? `\n                 ${failures.length} request(s) failed: ${messageOf(failures[0])}`
@@ -753,7 +754,7 @@ describe.skipIf(!LIVE)('research evals', () => {
         `[research-eval] ${s.scenario} · cap ${s.lookups}: ${s.runs} run(s)` +
           (s.errors ? `, ${s.errors} not scored` : '') +
           (s.accuracy ? `, accuracy ${s.accuracy.mean} (${s.accuracy.min}–${s.accuracy.max})` : '') +
-          `, $${s.usdMean}/run, ${Math.round(s.msMedian / 1000)} s, lookups per tool and request ≤ ${s.lookupsMax}` +
+          `, $${s.usdMean}/run, ${Math.round(s.msMedian / 1000)} s, ${lookupsText(s)}` +
           (s.lookups > 0 ? `, at the cap ${s.atCap.requests}/${s.atCap.of}` : '')
       )
       console.log(

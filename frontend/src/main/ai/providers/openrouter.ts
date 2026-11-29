@@ -222,6 +222,29 @@ interface OrState {
   /** The reply's reasoning blocks (`reasoning_details`), in the order they arrived, assembled from
    *  their streamed pieces. */
   details: Array<Record<string, unknown>>
+  /** The cap this request put on each server tool, 0 = none: what its search count is read against. */
+  lookupsCap: number
+}
+
+/**
+ * OpenRouter's count of the searches in a reply, in the field the rest of the app reads (`server_tool_use`,
+ * Anthropic's name, which the other transports fill too): the chat's lookup row, the log lines, and the
+ * context meter, which must not take the passes after a search for the size of the conversation.
+ *
+ * OpenRouter reports its server tools as `server_tool_use_details`, and `web_search_requests` there counts the
+ * searches the model ASKED for: a call refused at the cap counts as well, and `tool_calls_executed` counts it
+ * too. What runs is never more than the cap. Over 214 research requests at a cap of eight the report said up
+ * to fourteen while the searches billed (OpenRouter's generation record) never went past eight, and one GPT
+ * and one Gemini request at a cap of one, both searched by OpenRouter's own engine, asked five times and were
+ * billed once. So the count is read against the cap the request sent. Page fetches have no counter of their
+ * own in the report and stay unnamed. A report that carries `server_tool_use` itself is left as it is.
+ */
+export function openRouterLookups<U extends Record<string, unknown>>(usage: U, cap: number): U {
+  if (usage.server_tool_use) return usage
+  const details = usage.server_tool_use_details as Record<string, unknown> | undefined
+  const asked = Number(details?.web_search_requests)
+  if (!Number.isFinite(asked) || asked <= 0) return usage
+  return { ...usage, server_tool_use: { web_search_requests: cap > 0 ? Math.min(asked, cap) : asked } }
 }
 
 /** The string fields of a reasoning block that arrive in pieces; everything else (id, format, type, the
@@ -390,7 +413,8 @@ export const openrouterTransport: ChatTransport<OrState> = {
     sentProvider: false,
     sentFinish: false,
     calls: {},
-    details: []
+    details: [],
+    lookupsCap: opts.webSearch && opts.webLookupsCap && opts.webLookupsCap > 0 ? opts.webLookupsCap : 0
   }),
 
   interpret(raw: unknown, state: OrState): StreamEvent[] {
@@ -425,11 +449,13 @@ export const openrouterTransport: ChatTransport<OrState> = {
       state.host = parsed.provider
       events.push({ type: 'provider', name: parsed.provider })
     }
-    if (parsed.usage)
+    if (parsed.usage) {
+      const usage = openRouterLookups(parsed.usage, state.lookupsCap)
       events.push({
         type: 'usage',
-        usage: typeof parsed.id === 'string' ? { ...parsed.usage, generation_id: parsed.id } : parsed.usage
+        usage: typeof parsed.id === 'string' ? { ...usage, generation_id: parsed.id } : usage
       })
+    }
     const choice = parsed.choices?.[0]
     if (!choice) return events
     // Said once, on the chunk that carries it. Callers that produce nothing need this to tell

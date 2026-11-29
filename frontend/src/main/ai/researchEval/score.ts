@@ -484,23 +484,52 @@ export function citationGate(verdicts: string[]): GateResult {
 export interface WebRequest {
   search: number
   fetch: number
+  /** The searches the provider says the model asked for, where its report counts them apart (OpenRouter): refused
+   *  ones at the cap included. `search` is read against the cap; this is the figure that is not. */
+  asked?: number
+  /** OpenRouter's generation id: its generation record says what ran and was billed, the one count that does
+   *  not take the cap's word for it (`GET /api/v1/generation`). */
+  gen?: string
 }
 
 /**
- * The provider's web lookups in one request's usage report. Anthropic, OpenAI and Google report them as
- * `server_tool_use`; OpenRouter passes its own report through as `server_tool_use_details`, which counts searches
- * only. Null when the report has neither.
+ * The provider's web lookups in one request's usage report, as every transport hands them on: `server_tool_use`.
+ * OpenRouter's own report (`server_tool_use_details`) counts refused searches too; its transport reads it against
+ * the request's cap (`openRouterLookups`) and counts searches only. Null when the report names none.
  */
 export function lookupsIn(usage: Record<string, unknown>): WebRequest | null {
-  const counters = [usage.server_tool_use, usage.server_tool_use_details].find(
-    (c): c is Record<string, unknown> => !!c && typeof c === 'object'
-  )
-  if (!counters) return null
-  const count = (k: string): number => {
-    const n = Number(counters[k])
+  const counters = usage.server_tool_use as Record<string, unknown> | undefined
+  const raw = usage.server_tool_use_details as Record<string, unknown> | undefined
+  if (!counters && !raw) return null
+  const count = (from: Record<string, unknown> | undefined, k: string): number => {
+    const n = Number(from?.[k])
     return Number.isFinite(n) && n > 0 ? n : 0
   }
-  return { search: count('web_search_requests'), fetch: count('web_fetch_requests') }
+  return {
+    search: count(counters, 'web_search_requests'),
+    fetch: count(counters, 'web_fetch_requests'),
+    ...(raw ? { asked: count(raw, 'web_search_requests') } : {}),
+    ...(typeof usage.generation_id === 'string' ? { gen: usage.generation_id } : {})
+  }
+}
+
+/** The most lookups one tool ran in one request, and the most searches one request asked for. */
+function maxima(web: WebRequest[]): { lookupsMax: number; askedMax: number } {
+  return {
+    lookupsMax: Math.max(0, ...web.map((w) => Math.max(w.search, w.fetch))),
+    askedMax: Math.max(0, ...web.map((w) => w.asked ?? 0))
+  }
+}
+
+/** The lookups of a run or a variant for its log line; a model that asked past the cap says so. */
+export function lookupsText(of: WebRequest[] | { lookupsMax: number; askedMax: number }): string {
+  const m = Array.isArray(of) ? maxima(of) : of
+  return (
+    `lookups per tool and request ≤ ${m.lookupsMax}` +
+    (m.askedMax > m.lookupsMax
+      ? ` (searches asked for: up to ${m.askedMax}, the rest refused at the cap)`
+      : '')
+  )
 }
 
 export interface RunRecord {
@@ -531,6 +560,8 @@ export interface VariantSummary {
   /** The most lookups one tool ran in one request, and how many requests had a tool reach the cap — a cap no
    *  request reaches decides nothing. */
   lookupsMax: number
+  /** The most searches one request asked for, refused ones included (WebRequest.asked); 0 where not reported. */
+  askedMax: number
   atCap: { requests: number; of: number }
 }
 
@@ -579,7 +610,7 @@ export function summarise(runs: RunRecord[]): VariantSummary[] {
         : {}),
       usdMean: Number((rs.reduce((s, r) => s + r.usd + r.judgeUsd, 0) / rs.length).toFixed(4)),
       msMedian: median(rs.map((r) => r.ms)),
-      lookupsMax: Math.max(0, ...web.map((w) => Math.max(w.search, w.fetch))),
+      ...maxima(web),
       atCap: {
         requests: cap > 0 ? web.filter((w) => w.search >= cap || w.fetch >= cap).length : 0,
         of: web.length
