@@ -242,4 +242,6 @@ def replace_number(
             reviewed_by=(review or {}).get("reviewer"),
             review={**(review or {}), "issues": others},
         ),
+        # The author carried out the repair the check named; the chapter is still the model's.
+        keep_origin=True,
     )
