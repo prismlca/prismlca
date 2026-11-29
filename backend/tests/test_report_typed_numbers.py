@@ -131,6 +131,37 @@ def test_a_typed_number_is_replaced_by_its_candidate_and_the_rest_stays_decided(
     assert r.status_code == 404  # kept, so no longer an open point
 
 
+def test_a_replaced_number_keeps_the_chapter_a_model_wrote(client, token, project, numbers):
+    """A replaced number is the author's repair on a chapter a model wrote, not a chapter of the author's:
+    it still needs the author's release, and the export is still stamped a draft until it has it."""
+    rep, sec, url = _chapter(client, token)
+    _propose(client, token, url, sec, TYPED, keep_numbers=True)
+    before = _stored(client, token, url, sec)
+
+    def review() -> str | None:
+        out = client.post(f"{url}/staleness", json={}, headers=token).json()
+        return next(c for c in out["chapters"] if c["section_id"] == sec["id"])["review"]
+
+    assert review() == "pending"
+    point = before["ai_review"]["issues"][0]
+    r = client.post(
+        f"{url}/sections/{sec['id']}/replace-number",
+        json={"quote": point["quote"], "path": "contribution.groups.0.share_text"},
+        headers=token,
+    )
+    assert r.status_code == 200, r.text
+    after = _stored(client, token, url, sec)
+    assert after["text"] != before["text"]
+    assert (after["source"], after["model"], after["generated_at"]) == ("ai", "writer-x", before["generated_at"])
+    assert review() == "pending"
+    # The log names the author's action as a repair, and does not credit the model with the click.
+    log = client.get("/api/v1/model/audit", headers=token).json()
+    lines = [e for e in log if e["action"] == "write_report_chapter"]
+    repairs = [e for e in lines if e["summary"].startswith("Repair chapter")]
+    assert len(lines) == 2 and len(repairs) == 1, lines
+    assert repairs[0]["source"] == "user" and "writer-x" not in repairs[0]["summary"]
+
+
 def test_a_kept_number_is_named_again_once_the_results_move(client, token, project, numbers):
     from prism_lca.engine import report_staleness
 

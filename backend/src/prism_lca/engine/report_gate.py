@@ -328,13 +328,17 @@ def caption_record(before: dict, after: dict, report: dict, data: dict) -> dict:
 
 
 def run_section_proposal(
-    audit, database: str, report_id: str, section_id: str, body: ProposalRequest
+    audit, database: str, report_id: str, section_id: str, body: ProposalRequest, *, keep_origin: bool = False
 ) -> dict:
     """Run the gate over a proposed text — the whole transaction, from snapshot to audit line.
 
     Findings are returned rather than the text being rewritten or dropped: the author decides whether a
     missing fact belongs in the metadata or the sentence belongs in the bin. Storing only happens when
     the gate is clean, so a chapter in the report always resolves.
+
+    ``keep_origin`` stores the text without claiming it: the chapter keeps who wrote it and when. For a
+    repair the author carries out on someone else's chapter ("Replace" on a typed number), never for a
+    text a writer proposes — which is why it is an argument here and not a field of the request.
     """
     from datetime import UTC
     from datetime import datetime as _dt
@@ -564,9 +568,18 @@ def run_section_proposal(
                 "kind": section.get("kind", "prose"),
                 "text": text,
                 "expected_text_version": body.expected_text_version,
-                "source": "ai" if body.model else "user",
-                "model": body.model,
-                "generated_at": _dt.now(UTC).isoformat(),
+                # Who wrote the chapter. A repair by the author leaves it as it was: a model still wrote
+                # every other word, so the chapter still needs the author's release and still stamps the
+                # export a draft until it has it (`report_staleness.expert_review_with_reason`).
+                **(
+                    {}
+                    if keep_origin
+                    else {
+                        "source": "ai" if body.model else "user",
+                        "model": body.model,
+                        "generated_at": _dt.now(UTC).isoformat(),
+                    }
+                ),
                 # The fingerprint the chapters written from this one compare against (V423): a later
                 # correction changes `text` but not this, so it does not stale the summary.
                 "written_sha": report_staleness.written_fingerprint({"text": text}),
@@ -612,7 +625,9 @@ def run_section_proposal(
             report_audit.note(
                 audit,
                 "write_report_chapter",
-                f"Write chapter '{report_audit.chapter_label(section)}' in "
+                # A repair is the author's action on a chapter that stays the model's — "Write" would
+                # claim the author wrote it, and the log has to agree with the chapter about that.
+                f"{'Repair' if keep_origin else 'Write'} chapter '{report_audit.chapter_label(section)}' in "
                 f"report '{report_audit.report_label(report)}' "
                 f"({section.get('kind', 'prose')}, {report_audit.size(text)}"
                 + (f", {len(typed_points)} typed number(s) left to check" if typed_points else "")
