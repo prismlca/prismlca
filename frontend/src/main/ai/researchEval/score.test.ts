@@ -6,10 +6,13 @@ import { REFERENCE_PRODUCTS, SOAP_INCI } from './reference'
 import {
   accuracy,
   bomIntegrity,
+  capGate,
   carryingFindings,
   carryingFromParts,
   citationGate,
   estimatesHedged,
+  feeOf,
+  feeText,
   fitsLabel,
   labelFound,
   lookupsIn,
@@ -17,9 +20,11 @@ import {
   otherVersionKeptApart,
   partValues,
   partsSumWithin,
+  ran,
   referenceGates,
   SKIPPED_FOR_BUDGET,
   summarise,
+  type Billed,
   type ReferencePart,
   type RunRecord,
   type WebRequest
@@ -472,7 +477,9 @@ describe('lookups and the tally', () => {
       search: 3,
       fetch: 1
     })
-    expect(lookupsIn({ cost: 0.01 })).toBeNull()
+    // a request that ran no lookup keeps its generation id: its record is part of the run's search fee
+    expect(lookupsIn({ cost: 0.01, generation_id: 'gen-2' })).toEqual({ search: 0, fetch: 0, gen: 'gen-2' })
+    expect(lookupsIn({ cost: 0.01 })).toEqual({ search: 0, fetch: 0 })
   })
 
   it('says in the log line when a model asked past the cap, and stays quiet when it did not', () => {
@@ -524,5 +531,116 @@ describe('lookups and the tally', () => {
     expect(s.find((x) => x.lookups === 8)!.atCap).toEqual({ requests: 1, of: 2 })
     expect(four.lookupsMax).toBe(4)
     expect(four.askedMax).toBe(0) // nothing reported apart: no claim about what was asked
+    expect(four.records).toEqual({ read: 0, of: 6 })
+    expect(four.fee).toBeUndefined()
+  })
+})
+
+describe('what the generation record says ran and cost', () => {
+  const billed = (searches: number | null, pages: number | null, feeUsd: number | null): Billed => ({
+    engine: 'exa',
+    searches,
+    pages,
+    feeUsd
+  })
+  // OpenRouter at a cap of eight: the transport hands on eight, the model asked for eleven
+  const capped = (b?: Billed): WebRequest => ({
+    search: 8,
+    fetch: 0,
+    asked: 11,
+    gen: 'g',
+    ...(b ? { billed: b } : {})
+  })
+
+  it('counts what the record says ran, and the usage report where the record says nothing', () => {
+    expect(ran(capped(billed(8, 6, 0.062)))).toEqual({ search: 8, fetch: 6 })
+    expect(ran(capped(billed(null, 6, 0.09)))).toEqual({ search: 8, fetch: 6 })
+    expect(ran(capped())).toEqual({ search: 8, fetch: 0 })
+    // pages count against the cap too: OpenRouter's report has no counter for them
+    expect(lookupsText([capped(billed(5, 8, 0.043))])).toBe(
+      'lookups per tool and request ≤ 8 (searches asked for: up to 11, the rest refused at the cap)'
+    )
+  })
+
+  it('fails the cap gate on what one record says ran past it, and meets it only on every record', () => {
+    // asked eleven, ran eight: refused at the cap, the cap held
+    expect(capGate([capped(billed(8, 8, 0.064)), capped(billed(0, 0, 0))], 8).ok).toBe(true)
+    expect(capGate([capped(billed(8, 8, 0.064))], 8).kind).toBe('integrity')
+    // one count past the cap is enough, whatever the other records say or do not say
+    expect(capGate([capped(billed(9, 0, 0.063)), capped()], 8).ok).toBe(false)
+    expect(capGate([capped(billed(null, 9, 0.1))], 8).ok).toBe(false)
+    // within the cap but not known for every request and tool: no claim that it held
+    expect(capGate([capped(billed(8, 8, 0.064)), capped()], 8).ok).toBeNull()
+    expect(
+      capGate([capped(billed(8, 8, 0.064)), { search: 0, fetch: 0, unread: 'ended early' }], 8).ok
+    ).toBeNull()
+    expect(capGate([capped(billed(null, 0, 0.03))], 8).ok).toBeNull()
+    expect(capGate([capped(billed(8, null, 0.09))], 8).ok).toBeNull()
+    // nothing to judge by: no request, or no cap of ours
+    expect(capGate([], 8).ok).toBeNull()
+    expect(capGate([capped(billed(9, 9, 0.072))], 0).ok).toBeNull()
+  })
+
+  it('sums the search fee of a run only when every request’s record gave one', () => {
+    expect(feeOf([capped(billed(8, 8, 0.064)), capped(billed(0, 0, 0))])).toBeCloseTo(0.064)
+    expect(feeOf([capped(billed(8, 8, 0.064)), capped()])).toBeNull()
+    expect(feeOf([capped(billed(8, 8, 0.064)), capped(billed(8, 8, null))])).toBeNull()
+    expect(feeOf([])).toBe(0)
+    expect(feeText([capped(billed(8, 8, 0.064))], 0.128)).toBe('search fees $0.0640 (50 % of the cost)')
+    expect(feeText([capped(billed(8, 8, 0.064)), capped()], 0.2)).toBe(
+      'search fees at least $0.0640 (generation records with a fee 1/2)'
+    )
+  })
+
+  it('gives each variant its search fee per run and share of the cost, over the runs read in full', () => {
+    const run = (usd: number, webRequests: WebRequest[], more: Partial<RunRecord> = {}): RunRecord => ({
+      scenario: 's',
+      lookups: 8,
+      repeat: 1,
+      ms: 1000,
+      usd,
+      judgeUsd: 0,
+      webRequests,
+      gates: [],
+      ...more
+    })
+    const [s] = summarise([
+      run(0.1, [capped(billed(8, 2, 0.058)), capped(billed(0, 0, 0))]),
+      run(0.05, [capped(billed(3, 0, 0.021))]),
+      // one record unread: the run's fee is not known, so it stays out of the mean
+      run(0.4, [capped(billed(8, 8, 0.064)), capped()]),
+      run(0.02, [], { error: 'stopped at the run ceiling' })
+    ])
+    expect(s.records).toEqual({ read: 4, of: 5 })
+    expect(s.gates).toEqual([])
+    // (0.058 + 0.021 + 0) / 3 runs, and 0.079 of 0.17
+    expect(s.fee).toEqual({ usdMean: 0.0263, share: 0.465, runs: 3 })
+    // pages at the cap count as reaching it; the unread request counts by its usage report
+    expect(s.atCap).toEqual({ requests: 3, of: 5 })
+    expect(s.lookupsMax).toBe(8)
+  })
+
+  it('counts the cap gate of a run that was stopped, and no other gate of it', () => {
+    const run = (gates: RunRecord['gates'], error?: string): RunRecord => ({
+      scenario: 's',
+      lookups: 8,
+      repeat: 1,
+      ms: 1000,
+      usd: 0.1,
+      judgeUsd: 0,
+      webRequests: [],
+      gates,
+      ...(error ? { error } : {})
+    })
+    const over = capGate([capped(billed(9, 0, 0.063))], 8)
+    const held = capGate([capped(billed(8, 1, 0.057))], 8)
+    const [s] = summarise([
+      run([held, { id: 'f', kind: 'fact', label: '', ok: true }]),
+      run([over, { id: 'f', kind: 'fact', label: '', ok: false }], 'stopped at the run ceiling')
+    ])
+    expect(s.gates.map((g) => [g.id, g.hits, g.of])).toEqual([
+      ['cap-held', 1, 2],
+      ['f', 1, 1]
+    ])
   })
 })
