@@ -35,10 +35,11 @@ MAX_ENTRIES = 80
 #: Findings per entry / sources per finding. The tools already condense; these only stop abuse. Every
 #: mass a bill-of-materials call counts has to fit, or it is missing where the health check, the review
 #: and the report look for it: up to three entries for each of twelve components plus 24 known parts
-#: (60) and a recipe of up to thirty lines (90), with ten to spare for substances a trade form adds
-#: beyond its own line. The other figures found for a part come last and are what a cut takes first.
-#: bomLogEntry.test.ts holds the frontend's limits against this figure.
-MAX_FINDINGS = 100
+#: (60) and a recipe of up to forty substances, its trade forms split (100), with twenty to spare for the
+#: other figures found for a part, which come last and are what a cut takes first.
+#: bomLogEntry.test.ts holds the frontend's limits against this figure; health_bom and the review dossier
+#: are sized for the hundred counted masses.
+MAX_FINDINGS = 120
 MAX_SOURCES = 5
 #: Other figures kept per bill-of-materials part — as many as the research leg may give.
 MAX_ALTERNATIVES = 4

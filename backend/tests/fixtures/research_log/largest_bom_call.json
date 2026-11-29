@@ -1,0 +1,1320 @@
+{
+ "question": "Bill of materials: cleaning trolley with concentrate",
+ "context": "total mass given: 31 kg",
+ "findings": [
+  {
+   "text": "Assembly 1 part 1, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 0.35 kg",
+   "sources": [
+    "https://www.maker-1.example/downloads/datasheets/assembly-1-part-1.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 2 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 1 part 1, welded bracket with mounting plate",
+   "mass_kg": 0.35,
+   "alternatives_kg": [
+    0.4
+   ]
+  },
+  {
+   "text": "Assembly 1 part 2, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 0.46 kg",
+   "sources": [
+    "https://www.maker-1.example/downloads/datasheets/assembly-1-part-2.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 3 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 1 part 2, welded bracket with mounting plate",
+   "mass_kg": 0.46,
+   "alternatives_kg": [
+    0.51
+   ]
+  },
+  {
+   "text": "Assembly 1 part 3, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 0.57 kg",
+   "sources": [
+    "https://www.maker-1.example/downloads/datasheets/assembly-1-part-3.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 4 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 1 part 3, welded bracket with mounting plate",
+   "mass_kg": 0.57,
+   "alternatives_kg": [
+    0.62
+   ]
+  },
+  {
+   "text": "Assembly 2 part 1, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 0.68 kg",
+   "sources": [
+    "https://www.maker-2.example/downloads/datasheets/assembly-2-part-1.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 5 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 2 part 1, welded bracket with mounting plate",
+   "mass_kg": 0.68,
+   "alternatives_kg": [
+    0.73
+   ]
+  },
+  {
+   "text": "Assembly 2 part 2, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 0.79 kg",
+   "sources": [
+    "https://www.maker-2.example/downloads/datasheets/assembly-2-part-2.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 6 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 2 part 2, welded bracket with mounting plate",
+   "mass_kg": 0.79,
+   "alternatives_kg": [
+    0.84
+   ]
+  },
+  {
+   "text": "Assembly 2 part 3, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 0.9 kg",
+   "sources": [
+    "https://www.maker-2.example/downloads/datasheets/assembly-2-part-3.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 7 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 2 part 3, welded bracket with mounting plate",
+   "mass_kg": 0.9,
+   "alternatives_kg": [
+    0.95
+   ]
+  },
+  {
+   "text": "Assembly 3 part 1, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 1.01 kg",
+   "sources": [
+    "https://www.maker-3.example/downloads/datasheets/assembly-3-part-1.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 8 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 3 part 1, welded bracket with mounting plate",
+   "mass_kg": 1.01,
+   "alternatives_kg": [
+    1.06
+   ]
+  },
+  {
+   "text": "Assembly 3 part 2, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 1.12 kg",
+   "sources": [
+    "https://www.maker-3.example/downloads/datasheets/assembly-3-part-2.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 9 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 3 part 2, welded bracket with mounting plate",
+   "mass_kg": 1.12,
+   "alternatives_kg": [
+    1.17
+   ]
+  },
+  {
+   "text": "Assembly 3 part 3, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 1.23 kg",
+   "sources": [
+    "https://www.maker-3.example/downloads/datasheets/assembly-3-part-3.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 10 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 3 part 3, welded bracket with mounting plate",
+   "mass_kg": 1.23,
+   "alternatives_kg": [
+    1.28
+   ]
+  },
+  {
+   "text": "Assembly 4 part 1, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 1.34 kg",
+   "sources": [
+    "https://www.maker-4.example/downloads/datasheets/assembly-4-part-1.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 11 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 4 part 1, welded bracket with mounting plate",
+   "mass_kg": 1.34,
+   "alternatives_kg": [
+    1.39
+   ]
+  },
+  {
+   "text": "Assembly 4 part 2, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 1.45 kg",
+   "sources": [
+    "https://www.maker-4.example/downloads/datasheets/assembly-4-part-2.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 12 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 4 part 2, welded bracket with mounting plate",
+   "mass_kg": 1.45,
+   "alternatives_kg": [
+    1.5
+   ]
+  },
+  {
+   "text": "Assembly 4 part 3, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 1.56 kg",
+   "sources": [
+    "https://www.maker-4.example/downloads/datasheets/assembly-4-part-3.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 13 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 4 part 3, welded bracket with mounting plate",
+   "mass_kg": 1.56,
+   "alternatives_kg": [
+    1.61
+   ]
+  },
+  {
+   "text": "Assembly 5 part 1, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 1.67 kg",
+   "sources": [
+    "https://www.maker-5.example/downloads/datasheets/assembly-5-part-1.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 14 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 5 part 1, welded bracket with mounting plate",
+   "mass_kg": 1.67,
+   "alternatives_kg": [
+    1.72
+   ]
+  },
+  {
+   "text": "Assembly 5 part 2, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 1.78 kg",
+   "sources": [
+    "https://www.maker-5.example/downloads/datasheets/assembly-5-part-2.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 15 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 5 part 2, welded bracket with mounting plate",
+   "mass_kg": 1.78,
+   "alternatives_kg": [
+    1.83
+   ]
+  },
+  {
+   "text": "Assembly 5 part 3, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 1.89 kg",
+   "sources": [
+    "https://www.maker-5.example/downloads/datasheets/assembly-5-part-3.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 16 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 5 part 3, welded bracket with mounting plate",
+   "mass_kg": 1.89,
+   "alternatives_kg": [
+    1.94
+   ]
+  },
+  {
+   "text": "Assembly 6 part 1, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 2 kg",
+   "sources": [
+    "https://www.maker-6.example/downloads/datasheets/assembly-6-part-1.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 17 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 6 part 1, welded bracket with mounting plate",
+   "mass_kg": 2,
+   "alternatives_kg": [
+    2.05
+   ]
+  },
+  {
+   "text": "Assembly 6 part 2, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 2.11 kg",
+   "sources": [
+    "https://www.maker-6.example/downloads/datasheets/assembly-6-part-2.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 18 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 6 part 2, welded bracket with mounting plate",
+   "mass_kg": 2.11,
+   "alternatives_kg": [
+    2.16
+   ]
+  },
+  {
+   "text": "Assembly 6 part 3, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 2.22 kg",
+   "sources": [
+    "https://www.maker-6.example/downloads/datasheets/assembly-6-part-3.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 19 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 6 part 3, welded bracket with mounting plate",
+   "mass_kg": 2.22,
+   "alternatives_kg": [
+    2.27
+   ]
+  },
+  {
+   "text": "Assembly 7 part 1, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 2.33 kg",
+   "sources": [
+    "https://www.maker-7.example/downloads/datasheets/assembly-7-part-1.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 20 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 7 part 1, welded bracket with mounting plate",
+   "mass_kg": 2.33,
+   "alternatives_kg": [
+    2.38
+   ]
+  },
+  {
+   "text": "Assembly 7 part 2, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 2.44 kg",
+   "sources": [
+    "https://www.maker-7.example/downloads/datasheets/assembly-7-part-2.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 21 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 7 part 2, welded bracket with mounting plate",
+   "mass_kg": 2.44,
+   "alternatives_kg": [
+    2.49
+   ]
+  },
+  {
+   "text": "Assembly 7 part 3, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 2.55 kg",
+   "sources": [
+    "https://www.maker-7.example/downloads/datasheets/assembly-7-part-3.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 22 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 7 part 3, welded bracket with mounting plate",
+   "mass_kg": 2.55
+  },
+  {
+   "text": "Assembly 8 part 1, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 2.66 kg",
+   "sources": [
+    "https://www.maker-8.example/downloads/datasheets/assembly-8-part-1.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 23 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 8 part 1, welded bracket with mounting plate",
+   "mass_kg": 2.66
+  },
+  {
+   "text": "Assembly 8 part 2, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 2.77 kg",
+   "sources": [
+    "https://www.maker-8.example/downloads/datasheets/assembly-8-part-2.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 24 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 8 part 2, welded bracket with mounting plate",
+   "mass_kg": 2.77
+  },
+  {
+   "text": "Assembly 8 part 3, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 2.88 kg",
+   "sources": [
+    "https://www.maker-8.example/downloads/datasheets/assembly-8-part-3.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 25 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 8 part 3, welded bracket with mounting plate",
+   "mass_kg": 2.88
+  },
+  {
+   "text": "Assembly 9 part 1, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 2.99 kg",
+   "sources": [
+    "https://www.maker-9.example/downloads/datasheets/assembly-9-part-1.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 26 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 9 part 1, welded bracket with mounting plate",
+   "mass_kg": 2.99
+  },
+  {
+   "text": "Assembly 9 part 2, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 3.1 kg",
+   "sources": [
+    "https://www.maker-9.example/downloads/datasheets/assembly-9-part-2.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 27 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 9 part 2, welded bracket with mounting plate",
+   "mass_kg": 3.1
+  },
+  {
+   "text": "Assembly 9 part 3, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 3.21 kg",
+   "sources": [
+    "https://www.maker-9.example/downloads/datasheets/assembly-9-part-3.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 28 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 9 part 3, welded bracket with mounting plate",
+   "mass_kg": 3.21
+  },
+  {
+   "text": "Assembly 10 part 1, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 3.32 kg",
+   "sources": [
+    "https://www.maker-10.example/downloads/datasheets/assembly-10-part-1.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 29 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 10 part 1, welded bracket with mounting plate",
+   "mass_kg": 3.32
+  },
+  {
+   "text": "Assembly 10 part 2, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 3.43 kg",
+   "sources": [
+    "https://www.maker-10.example/downloads/datasheets/assembly-10-part-2.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 30 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 10 part 2, welded bracket with mounting plate",
+   "mass_kg": 3.43
+  },
+  {
+   "text": "Assembly 10 part 3, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 3.54 kg",
+   "sources": [
+    "https://www.maker-10.example/downloads/datasheets/assembly-10-part-3.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 31 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 10 part 3, welded bracket with mounting plate",
+   "mass_kg": 3.54
+  },
+  {
+   "text": "Assembly 11 part 1, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 3.65 kg",
+   "sources": [
+    "https://www.maker-11.example/downloads/datasheets/assembly-11-part-1.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 32 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 11 part 1, welded bracket with mounting plate",
+   "mass_kg": 3.65
+  },
+  {
+   "text": "Assembly 11 part 2, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 3.76 kg",
+   "sources": [
+    "https://www.maker-11.example/downloads/datasheets/assembly-11-part-2.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 33 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 11 part 2, welded bracket with mounting plate",
+   "mass_kg": 3.76
+  },
+  {
+   "text": "Assembly 11 part 3, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 3.87 kg",
+   "sources": [
+    "https://www.maker-11.example/downloads/datasheets/assembly-11-part-3.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 34 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 11 part 3, welded bracket with mounting plate",
+   "mass_kg": 3.87
+  },
+  {
+   "text": "Assembly 12 part 1, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 3.98 kg",
+   "sources": [
+    "https://www.maker-12.example/downloads/datasheets/assembly-12-part-1.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 35 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 12 part 1, welded bracket with mounting plate",
+   "mass_kg": 3.98
+  },
+  {
+   "text": "Assembly 12 part 2, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 4.09 kg",
+   "sources": [
+    "https://www.maker-12.example/downloads/datasheets/assembly-12-part-2.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 36 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 12 part 2, welded bracket with mounting plate",
+   "mass_kg": 4.09
+  },
+  {
+   "text": "Assembly 12 part 3, welded bracket with mounting plate (hot-dip galvanised structural steel S235): 4.2 kg",
+   "sources": [
+    "https://www.maker-12.example/downloads/datasheets/assembly-12-part-3.pdf"
+   ],
+   "source_class": "industry",
+   "confidence": "medium",
+   "note": "Derived from the datasheet's dimension table: 1.2 m x 0.04 m x 0.002 m sheet, 7850 kg/m3, 37 pieces per set; the drawing on page 3 gives the same thickness, the catalogue rounds the set to the next 0.1 kg.",
+   "version": "Series 2024, EU market, 120 cm frame",
+   "component": "Assembly 12 part 3, welded bracket with mounting plate",
+   "mass_kg": 4.2
+  },
+  {
+   "text": "Known part 1, fastener set with washers and nuts (zinc-plated steel 8.8): 0.05 kg",
+   "sources": [
+    "https://fasteners.example/products/set-1"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 4.",
+   "component": "Known part 1, fastener set with washers and nuts",
+   "mass_kg": 0.05
+  },
+  {
+   "text": "Known part 2, fastener set with washers and nuts (zinc-plated steel 8.8): 0.08 kg",
+   "sources": [
+    "https://fasteners.example/products/set-2"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 5.",
+   "component": "Known part 2, fastener set with washers and nuts",
+   "mass_kg": 0.08
+  },
+  {
+   "text": "Known part 3, fastener set with washers and nuts (zinc-plated steel 8.8): 0.11 kg",
+   "sources": [
+    "https://fasteners.example/products/set-3"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 6.",
+   "component": "Known part 3, fastener set with washers and nuts",
+   "mass_kg": 0.11
+  },
+  {
+   "text": "Known part 4, fastener set with washers and nuts (zinc-plated steel 8.8): 0.14 kg",
+   "sources": [
+    "https://fasteners.example/products/set-4"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 7.",
+   "component": "Known part 4, fastener set with washers and nuts",
+   "mass_kg": 0.14
+  },
+  {
+   "text": "Known part 5, fastener set with washers and nuts (zinc-plated steel 8.8): 0.17 kg",
+   "sources": [
+    "https://fasteners.example/products/set-5"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 8.",
+   "component": "Known part 5, fastener set with washers and nuts",
+   "mass_kg": 0.17
+  },
+  {
+   "text": "Known part 6, fastener set with washers and nuts (zinc-plated steel 8.8): 0.2 kg",
+   "sources": [
+    "https://fasteners.example/products/set-6"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 9.",
+   "component": "Known part 6, fastener set with washers and nuts",
+   "mass_kg": 0.2
+  },
+  {
+   "text": "Known part 7, fastener set with washers and nuts (zinc-plated steel 8.8): 0.23 kg",
+   "sources": [
+    "https://fasteners.example/products/set-7"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 10.",
+   "component": "Known part 7, fastener set with washers and nuts",
+   "mass_kg": 0.23
+  },
+  {
+   "text": "Known part 8, fastener set with washers and nuts (zinc-plated steel 8.8): 0.26 kg",
+   "sources": [
+    "https://fasteners.example/products/set-8"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 11.",
+   "component": "Known part 8, fastener set with washers and nuts",
+   "mass_kg": 0.26
+  },
+  {
+   "text": "Known part 9, fastener set with washers and nuts (zinc-plated steel 8.8): 0.29 kg",
+   "sources": [
+    "https://fasteners.example/products/set-9"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 12.",
+   "component": "Known part 9, fastener set with washers and nuts",
+   "mass_kg": 0.29
+  },
+  {
+   "text": "Known part 10, fastener set with washers and nuts (zinc-plated steel 8.8): 0.32 kg",
+   "sources": [
+    "https://fasteners.example/products/set-10"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 13.",
+   "component": "Known part 10, fastener set with washers and nuts",
+   "mass_kg": 0.32
+  },
+  {
+   "text": "Known part 11, fastener set with washers and nuts (zinc-plated steel 8.8): 0.35 kg",
+   "sources": [
+    "https://fasteners.example/products/set-11"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 14.",
+   "component": "Known part 11, fastener set with washers and nuts",
+   "mass_kg": 0.35
+  },
+  {
+   "text": "Known part 12, fastener set with washers and nuts (zinc-plated steel 8.8): 0.38 kg",
+   "sources": [
+    "https://fasteners.example/products/set-12"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 15.",
+   "component": "Known part 12, fastener set with washers and nuts",
+   "mass_kg": 0.38
+  },
+  {
+   "text": "Known part 13, fastener set with washers and nuts (zinc-plated steel 8.8): 0.41 kg",
+   "sources": [
+    "https://fasteners.example/products/set-13"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 16.",
+   "component": "Known part 13, fastener set with washers and nuts",
+   "mass_kg": 0.41
+  },
+  {
+   "text": "Known part 14, fastener set with washers and nuts (zinc-plated steel 8.8): 0.44 kg",
+   "sources": [
+    "https://fasteners.example/products/set-14"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 17.",
+   "component": "Known part 14, fastener set with washers and nuts",
+   "mass_kg": 0.44
+  },
+  {
+   "text": "Known part 15, fastener set with washers and nuts (zinc-plated steel 8.8): 0.47 kg",
+   "sources": [
+    "https://fasteners.example/products/set-15"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 18.",
+   "component": "Known part 15, fastener set with washers and nuts",
+   "mass_kg": 0.47
+  },
+  {
+   "text": "Known part 16, fastener set with washers and nuts (zinc-plated steel 8.8): 0.5 kg",
+   "sources": [
+    "https://fasteners.example/products/set-16"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 19.",
+   "component": "Known part 16, fastener set with washers and nuts",
+   "mass_kg": 0.5
+  },
+  {
+   "text": "Known part 17, fastener set with washers and nuts (zinc-plated steel 8.8): 0.53 kg",
+   "sources": [
+    "https://fasteners.example/products/set-17"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 20.",
+   "component": "Known part 17, fastener set with washers and nuts",
+   "mass_kg": 0.53
+  },
+  {
+   "text": "Known part 18, fastener set with washers and nuts (zinc-plated steel 8.8): 0.56 kg",
+   "sources": [
+    "https://fasteners.example/products/set-18"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 21.",
+   "component": "Known part 18, fastener set with washers and nuts",
+   "mass_kg": 0.56
+  },
+  {
+   "text": "Known part 19, fastener set with washers and nuts (zinc-plated steel 8.8): 0.59 kg",
+   "sources": [
+    "https://fasteners.example/products/set-19"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 22.",
+   "component": "Known part 19, fastener set with washers and nuts",
+   "mass_kg": 0.59
+  },
+  {
+   "text": "Known part 20, fastener set with washers and nuts (zinc-plated steel 8.8): 0.62 kg",
+   "sources": [
+    "https://fasteners.example/products/set-20"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 23.",
+   "component": "Known part 20, fastener set with washers and nuts",
+   "mass_kg": 0.62
+  },
+  {
+   "text": "Known part 21, fastener set with washers and nuts (zinc-plated steel 8.8): 0.65 kg",
+   "sources": [
+    "https://fasteners.example/products/set-21"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 24.",
+   "component": "Known part 21, fastener set with washers and nuts",
+   "mass_kg": 0.65
+  },
+  {
+   "text": "Known part 22, fastener set with washers and nuts (zinc-plated steel 8.8): 0.68 kg",
+   "sources": [
+    "https://fasteners.example/products/set-22"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 25.",
+   "component": "Known part 22, fastener set with washers and nuts",
+   "mass_kg": 0.68
+  },
+  {
+   "text": "Known part 23, fastener set with washers and nuts (zinc-plated steel 8.8): 0.71 kg",
+   "sources": [
+    "https://fasteners.example/products/set-23"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 26.",
+   "component": "Known part 23, fastener set with washers and nuts",
+   "mass_kg": 0.71
+  },
+  {
+   "text": "Known part 24, fastener set with washers and nuts (zinc-plated steel 8.8): 0.74 kg",
+   "sources": [
+    "https://fasteners.example/products/set-24"
+   ],
+   "origin": "assistant",
+   "note": "Weighed from the bill of materials of the assembly manual, page 27.",
+   "component": "Known part 24, fastener set with washers and nuts",
+   "mass_kg": 0.74
+  },
+  {
+   "text": "Aqua (34.94 %): 0.6988 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Aqua",
+   "mass_kg": 0.6988
+  },
+  {
+   "text": "Surfactant blend LX-1 (trade form) (0.8 %): 0.016 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-1 (trade form)",
+   "mass_kg": 0.016
+  },
+  {
+   "text": "Surfactant blend LX-2 (trade form) (1.26 %): 0.0252 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-2 (trade form)",
+   "mass_kg": 0.0252
+  },
+  {
+   "text": "Surfactant blend LX-3 (trade form) (1.72 %): 0.0344 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-3 (trade form)",
+   "mass_kg": 0.0344
+  },
+  {
+   "text": "Surfactant blend LX-4 (trade form) (2.18 %): 0.0436 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-4 (trade form)",
+   "mass_kg": 0.0436
+  },
+  {
+   "text": "Surfactant blend LX-5 (trade form) (2.64 %): 0.0528 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-5 (trade form)",
+   "mass_kg": 0.0528
+  },
+  {
+   "text": "Sodium alkyl ether sulfate C17 (0.93 %): 0.0186 kg",
+   "sources": [
+    "https://supplier-6.example/sds/lx-6.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Sodium alkyl ether sulfate C17",
+   "mass_kg": 0.0186
+  },
+  {
+   "text": "water (21.08 %): 0.421587 kg",
+   "sources": [
+    "https://supplier-6.example/sds/lx-6.pdf",
+    "https://supplier-7.example/sds/lx-7.pdf",
+    "https://supplier-13.example/sds/lx-13.pdf",
+    "https://supplier-14.example/sds/lx-14.pdf",
+    "https://supplier-20.example/sds/lx-20.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate); 0.04309 kg from Surfactant blend LX-6 + 0.049484 kg from Surfactant blend LX-7 + 0.044063 kg from Surfactant blend LX-13 + 0.050457 kg from Surfactant blend LX-14 + 5 more",
+   "component": "water",
+   "mass_kg": 0.421587
+  },
+  {
+   "text": "Preservative PX-6 (0.02 %): 0.00031 kg",
+   "sources": [
+    "https://supplier-6.example/sds/lx-6.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Preservative PX-6",
+   "mass_kg": 0.00031
+  },
+  {
+   "text": "Sodium alkyl ether sulfate C18 (1.07 %): 0.02136 kg",
+   "sources": [
+    "https://supplier-7.example/sds/lx-7.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Sodium alkyl ether sulfate C18",
+   "mass_kg": 0.02136
+  },
+  {
+   "text": "Preservative PX-7 (0.02 %): 0.000356 kg",
+   "sources": [
+    "https://supplier-7.example/sds/lx-7.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Preservative PX-7",
+   "mass_kg": 0.000356
+  },
+  {
+   "text": "Surfactant blend LX-8 (trade form) (0.87 %): 0.0174 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-8 (trade form)",
+   "mass_kg": 0.0174
+  },
+  {
+   "text": "Surfactant blend LX-9 (trade form) (1.33 %): 0.0266 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-9 (trade form)",
+   "mass_kg": 0.0266
+  },
+  {
+   "text": "Surfactant blend LX-10 (trade form) (1.79 %): 0.0358 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-10 (trade form)",
+   "mass_kg": 0.0358
+  },
+  {
+   "text": "Surfactant blend LX-11 (trade form) (2.25 %): 0.045 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-11 (trade form)",
+   "mass_kg": 0.045
+  },
+  {
+   "text": "Surfactant blend LX-12 (trade form) (2.71 %): 0.0542 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-12 (trade form)",
+   "mass_kg": 0.0542
+  },
+  {
+   "text": "Sodium alkyl ether sulfate C24 (0.95 %): 0.01902 kg",
+   "sources": [
+    "https://supplier-13.example/sds/lx-13.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Sodium alkyl ether sulfate C24",
+   "mass_kg": 0.01902
+  },
+  {
+   "text": "Preservative PX-13 (0.02 %): 0.000317 kg",
+   "sources": [
+    "https://supplier-13.example/sds/lx-13.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Preservative PX-13",
+   "mass_kg": 0.000317
+  },
+  {
+   "text": "Sodium alkyl ether sulfate C25 (1.09 %): 0.02178 kg",
+   "sources": [
+    "https://supplier-14.example/sds/lx-14.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Sodium alkyl ether sulfate C25",
+   "mass_kg": 0.02178
+  },
+  {
+   "text": "Preservative PX-14 (0.02 %): 0.000363 kg",
+   "sources": [
+    "https://supplier-14.example/sds/lx-14.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Preservative PX-14",
+   "mass_kg": 0.000363
+  },
+  {
+   "text": "Surfactant blend LX-15 (trade form) (0.94 %): 0.0188 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-15 (trade form)",
+   "mass_kg": 0.0188
+  },
+  {
+   "text": "Surfactant blend LX-16 (trade form) (1.4 %): 0.028 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-16 (trade form)",
+   "mass_kg": 0.028
+  },
+  {
+   "text": "Surfactant blend LX-17 (trade form) (1.86 %): 0.0372 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-17 (trade form)",
+   "mass_kg": 0.0372
+  },
+  {
+   "text": "Surfactant blend LX-18 (trade form) (2.32 %): 0.0464 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-18 (trade form)",
+   "mass_kg": 0.0464
+  },
+  {
+   "text": "Surfactant blend LX-19 (trade form) (2.78 %): 0.0556 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-19 (trade form)",
+   "mass_kg": 0.0556
+  },
+  {
+   "text": "Sodium alkyl ether sulfate C31 (0.97 %): 0.01944 kg",
+   "sources": [
+    "https://supplier-20.example/sds/lx-20.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Sodium alkyl ether sulfate C31",
+   "mass_kg": 0.01944
+  },
+  {
+   "text": "Preservative PX-20 (0.02 %): 0.000324 kg",
+   "sources": [
+    "https://supplier-20.example/sds/lx-20.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Preservative PX-20",
+   "mass_kg": 0.000324
+  },
+  {
+   "text": "Sodium alkyl ether sulfate C32 (1.11 %): 0.0222 kg",
+   "sources": [
+    "https://supplier-21.example/sds/lx-21.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Sodium alkyl ether sulfate C32",
+   "mass_kg": 0.0222
+  },
+  {
+   "text": "Preservative PX-21 (0.02 %): 0.00037 kg",
+   "sources": [
+    "https://supplier-21.example/sds/lx-21.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Preservative PX-21",
+   "mass_kg": 0.00037
+  },
+  {
+   "text": "Surfactant blend LX-22 (trade form) (1.01 %): 0.0202 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-22 (trade form)",
+   "mass_kg": 0.0202
+  },
+  {
+   "text": "Surfactant blend LX-23 (trade form) (1.47 %): 0.0294 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-23 (trade form)",
+   "mass_kg": 0.0294
+  },
+  {
+   "text": "Surfactant blend LX-24 (trade form) (1.93 %): 0.0386 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-24 (trade form)",
+   "mass_kg": 0.0386
+  },
+  {
+   "text": "Surfactant blend LX-25 (trade form) (2.39 %): 0.0478 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-25 (trade form)",
+   "mass_kg": 0.0478
+  },
+  {
+   "text": "Sodium alkyl ether sulfate C37 (0.85 %): 0.0171 kg",
+   "sources": [
+    "https://supplier-26.example/sds/lx-26.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Sodium alkyl ether sulfate C37",
+   "mass_kg": 0.0171
+  },
+  {
+   "text": "Preservative PX-26 (0.01 %): 0.000285 kg",
+   "sources": [
+    "https://supplier-26.example/sds/lx-26.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Preservative PX-26",
+   "mass_kg": 0.000285
+  },
+  {
+   "text": "Sodium alkyl ether sulfate C38 (0.99 %): 0.01986 kg",
+   "sources": [
+    "https://supplier-27.example/sds/lx-27.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Sodium alkyl ether sulfate C38",
+   "mass_kg": 0.01986
+  },
+  {
+   "text": "Preservative PX-27 (0.02 %): 0.000331 kg",
+   "sources": [
+    "https://supplier-27.example/sds/lx-27.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Preservative PX-27",
+   "mass_kg": 0.000331
+  },
+  {
+   "text": "Sodium alkyl ether sulfate C39 (1.13 %): 0.02262 kg",
+   "sources": [
+    "https://supplier-28.example/sds/lx-28.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Sodium alkyl ether sulfate C39",
+   "mass_kg": 0.02262
+  },
+  {
+   "text": "Preservative PX-28 (0.02 %): 0.000377 kg",
+   "sources": [
+    "https://supplier-28.example/sds/lx-28.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Preservative PX-28",
+   "mass_kg": 0.000377
+  },
+  {
+   "text": "Surfactant blend LX-29 (trade form) (1.08 %): 0.0216 kg",
+   "sources": [
+    "https://maker.example/sds.pdf"
+   ],
+   "note": "recipe of floor cleaner concentrate (Floor cleaner concentrate)",
+   "component": "Surfactant blend LX-29 (trade form)",
+   "mass_kg": 0.0216
+  },
+  {
+   "text": "Alternative figure for \"Assembly 1 part 1, welded bracket with mounting plate\": 0.4 kg (stainless steel 1.4301) — not counted (the research counted 0.35 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-1"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 1 part 2, welded bracket with mounting plate\": 0.51 kg (stainless steel 1.4301) — not counted (the research counted 0.46 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-2"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 1 part 3, welded bracket with mounting plate\": 0.62 kg (stainless steel 1.4301) — not counted (the research counted 0.57 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-3"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 2 part 1, welded bracket with mounting plate\": 0.73 kg (stainless steel 1.4301) — not counted (the research counted 0.68 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-4"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 2 part 2, welded bracket with mounting plate\": 0.84 kg (stainless steel 1.4301) — not counted (the research counted 0.79 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-5"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 2 part 3, welded bracket with mounting plate\": 0.95 kg (stainless steel 1.4301) — not counted (the research counted 0.9 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-6"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 3 part 1, welded bracket with mounting plate\": 1.06 kg (stainless steel 1.4301) — not counted (the research counted 1.01 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-7"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 3 part 2, welded bracket with mounting plate\": 1.17 kg (stainless steel 1.4301) — not counted (the research counted 1.12 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-8"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 3 part 3, welded bracket with mounting plate\": 1.28 kg (stainless steel 1.4301) — not counted (the research counted 1.23 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-9"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 4 part 1, welded bracket with mounting plate\": 1.39 kg (stainless steel 1.4301) — not counted (the research counted 1.34 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-10"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 4 part 2, welded bracket with mounting plate\": 1.5 kg (stainless steel 1.4301) — not counted (the research counted 1.45 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-11"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 4 part 3, welded bracket with mounting plate\": 1.61 kg (stainless steel 1.4301) — not counted (the research counted 1.56 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-12"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 5 part 1, welded bracket with mounting plate\": 1.72 kg (stainless steel 1.4301) — not counted (the research counted 1.67 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-13"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 5 part 2, welded bracket with mounting plate\": 1.83 kg (stainless steel 1.4301) — not counted (the research counted 1.78 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-14"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 5 part 3, welded bracket with mounting plate\": 1.94 kg (stainless steel 1.4301) — not counted (the research counted 1.89 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-15"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 6 part 1, welded bracket with mounting plate\": 2.05 kg (stainless steel 1.4301) — not counted (the research counted 2 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-16"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 6 part 2, welded bracket with mounting plate\": 2.16 kg (stainless steel 1.4301) — not counted (the research counted 2.11 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-17"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 6 part 3, welded bracket with mounting plate\": 2.27 kg (stainless steel 1.4301) — not counted (the research counted 2.22 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-18"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 7 part 1, welded bracket with mounting plate\": 2.38 kg (stainless steel 1.4301) — not counted (the research counted 2.33 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-19"
+   ],
+   "note": "retailer listing of the stainless variant"
+  },
+  {
+   "text": "Alternative figure for \"Assembly 7 part 2, welded bracket with mounting plate\": 2.49 kg (stainless steel 1.4301) — not counted (the research counted 2.44 kg)",
+   "sources": [
+    "https://shop.retailer.example/catalogue/item-20"
+   ],
+   "note": "retailer listing of the stainless variant"
+  }
+ ],
+ "bom_check": {
+  "summary": "The recipe of floor cleaner concentrate, \"Floor cleaner concentrate\", closes: its lines sum to 100 % of 100 %, with \"Aqua\" as the rest the recipe writes. Scaled to 2 kg (the recipe.mass_kg you passed). 12 of 12 requested components came back with a mass of their own, beside 24 known parts given; parts and mixture sum to 93.38 kg. No total mass is known, so nothing was checked — not judged.",
+  "requests": [
+   {
+    "component": "assembly 1",
+    "status": "with_mass"
+   },
+   {
+    "component": "assembly 2",
+    "status": "with_mass"
+   },
+   {
+    "component": "assembly 3",
+    "status": "with_mass"
+   },
+   {
+    "component": "assembly 4",
+    "status": "with_mass"
+   },
+   {
+    "component": "assembly 5",
+    "status": "with_mass"
+   },
+   {
+    "component": "assembly 6",
+    "status": "with_mass"
+   },
+   {
+    "component": "assembly 7",
+    "status": "with_mass"
+   },
+   {
+    "component": "assembly 8",
+    "status": "with_mass"
+   },
+   {
+    "component": "assembly 9",
+    "status": "with_mass"
+   },
+   {
+    "component": "assembly 10",
+    "status": "with_mass"
+   },
+   {
+    "component": "assembly 11",
+    "status": "with_mass"
+   },
+   {
+    "component": "assembly 12",
+    "status": "with_mass"
+   }
+  ],
+  "unresolved": [],
+  "totals": [],
+  "recipe": {
+   "of": "floor cleaner concentrate",
+   "formulation": "Floor cleaner concentrate",
+   "kind": "product",
+   "source": "https://maker.example/sds.pdf",
+   "closes": true,
+   "note": "its lines sum to 100 % of 100 %, with \"Aqua\" as the rest the recipe writes",
+   "gap_pct": 0,
+   "gap_kg": 0,
+   "mass_kg": 2,
+   "mass_source": "given",
+   "split": [
+    "Surfactant blend LX-6",
+    "Surfactant blend LX-7",
+    "Surfactant blend LX-13",
+    "Surfactant blend LX-14",
+    "Surfactant blend LX-20",
+    "Surfactant blend LX-21",
+    "Surfactant blend LX-26",
+    "Surfactant blend LX-27",
+    "Surfactant blend LX-28"
+   ]
+  }
+ }
+}

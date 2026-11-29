@@ -20,8 +20,33 @@
 const SECTION_CHARS = 14_900
 /** Findings per web question, step by step, before questions themselves are folded together. */
 const PER_QUESTION = [Infinity, 8, 5, 3, 0]
-/** Part masses per product when even the folded questions do not make room. */
-const PARTS_PER_PRODUCT = [Infinity, 12, 6, 0]
+
+/**
+ * How the bill-of-materials findings are printed. The counted masses — what a reviewer holds the model against — are
+ * the last to go: first the other figures found for a part fold into a count (each part's line still names them),
+ * then lines get shorter, every earlier call before the latest one — the newest bill-of-materials call in the log,
+ * whichever product it was for. The latest call's masses are never counted instead of listed: the largest call
+ * (sixty parts and a recipe of forty substances) fits as bare lines. The earlier calls' masses may be counted; the
+ * health check beside the section is then left whole, as far as the dossier's room for it goes.
+ */
+interface PartsDetail {
+  /** Alternatives, containers and recipe shares as lines of their own; false: one count. */
+  others: boolean
+  /** The earlier calls' counted masses: whole lines, short lines, or a count. */
+  older: 'full' | 'short' | 'count'
+  /** The latest call's: whole, short (without derivation, version and figure check), or bare (part and mass). */
+  latest: 'full' | 'short' | 'bare'
+}
+const PARTS_LADDER: PartsDetail[] = [
+  { others: true, older: 'full', latest: 'full' },
+  { others: false, older: 'full', latest: 'full' },
+  { others: false, older: 'short', latest: 'full' },
+  { others: false, older: 'short', latest: 'short' },
+  { others: false, older: 'count', latest: 'short' },
+  { others: false, older: 'count', latest: 'bare' }
+]
+/** A short line's text: the part's label and material, cut so its mass stays. */
+const SHORT_TEXT = 90
 const QUESTION_CHARS = 150
 const TOOL_LINE_CHARS = 200
 
@@ -37,6 +62,7 @@ interface Finding {
   component?: string
   mass_kg?: number
   mass_range_kg?: [number, number]
+  alternatives_kg?: number[]
   note?: string
   version?: string
   cited_by_search?: boolean
@@ -157,11 +183,63 @@ function findingLine(f: Finding): string {
         : ' (source not returned by the search engine)'
       : '',
     checkLine(f.check),
-    f.unsourced
-      ? ' — NO SOURCE'
-      : typeof f.unsourced_kg === 'number'
-        ? ` — NO SOURCE for ${f.unsourced_kg} kg of it`
-        : ''
+    noSource(f)
+  ].join('')
+}
+
+/** A mass the research counted — structured, or an older entry's "part: 9 kg" — rather than another figure found. */
+const isCounted = (f: Finding): boolean =>
+  (!!f.component && typeof f.mass_kg === 'number') || ENDS_ON_MASS.test(oneLine(f.text))
+
+/** How the research log closes the label of a part whose mass is that of several pieces (`bomLogEntry`). */
+const PIECES = /\s*\(\d+ pieces\)$/
+
+/**
+ * "Part (material): 4.2 kg", cut to SHORT_TEXT with the mass kept — and the number of pieces, without which the mass
+ * of a set reads as that of one piece.
+ */
+function massText(f: Finding): string {
+  const text = oneLine(f.text)
+  const end = /:\s*([0-9.eE+-]+)\s*kg$/.exec(text)
+  if (end && text.length <= SHORT_TEXT) return text
+  const mass = typeof f.mass_kg === 'number' ? String(f.mass_kg) : end?.[1]
+  const label = end ? text.slice(0, end.index) : text
+  const pieces = PIECES.exec(label)?.[0] ?? ''
+  return `${cap(label.slice(0, label.length - pieces.length), SHORT_TEXT - 18 - pieces.length)}${pieces}: ${mass} kg`
+}
+
+const noSource = (f: Finding): string =>
+  f.unsourced
+    ? ' — NO SOURCE'
+    : typeof f.unsourced_kg === 'number'
+      ? ` — NO SOURCE for ${f.unsourced_kg} kg of it`
+      : ''
+
+/**
+ * The source mark of a bare line, of fixed length: a hundred bare lines and the section's head have to fit whatever
+ * the figures, and "NO SOURCE for 0.0123456789 kg of it" grows with its number.
+ */
+const bareSource = (f: Finding): string =>
+  f.unsourced ? ' — NO SOURCE' : typeof f.unsourced_kg === 'number' ? ' — partly NO SOURCE' : ''
+
+/** The other figures found for a part, on its own line once their lines are folded. */
+const alternativesOf = (f: Finding): string =>
+  f.alternatives_kg?.length
+    ? ` (alternatives found: ${f.alternatives_kg.map((v) => `${v} kg`).join(', ')})`
+    : ''
+
+/** A counted mass without its derivation, version and figure check: what it is, how strong, where from, and who said it. */
+function shortLine(f: Finding): string {
+  const judged = [f.source_class, f.confidence].filter(Boolean).join('/')
+  const ids = [...new Set((f.sources ?? []).map(sourceId))]
+  return [
+    `- ${massText(f)}`,
+    alternativesOf(f),
+    judged ? ` [${judged}]` : '',
+    ids.length ? ` — ${ids[0]}${ids.length > 1 ? ` +${ids.length - 1}` : ''}` : '',
+    f.origin === 'assistant' ? ' (given by the assistant)' : '',
+    f.origin === 'user' ? ' (stated by the user)' : '',
+    noSource(f)
   ].join('')
 }
 
@@ -266,41 +344,87 @@ interface Product {
   entries: Entry[]
 }
 
-/** One product's bill-of-materials record: the latest check whole, earlier ones a line each, then the parts. */
-function productBlock(p: Product, parts: number): string[] {
+/**
+ * One product's bill-of-materials record: its checks, then the part masses. `newest` is the log's newest
+ * bill-of-materials call with findings, of whichever product: its masses keep the most detail. `squeezed` is the last
+ * resort before whole lines are cut from the end: every earlier check one line, and the masses before the checks, so
+ * the cut takes a check's details — a long list of versions, say — before a mass.
+ */
+function productBlock(
+  p: Product,
+  detail: PartsDetail,
+  newest: Entry | undefined,
+  squeezed = false
+): string[] {
+  const title = `BILL OF MATERIALS: ${cap(p.name, QUESTION_CHARS)}`
+  const checks = checkHistory(p, squeezed)
+  const masses = partMasses(p, detail, newest)
+  return squeezed ? [title, ...masses, ...checks] : [title, ...checks, ...masses]
+}
+
+/** The latest check whole, the earlier ones a line each — or, `folded`, one line for all of them. */
+function checkHistory(p: Product, folded: boolean): string[] {
   const checks = p.entries.filter((e) => e.bom_check)
   const latest = checks[checks.length - 1]
-  const lines = [`BILL OF MATERIALS: ${cap(p.name, QUESTION_CHARS)}`]
-  if (latest) {
-    lines.push(`Check of ${day(latest.asked)}: ${oneLine(latest.bom_check!.summary ?? '(no summary)')}`)
-    if (latest.context) lines.push(`  Given to the research: ${oneLine(latest.context)}`)
-    lines.push(...checkLines(latest.bom_check!))
-    // An earlier check keeps the whole-product masses the latest one did not find again: a later call for one
-    // part says nothing about the totals, and without them the reviewer cannot set the picked one beside them.
-    const known = new Set((latest.bom_check!.totals ?? []).map(totalText))
-    for (const e of checks.slice(0, -1)) {
-      const others = (e.bom_check!.totals ?? []).map(totalText).filter((t) => !known.has(t))
-      lines.push(
-        `Earlier check of ${day(e.asked)}: ${cap(e.bom_check!.summary ?? '(no summary)', 220)}` +
-          (e.context && e.context !== latest.context ? ` Given: ${cap(e.context, 160)}` : '') +
-          (others.length ? ` Whole-product masses it found: ${others.join('; ')}` : '')
-      )
-    }
+  if (!latest) return []
+  const lines = [`Check of ${day(latest.asked)}: ${oneLine(latest.bom_check!.summary ?? '(no summary)')}`]
+  if (latest.context) lines.push(`  Given to the research: ${oneLine(latest.context)}`)
+  lines.push(...checkLines(latest.bom_check!))
+  const earlier = checks.slice(0, -1)
+  if (folded) {
+    if (!earlier.length) return lines
+    const days = earlier.map((e) => day(e.asked))
+    const span = [...new Set([days[0], days[days.length - 1]])].join(' – ')
+    return [
+      ...lines,
+      `${earlier.length} earlier check${earlier.length === 1 ? '' : 's'} not shown (asked ${span})`
+    ]
   }
-  const all = p.entries.flatMap((e) => e.findings)
-  if (all.length) {
-    // The newest calls' parts when not all fit: a later call is the one the model most likely built on.
-    const shown = parts >= all.length ? all : all.slice(all.length - parts)
-    const asked = [...new Set(p.entries.filter((e) => e.findings.length).map((e) => day(e.asked)))]
+  // An earlier check keeps the whole-product masses the latest one did not find again: a later call for one
+  // part says nothing about the totals, and without them the reviewer cannot set the picked one beside them.
+  const known = new Set((latest.bom_check!.totals ?? []).map(totalText))
+  for (const e of earlier) {
+    const others = (e.bom_check!.totals ?? []).map(totalText).filter((t) => !known.has(t))
     lines.push(
-      `Part masses found (asked ${asked.join(', ')}${asked.length > 1 ? '; oldest first' : ''}):`,
-      ...shown.map(findingLine)
+      `Earlier check of ${day(e.asked)}: ${cap(e.bom_check!.summary ?? '(no summary)', 220)}` +
+        (e.context && e.context !== latest.context ? ` Given: ${cap(e.context, 160)}` : '') +
+        (others.length ? ` Whole-product masses it found: ${others.join('; ')}` : '')
     )
-    if (shown.length < all.length)
-      lines.push(
-        `  (+${all.length - shown.length} earlier part masses: ${byClass(all.slice(0, all.length - shown.length))})`
-      )
   }
+  return lines
+}
+
+/** The product's part masses at the ladder's `detail`, and counts of what that leaves out. */
+function partMasses(p: Product, detail: PartsDetail, newest: Entry | undefined): string[] {
+  const found = p.entries.filter((e) => e.findings.length)
+  if (!found.length) return []
+  const rows: string[] = []
+  const counted: Record<'older' | 'others', Finding[]> = { older: [], others: [] }
+  for (const e of found)
+    for (const f of e.findings) {
+      if (!isCounted(f)) {
+        if (detail.others) rows.push(findingLine(f))
+        else counted.others.push(f)
+        continue
+      }
+      const form = e === newest ? detail.latest : detail.older
+      if (form === 'count') counted.older.push(f)
+      else if (form === 'full') rows.push(findingLine(f) + (detail.others ? '' : alternativesOf(f)))
+      else if (form === 'short') rows.push(shortLine(f))
+      else rows.push(`- ${massText(f)}${bareSource(f)}`)
+    }
+  const asked = [...new Set(found.map((e) => day(e.asked)))]
+  const lines = [
+    `${PARTS_LISTED} (asked ${asked.join(', ')}${asked.length > 1 ? '; oldest first' : ''}):`,
+    ...rows
+  ]
+  if (counted.older.length)
+    lines.push(`  (+${counted.older.length} earlier ${PARTS_LEFT_OUT} ${byClass(counted.older)})`)
+  if (counted.others.length)
+    lines.push(
+      `  (+${counted.others.length} other figures found and not counted — alternatives, entries that contain ` +
+        `listed parts, recipe shares: ${byClass(counted.others)})`
+    )
   return lines
 }
 
@@ -378,8 +502,20 @@ export function researchSection(log: unknown): string {
     }
   }
 
-  const render = (perQuestion: number, folded: number, toolsFolded: boolean, parts: number): string => {
-    const lines = [HEAD, ...products.flatMap((p) => productBlock(p, parts))]
+  // The newest bill-of-materials call with findings, and its product: the masses the model most likely built on.
+  const newest = entries.filter((e) => products.some((p) => p.entries.includes(e)) && e.findings.length).pop()
+  const newestProduct = products.find((p) => newest && p.entries.includes(newest))
+
+  const render = (
+    perQuestion: number,
+    folded: number,
+    toolsFolded: boolean,
+    parts: PartsDetail,
+    squeezed = false
+  ): string => {
+    const order =
+      squeezed && newestProduct ? [newestProduct, ...products.filter((p) => p !== newestProduct)] : products
+    const lines = [HEAD, ...order.flatMap((p) => productBlock(p, parts, newest, squeezed))]
     if (questions.length) lines.push('WEB RESEARCH:')
     if (folded) {
       // A question asked again later keeps its first place, so the folded ones need not be in date order.
@@ -400,21 +536,23 @@ export function researchSection(log: unknown): string {
   }
 
   // The ladder, mildest step first: fewer findings per question, then the oldest questions folded into one
-  // line, then the look-ups, then fewer part masses. The first rendering that fits is the section.
+  // line, then the look-ups, then the part masses' rungs (PARTS_LADDER). The first rendering that fits is the section.
   for (const n of PER_QUESTION) {
-    const text = render(n, 0, false, Infinity)
+    const text = render(n, 0, false, PARTS_LADDER[0])
     if (text.length <= SECTION_CHARS) return text
   }
   for (let folded = 1; folded <= questions.length; folded++) {
-    const text = render(0, folded, false, Infinity)
+    const text = render(0, folded, false, PARTS_LADDER[0])
     if (text.length <= SECTION_CHARS) return text
   }
-  for (const parts of PARTS_PER_PRODUCT) {
+  for (const parts of PARTS_LADDER) {
     const text = render(0, questions.length, true, parts)
     if (text.length <= SECTION_CHARS) return text
   }
-  // Only a log of many long bill-of-materials checks gets here: whole lines go, counted, never half a finding.
-  const lines = render(0, questions.length, true, 0).split('\n')
+  // Only a log of several long bill-of-materials checks gets here: whole lines go from the end, counted, never half
+  // a finding — squeezed, the product of the newest call first and its masses before any check, so the cut reaches
+  // them last.
+  const lines = render(0, questions.length, true, PARTS_LADDER[PARTS_LADDER.length - 1], true).split('\n')
   const kept: string[] = []
   let size = 0
   for (const line of lines) {
@@ -422,7 +560,7 @@ export function researchSection(log: unknown): string {
     kept.push(line)
     size += line.length + 1
   }
-  return `${kept.join('\n')}\n[${lines.length - kept.length} more lines not shown]`
+  return `${kept.join('\n')}\n[${lines.length - kept.length} ${LINES_CUT}]`
 }
 
 /** The health check's entry on the bill-of-materials research (`engine/health_bom.py`). */
@@ -430,18 +568,21 @@ const ON_RECORD = 'bom_research_on_record'
 /** What a section that lists part masses contains (`productBlock`). */
 const PARTS_LISTED = 'Part masses found'
 /** What it says where it could not list all of them. */
-const PARTS_LEFT_OUT = 'earlier part masses:'
+const PARTS_LEFT_OUT = 'part masses not listed:'
+/** What it says where it had to cut whole lines, a product's count among them perhaps. */
+const LINES_CUT = 'more lines not shown'
 
 /**
  * The health check as the dossier prints it. Where the research section lists the part masses, the health check's
  * own list of them is cut to what only it knows: how many are on record, that it compared none of them with the
  * model, and its remarks on parameters that hold a part's mass and lead to no input. Twice in one dossier, the rows
- * would take room the health check is cut for, and the section's rows are the fuller ones — each with its
- * version, its derivation and the check it came from.
+ * would take room the health check is cut for, and the section lists every one of them — whole, with its version,
+ * its derivation and the check it came from, where the room allows.
  */
 export function healthBesideResearch(health: unknown, section: string): unknown {
   // A section that had to leave part masses out (`productBlock` counts them) is no place to send the reader.
-  if (!section.includes(PARTS_LISTED) || section.includes(PARTS_LEFT_OUT)) return health
+  if (!section.includes(PARTS_LISTED) || section.includes(PARTS_LEFT_OUT) || section.includes(LINES_CUT))
+    return health
   if (!health || typeof health !== 'object') return health
   const findings = (health as { findings?: unknown }).findings
   if (!Array.isArray(findings)) return health

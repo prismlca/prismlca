@@ -381,6 +381,192 @@ describe('the dossier review_model hands over', () => {
   })
 })
 
+describe('the part masses of a long bill of materials', () => {
+  /** One call's log entry: parts with a derivation, every third with another figure found beside it. */
+  const call = (label: string, parts: number, asked: string) => ({
+    question: 'Bill of materials: trolley',
+    asked,
+    bom_check: { summary: `${label} check` },
+    findings: [
+      ...Array.from({ length: parts }, (_, i) => ({
+        text: `${label} part ${i + 1} (galvanised steel): ${i + 1} kg`,
+        sources: [`https://maker.example/${label}/sheet-${i + 1}.pdf`],
+        source_class: 'industry',
+        confidence: 'medium',
+        component: `${label} part ${i + 1}`,
+        mass_kg: i + 1,
+        version: 'Series 2024, EU',
+        note: `From the datasheet's dimension table: ${i + 1} kg for the set of two, the drawing gives the same.`,
+        ...(i % 3 === 0 ? { alternatives_kg: [i + 1.5] } : {})
+      })),
+      ...Array.from({ length: Math.ceil(parts / 3) }, (_, k) => ({
+        text: `Alternative figure for "${label} part ${3 * k + 1}": ${3 * k + 2.5} kg — not counted`,
+        sources: [`https://shop.example/${label}/${k}`]
+      }))
+    ]
+  })
+  const masses = (section: string, label: string): string[] =>
+    section.split('\n').filter((l) => l.startsWith(`- ${label} part `))
+
+  it('folds the other figures, then shortens the earlier check, before the latest one gives up a line', () => {
+    for (const parts of [5, 20, 40, 60, 80, 100]) {
+      const section = researchSection([
+        call('older', 30, '2026-11-14T18:00:00Z'),
+        call('latest', parts, '2026-11-15T18:00:00Z')
+      ])
+      const latest = masses(section, 'latest')
+      const older = masses(section, 'older')
+      // Every mass of the latest call is listed, whatever its size.
+      expect(latest, `${parts} parts`).toHaveLength(parts)
+      const whole = (l: string): boolean => l.includes(' Note: ')
+      // Alternatives as lines only while every mass is whole; the latest call shortened only after the earlier one.
+      if (section.includes('- Alternative figure for')) expect([...older, ...latest].every(whole)).toBe(true)
+      if (!latest.every(whole)) expect(older.some(whole)).toBe(false)
+      if (section.includes('earlier part masses not listed')) expect(older).toHaveLength(0)
+      // Folded, the other figures are counted, and each part's line still names them.
+      if (!section.includes('- Alternative figure for')) {
+        expect(section).toContain('other figures found and not counted')
+        if (latest.every((l) => l.includes(' — maker.example/')))
+          expect(latest[0]).toContain('(alternatives found: 1.5 kg)')
+      }
+    }
+  })
+
+  it('keeps the source and the judgement on a short line, and the mass on a long one', () => {
+    const latest = call('latest', 100, '2026-11-15T18:00:00Z')
+    latest.findings[1] = {
+      ...latest.findings[1],
+      text: `latest part 2 (${'zinc-nickel plated fine-grained steel, '.repeat(4)}): 2 kg`
+    }
+    const section = researchSection([latest])
+    const lines = masses(section, 'latest')
+    expect(lines[1]).toMatch(/^- latest part 2 \(zinc-nickel[^\n]*…: 2 kg/)
+    expect(lines[1].length).toBeLessThan(200)
+    expect(lines[0]).toMatch(
+      /: 1 kg \(alternatives found: 1\.5 kg\) \[industry\/medium\] — maker\.example\/sheet-1\.pdf$/
+    )
+  })
+
+  it('keeps the number of pieces when it shortens a label: a set mass is not one piece', () => {
+    const latest = call('latest', 100, '2026-11-15T18:00:00Z')
+    latest.findings[2] = {
+      ...latest.findings[2],
+      text: `latest part 3 (${'powder-coated hollow section, '.repeat(4)}) (12 pieces): 3 kg`
+    }
+    const line = masses(researchSection([latest]), 'latest')[2]
+    expect(line).toMatch(/^- latest part 3 \(powder-coated[^\n]*… \(12 pieces\): 3 kg/)
+  })
+
+  it("lists every mass of the newest call when two products' large calls do not fit, the other product's counted", () => {
+    // Labels near the length a short line keeps: two such calls overflow the section even as bare lines.
+    const long = (label: string, asked: string) => {
+      const c = call(label, 100, asked)
+      c.question = `Bill of materials: ${label} product`
+      for (const f of c.findings)
+        if ('component' in f)
+          f.text = f.text.replace('(galvanised steel)', '(galvanised structural steel S235, EN 10025-2)')
+      return c
+    }
+    const section = researchSection([
+      long('first', '2026-11-14T18:00:00Z'),
+      long('second', '2026-11-15T18:00:00Z')
+    ])
+    expect(masses(section, 'second')).toHaveLength(100)
+    expect(section).toContain('(+100 earlier part masses not listed: 100 industry)')
+    expect(section).not.toContain('more lines not shown')
+  })
+
+  it("folds a long history of the same product's checks before the newest call's masses could be cut", () => {
+    // Sixty earlier checks of the product, each a full summary line: their history alone outgrows the section.
+    const history = Array.from({ length: 60 }, (_, i) => ({
+      question: 'Bill of materials: trolley',
+      asked: `2026-11-${String(1 + (i % 7)).padStart(2, '0')}T18:00:00Z`,
+      context: `variant ${i}: ${'with the long handle and the wide basket, '.repeat(3)}`,
+      bom_check: { summary: `Check ${i}: ${'every requested component came back with a mass; '.repeat(6)}` },
+      findings: []
+    }))
+    const section = researchSection([...history, call('latest', 100, '2026-11-15T18:00:00Z')])
+    expect(masses(section, 'latest')).toHaveLength(100)
+    expect(section).toContain('60 earlier checks not shown (asked 2026-11-01 – 2026-11-04)')
+  })
+
+  it("keeps the newest call's masses when its own check is as long as the log allows", () => {
+    // Twelve versions of twelve entries each, every name at the backend's 120 characters: longer than the section.
+    const latest = {
+      ...call('latest', 100, '2026-11-15T18:00:00Z'),
+      bom_check: {
+        summary: 'latest check',
+        versions: {
+          conflict: true,
+          used: Array.from({ length: 12 }, (_, v) => ({
+            version: `Version ${v}`,
+            entries: Array.from({ length: 12 }, (_, k) =>
+              `${'component name '.repeat(8)}${v}.${k}`.slice(0, 120)
+            )
+          }))
+        }
+      }
+    }
+    const section = researchSection([latest])
+    expect(section).toContain('more lines not shown]')
+    expect(masses(section, 'latest')).toHaveLength(100)
+  })
+
+  it('fits a hundred bare lines at their longest: long labels, figures of seventeen digits, no source', () => {
+    const latest = {
+      question: 'Bill of materials: trolley',
+      asked: '2026-11-15T18:00:00Z',
+      bom_check: {
+        summary: 's'.repeat(600),
+        versions: {
+          conflict: true,
+          used: Array.from({ length: 12 }, (_, v) => ({
+            version: `Version ${v}`,
+            entries: Array.from({ length: 12 }, (_, k) => `${'x'.repeat(115)}${v}.${k}`)
+          }))
+        }
+      },
+      findings: Array.from({ length: 100 }, (_, i) => {
+        const mass = 0.1234567890123456 + i
+        return {
+          text: `latest part ${i + 1} ${'(stainless fine-grained structural steel) '.repeat(3)}(12 pieces): ${mass} kg`,
+          sources: i % 2 ? ['https://maker.example/x'] : [],
+          component: `latest part ${i + 1}`,
+          mass_kg: mass,
+          ...(i % 2 ? { unsourced_kg: 0.0123456789012345 } : { unsourced: true })
+        }
+      })
+    }
+    const section = researchSection([latest])
+    expect(section.length).toBeLessThanOrEqual(14_900)
+    const lines = masses(section, 'latest')
+    expect(lines).toHaveLength(100)
+    expect(lines[0]).toMatch(/\(12 pieces\): 0\.1234567890123456 kg — NO SOURCE$/)
+    expect(lines[1]).toMatch(/: 1\.1234567890123457 kg — partly NO SOURCE$/)
+  })
+
+  it('cuts whole lines only after the newest call: its product comes first, its masses all listed', () => {
+    // Eight earlier products with long checks: even with their masses counted, the section has to lose lines.
+    const earlier = Array.from({ length: 8 }, (_, i) => ({
+      ...call(`p${i}`, 10, '2026-11-14T18:00:00Z'),
+      question: `Bill of materials: product ${i}`,
+      bom_check: {
+        summary: `Check of product ${i}: ${'every requested component came back with a mass; '.repeat(20)}`
+      }
+    }))
+    const newest = {
+      ...call('latest', 100, '2026-11-15T18:00:00Z'),
+      question: 'Bill of materials: product new'
+    }
+    const section = researchSection([...earlier, newest])
+    expect(section).toContain('more lines not shown]')
+    expect(masses(section, 'latest')).toHaveLength(100)
+    expect(section.indexOf('BILL OF MATERIALS: product new')).toBeLessThan(
+      section.indexOf('BILL OF MATERIALS: product 0')
+    )
+  })
+})
+
 describe('the health check beside the research section', () => {
   const entry = {
     severity: 'info',
@@ -425,8 +611,11 @@ describe('the health check beside the research section', () => {
     expect(healthBesideResearch(null, researchSection([t4Entry()]))).toBeNull()
     // A section that counts part masses it had no room for does not replace the health check's list.
     const cut =
-      'RESEARCH ON RECORD …\nPart masses found (asked 2026-11-14):\n  (+7 earlier part masses: 7 industry)'
+      'RESEARCH ON RECORD …\nPart masses found (asked 2026-11-14):\n  (+7 earlier part masses not listed: 7 industry)'
     expect(healthBesideResearch(health, cut)).toBe(health)
+    // Nor does one cut by whole lines, which may have taken the count with them.
+    const lines = 'RESEARCH ON RECORD …\nPart masses found (asked 2026-11-14):\n[12 more lines not shown]'
+    expect(healthBesideResearch(health, lines)).toBe(health)
     expect(healthBesideResearch({ error: 'x' }, researchSection([t4Entry()]))).toEqual({ error: 'x' })
   })
 })
