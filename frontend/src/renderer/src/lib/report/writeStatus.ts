@@ -58,8 +58,8 @@ export function writeConfirmSpec(
       `“${chapterLabel(section)}” ${
         markedRead ? `holds ${holds} you have released` : `already holds ${holds}`
       }. Writing asks the model again — a paid call — and puts its answer in place of what is there. ` +
-      `The ${markedRead ? 'wording you approved' : 'present wording'} is kept as the previous version: ` +
-      '“before” on the chapter’s row shows it against the new one, and “Put it back” restores it.',
+      `The ${markedRead ? 'wording you approved' : 'present wording'} is kept: “Earlier wording” in the ` +
+      'chapter shows it against the new one, and “Put it back” restores it.',
     confirmLabel: comment ? 'Replace the comment' : 'Replace the chapter',
     onConfirm: write
   }

@@ -17,8 +17,8 @@ from typing import Any
 _URL = re.compile(r"https?://[^\s<>\"'()\[\]]+")
 
 
-def cited_sources(data: dict[str, Any]) -> list[tuple[str, str]]:
-    """Every source the study cites in its own notes, deduplicated, with where it was cited.
+def cited_sources(data: dict[str, Any], report: dict[str, Any] | None = None) -> list[tuple[str, str]]:
+    """Every source the study cites in its own notes and chapters, deduplicated, with where it was cited.
 
     The bibliography lists what the *calculation* used — the background database, the method
     families, the standards. It cannot list what the study **researched**, and after a real run that is
@@ -32,7 +32,15 @@ def cited_sources(data: dict[str, Any]) -> list[tuple[str, str]]:
     study's sources are its sources even when the inventory chapter is set to print names only. And
     deterministic — a URL needs no model to explain it, so unlike the glossary this collector asks
     nobody and can invent nothing.
+
+    With the `report`, the addresses its chapters cite in their own text are collected too, each under
+    the chapter it stands in: a chapter that discusses the literature names its sources in the
+    sentence, and a bibliography that listed the notes' addresses and not those sent the reader back
+    through the prose to copy them out. An address a note already cites is one source, not two rows —
+    the note comes first, because that is where the figure it backs is entered.
     """
+    from prism_lca.engine.report_i18n import chapter_name
+
     seen: dict[str, str] = {}
     scopes: list[tuple[str, str]] = []
     for entry in data.get("foreground") or []:
@@ -43,6 +51,9 @@ def cited_sources(data: dict[str, Any]) -> list[tuple[str, str]]:
     scopes.append(("", str(study.get("notes") or "")))
     for item in study.get("limitations") or []:
         scopes.append(("", str((item or {}).get("text") or "")))
+    lang = str((report or {}).get("lang") or "en")
+    for section in sorted((report or {}).get("sections") or [], key=lambda s: s.get("order", 0)):
+        scopes.append((chapter_name(section, lang), str(section.get("text") or "")))
     for where, text in scopes:
         for match in _URL.finditer(text):
             url = match.group(0).rstrip(".,;:")

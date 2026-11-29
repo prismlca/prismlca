@@ -232,7 +232,7 @@ def _inventory_blocks(data: dict[str, Any], lang: str) -> list[dict]:
     ]
 
 
-def _references_blocks(data: dict[str, Any], lang: str, title: str) -> list[dict]:
+def _references_blocks(data: dict[str, Any], lang: str, title: str, report: dict[str, Any] | None = None) -> list[dict]:
     """Sources the study demonstrably used: the background database, each impact method, the standards.
 
     Assembled from what the model actually references, so it cannot cite something unused. Where the
@@ -271,7 +271,7 @@ def _references_blocks(data: dict[str, Any], lang: str, title: str) -> list[dict
     header = [t("table.source", lang), t("table.reference", lang)]
     blocks = [rm.heading(title, 1), rm.table(header, rows, label="t-references")]
 
-    cited = report_sources.cited_sources(data)
+    cited = report_sources.cited_sources(data, report)
     if cited:
         blocks.append(rm.heading(t("references.cited", lang), 2))
         blocks.append(
@@ -925,7 +925,7 @@ def _build_appendix(ctx: _BuildCtx, section: dict, title: str) -> bool:
 
 def _build_references(ctx: _BuildCtx, section: dict, title: str) -> bool:
     lang, blocks, data = ctx.lang, ctx.blocks, ctx.data
-    blocks += _references_blocks(data, lang, title or kind_title("references", lang))
+    blocks += _references_blocks(data, lang, title or kind_title("references", lang), ctx.report)
     return False
 
 

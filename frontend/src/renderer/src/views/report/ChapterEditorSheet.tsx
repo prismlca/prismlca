@@ -14,6 +14,7 @@ import {
 import ReviewDetails from './ReviewDetails'
 import type { Place } from './useReviewPoints'
 import type { TypedPlace } from '../../lib/report/staleness'
+import { earlierWordings } from '../../lib/report/revisions'
 import { writeStatus, writeTooltip, type WriteStage } from '../../lib/report/writeStatus'
 import { indicatorLabel } from '../../lib/methods'
 import EscapeCloser from '../../components/EscapeCloser'
@@ -91,7 +92,7 @@ export default function ChapterEditorSheet({
   movedNumbers: TypedPlace[]
   /** Have the writer fix what the second reader still doubts — an update of this one chapter. */
   onFix: (section: ReportSection) => void
-  /** What this chapter said before its last change, with "Put it back". */
+  /** What this chapter said before its last changes, with "Put it back". */
   onEarlier: (section: ReportSection) => void
   onClose: () => void
 }): JSX.Element {
@@ -210,14 +211,14 @@ export default function ChapterEditorSheet({
             onFix={() => onFix(open)}
           />
 
-          {/* The safety net under every change: what the chapter said before its last one, offered here
-                because the editor is where a chapter is read — and the version people most want back is
-                the one a run replaced a minute ago, which they had not approved. */}
-          {open.previous?.text && open.previous.text !== (open.text ?? '') ? (
+          {/* The safety net under every change: what the chapter said before, offered here because the
+                editor is where a chapter is read — and the version people most want back is the one a
+                run replaced a minute ago, which they had not approved. */}
+          {earlierWordings(open).length ? (
             <button
               type="button"
               className="btn sm"
-              title="What this chapter said before its last change — compare, and put it back if you prefer it"
+              title="What this chapter said before its last changes — compare, and put a wording back if you prefer it"
               onClick={() => onEarlier(open)}
             >
               Earlier wording

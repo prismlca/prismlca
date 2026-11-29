@@ -132,10 +132,11 @@ def keep_point(request: Request, database: str, report_id: str, section_id: str,
     store = ReportStore()
     report = store.get(database, report_id)
     section = _section(report, section_id)
+    # The record of points, read or not: a typed number in a chapter nobody read is kept the same way.
     review = report_review.current_review(section)
     if review is None:
         raise PrismError(
-            "This chapter has changed since the second reader read it — there is no point to keep.",
+            "This chapter has changed since its open points were recorded — there is no point to keep.",
             code="report_review_stale",
             status_code=409,
         )
@@ -200,8 +201,9 @@ def replace_number(
 
     Only a candidate the point offers, and only inside the sentence it quotes: this is the author
     carrying out the repair the gate named, not an editor. The write goes through the whole proposal
-    transaction — the result must still hold the contract — and keeps the reading: the sentence prints
-    what it printed, so what the reader settled stays settled.
+    transaction, judged by the rule the chapter was accepted under, and keeps what the chapter records
+    about itself: who wrote it, that rule, and the reading where there is one — the sentence prints
+    what it printed, so what a reader settled stays settled and a chapter nobody read stays unread.
     """
     store = ReportStore()
     report = store.get(database, report_id)
@@ -242,6 +244,6 @@ def replace_number(
             reviewed_by=(review or {}).get("reviewer"),
             review={**(review or {}), "issues": others},
         ),
-        # The author carried out the repair the check named; the chapter is still the model's.
+        # The author carried out the repair the check named; the chapter is still whose it was.
         keep_origin=True,
     )

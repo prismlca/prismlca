@@ -20,6 +20,15 @@ export interface StoredReview extends Omit<ChapterReview, 'issues' | 'reviewer'>
   at: string
 }
 
+/** An earlier wording of a chapter (engine/report_revisions.py). */
+export interface ChapterRevision {
+  text: string
+  /** When this wording was replaced by the next one. */
+  at?: string | null
+  /** Who made it; absent on a wording kept before that was recorded. */
+  by?: { by: 'author' | 'model' | 'client'; name?: string | null; at?: string | null } | null
+}
+
 /** One chapter of a stored report. Mirrors the section shape in engine/report_store.py. */
 export interface ReportSection {
   id: string
@@ -51,8 +60,8 @@ export interface ReportSection {
   figures?: FigureSpec[]
   /** The writer's single proposal, drawn while the list above is empty. */
   figure?: FigureSpec | null
-  /** The wording this chapter had before its last change — the safety net under a rewrite. */
-  previous?: { text: string; at: string } | null
+  /** The wordings this chapter had before, newest first — the safety net under every change. */
+  revisions?: ChapterRevision[]
   /** The version of `text` as the backend hands it out (GET report). Echoed as `expected_text_version`
    *  on a text write, so a write over a wording that moved in between is refused, not applied. */
   text_version?: string

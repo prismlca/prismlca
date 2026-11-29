@@ -114,7 +114,81 @@ def test_a_chapter_keeps_its_previous_version_and_its_written_fingerprint(client
     (copied,) = [x for x in store.list_reports("Reported") if x["name"] == "With history"]
     (section,) = store.get("Reported", copied["id"])["sections"]
     assert section["text"] == "The wording now."
-    assert section["previous"] == previous and section["written_sha"] == "abc123"
+    # The one wording kept before the list existed arrives as the list's first entry.
+    (kept,) = section["revisions"]
+    assert (kept["text"], kept["at"], kept["bindings"]) == (previous["text"], previous["at"], {})
+    assert "previous" not in section and section["written_sha"] == "abc123"
+
+
+def test_a_chapter_keeps_who_wrote_it_how_it_was_accepted_and_its_earlier_wordings(client, token, filled):
+    """A round trip must not turn a model's chapter into the author's, or a chapter accepted on the
+    contract into one the word lists judge — and the wordings to go back to travel with it."""
+    from prism_lca.engine import report_record
+    from prism_lca.engine.report_store import ReportStore
+
+    store = ReportStore()
+    rep = store.create(filled, name="With a record", sections=[{"kind": "prose", "title": "Intro"}])
+    (sec,) = rep["sections"]
+    for text, extra in (
+        ("Written by hand.", {"changed": report_record.changed(report_record.AUTHOR)}),
+        (
+            "Written by a model.",
+            {
+                **report_record.written("writer-x"),
+                "changed": report_record.changed(report_record.MODEL, "writer-x"),
+                "accepted": report_record.accepted(report_record.CONTRACT_READ, "reader-y", "Written by a model."),
+                "bindings": {"hotspots.0": {"code": "box"}},
+            },
+        ),
+        (
+            "Edited from outside.",
+            {
+                "client": "Some client",
+                "changed": report_record.changed(report_record.CLIENT, "Some client"),
+                "accepted": report_record.accepted(report_record.CONTRACT_UNREAD, "Some client", "Edited from outside."),
+            },
+        ),
+    ):
+        store.update_section(filled, rep["id"], sec["id"], {"text": text, **extra})
+    before = store.get(filled, rep["id"])["sections"][0]
+
+    r = _import(client, token, _export(client, token, filled), "Recorded")
+    assert r.status_code == 200, r.text
+    (copied,) = [x for x in store.list_reports("Recorded") if x["name"] == "With a record"]
+    (after,) = store.get("Recorded", copied["id"])["sections"]
+    for key in ("source", "model", "client", "generated_at", "changed", "accepted", "revisions"):
+        assert after.get(key) == before.get(key), key
+    # What the record is for, read on the other side.
+    assert report_record.needs_release(after) and report_record.rule(after) == report_record.CONTRACT_UNREAD
+    assert [(r["text"], (r["by"] or {}).get("by")) for r in after["revisions"]] == [
+        ("Written by a model.", "model"),
+        ("Written by hand.", "author"),
+    ]
+    assert after["revisions"][0]["bindings"] == {"hotspots.0": {"code": "box"}}
+    assert after["revisions"][0]["accepted"]["rule"] == report_record.CONTRACT_READ
+    assert after["revisions"][0]["origin"]["model"] == "writer-x"
+
+
+def test_a_foreign_record_is_taken_in_the_stored_shape_only(client, token, project):
+    """A bundle is a file from somewhere else: a rule nobody defined or a list of anything must not
+    end up deciding how a chapter is judged."""
+    from prism_lca.engine import report_record
+    from prism_lca.engine.report_store import ReportStore
+
+    del project
+    store = ReportStore()
+    rep = store.create("Anything", name="Fresh")
+    spec = {
+        "kind": "prose",
+        "text": "Now.",
+        "accepted": {"rule": "whatever I say", "text_version": "x"},
+        "changed": {"by": "root"},
+        "revisions": [{"text": "Before."}, "nonsense", {"text": ""}, {"text": "Before."}, *[{"text": f"w{n}"} for n in range(30)]],
+    }
+    (section,) = store.replace_sections("Anything", rep["id"], [spec])["sections"]
+    assert "accepted" not in section and "changed" not in section
+    assert len(section["revisions"]) == 10 and section["revisions"][0]["text"] == "Before."
+    assert report_record.rule(section) == report_record.GATE
 
 
 def test_a_structure_never_hands_one_reports_history_to_the_next(client, token, project):
@@ -123,9 +197,10 @@ def test_a_structure_never_hands_one_reports_history_to_the_next(client, token, 
 
     del project
     store = ReportStore()
-    store.set_default_sections([{"kind": "prose", "title": "Intro", "previous": {"text": "x"}, "written_sha": "y"}])
+    history = {"previous": {"text": "x"}, "revisions": [{"text": "x"}], "written_sha": "y", "accepted": {"rule": "gate"}}
+    store.set_default_sections([{"kind": "prose", "title": "Intro", **history}])
     rep = store.create("Anything", name="Fresh")
-    assert all("previous" not in s and "written_sha" not in s for s in rep["sections"])
+    assert all(not set(history) & set(s) for s in rep["sections"])
 
 
 def test_chats_and_research_keep_when_they_happened(client, token, filled):

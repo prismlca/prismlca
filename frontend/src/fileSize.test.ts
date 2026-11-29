@@ -36,13 +36,15 @@ const CEILINGS: Record<string, number> = {
   'renderer/src/Workbench.tsx': 1751, // 1726, after the canvas calculation (workbench/useCanvasCalc.ts) moved out
   'renderer/src/views/ReportSections.tsx': 1403, // 1378, after the correction path and the remark lists went (one state per chapter)
   'renderer/src/CanvasChat.tsx': 1195, // 1170, after the canvas requests moved to the Workbench (workbench/useCanvasUiTools.ts)
-  'renderer/src/views/report/useChapterWriter.ts': 900, // 875, after the correction path went (Update report replaces it)
+  'renderer/src/views/report/useChapterWriter.ts': 852, // 827, after the held drafts moved to useHeldDrafts.ts
   'renderer/src/workbench/useCanvasModel.ts': 1141, // 1116
   'renderer/src/views/DetailedResults.tsx': 1237, // 1212
   'renderer/src/views/Report.tsx': 1187, // 1162, after the default indicators moved to lib/methods.ts
   'renderer/src/views/ImportWizard.tsx': 1208, // 1183
   'renderer/src/views/Parameters.tsx': 1056, // 1031, after the "Used by" cell moved out (views/ParamUsedBy.tsx)
-  'main/ai/reportWriter.ts': 882, // after the conversation (writer/dialogue.ts), the messages (writer/messages.ts), the continuation (writer/answers.ts) and the lookup context (writer/lookupCtx.ts) moved out
+  // Raised by 6: every outcome of a lane returns what its brief was built on (snapshot, wording), which only the
+  // lane knows — a text kept as a draft is checked against both when it is stored later.
+  'main/ai/reportWriter.ts': 888, // after the conversation (writer/dialogue.ts), the messages (writer/messages.ts), the continuation (writer/answers.ts) and the lookup context (writer/lookupCtx.ts) moved out
   'renderer/src/views/Results.tsx': 1068, // 1043
   'renderer/src/views/Overview.tsx': 889 // 864
 }

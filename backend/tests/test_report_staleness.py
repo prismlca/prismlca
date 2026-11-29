@@ -1,6 +1,7 @@
 """Telling apart the ways a written chapter goes out of date."""
 from __future__ import annotations
 
+from prism_lca.engine import report_release
 from prism_lca.engine import report_staleness as rs
 
 
@@ -1063,23 +1064,23 @@ def test_a_release_lapses_when_the_chapters_figures_move_even_at_remedy_none():
     none on five chapters and every release stood, because the rule read the remedy. It reads the
     figures now: the mark carries the values hash it was released against."""
     section = {"model": "m", "text": "t", "reviewed": {"release": True, "text": "t", "values": "abc"}}
-    assert rs.expert_review(section, "none", "abc") == "released"
-    assert rs.expert_review(section, "none", "xyz") == "pending"
+    assert report_release.status(section, "none", "abc")[0] == "released"
+    assert report_release.status(section, "none", "xyz")[0] == "pending"
     # A mark without the hash (made before V393) is a reading, not a release.
     legacy = {"model": "m", "text": "t", "reviewed": {"release": True, "text": "t"}}
-    assert rs.expert_review(legacy, "none", "abc") == "pending"
+    assert report_release.status(legacy, "none", "abc")[0] == "pending"
 
 
 def test_a_pending_release_says_why():
     """V396: three chapters stood on "pending" with no visible finding — the figures had moved since the
     release. The reason travels with the status so the badge can say it."""
     base = {"model": "m", "text": "t", "reviewed": {"release": True, "text": "t", "values": "abc"}}
-    assert rs.expert_review_with_reason(base, "none", "abc") == ("released", None)
-    assert rs.expert_review_with_reason(base, "none", "xyz") == ("pending", "values")
-    assert rs.expert_review_with_reason({**base, "text": "t2"}, "none", "abc") == ("pending", "text")
-    assert rs.expert_review_with_reason(base, "review", "abc") == ("pending", "findings")
-    assert rs.expert_review_with_reason({"model": "m", "text": "t"}, "none", "abc") == ("pending", "never")
-    assert rs.expert_review_with_reason({"source": "user", "text": "t"}, "none", "abc") == (None, None)
+    assert report_release.status(base, "none", "abc") == ("released", None)
+    assert report_release.status(base, "none", "xyz") == ("pending", "values")
+    assert report_release.status({**base, "text": "t2"}, "none", "abc") == ("pending", "text")
+    assert report_release.status(base, "review", "abc") == ("pending", "findings")
+    assert report_release.status({"model": "m", "text": "t"}, "none", "abc") == ("pending", "never")
+    assert report_release.status({"source": "user", "text": "t"}, "none", "abc") == (None, None)
 
 
 def test_a_correction_in_a_source_chapter_does_not_stale_the_summary_a_rewrite_does():

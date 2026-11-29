@@ -241,7 +241,7 @@ def test_the_earlier_wording_put_back_keeps_the_members_it_was_written_about(cli
     url = f"/api/v1/report/one/{DB}/{rep['id']}/sections/{sec['id']}"
     rebased = client.post(f"{url}/update-brief", headers=token).json()["update"]["text"]
     _propose(client, token, rep, sec, rebased)
-    assert _stored(client, token, rep, sec)["previous"]["text"] == PLAIN
+    assert _stored(client, token, rep, sec)["revisions"][0]["text"] == PLAIN
     # Put back by hand: index 0 is the lorry today, but this wording was about the box.
     client.post(url, json={"kind": "contribution", "text": PLAIN}, headers=token)
     assert _stored(client, token, rep, sec)["bindings"]["hotspots.0"]["code"] == "box"
@@ -324,6 +324,9 @@ def test_what_the_store_would_refuse_is_the_contract_for_a_chapter_that_was_read
     report = ReportStore().get(DB, rep["id"])
     section = next(s for s in report["sections"] if s["id"] == sec["id"])
     assert report_gate.gate_block(section, report, DATA) is None
-    # Without the reading the word check still decides, as it did when such a chapter was stored.
-    unread = {k: v for k, v in section.items() if k != "ai_review"}
+    # A chapter stored before the acceptance record existed is judged the same way: its reading says so.
+    legacy = {k: v for k, v in section.items() if k != "accepted"}
+    assert report_gate.gate_block(legacy, report, DATA) is None
+    # Accepted by the gate alone, the word check still decides, as it did when such a chapter was stored.
+    unread = {k: v for k, v in section.items() if k not in ("ai_review", "accepted")}
     assert report_gate.gate_block(unread, report, DATA)["kind"] == "gate"

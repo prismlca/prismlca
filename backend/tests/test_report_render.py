@@ -1175,6 +1175,49 @@ def test_the_bibliography_collects_the_sources_the_study_researched():
     assert where["https://www.tarapac.cz/en/standard-pet-bottles"] == "packaging"
 
 
+def test_an_address_in_a_chapter_is_listed_once_with_its_chapter():
+    """A chapter that discusses the literature names its sources in the sentence. The table of cited
+    sources listed the notes' addresses only, so those had to be copied out of the prose by the reader."""
+    from prism_lca.engine import report_prompts
+    from prism_lca.engine.report_render import _references_blocks
+
+    data = {
+        "provenance": {"background": "ecoinvent-3.12-cutoff"},
+        "results": [],
+        "foreground": [{"name": "packaging", "description": "22 g PET (https://www.tarapac.cz/en/standard-pet-bottles)."}],
+    }
+    report = {
+        "lang": "en",
+        "sections": [
+            # Out of document order on purpose: the first chapter to cite an address names it.
+            {"id": "s2", "kind": "prose", "order": 5, "title": "Discussion", "text": "As https://example.org/study found, and again https://example.org/other."},
+            {
+                "id": "s1",
+                "kind": "introduction",
+                "order": 1,
+                "title": "",
+                "text": "Published work (https://example.org/study) puts it lower; the bottle is the one of "
+                "https://www.tarapac.cz/en/standard-pet-bottles. The share is {{hotspots.0.share_text}}.",
+            },
+            {"id": "s3", "kind": "references", "order": 9, "title": "", "text": ""},
+        ],
+    }
+    cited = dict(next(b for b in _references_blocks(data, "en", "References", report) if b.get("label") == "t-sources")["rows"])
+    assert cited == {
+        # Once, under the chapter that cites it first in the document.
+        "https://example.org/study": "Introduction",
+        "https://example.org/other": "Discussion",
+        # Already cited in a process note: one source, not two rows, and the note is where it belongs.
+        "https://www.tarapac.cz/en/standard-pet-bottles": "packaging",
+    }
+    # The table exists for the gate and the brief exactly when the renderer prints it: a study whose
+    # only citations are in its chapters has the table, and a reference to it is no gap.
+    only_chapters = {**data, "foreground": []}
+    assert [b.get("label") for b in _references_blocks(only_chapters, "en", "References") if b.get("type") == "table"] == ["t-references"]
+    assert "t-sources" in report_prompts.document_labels(report, only_chapters)
+    assert "t-sources" not in report_prompts.document_labels({**report, "sections": [report["sections"][2]]}, only_chapters)
+
+
 def test_a_study_that_cites_nothing_keeps_the_bibliography_it_had():
     from prism_lca.engine.report_render import _references_blocks
 

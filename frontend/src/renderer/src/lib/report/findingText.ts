@@ -31,8 +31,13 @@ const PLAIN: Record<string, string> = {
   check_failed: 'The check could not run, so the chapter was kept unchecked.',
   incomplete_answer: 'The writer’s answer broke off before the end.',
   update_failed: 'The update could not be applied to the chapter.',
-  run_stopped: 'The run was stopped before the chapter was finished.'
+  run_stopped: 'The run was stopped before the chapter was finished.',
+  draft_outdated: 'The chapter or its numbers changed after this draft was written, so it was not stored.'
 }
+
+/** The finding a held draft carries once "Check & store" was refused because the report moved under it.
+ *  Its detail is the whole message for the author (lib/report/draftRefusal.ts). */
+export const DRAFT_OUTDATED = 'draft_outdated'
 
 /** One finding in the author's words — the model's own text where no sentence exists for its kind. */
 export function plainFinding(f: Finding): string {
@@ -44,4 +49,11 @@ export function plainFinding(f: Finding): string {
 export function plainReason(findings: Finding[] | undefined): string {
   const first = findings?.find((f) => f.kind in PLAIN) ?? findings?.[0]
   return first ? plainFinding(first) : 'It was not stored.'
+}
+
+/** What stands under a held draft in the chapter editor: why it is not the chapter. A draft the report
+ *  moved under says so in its own words — nothing about it is the writer's failure. */
+export function heldDraftNote(findings: Finding[] | undefined): string {
+  const outdated = findings?.find((f) => f.kind === DRAFT_OUTDATED)
+  return outdated ? outdated.detail : `The writer could not finish this chapter: ${plainReason(findings)}`
 }

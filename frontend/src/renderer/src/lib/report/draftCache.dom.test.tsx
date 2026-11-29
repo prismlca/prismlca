@@ -45,9 +45,15 @@ describe('the draft cache', () => {
       if (calls === 1) throw new Error('QuotaExceededError')
       return real.call(this, k, v)
     })
-    saveDrafts(BASE, { c1: { text: 'kept', lookups: [{ big: 'x'.repeat(10) }] } }, { c1: [REASON] })
+    const against = { snapshot_id: 'snap-1', expected_text_version: 'tv-1' }
+    saveDrafts(
+      BASE,
+      { c1: { text: 'kept', lookups: [{ big: 'x'.repeat(10) }], ...against } },
+      { c1: [REASON] }
+    )
     spy.mockRestore()
-    expect(loadDrafts(BASE).drafts.c1).toEqual({ text: 'kept' })
+    // The lookups go; what the draft was written against stays, or it could be stored over a newer wording.
+    expect(loadDrafts(BASE).drafts.c1).toEqual({ text: 'kept', ...against })
   })
 })
 

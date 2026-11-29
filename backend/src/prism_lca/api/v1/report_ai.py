@@ -28,7 +28,14 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from prism_lca.api.v1.deps import require_token
-from prism_lca.engine import report_audit, report_data, report_gate, report_pipeline
+from prism_lca.engine import (
+    report_audit,
+    report_data,
+    report_gate,
+    report_pipeline,
+    report_record,
+    report_release,
+)
 from prism_lca.engine.report_gate import ProposalRequest
 from prism_lca.engine.report_i18n import chapter_name
 from prism_lca.engine.report_pipeline import RenderRequest
@@ -304,6 +311,11 @@ def section_patch(
                 **report_staleness.caption_migration(section),
                 # The evidence moves with the text: the advisory findings of the corrected version.
                 "findings": [f for f in verdict.get("findings", []) if f],
+                # Who made this wording, and that the whole gate accepted it (`report_record`).
+                "changed": report_record.changed(
+                    report_record.MODEL if body.model else report_record.AUTHOR, body.model
+                ),
+                "accepted": report_record.accepted(report_record.GATE, None, result["text"]),
             },
         )
         stored = True
@@ -616,7 +628,7 @@ def mark_reviewed(request: Request, database: str, report_id: str, body: Reviewe
 
     The mark is also the expert release of a model-written chapter: the gate checks
     figures, the author checks meaning, and nothing else can. ``release`` is set here and read by
-    `report_staleness.expert_review`, which lets it lapse when the wording or the numbers move.
+    `report_release.status`, which lets it lapse when the wording or the numbers move.
     """
     from datetime import UTC
     from datetime import datetime as _dt
@@ -727,19 +739,8 @@ def report_staleness(request: Request, database: str, report_id: str, body: Rend
             continue
         if wanted is not None and section.get("id") not in wanted:
             continue
-        found = report_staleness.verdicts(section, report, data, known)
-        remedy = report_staleness.worst(found)
-        if remedy == "review":
-            # Only here: the gate is arithmetic but not free, and "review" is the one verdict that
-            # promises a cheap repair. Anything else already says rewrite, or asks for nothing.
-            block = report_gate.gate_block(section, report, data)
-            if block is not None:
-                # Additive on purpose: the panel reads `remedy` and `findings`, and a located refusal
-                # changes only the second — it leaves the chapter correctable while telling the row
-                # that the text as it stands would not be stored (V190).
-                found = [*found, block]
-                if block["severity"] == "rewrite":
-                    remedy = "rewrite"
+        # The judgement the export goes by too (`report_release`): the row and the PDF read one answer.
+        found, remedy = report_release.judged(section, report, data, known)
         reviewed = section.get("reviewed") or {}
         chapters.append(
             {
@@ -765,17 +766,7 @@ def report_staleness(request: Request, database: str, report_id: str, body: Rend
                 # verdict here that is about meaning rather than arithmetic, and the one the gate
                 # cannot give. None for a chapter no model wrote.
                 **dict(
-                    zip(
-                        ("review", "review_reason"),
-                        report_staleness.expert_review_with_reason(
-                            section,
-                            remedy,
-                            report_staleness.components(
-                                section.get("text") or "", section.get("bindings") or {}, report, data
-                            )["values"],
-                        ),
-                        strict=True,
-                    )
+                    zip(("review", "review_reason"), report_release.release(section, remedy, report, data), strict=True)
                 ),
                 # Kept so an older client keeps working: it only ever knew two words.
                 "state": "current" if remedy == "none" else "stale",

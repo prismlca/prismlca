@@ -35,8 +35,8 @@ import {
 } from '../../lib/report/plan'
 import { failureText, type StaleChapter } from '../../lib/report/staleness'
 import { answeredSince, openQuestions } from '../../lib/report/chapterStatus'
-import { loadDrafts, saveDrafts } from '../../lib/report/draftCache'
-import type { ChapterReview } from '../../../../shared/ipc'
+import useHeldDrafts from './useHeldDrafts'
+import type { Draft } from '../../lib/report/draftCache'
 import { type WriteStage } from '../../lib/report/writeStatus'
 
 /**
@@ -139,31 +139,10 @@ export default function useChapterWriter({
     return () => window.clearInterval(t)
   }, [plan?.checking])
 
-  //: Both seeded from the per-viewer draft cache (V424a): a refused chapter's text and the gate's reasons
-  //: for it survive a reload. Lazily, so the save effect below never writes an empty set over the cache
-  //: on mount.
-  const [findings, setFindings] = useState<Record<string, { kind: string; detail: string }[]>>(
-    () => loadDrafts(base).findings
-  )
-
-  /**
-   * Chapters the gate refused, held OUTSIDE the report: the text was paid for and the author must see
-   * it, but it must be neither storable by an accidental blur (the plain section endpoint knows no
-   * gate) nor silently thrown away by the next reload. It only enters the report through the gate.
-   */
-  const [drafts, setDrafts] = useState<
-    Record<
-      string,
-      { text: string; model?: string; lookups?: unknown[]; figure?: unknown; review?: ChapterReview | null }
-    >
-  >(() => loadDrafts(base).drafts)
-  // Mirrored to the cache on every change. `baseRef`, not `base`: on a report switch this effect does not
-  // run (neither map changed in that render), and `reset` below then loads the new report's own set —
-  // so one report's drafts can never be written under another's key.
-  useEffect(() => {
-    saveDrafts(baseRef.current, drafts, findings)
-  }, [drafts, findings])
   const [note, setNote] = useState<string | null>(null)
+  //: The chapters the gate refused, held outside the report, and the one way they enter it.
+  const { drafts, setDrafts, findings, setFindings, reloadDrafts, storeDraft, discardDraft, setDraftText } =
+    useHeldDrafts({ base, baseRef, reportRef, setWriting, setNote, setError, load, loadStaleness, onChanged })
 
   /**
    * Clear this hook's per-report chatter. MEMOISED ON PURPOSE, and it must stay that way: the panel
@@ -182,59 +161,9 @@ export default function useChapterWriter({
     setNote(null)
     // The report now open brings its own drafts and their reasons back from the cache (V424a); the
     // previous report's stay in theirs.
-    const cached = loadDrafts(baseRef.current)
-    setFindings(cached.findings)
-    setDrafts(cached.drafts)
+    reloadDrafts()
     setPlan(null)
-  }, [])
-
-  const storeDraft = useCallback(
-    async (sectionId: string) => {
-      const draft = drafts[sectionId]
-      if (!draft) return
-      setWriting(sectionId)
-      try {
-        const verdict = await api<{
-          ok: boolean
-          stored: boolean
-          findings: { kind: string; detail: string }[]
-        }>('POST', `${base}/sections/${sectionId}/proposal`, {
-          ...draft,
-          store: true,
-          // A draft a second model read keeps that reading: the gate then decides on the contract.
-          ...(draft.review ? { reviewed_by: draft.review.reviewer } : {}),
-          // Stored on purpose: typed numbers left in it become open points, not a refusal.
-          keep_numbers: true
-        })
-        setFindings((f) => ({ ...f, [sectionId]: verdict.findings }))
-        if (verdict.stored) {
-          setDrafts((d) => {
-            const next = { ...d }
-            delete next[sectionId]
-            return next
-          })
-          setNote('Draft passed the figures-and-placeholders check and was stored — expert review pending.')
-          await load()
-          await loadStaleness()
-          onChanged?.()
-        }
-      } catch (e) {
-        setError(errMsg(e))
-      } finally {
-        setWriting(null)
-      }
-    },
-    [drafts, base, load, loadStaleness, onChanged, setNote, setError]
-  )
-
-  const discardDraft = useCallback((sectionId: string): void => {
-    setDrafts((d) => {
-      const next = { ...d }
-      delete next[sectionId]
-      return next
-    })
-    setFindings((f) => ({ ...f, [sectionId]: [] }))
-  }, [])
+  }, [reloadDrafts])
 
   /** Errors from an AI run — a cancel is the user's own action, not a failure. */
   const showAiError = useCallback(
@@ -280,13 +209,7 @@ export default function useChapterWriter({
       }
       // Kept outside the try: if the storing call below throws (backend restart, transient error),
       // the generated — and paid-for — text is rescued as a draft instead of vanishing into the catch.
-      let generated: {
-        text: string
-        model?: string
-        lookups?: unknown[]
-        figure?: unknown
-        review?: ChapterReview | null
-      } | null = null
+      let generated: Draft | null = null
       try {
         const brief = await api<{ snapshot_id?: string; text_version?: string }>(
           'POST',
@@ -302,12 +225,16 @@ export default function useChapterWriter({
           // here has usually already survived the check.
           `${base}/sections/${section.id}/proposal`
         )
-        generated = { text, model, lookups, figure, review }
+        // What the draft was made against goes with it: "Check & store" hands both back, so a draft
+        // never overwrites a wording, or binds against numbers, that came after it.
+        const against = { snapshot_id: brief.snapshot_id, expected_text_version: brief.text_version }
+        generated = { text, model, lookups, figure, review, ...against }
         if (elsewhere()) return false
         if (incomplete) {
           // Not a chapter — no finish signal, cut off, empty, or stopped with text in hand. Held as a
           // draft with the reason under it; nothing goes to the gate.
-          if (text.trim()) setDrafts((d) => ({ ...d, [section.id]: { text, model, lookups, figure } }))
+          if (text.trim())
+            setDrafts((d) => ({ ...d, [section.id]: { text, model, lookups, figure, ...against } }))
           setFindings((f) => ({ ...f, [section.id]: findings }))
           if (!quiet) setNote(findings[0]?.detail ?? 'The answer was incomplete and was not stored.')
           return false
@@ -362,7 +289,7 @@ export default function useChapterWriter({
           // Not stored, but the author should still see what was written and why it was refused — as
           // a draft, not as the chapter's text: writing it into `report.sections` let the textarea's
           // blur-save persist it past the gate, and any other mutation's reload silently deleted it.
-          setDrafts((d) => ({ ...d, [section.id]: { text, model, lookups, figure, review } }))
+          setDrafts((d) => ({ ...d, [section.id]: { text, model, lookups, figure, review, ...against } }))
           if (!quiet) openChapter(section.id)
         }
         return verdict.stored
@@ -384,7 +311,19 @@ export default function useChapterWriter({
         }
       }
     },
-    [base, database, load, loadStaleness, showAiError, onChanged, openChapter, setError, setNote]
+    [
+      base,
+      database,
+      load,
+      loadStaleness,
+      showAiError,
+      onChanged,
+      openChapter,
+      setError,
+      setNote,
+      setDrafts,
+      setFindings
+    ]
   )
 
   /** One chapter, written on its own: the per-row Write button. */
@@ -528,7 +467,7 @@ export default function useChapterWriter({
         setWriting(null)
       }
     },
-    [base, load, showAiError, setError]
+    [base, load, showAiError, setError, setFindings]
   )
 
   /** What would happen to each chapter, given what is known about their staleness right now. */
@@ -740,7 +679,9 @@ export default function useChapterWriter({
               model: outcome.model,
               lookups: outcome.lookups,
               figure: outcome.figure,
-              review: outcome.review
+              review: outcome.review,
+              snapshot_id: outcome.snapshot_id,
+              expected_text_version: outcome.text_version
             }
             setDrafts((d) => ({ ...d, [outcome.id]: draft }))
           }
@@ -795,7 +736,9 @@ export default function useChapterWriter({
       reportLang,
       translateStudy,
       onChanged,
-      reportRef
+      reportRef,
+      setDrafts,
+      setFindings
     ]
   )
 
@@ -861,10 +804,7 @@ export default function useChapterWriter({
     findings,
     setFindings,
     drafts,
-    // An edited draft is not the text the second reader read: its reading goes, and storing it is
-    // judged by the gate alone.
-    setDraftText: (id: string, text: string) =>
-      setDrafts((d) => ({ ...d, [id]: { ...d[id], text, review: null } })),
+    setDraftText,
     note,
     setNote,
     translateNote,

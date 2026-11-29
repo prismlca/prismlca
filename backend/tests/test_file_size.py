@@ -39,9 +39,9 @@ CEILINGS: dict[str, int] = {
     "prism_lca/engine/report_claims.py": 1759,  # 1734
     "prism_lca/engine/report_render.py": 1626,  # 1601
     "prism_lca/engine/model.py": 1452,  # 1427 — markets and their suppliers moved to market_suppliers.py
-    # 1564 — raised by 5 for the exchange notes in `sources_of`, the one function that fingerprints every text a
-    # chapter read; a second home for one of those sources would split the list it exists to keep whole.
-    "prism_lca/engine/report_staleness.py": 1594,
+    # 1543, after the author's release of a chapter moved to report_release.py. `sources_of` stays whole here: it is
+    # the one function that fingerprints every text a chapter read, and a second home would split that list.
+    "prism_lca/engine/report_staleness.py": 1568,
     "prism_lca/engine/params.py": 1298,  # 1273
     "prism_lca/search/service.py": 1105,  # 1080, after the folding of regional variants moved to collapse.py
     "prism_lca/engine/backgrounds/flow_mapping.py": 1300,  # 1275
@@ -51,9 +51,8 @@ CEILINGS: dict[str, int] = {
     "prism_lca/engine/dataimport/session.py": 1274,  # 1249
     # 1068, after the unknown sections, the background lookups and the reports section moved out
     "prism_lca/engine/bundle.py": 1093,
-    # Raised by 1 for the import of report_bundle_readme: the bundle export assembles the archive here,
-    # README included, so the module that words the README is imported where the ZIP is written.
-    "prism_lca/api/v1/report.py": 1116,  # 1091
+    # 1018, after the record of a hand edit moved to report_edit.py and the export gate to report_release.py.
+    "prism_lca/api/v1/report.py": 1043,
     # 1059, after the README of an exported report bundle moved to report_bundle_readme.py. The review
     # refresh on a snapshot hit (`_current_review`) stays: it belongs beside `analysis_snapshot`.
     "prism_lca/engine/report_pipeline.py": 1083,
