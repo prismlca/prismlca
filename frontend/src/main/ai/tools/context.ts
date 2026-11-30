@@ -115,6 +115,12 @@ export interface ToolCtx {
    */
   preApproved?: boolean
   /**
+   * The version of the thing the approval card described as going (a chapter's text), where the card
+   * named one: a tool that deletes it runs only while it is still that version. Set with
+   * `preApproved`, for the same one call.
+   */
+  approvedFor?: string
+  /**
    * What the app window shows right now — view, selection, results — for `get_current_model` in an
    * external session (Figma's lesson: the selection IS the context a local server has and a cloud
    * one does not). Absent in the chat, whose renderer already sends the active model.

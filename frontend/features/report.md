@@ -36,6 +36,11 @@ report and opens it at a chapter; having a chapter written costs money and is no
   as soon as it is stored, without touching a chapter open in the editor; the row reads "Edited by ‹client›"
   (or "Written by ‹client›") beside its state "New", and the editor's foot says the same. A chapter open in
   the editor, or being written, is refused to the agent.
+- `report_outline` adds, renames and moves chapters from outside, takes a chapter out again and fills the
+  abbreviation list; the list shows each change as soon as it is stored. An empty chapter a client added
+  reads "Added by ‹client›". A title being typed in the list stays as typed, and is stored when the field
+  is left. Deleting a chapter waits on a card in the External agents panel that names the chapter, the
+  report and how much text goes.
 
 ## How to get there
 
@@ -169,6 +174,35 @@ node scripts/control-prism.mjs wait text "css=.sheet-foot >> css=.meta" "/^Edite
 - In the approval mode "Ask before every change" (the "Show" button of the external agents bar, "Approval
   mode"), the call waits on a card that shows its replacements; the call list beneath shows sizes only
   ("34 → 25 characters"), in the row's tooltip.
+
+The outline from outside (`report_outline`), same switch. What a person sees while the client adds a free
+chapter, renames another and moves the new one, with a title half typed in the list — and then asks to
+delete the chapter it has written meanwhile:
+
+```sh
+node scripts/control-prism.mjs type "role=textbox:Chapter title >> nth=13" "Typed and not stored"
+#   … the client calls report_outline action="add" kind="prose" title="What the result rests on" after="contribution" …
+node scripts/control-prism.mjs wait text "css=.rsec-item:has(.rsec-by) >> css=.rsec-by" "/^Added by /"
+#   … the client calls report_outline action="rename" chapter="lcia" title="Results of the impact assessment",
+#     then action="move" chapter="What the result rests on" before="contribution" …
+node scripts/control-prism.mjs wait value "role=textbox:Chapter title >> nth=7" "Results of the impact assessment"
+node scripts/control-prism.mjs wait value "role=textbox:Chapter title >> nth=8" "What the result rests on"
+node scripts/control-prism.mjs wait value "role=textbox:Chapter title >> nth=13" "Typed and not stored"
+#   … the client writes the chapter with report_edit, then calls report_outline action="delete" on it …
+node scripts/control-prism.mjs wait visible "role=group:Approval request from an external agent"
+node scripts/control-prism.mjs wait count "role=textbox:Chapter title" 16
+node scripts/control-prism.mjs click "role=group:Approval request from an external agent >> role=button:Allow"
+node scripts/control-prism.mjs wait count "role=textbox:Chapter title" 15
+```
+
+- The card reads "… wants to run report_outline with action delete — cannot be undone on chapter "…" of report
+  "…"." and, beneath, "Deletes the chapter … with its text (96 characters). Reports keep no undo: what is
+  deleted is gone." "Decline" leaves the chapter and the client is told not to ask again.
+- With the approval mode "Ask only before deleting" there is no approval card; the same sentence arrives as a
+  question card ("Delete" / "Cancel", then "Answer").
+- action="remove" on an empty chapter the client added itself takes it out without a card. A locked chapter,
+  and a chapter open in the editor, are refused before any card appears.
+- The count of title fields is the count of chapters; the title page and the generated lists have none.
 
 ## Gotchas
 

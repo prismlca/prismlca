@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-11-30",
+    "title": "External agents can add, move and rename report chapters",
+    "details": "An AI client connected over MCP can now add a chapter a report lacks, or a free written chapter with its own title, rename and move chapters, and fill the abbreviation list, with the new tool report_outline. Before it deletes a chapter, PrismLCA asks you in its window and says how much text would go. A chapter a client added is marked \"Added by\" until it is written. Same switch as for report text: Settings → AI → MCP."
+  },
+  {
+    "date": "2026-11-30",
     "title": "External agents can edit report chapters",
     "details": "An AI client connected over MCP can now change the text of a report chapter, or write an empty one, with the new tool report_edit. Text is stored only when every number and reference is linked to the report's data; the chapter is then marked \"Edited by\" the client and the report exports as a draft until you approve it. \"Earlier wording\" puts the previous text back. The switch is under Settings → AI → MCP."
   },

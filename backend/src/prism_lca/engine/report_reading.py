@@ -136,6 +136,12 @@ def _origin(section: dict[str, Any]) -> dict[str, Any]:
     return {"origin": "author"}
 
 
+def _added(section: dict[str, Any]) -> dict[str, Any]:
+    """The client that put the chapter into the report, while that is on record."""
+    added = section.get("added") if isinstance(section.get("added"), dict) else {}
+    return {"added_by": str(added["name"])} if added.get("by") == report_record.CLIENT and added.get("name") else {}
+
+
 def _state(section: dict[str, Any]) -> str:
     if str(section.get("kind") or "prose") not in TEXT_KINDS:
         return "generated"
@@ -153,6 +159,7 @@ def chapter_head(section: dict[str, Any], report: dict[str, Any], remedy: str | 
         "state": _state(section),
         **_origin(section),
         **({"locked": True} if section.get("locked") else {}),
+        **_added(section),
         "may": allowed,
     }
     if why:

@@ -26,8 +26,8 @@ describe('MCP tool catalogue', () => {
     // tools after everything the chat shares.
     const extra = all.map((t) => t.name).filter((n) => !manifest.tools.some((t) => t.name === n))
     expect(extra).toEqual(MCP_ONLY_TOOLS.map((t) => t.spec.function.name))
-    expect(extra).toEqual([ORIENTATION_TOOL, 'report_read', 'report_edit'])
-    expect(all.at(-1)!.name).toBe('report_edit')
+    expect(extra).toEqual([ORIENTATION_TOOL, 'report_read', 'report_edit', 'report_outline'])
+    expect(all.at(-1)!.name).toBe('report_outline')
   })
 
   it('keeps the MCP-only tools out of the chat registry, and lists them in the manifest apart', () => {
@@ -97,8 +97,15 @@ describe('MCP tool catalogue', () => {
     const off = mcpToolDefs({ reportEdit: false }).map((t) => t.name)
     expect(off).not.toContain('report_edit')
     expect(off).toContain('report_read')
+    expect(off).not.toContain('report_outline')
     // Absent means on: a catalogue built without the option carries the tool.
     expect(mcpToolDefs({}).map((t) => t.name)).toContain('report_edit')
+    // The outline tool deletes, and says so to the client; the question itself is asked in the
+    // app's window, so the client is not made to prompt on every call of the tool.
+    const outline = all.find((t) => t.name === 'report_outline')!
+    expect(outline.annotations).toEqual({ readOnlyHint: false, destructiveHint: true })
+    expect(outline._meta).toBeUndefined()
+    expect(outline._note).toBeUndefined()
   })
 
   it('isMcpTool follows the same rule', () => {

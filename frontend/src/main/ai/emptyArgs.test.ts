@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { KEEP_EMPTY, withoutEmptyArgs } from './emptyArgs'
 import { TOOLS } from './tools/registry'
+import { MCP_ONLY_TOOLS } from '../mcp/ownTools'
 
+// The executor applies the rule to the tools only an external session has, too.
 const schemaOf = (name: string): Record<string, unknown> =>
-  TOOLS.find((t) => t.spec.function.name === name)!.spec.function.parameters
+  [...TOOLS, ...MCP_ONLY_TOOLS].find((t) => t.spec.function.name === name)!.spec.function.parameters
 
 const norm = (name: string, args: Record<string, unknown>): Record<string, unknown> =>
   withoutEmptyArgs(name, schemaOf(name), args)
@@ -206,6 +208,15 @@ describe('withoutEmptyArgs — where empty means something (KEEP_EMPTY)', () => 
     expect(
       norm('edit_lcia_method', { action: 'rename', method: ['F', 'N'], name: 'M', description: '' })
     ).not.toHaveProperty('description')
+  })
+
+  it('report_outline: title "" brings back the standard heading on rename only', () => {
+    expect(norm('report_outline', { action: 'rename', chapter: 'lcia', title: '', report: '' })).toEqual({
+      action: 'rename',
+      chapter: 'lcia',
+      title: ''
+    })
+    expect(norm('report_outline', { action: 'add', kind: 'methods', title: '' })).not.toHaveProperty('title')
   })
 
   it('edit_scenario: description "" removes the description on update only', () => {

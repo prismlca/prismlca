@@ -21,6 +21,7 @@ from prism_lca.api.v1 import (
     report,
     report_ai,
     report_external,
+    report_outline,
     report_palettes,
     report_reading,
     report_review,
@@ -57,6 +58,7 @@ api_router.include_router(report_palettes.router)
 api_router.include_router(report_reading.router)
 # …and the two routes through which it changes a chapter's text (the `report_edit` tool).
 api_router.include_router(report_external.router)
+api_router.include_router(report_outline.router)
 api_router.include_router(export.router)
 api_router.include_router(interop.router)
 api_router.include_router(search.router)

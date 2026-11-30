@@ -1,6 +1,7 @@
 # Editing a report chapter
 
-With `report_edit` you change the text of a report chapter, or write a chapter that has none. What
+With `report_edit` you change the text of a report chapter, or write a chapter that has none; with
+`report_outline` you add, rename, move and remove chapters and fill the abbreviation list. What
 you store is the author's document: it goes to other people under the author's name. The app
 therefore checks one thing strictly — that every figure and every reference in your text is linked
 to the report's data — and leaves the wording to you and to the author, who has to approve the
@@ -102,6 +103,40 @@ empty again. Once the author or a writer has changed the chapter, revert is refu
 finds the earlier wordings in the chapter editor under "Earlier wording". `history` (undo/redo)
 does not cover report text.
 
+## The chapters themselves, and the abbreviation list
+
+`report_outline` changes which chapters the report has. Use it when the user asked for that — a
+chapter the report lacks, another heading, another order — not to rebuild the document after your
+own idea of it.
+
+- **add** — `kind` is one of the report's `missing_kinds` (`report_read` action="list"), or
+  `prose` for a free written chapter with a `title` of its own; a report carries one chapter of
+  every other kind. It lands in reading order, or `after` the chapter you name — name one for a
+  free chapter, which otherwise lands behind the conclusions. The new chapter is empty: read it
+  (its `brief` says what it is for), then write it with `report_edit` and `text`.
+  A generated kind (references, datasets, system model …) has no text to write; the answer says
+  what it is built from.
+- **rename** — another heading; an empty `title` brings back the standard one. Nothing else of the
+  chapter changes. The answer lists chapters whose text still uses the old name: correct those
+  sentences yourself.
+- **move** — `after` or `before` another chapter. The summary and the abbreviations stay in front.
+- **remove** — takes back a chapter you added (`added_by` in the list), while it has no text.
+- **delete** — any other chapter. It cannot be undone, so the author is asked in the PrismLCA
+  window (call `canvas_view` action="show" first); a no is final — do not ask again. Delete only
+  what the user asked you to delete, and never to make room for a rewritten chapter: edit the one
+  that is there. The answer names the chapters left pointing at a table or figure that went with
+  it, and the summary and conclusions where they may still say what the deleted chapter said —
+  read those and correct them.
+- **abbreviations**, **explain_abbreviations** — when text you wrote brings an abbreviation into
+  the report, or the user asks for the list: list what the document uses; `unexplained` are the
+  ones the list has no entry for. Explain each as it is meant *where it stands* (`stands_in` shows
+  the place), in the report's language. Leave out what you cannot explain with confidence — a
+  product or company name is not an abbreviation — and tell the user; an entry for something the
+  document does not use is dropped.
+
+A locked chapter is neither renamed nor taken out; moving it is allowed, because that changes
+nothing in it.
+
 ## What stays the user's
 
 `report_edit` refuses these, and each refusal says why. None of them is yours to work around:
@@ -117,7 +152,8 @@ does not cover report text.
   numbers were calculated again, since you read. Read the chapter again and make your edit on what
   is there now.
 
-Approving, updating and rendering the report, its tables, figures and settings are the user's too.
+Approving, updating and rendering the report are the user's too, and so are a chapter's settings,
+its figures and captions, its additional instructions, and the report's own settings.
 
 ## Wording
 

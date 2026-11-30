@@ -60,7 +60,9 @@ export const KEEP_EMPTY: Record<string, Record<string, Actions>> = {
   // `description: ""` removes a scenario's description; an absent one leaves it.
   edit_scenario: { description: ['update'] },
   // An empty per-query filter lifts the call-level one for that query.
-  search_background: { 'filtered_queries[].geographies': '*', 'filtered_queries[].activity_types': '*' }
+  search_background: { 'filtered_queries[].geographies': '*', 'filtered_queries[].activity_types': '*' },
+  // MCP-only: `title: ""` on a rename brings back the standard heading of the chapter's kind.
+  report_outline: { title: ['rename'] }
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>

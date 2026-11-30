@@ -125,6 +125,29 @@ describe('ExternalAgentsPanel', () => {
     )
   })
 
+  it('says what a deletion takes, on the thing it deletes', () => {
+    const deletion: PendingAsk = {
+      ...approval,
+      reqId: 'ui11',
+      args: {
+        tool: 'report_outline',
+        action: 'delete',
+        effect: 'irreversible',
+        args: { action: 'delete', chapter: 'Interpretation' },
+        target: 'chapter "Interpretation" of report "Bottle study"',
+        database: 'Shampoo',
+        consequence:
+          'Deletes the chapter "Interpretation" from the report "Bottle study" with its text (1,240 characters). Reports keep no undo: what is deleted is gone.'
+      }
+    }
+    renderWithPrism(<ExternalAgentsPanel sessions={[session]} asks={[deletion]} running onClose={() => {}} />)
+    const card = screen.getByRole('group', { name: 'Approval request from an external agent' })
+    expect(card.querySelector('.xa-card-head')).toHaveTextContent(
+      'wants to run report_outline with action delete — cannot be undone on chapter "Interpretation" of report "Bottle study".'
+    )
+    expect(card).toHaveTextContent('with its text (1,240 characters). Reports keep no undo')
+  })
+
   it('answers a question card with the picked option, or a typed answer', async () => {
     const user = userEvent.setup()
     const uiResult = vi.fn()

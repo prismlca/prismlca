@@ -43,7 +43,6 @@ const pending: StaleChapter = {
 }
 
 const handlers = () => ({
-  onTitleDraft: vi.fn(),
   onReorder: vi.fn(),
   onWrite: vi.fn(),
   onEdit: vi.fn(),

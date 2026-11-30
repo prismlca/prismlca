@@ -13,8 +13,7 @@
 import { TOOLS, TOOL_BY_NAME } from '../ai/tools'
 import { toolCatalog } from '../ai/tools/catalog'
 import { toolAnnotations } from '../ai/tools/effects'
-import { MCP_ONLY_NAMES, MCP_ONLY_TOOLS, ORIENTATION_TOOL } from './ownTools'
-import { REPORT_EDIT_TOOL } from './reportEdit'
+import { MCP_ONLY_NAMES, MCP_ONLY_TOOLS, ORIENTATION_TOOL, REPORT_WRITING_TOOLS } from './ownTools'
 
 export const MCP_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
   'research_bom',
@@ -89,7 +88,7 @@ export interface CatalogOpts {
   distances?: boolean
   /** The `eurostat_eol` tool exists only with the app setting on (chat rule). */
   eurostat?: boolean
-  /** `report_edit` exists unless the user switched "External agents may write report text" off. */
+  /** `report_edit` and `report_outline` exist unless the user switched "External agents may write report text" off. */
   reportEdit?: boolean
 }
 
@@ -110,7 +109,7 @@ export function mcpToolDefs(o: CatalogOpts = {}): McpToolDef[] {
   // Tools lists registry tools) nor its feature gates apply to them. Writing report text has a
   // switch of its own (Settings → AI → MCP).
   const own = MCP_ONLY_TOOLS.filter(
-    (t) => o.reportEdit !== false || t.spec.function.name !== REPORT_EDIT_TOOL
+    (t) => o.reportEdit !== false || !REPORT_WRITING_TOOLS.has(t.spec.function.name)
   ).map((t): McpToolDef => {
     const name = t.spec.function.name
     const annotations = toolAnnotations(name)

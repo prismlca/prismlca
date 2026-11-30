@@ -48,6 +48,8 @@ export interface ReportSection {
   client?: string | null
   /** Who made the wording the chapter has now: the author, a model the app called, or a client. */
   changed?: ChapterRevision['by']
+  /** Who put the chapter into the report, when that was a client outside the app. */
+  added?: ChapterRevision['by']
   /** Appendix only: rows in its inventory table. 0 = every characterised flow, undefined = the default 25. */
   inventory_rows?: number | null
   /** Inventory chapter: which parts it shows — processes | datasets | parameters | flows. */

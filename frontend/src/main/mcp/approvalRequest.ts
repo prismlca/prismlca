@@ -19,6 +19,16 @@ export interface ApprovalRequest {
   target: string | null
   database: string | null
   step?: ForeignStep
+  /** What the call destroys, in a sentence — a deletion says what goes with it. */
+  consequence?: string
+}
+
+/** What a call takes for good, named for the card: the thing itself and what goes with it. */
+export interface Loss {
+  target: string
+  consequence: string
+  /** The version of the thing the card describes; the tool runs only on that version (`ToolCtx.approvedFor`). */
+  basis: string
 }
 
 const named = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
@@ -53,7 +63,8 @@ export function approvalRequest(
   args: Record<string, unknown>,
   effect: ToolEffect,
   activeDb: string | null,
-  step?: ForeignStep
+  step?: ForeignStep,
+  loss?: Loss
 ): ApprovalRequest {
   const actions = callActions(tool, args)
   return {
@@ -61,9 +72,10 @@ export function approvalRequest(
     ...(actions.length ? { action: actions.join(', ') } : {}),
     effect,
     args: actionFirst(tool, args),
-    target: approvalTarget(tool, args, activeDb),
+    target: loss?.target ?? approvalTarget(tool, args, activeDb),
     database: activeDb,
-    ...(step ? { step } : {})
+    ...(step ? { step } : {}),
+    ...(loss ? { consequence: loss.consequence } : {})
   }
 }
 

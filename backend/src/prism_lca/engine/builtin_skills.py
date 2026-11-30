@@ -189,13 +189,14 @@ BUILTIN_SKILLS: list[dict] = [
             "whole text, what is refused (a typed number, an unresolved placeholder, an unknown "
             "reference, a unit that does not fit) and how to put it right, what is only a hint, what "
             "to tell the user after storing (draft until they approve, warnings stay open), how to "
-            "take an edit back, and which chapters stay the user's. Load it before your first edit; "
-            "it builds on Reading a report."
+            "take an edit back, and which chapters stay the user's — and how to add, rename, move and "
+            "remove chapters and fill the abbreviation list with report_outline. Load it before your "
+            "first edit; it builds on Reading a report."
         ),
         "content": _content("builtin-report-editing"),
         "enabled": True,
         "builtin": True,
-        # Names the MCP-only `report_edit`; a session without that tool is not shown it.
+        # Names the MCP-only `report_edit` and `report_outline`; a session without them is not shown it.
         "audience": EXTERNAL,
     },
 ]
