@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DatabaseInfo } from '../../lib/api'
-import { fetchQuery } from '../../lib/server/useQuery'
+import { useQuery } from '../../lib/server/useQuery'
 import { activitiesRoute } from '../../lib/server/routes'
 import { useViewField } from '../../lib/modelView'
 import { subjectKey, type SubjectRef } from '../../lib/subjectKey'
@@ -33,14 +33,14 @@ export function useSubjectSelection({
   databases: DatabaseInfo[]
   setErr: (e: string | null) => void
 }) {
-  // The process list belongs to the model it was loaded for: while the next model's list is on its way the
-  // old one stayed in state, and a process of the model just left that shared a code with this model's
-  // selection was shown here and computed AS this model's. Another model's list reads empty.
-  const [actsFor, setActsFor] = useState<{ db: string | null; list: { code: string; name: string }[] }>({
-    db: null,
-    list: NO_ACTS
-  })
-  const acts = actsFor.db === activeDb ? actsFor.list : NO_ACTS
+  // The model's processes, as a subscription: the page stays mounted once visited (workbench/ResultsPages), so
+  // a list read once per model missed every process created after the first visit. Every model edit
+  // invalidates the key. The list belongs to the model it was loaded for — the cache keys it per model, so a
+  // process of the model just left that shared a code with this model's selection is never shown here and
+  // computed AS this model's; a model whose list has not come back yet reads empty.
+  const actsQuery = useQuery(activeDb ? activitiesRoute(activeDb) : null)
+  const acts: { code: string; name: string }[] = actsQuery.data ?? NO_ACTS
+  const actsError = actsQuery.error
   // Everything that names a process, a scenario or an indicator is stored PER MODEL: under a global
   // key it followed the user into the next study, which is how a fresh apple-juice model opened with
   // `dodecanol production` pre-selected and eleven CML indicators from an unrelated report.
@@ -55,25 +55,11 @@ export function useSubjectSelection({
   // and switching it off is a real thing to want: the scenario on its own, without its origin beside it.
   const [baselineOn, setBaselineOn] = useViewField(activeDb, 'results', 'baseline', true)
 
-  // Guarded per run: switching the model while its processes load let the late answer — or its error —
-  // land in the model now open (a late write showed the old model's processes there).
+  // A list that could not be read says so; the cache keeps the error under the model's own key, so another
+  // model's failure cannot land in the model now open.
   useEffect(() => {
-    if (!activeDb) {
-      setActsFor({ db: null, list: NO_ACTS })
-      return
-    }
-    let alive = true
-    void fetchQuery(activitiesRoute(activeDb))
-      .then((list) => {
-        if (alive) setActsFor({ db: activeDb, list })
-      })
-      .catch((e) => {
-        if (alive) setErr(errMsg(e))
-      })
-    return () => {
-      alive = false
-    }
-  }, [activeDb, setErr])
+    if (actsError) setErr(errMsg(actsError))
+  }, [actsError, setErr])
 
   // Other-model subjects: hide entries whose model became the ACTIVE one (those live in the
   // checkbox list) or was deleted/renamed since they were persisted.
