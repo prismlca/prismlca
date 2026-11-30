@@ -30,6 +30,11 @@ export const MCP_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
 // with the tool, and so does the prompt's sentence asking the chat to weigh its own figures: a client researches
 // and records its findings with its own means, and the research log is the in-app chat's record of what it looked up.
 
+// The chat's health check says when a review by `review_model` is due (`review_due`, ai/tools/groups/reviewDue.ts);
+// the health check of this server says nothing of the kind: a client has no reviewer here, and a reminder to call a
+// tool it does not have would only send it looking for one. The reminder reads `ctx.review`, which no session of
+// this server sets.
+
 // The chat's sentence on the order of the calls in one reply (ai/systemPrompt.ts `CALL_ORDER_RULE`)
 // reaches the orientation not at all: it describes the chat's loop, which runs consecutive reads side by
 // side. This server runs a session's calls one after another (sessions.ts), and how a client's own harness

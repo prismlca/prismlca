@@ -321,7 +321,8 @@ export function createToolSession(o: ToolSessionOpts): ToolSession {
     searched: new Map<string, { query: string; hits: number }>(),
     research: o.research,
     researchWeb: o.researchWeb,
-    review: o.review,
+    // A reviewer only where the tool is offered: the health check names `review_model` when a review is due.
+    review: disabled.has('review_model') ? undefined : o.review,
     appState: o.appState
   }
   // The byte-identical-repeat guard, shared with the chapter writer (toolGuards.ts).
