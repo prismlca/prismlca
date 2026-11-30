@@ -73,7 +73,8 @@ describe('report_read in an external session', () => {
   it('is offered to the client, after the tools it shares with the chat, as a read-only tool', () => {
     const { session } = setup()
     const def = session.catalog.find((t) => t.name === 'report_read')!
-    expect(session.catalog.at(-2)).toBe(def)
+    // The report tools close the list: reading, text, outline.
+    expect(session.catalog.at(-3)).toBe(def)
     expect(def.annotations.readOnlyHint).toBe(true)
     expect(def.description).toBe(REPORT_READ_DESCRIPTION)
   })

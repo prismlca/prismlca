@@ -15,10 +15,11 @@ import { effectOf, type ToolEffect } from '../ai/tools/effects'
 import type { Skill } from '../ai/systemPrompt'
 import type { McpApprovalMode, McpCallRecord, McpSessionSnapshot } from '../../shared/ipc'
 import { buildOrientation } from './instructions'
-import { approvalRequest, historyVerb, type ForeignStep } from './approvalRequest'
+import { approvalRequest, historyVerb, type ForeignStep, type Loss } from './approvalRequest'
 import { MCP_EXCLUDED_TOOLS, isMcpTool, mcpToolDefs, type McpToolDef } from './catalog'
-import { MCP_ONLY_RUNNABLE, ORIENTATION_TOOL } from './ownTools'
+import { MCP_ONLY_RUNNABLE, ORIENTATION_TOOL, REPORT_WRITING_TOOLS } from './ownTools'
 import { REPORT_EDIT_TOOL, REPORT_EDITING_SKILL, editedReport, withoutChapterText } from './reportEdit'
+import { REPORT_OUTLINE_TOOL, deletionAsked, outlinedReport } from './reportOutline'
 import { REPORT_READ_TOOL } from './reportRead'
 
 /** What the backend accepts as a client label (commands.py CLIENT_LABEL_RE); anything else is dropped. */
@@ -179,6 +180,7 @@ export class McpSession {
    */
   private async beforeRun(name: string, args: Record<string, unknown>, effect: ToolEffect): Promise<void> {
     this.tools.ctx.preApproved = false
+    this.tools.ctx.approvedFor = undefined
     this.approvedStep = null
     if (effect === 'read') return
     const busy = await this.busyReason()
@@ -195,6 +197,10 @@ export class McpSession {
           ? effect === 'irreversible'
           : false)
     if (!needsCard) return
+    // A deletion's card names what goes; a deletion that cannot happen is refused before anybody is asked.
+    const asked = name === REPORT_OUTLINE_TOOL ? await deletionAsked(args, this.tools.ctx) : null
+    if (asked && 'refused' in asked) throw new Error(asked.refused)
+    const loss: Loss | undefined = asked ?? undefined
     let r: unknown
     // The card waits on a person: the server reports it as progress meanwhile (humanWait).
     this.humanWait = { tool: 'approve_tool', since: Date.now() }
@@ -204,7 +210,7 @@ export class McpSession {
         this.clientName,
         this.activeDb,
         'approve_tool',
-        { ...approvalRequest(name, args, effect, this.activeDb, foreign) },
+        { ...approvalRequest(name, args, effect, this.activeDb, foreign, loss) },
         this.signal
       )
     } catch (e) {
@@ -220,6 +226,7 @@ export class McpSession {
     const gone = this.revoked(name)
     if (gone) throw new Error(gone)
     this.tools.ctx.preApproved = effect === 'irreversible'
+    this.tools.ctx.approvedFor = loss?.basis
     if (verb && next?.step != null) this.approvedStep = `${verb}:${next.step}`
   }
 
@@ -324,7 +331,7 @@ export class McpSession {
       return 'Eurostat statistics are switched off (Settings → AI → Chat).'
     if (name === 'distances' && !this.deps.makeDistances?.())
       return 'Transport distances are no longer available (setting or key).'
-    if (name === REPORT_EDIT_TOOL && s.reportEdit === false)
+    if (REPORT_WRITING_TOOLS.has(name) && s.reportEdit === false)
       return 'Writing report text from outside is switched off (Settings → AI → MCP). Reading reports still works.'
     return null
   }
@@ -360,12 +367,15 @@ export class McpSession {
           this.signal = undefined
           this.runningTool = null
           this.tools.ctx.preApproved = false
+          this.tools.ctx.approvedFor = undefined
           this.approvedStep = null
         }
         if (oc.ok && oc.mutated)
           this.deps.onMutated(
             this.activeDb,
-            (name === REPORT_EDIT_TOOL && editedReport(oc.result)) || undefined
+            (name === REPORT_EDIT_TOOL && editedReport(oc.result)) ||
+              (name === REPORT_OUTLINE_TOOL && outlinedReport(oc.result)) ||
+              undefined
           )
         if (oc.ok && name === 'get_skill')
           oc = withReportTools(
@@ -484,7 +494,7 @@ function withReportTools(oc: ToolOutcome, read: boolean, edit: boolean): ToolOut
     body.reports_in_this_session =
       `The app skill says the assistant has no tools on the Report page. That is the in-app assistant: this session can READ reports with \`${REPORT_READ_TOOL}\` (list, read, find)` +
       (edit
-        ? ` and change or write chapter text with \`${REPORT_EDIT_TOOL}\`. Updating, approving and rendering remain the user's.`
+        ? ` and change or write chapter text with \`${REPORT_EDIT_TOOL}\`, and add, rename, move or remove chapters with \`${REPORT_OUTLINE_TOOL}\`. Updating, approving and rendering remain the user's.`
         : `. Writing, updating, approving and rendering remain the user's.`)
     return { ...oc, result: JSON.stringify(body) }
   } catch {

@@ -6,7 +6,7 @@
  *
  * - `orientation` is what the system prompt is to the chat: an external client has no prompt of ours,
  *   so it calls a tool to get the rules. The session answers it itself, from its own state.
- * - The report tools (`report_read`, `report_edit`, and at most one more for a report's outline) serve
+ * - The report tools (`report_read`, `report_edit`, `report_outline`) serve
  *   work the chat does not do. Inside the app a report is written by the Report page's own writer, with a gate and a
  *   second reader around it; the chat is told to send the user there. An external agent is that
  *   writer's counterpart from outside, and it needs the chapters, their placeholders and their tables
@@ -21,7 +21,8 @@
  * it like any other.
  */
 import type { Tool } from '../ai/tools'
-import { reportEditTool } from './reportEdit'
+import { REPORT_EDIT_TOOL, reportEditTool } from './reportEdit'
+import { REPORT_OUTLINE_TOOL, reportOutlineTool } from './reportOutline'
 import { reportReadTool } from './reportRead'
 
 export interface McpOnlyTool {
@@ -62,8 +63,16 @@ export const REPORT_TOOLS_MAX = 3
 /** The report feature's own tools, in catalogue order. */
 export const MCP_REPORT_TOOLS: readonly McpOnlyTool[] = [
   { ...reportReadTool, title: 'Read reports' },
-  { ...reportEditTool, title: 'Edit report chapters' }
+  { ...reportEditTool, title: 'Edit report chapters' },
+  { ...reportOutlineTool, title: 'Change a report’s outline' }
 ]
+
+/**
+ * The report tools that change a report — chapter text and outline. They exist while the user's
+ * switch "External agents may write report text" (Settings → AI → MCP) is on; reading does not
+ * depend on it.
+ */
+export const REPORT_WRITING_TOOLS: ReadonlySet<string> = new Set([REPORT_EDIT_TOOL, REPORT_OUTLINE_TOOL])
 
 /** Every MCP-only tool; `orientation` first, because a client lists it first. */
 export const MCP_ONLY_TOOLS: readonly McpOnlyTool[] = [orientation, ...MCP_REPORT_TOOLS]

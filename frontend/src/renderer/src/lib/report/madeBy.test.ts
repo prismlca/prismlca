@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { outsideHand, wordingLine } from './madeBy'
+import { addedBy, outsideHand, outsideLine, wordingLine } from './madeBy'
 import type { ReportSection } from './model'
 
 const chapter = (patch: Partial<ReportSection>): ReportSection =>
@@ -41,6 +41,21 @@ describe('whose wording a chapter carries', () => {
     expect(outsideHand(chapter({ model: 'writer-x', changed: { by: 'model', name: 'writer-x' } }))).toBeNull()
     expect(outsideHand(chapter({}))).toBeNull()
     expect(outsideHand(chapter({ text: ' ', changed: { by: 'client', name: 'Codex' } }))).toBeNull()
+  })
+
+  it('says who added a chapter while it is empty, and whose text it is once it has one', () => {
+    const added = { by: 'client' as const, name: 'Codex', at: '2026-11-28T18:00:00.000000+00:00' }
+    expect(addedBy(chapter({ text: '', added }))).toBe('Added by Codex')
+    expect(outsideLine(chapter({ text: '', added }))).toBe('Added by Codex')
+    // The author wrote into it: the chapter is theirs, and the list says nothing.
+    expect(outsideLine(chapter({ text: 'By hand.', added }))).toBeNull()
+    expect(
+      outsideLine(chapter({ text: 'Text.', added, generated_at: added.at, source: 'ai', changed: added }))
+    ).toBe('Written by Codex')
+    expect(addedBy(chapter({ text: '' }))).toBeNull()
+    expect(addedBy(chapter({ text: '', added: { by: 'client', name: null } }))).toBe(
+      'Added by an external agent'
+    )
   })
 
   it('falls back when the change carries no name', () => {

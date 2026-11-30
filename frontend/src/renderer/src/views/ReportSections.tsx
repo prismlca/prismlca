@@ -1106,11 +1106,6 @@ export default function ReportSections({
           blocker={blocker}
           mutate={mutate}
           base={base}
-          onTitleDraft={(id, title) =>
-            setReport((r) =>
-              r ? { ...r, sections: r.sections.map((x) => (x.id === id ? { ...x, title } : x)) } : r
-            )
-          }
           onReorder={(ids) => void mutate('POST', `${base}/reorder`, { order: ids })}
           onWrite={askWrite}
           onEdit={setOpenId}

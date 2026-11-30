@@ -244,7 +244,10 @@ describe('the report sentence of the system prompt', () => {
     const editing = buildSystemPrompt({ ...base, reportRead: true, reportEdit: true })
     expect(editing).toContain('CHANGE the text of a chapter, or write one that has none, with `report_edit`')
     expect(editing).toContain(
-      'load the **Reading a report** skill before you read and **Editing a report chapter** before you edit'
+      'with `report_outline` you add a chapter the report lacks, rename, move or remove chapters, and fill the abbreviation list'
+    )
+    expect(editing).toContain(
+      'Load the **Reading a report** skill before you read and **Editing a report chapter** before you edit'
     )
     // The counter-case stands beside the instruction: a check or an opinion changes nothing.
     expect(editing).toContain(

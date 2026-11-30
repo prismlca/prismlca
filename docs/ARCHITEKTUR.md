@@ -413,10 +413,11 @@ Format of each ADR: **Context · Decision · Alternatives · Consequences**.
   job belongs to the external client) is listed with reasons in `main/mcp/catalog.ts`, and a parity
   test holds both sides to `docs/ai-tool-manifest.json`. The other direction is a short list of its own
   (`main/mcp/ownTools.ts`): `orientation`, which stands in for the system prompt, and the tools for
-  reports (`report_read`, and `report_edit` behind a switch of its own), which the in-app assistant does
+  reports (`report_read`, and `report_edit` and `report_outline` behind a switch of their own), which the in-app assistant does
   not get because the Report page's writer does that work inside the app — with the reasons beside the list
   and a ceiling of its own. MCP calls are audited under the client's name; a change to a model can be undone
-  in the app, and report text a client wrote is taken back from the chapter's earlier wordings.
+  in the app, report text a client wrote is taken back from the chapter's earlier wordings, and a chapter is
+  deleted from outside only after the author's yes in the window.
 - **Alternatives**: a separate AI path (rejected — divergence and maintenance risk).
 - **Consequences**: the API has to be atomic, clearly named and well documented; the command/audit
   system is a prerequisite for AI review. Tool texts and prompt rules are changed together for chat

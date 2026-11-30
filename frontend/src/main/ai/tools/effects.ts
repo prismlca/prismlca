@@ -37,7 +37,8 @@ export const ACTION_PARAM: Record<string, string> = {
   edit_tags: 'action',
   canvas_view: 'action',
   report_read: 'action',
-  report_edit: 'action'
+  report_edit: 'action',
+  report_outline: 'action'
 }
 
 /** tool name → action → effect; '*' for tools without an action parameter */
@@ -50,6 +51,19 @@ export const TOOL_EFFECTS: Record<string, Record<string, ToolEffect>> = {
   // MCP-only: chapter text is not on the undo stack, but nothing is lost — the wording an edit replaces
   // joins the chapter's earlier wordings, and `revert` puts it back.
   report_edit: { edit: 'write', revert: 'write' },
+  // MCP-only: a report's outline is not on the undo stack either. Adding, renaming and moving are
+  // taken back by the opposite call, a chapter the agent added goes again only while it is empty,
+  // and an explanation that is replaced comes back in the answer. A deleted chapter takes its text
+  // for good — the one operation here that asks the author in every approval mode.
+  report_outline: {
+    add: 'write',
+    rename: 'write',
+    move: 'write',
+    remove: 'write',
+    delete: 'irreversible',
+    abbreviations: 'read',
+    explain_abbreviations: 'write'
+  },
   list_models: { '*': 'read' },
   get_current_model: { '*': 'read' },
   // POST /search/activities is a query; the run memory (`searched`) is not user state.

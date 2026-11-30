@@ -17,6 +17,20 @@ export function outsideHand(section: ReportSection): string | null {
 }
 
 /**
+ * "Added by ‹client›" for a chapter a client put into the report, while nobody has written it — the
+ * reason an empty chapter the author did not add stands in their list. Once it has text, whose text
+ * it is says more (`outsideHand`).
+ */
+export function addedBy(section: ReportSection): string | null {
+  const added = section.added
+  if (added?.by !== 'client' || (section.text ?? '').trim()) return null
+  return `Added by ${added.name || 'an external agent'}`
+}
+
+/** What the chapter list says about a client's hand in a chapter: its wording, or that it added it. */
+export const outsideLine = (section: ReportSection): string | null => outsideHand(section) ?? addedBy(section)
+
+/**
  * The chapter editor's foot line: whose wording the chapter has and since when — the client's change
  * when it came from outside, otherwise when the chapter was written. Null for a chapter nobody wrote.
  */

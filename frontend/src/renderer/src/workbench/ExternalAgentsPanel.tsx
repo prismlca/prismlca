@@ -92,6 +92,8 @@ function ApprovalCard({ ask }: { ask: PendingAsk }): JSX.Element {
     target?: string | null
     /** An undo/redo of a change the session did not make, and what that change was. */
     step?: { verb?: string; summary?: string }
+    /** What the call takes for good, in a sentence (a chapter deleted with its text). */
+    consequence?: string
   }
   // Every argument, scrollable.
   const args = JSON.stringify(a.args ?? {}, null, 1)
@@ -131,6 +133,7 @@ function ApprovalCard({ ask }: { ask: PendingAsk }): JSX.Element {
           {a.step.verb === 'redo' ? '.' : '. Redo restores it only until the next change.'}
         </div>
       ) : null}
+      {a.consequence ? <div>{a.consequence}</div> : null}
       <pre className="xa-args">{args}</pre>
       <div className="xa-card-actions">
         <button

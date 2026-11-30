@@ -681,11 +681,14 @@ class ReportStore(JsonFileStore):
 
     # ---- sections -----------------------------------------------------------
 
-    def add_section(self, database: str, report_id: str, spec: dict[str, Any], *, at: int | None = None) -> dict:
+    def add_section(
+        self, database: str, report_id: str, spec: dict[str, Any], *, at: int | None = None, added: dict | None = None
+    ) -> dict:
+        """`added` records who put the chapter there when it was not the author (`report_outline`)."""
         with self._lock:
             data = self._load()
             report = self._find(data, database, report_id)
-            section = _section(spec, 0)
+            section = {**_section(spec, 0), **({"added": added} if added else {})}
             sections = report["sections"]
             # A client-supplied id that already exists would create twins: `reorder` keys by id and
             # silently collapses one of them on the next drag, and `delete` removes both.
@@ -865,14 +868,19 @@ class ReportStore(JsonFileStore):
                 return s
         raise PrismError(f"No section '{section_id}'.", code="report_section_not_found", status_code=404)
 
-    def delete_section(self, database: str, report_id: str, section_id: str) -> dict:
+    def delete_section(
+        self, database: str, report_id: str, section_id: str, *, check: Callable[[dict], None] | None = None
+    ) -> dict:
+        """`check` sees the chapter as it is stored at this moment and raises to keep it."""
         with self._lock:
             data = self._load()
             report = self._find(data, database, report_id)
-            before = len(report["sections"])
-            report["sections"] = [s for s in report["sections"] if s["id"] != section_id]
-            if len(report["sections"]) == before:
+            gone = [s for s in report["sections"] if s["id"] == section_id]
+            if not gone:
                 raise PrismError(f"No section '{section_id}'.", code="report_section_not_found", status_code=404)
+            if check is not None:
+                check(gone[0])
+            report["sections"] = [s for s in report["sections"] if s["id"] != section_id]
             self._renumber(report["sections"])
             report["updated"] = now_iso()
             self._save(data)

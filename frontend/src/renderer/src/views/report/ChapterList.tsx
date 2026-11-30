@@ -12,7 +12,8 @@ import {
 } from '../../lib/report/model'
 import type { StaleChapter } from '../../lib/report/staleness'
 import { chapterState } from '../../lib/report/chapterStatus'
-import { outsideHand } from '../../lib/report/madeBy'
+import { outsideLine } from '../../lib/report/madeBy'
+import ChapterTitleField from './ChapterTitleField'
 import { writeTooltip } from '../../lib/report/writeStatus'
 import { useChapterJump } from './reportJump'
 
@@ -31,7 +32,6 @@ export default function ChapterList({
   blocker,
   mutate,
   base,
-  onTitleDraft,
   onReorder,
   onWrite,
   onEdit,
@@ -55,7 +55,6 @@ export default function ChapterList({
   blocker: (kind: string) => string | null
   mutate: (method: string, path: string, body?: object) => Promise<boolean>
   base: string
-  onTitleDraft: (id: string, title: string) => void
   onReorder: (ids: string[]) => void
   onWrite: (s: ReportSection) => void
   onEdit: (id: string) => void
@@ -295,17 +294,10 @@ export default function ChapterList({
                   <i />
                   <i />
                 </button>
-                {/* The row is one line, so a long title ends in an ellipsis; the tooltip carries it whole. */}
-                <input
-                  className="rsec-title"
-                  value={s.title}
+                <ChapterTitleField
+                  title={s.title}
                   placeholder={untitledName(s.kind)}
-                  title={s.title || untitledName(s.kind)}
-                  aria-label="Chapter title"
-                  onChange={(e) => onTitleDraft(s.id, e.target.value)}
-                  onBlur={() =>
-                    void mutate('POST', `${base}/sections/${s.id}`, { kind: s.kind, title: s.title })
-                  }
+                  onCommit={(title) => mutate('POST', `${base}/sections/${s.id}`, { kind: s.kind, title })}
                 />
                 {/* Only worth showing once the title has been renamed — otherwise the input's
                       placeholder already says which kind this is. */}
@@ -336,9 +328,9 @@ export default function ChapterList({
                   ) : null}
                   {/* Whose wording it is, when an external agent wrote or changed it — beside the state,
                       because that is the reason the chapter waits for a release. */}
-                  {outsideHand(s) ? (
-                    <span className="rsec-by" title={`${outsideHand(s)} through the MCP server.`}>
-                      {outsideHand(s)}
+                  {outsideLine(s) ? (
+                    <span className="rsec-by" title={`${outsideLine(s)} through the MCP server.`}>
+                      {outsideLine(s)}
                     </span>
                   ) : null}
                 </span>

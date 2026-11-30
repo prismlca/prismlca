@@ -200,10 +200,11 @@ export default function ExternalAgentsSettings(): JSX.Element {
         />
       </label>
       <p className="settings-hint">
-        On = a connected client may also write and edit the text of report chapters. Its text has to keep
-        every number and reference linked to the report’s data, the chapter is marked “Edited by” the client
-        and the report exports as a draft until you approve it; the wording from before stays under “Earlier
-        wording” in the chapter editor. Off = clients only read reports. Switching off holds at once;
+        On = a connected client may also write and edit the text of report chapters, add, rename and move
+        chapters, and fill the abbreviation list; before it deletes a chapter, PrismLCA asks you. Its text has
+        to keep every number and reference linked to the report’s data, the chapter is marked “Edited by” the
+        client and the report exports as a draft until you approve it; the wording from before stays under
+        “Earlier wording” in the chapter editor. Off = clients only read reports. Switching off holds at once;
         switching on reaches a client the next time it connects.
       </p>
       {enabled ? (
