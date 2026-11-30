@@ -414,8 +414,8 @@ export const TOUR_CARDS: TourCard[] = [
         </div>
         <div className="wt-doors-row">
           <b>MCP server</b>, the other way: switched on under Settings → AI → MCP, an AI client you connect
-          yourself (Claude Code, Codex) drives PrismLCA; what it reads goes to that client&rsquo;s provider,
-          not through PrismLCA
+          yourself (Claude Code, Codex) drives PrismLCA and may write report text (a switch of its own there);
+          what it reads goes to that client&rsquo;s provider, not through PrismLCA
         </div>
       </div>
     )

@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { renderWithPrism } from '../test/render'
@@ -71,7 +71,23 @@ describe('ExternalAgentsSettings', () => {
         }
       }
     })
-    expect(await screen.findByRole('checkbox')).not.toBeChecked()
+    expect(
+      await screen.findByRole('checkbox', { name: /Let external agents drive PrismLCA/ })
+    ).not.toBeChecked()
     expect(screen.queryByText('Claude Code')).not.toBeInTheDocument()
+  })
+
+  it('lets report writing be switched off on its own, and starts with it on', async () => {
+    const user = userEvent.setup()
+    const { prism } = renderWithPrism(<ExternalAgentsSettings />, {
+      overrides: { mcp: { status: async () => running, clients: async () => clients } }
+    })
+    const box = await screen.findByRole('checkbox', { name: 'External agents may write report text' })
+    expect(box).toBeChecked()
+    // The sentence at the switch says how text an agent wrote is taken back.
+    expect(screen.getByText(/stays under “Earlier\s+wording” in the chapter editor/)).toBeInTheDocument()
+    await user.click(box)
+    await waitFor(() => expect(prism.settings.mcpReportEdit).toBe(false))
+    expect(box).not.toBeChecked()
   })
 })

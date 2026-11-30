@@ -39,7 +39,7 @@ import { apiError } from '../../shared/backendError'
 import type { ApiRaw } from '../ai/execute'
 import { pinnedToActiveWorkspace } from '../ai/workspacePin'
 import { modelForActive, type AiIpcDeps, type RunControllers } from './shared'
-import { chapterKey, claimChapters } from './chapterClaims'
+import { chapterKey, claimChapters, setEditing } from './chapterClaims'
 
 export function registerReportIpc(deps: AiIpcDeps, controllers: RunControllers): void {
   // Every report writer books under 'reporting', the chat agent under 'modelling' (the default),
@@ -109,6 +109,15 @@ export function registerReportIpc(deps: AiIpcDeps, controllers: RunControllers):
    *  so after a switch the backend refuses it instead of serving the same-named model of the other one. */
   const backendApi = async (): Promise<ReturnType<typeof unwrapping>> =>
     unwrapping(await pinnedToActiveWorkspace(deps.apiRequest))
+
+  // Renderer → main: which chapter this window has open in its editor (null = none). An external
+  // agent's edit of that chapter is refused meanwhile (chapterClaims.ts); a closed or reloaded
+  // window lets go of it.
+  ipcMain.on('report:editing', (event, key: unknown) => {
+    const id = event.sender.id
+    setEditing(id, typeof key === 'string' && key ? key : null)
+    if (typeof key === 'string' && key) event.sender.once('destroyed', () => setEditing(id, null))
+  })
 
   // Renderer → main: write one report chapter. A button in the Report page, not an agent tool — the
   // author sees the text before the backend gate decides whether it may be stored.

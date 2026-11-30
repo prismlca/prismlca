@@ -663,6 +663,12 @@ def with_sources(
     return {**record, "sources": sources_of(section, report, data, lookups)}
 
 
+#: A record key: a comparison between two figures stood contradicted when this record was written,
+#: and whoever wrote it did not answer for that sentence. The comparison finding lives in no record —
+#: it is asked afresh of today's numbers — so this is what keeps it being asked.
+COMPARE_AFRESH = "compare_afresh"
+
+
 def keep_stale(
     fresh: dict[str, Any], stored: Any, unaddressed: list[dict[str, Any]]
 ) -> dict[str, Any]:
@@ -1173,13 +1179,19 @@ def _judge(  # noqa: C901 — the verdict per kind of finding is one decision ta
     # current numbers rather than kept in the record — the gate's own rule, at the other moment — so it
     # clears itself the moment the sentence is put right. Captions carry no such sentence (`words`).
     #
-    # Not for a chapter the second reader read against these very figures: the check is a word reading,
-    # the reader has judged it for this text, and raising it again unchanged is a false alarm on a
-    # chapter just written (`report_review`). Once the figures move, the reading no longer covers them.
-    from prism_lca.engine import report_review
+    # Not for a chapter somebody answered for against these very figures — the second reader, or the
+    # external client whose text was accepted on the contract (`report_record`): the check is a word
+    # reading, it was theirs to judge for this text, and raising it again unchanged is a false alarm
+    # on a chapter just written. Once the figures move, that answer no longer covers them — and it
+    # never covered a sentence that already stood contradicted when an edit elsewhere was accepted
+    # (`COMPARE_AFRESH`, set by that edit): there the question keeps being asked.
+    from prism_lca.engine import report_record
 
-    read = bool(section and report_review.reading(section)) and (
-        isinstance(stored, dict) and stored.get("values") == current["values"]
+    read = (
+        bool(section and report_record.contract_decides(section))
+        and isinstance(stored, dict)
+        and stored.get("values") == current["values"]
+        and not stored.get(COMPARE_AFRESH)
     )
     if words and not read:
         lang = str(report.get("lang") or "en")
@@ -1531,6 +1543,7 @@ __all__ = [
     "selection_of",
     "unanchored_claims",
     "caption_bindings",
+    "COMPARE_AFRESH",
     "caption_migration",
     "caption_state",
     "caption_verdicts",

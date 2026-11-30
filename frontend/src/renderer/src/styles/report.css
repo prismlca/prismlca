@@ -913,3 +913,16 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 24%, transparent); }
 .rsec-revise-cost { margin: 8px 0 0; }
 .rsec-revise-pair + .rsec-revise-pair { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+
+/* Whose wording a chapter carries when it came from outside the app ("Edited by ‹client›"): said in
+   the kind label's quiet voice, beside the chapter's state. A client's name is long, and beside the
+   title it would take the title's room, so a row that carries one takes the second line a crowded row
+   takes (above) — badges and by-line beneath the name, at the rail's full width. */
+.rsec-by { font-size: var(--fs-label); color: var(--faint); white-space: nowrap; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; }
+.rsec-row:has(> .rsec-badges > .rsec-by) { flex-wrap: wrap; row-gap: 4px; }
+.rsec-row:has(> .rsec-badges > .rsec-by)::after { content: ''; order: 1; flex: 0 0 100%; }
+.rsec-row:has(> .rsec-badges > .rsec-by) > .rsec-badges {
+  order: 2; flex: 0 1 auto; max-width: 100%; flex-wrap: wrap; overflow: visible; padding-left: 16px; gap: 6px; }
+.rsec-row:has(> .rsec-badges > .rsec-by) > .rsec-actions > .rsec-offers {
+  display: flex; order: 3; flex: 0 1 auto; gap: 4px; margin-left: auto; }

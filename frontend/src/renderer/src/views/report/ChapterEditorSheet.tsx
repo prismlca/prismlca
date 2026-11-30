@@ -19,6 +19,7 @@ import type { Place } from './useReviewPoints'
 import type { StaleChapter } from '../../lib/report/staleness'
 import { reviseBlocker } from '../../lib/report/revise'
 import { earlierWordings } from '../../lib/report/revisions'
+import { wordingLine } from '../../lib/report/madeBy'
 import { writeStatus, writeTooltip, type WriteStage } from '../../lib/report/writeStatus'
 import { indicatorLabel } from '../../lib/methods'
 import EscapeCloser from '../../components/EscapeCloser'
@@ -631,11 +632,8 @@ export default function ChapterEditorSheet({
                   and this is where the second Write button lives. Same string, same clock. */}
           {writing === open.id && stage ? (
             <span className="meta">{writeStatus(chapterLabel(open), stage, writeSeconds)}</span>
-          ) : open.source ? (
-            <span className="meta">
-              Written by {open.source === 'ai' ? 'the assistant' : 'you'}
-              {open.generated_at ? ` · ${open.generated_at.slice(0, 16).replace('T', ' ')}` : ''}
-            </span>
+          ) : wordingLine(open) ? (
+            <span className="meta">{wordingLine(open)}</span>
           ) : null}
           <div className="acts">
             {WRITABLE.has(open.kind) ? (

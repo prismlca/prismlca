@@ -13,13 +13,13 @@ import { MCP_EXCLUDED_TOOLS } from './catalog'
 /** Claude Code's documented cut-off for server instructions; the text below stays under it. */
 export const INSTRUCTIONS_MAX_CHARS = 2048
 
-export const INSTRUCTIONS = `PrismLCA is a desktop life-cycle-assessment (LCA) app on the Brightway 2.5 engine, running on this computer. You are an external agent driving it through its tools. The user sees the PrismLCA window: every change you make lands in its audit log under your client's name and can be undone there.
+export const INSTRUCTIONS = `PrismLCA is a desktop life-cycle-assessment (LCA) app on the Brightway 2.5 engine, running on this computer. You are an external agent driving it through its tools. The user sees the PrismLCA window: every change you make lands in its audit log under your client's name.
 
 FIRST call \`orientation\`. It returns the model this session works on, its study scope, the released background databases, the skills you can load with \`get_skill\`, and the modelling rules (sign conventions, method choice, units, what is undoable). Do not model before reading it; call it again after switching models.
 
 One model = one foreground database on a canvas. Tools act on the session's model unless you pass \`database\`; \`get_current_model\` says which it is, and \`canvas_view\` action="open_model" switches the session to another. Models live in a workspace (one background database and the models built on it); only the user switches workspaces, in the app window.
 
-Reads are free. Writes are audited and undoable by the user, and you may take back your own change with \`history\` (undo/redo) without asking. Tools marked destructive (deleting a model, a custom method or a method family) ask the user for confirmation inside the PrismLCA window — so call \`canvas_view\` action="show" first to bring the window to the front. The same holds for \`ask_user\`: the question card appears in the app, not in your client, and waits up to 15 minutes for an answer; while it waits you receive progress notifications.
+Reads are free. Writes to a model are audited and undoable by the user, and you may take back your own change with \`history\` (undo/redo) without asking. Report text is not on that history: an earlier wording of the chapter is put back instead. Tools marked destructive (deleting a model, a custom method or a method family) ask the user for confirmation inside the PrismLCA window — so call \`canvas_view\` action="show" first to bring the window to the front. The same holds for \`ask_user\`: the question card appears in the app, not in your client, and waits up to 15 minutes for an answer; while it waits you receive progress notifications.
 
 A calculation answers synchronously. For a whole method family or many methods on one process, call \`calculate\` with job="start" and poll job="status" — a long synchronous call can exceed your client's tool timeout, and a retry would compute it twice.
 
@@ -63,6 +63,8 @@ export interface OrientationOpts {
   today?: string
   /** Whether the session offers `report_read` (it does unless the catalogue ever drops it). */
   reportRead?: boolean
+  /** Whether it offers `report_edit` too — the user's switch "External agents may write report text". */
+  reportEdit?: boolean
 }
 
 /**
@@ -123,7 +125,8 @@ export function buildOrientation(o: OrientationOpts): string {
     // rule names the recorded language instead, and today's date stands in the session block below.
     perTurnNote: false,
     // An external session reads reports (mcp/ownTools.ts); the chat's sentence says it has no tool.
-    reportRead: o.reportRead === true
+    reportRead: o.reportRead === true,
+    reportEdit: o.reportEdit === true
   })
   const at = prompt.indexOf(FIRST_HEADING)
   const body = stripBullets(at >= 0 ? prompt.slice(at + 2) : prompt)

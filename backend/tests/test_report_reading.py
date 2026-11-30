@@ -10,11 +10,10 @@ from __future__ import annotations
 import json
 
 import pytest
+from report_study import DB, build_study
 
 from prism_lca.engine import report_pipeline, report_reading, report_snapshot, report_wait
 from prism_lca.engine.report_store import ReportStore
-
-DB = "gr"
 
 
 @pytest.fixture(autouse=True)
@@ -29,55 +28,7 @@ def _clean_cache():
 @pytest.fixture
 def study(client, token, project) -> dict:
     """A bottle drawing electricity, compared across two scenarios of one parameter, split by location."""
-    from prism_lca.engine.bootstrap import get_bd
-
-    bd = get_bd()
-    bd.Database("biosphere").write(
-        {("biosphere", "co2"): {"name": "CO2", "type": "emission", "categories": ("air",), "unit": "kg"}}
-    )
-    bd.Database(DB).write(
-        {
-            (DB, "elec"): {
-                "name": "electricity", "unit": "kWh", "reference product": "electricity", "location": "DE",
-                "exchanges": [
-                    {"input": (DB, "elec"), "amount": 1, "type": "production"},
-                    {"input": ("biosphere", "co2"), "amount": 0.5, "type": "biosphere"},
-                ],
-            },
-            (DB, "bottle"): {
-                "name": "bottle", "unit": "unit", "reference product": "bottle", "location": "GLO",
-                "exchanges": [
-                    {"input": (DB, "bottle"), "amount": 1, "type": "production"},
-                    {"input": (DB, "elec"), "amount": 2, "type": "technosphere"},
-                    {"input": ("biosphere", "co2"), "amount": 0.1, "type": "biosphere"},
-                ],
-            },
-        }
-    )
-    bd.Method(("t", "gwp")).write([(("biosphere", "co2"), 1.0)])
-    bd.Method(("t", "ap")).write([(("biosphere", "co2"), 0.5)])
-    client.post("/api/v1/params", json={"database": DB, "name": "mass", "amount": 2.0}, headers=token)
-    for name, value in (("S1", 3.0), ("S2", 4.0)):
-        client.post(
-            "/api/v1/scenarios", json={"database": DB, "name": name, "overrides": {"mass": value}}, headers=token
-        )
-    scenarios = {
-        s["name"]: s for s in client.get("/api/v1/scenarios", params={"database": DB}, headers=token).json()
-    }
-    return client.post(
-        "/api/v1/report/create",
-        json={
-            "database": DB, "lang": "en", "name": "Bottle study",
-            "methods": [["t", "gwp"], ["t", "ap"]],
-            "aggregate_by": "geo",
-            "subjects": [
-                {"database": DB, "code": "bottle", "label": "Baseline"},
-                {"database": DB, "code": "bottle", "scenario": scenarios["S1"]["id"], "label": "S1"},
-                {"database": DB, "code": "bottle", "scenario": scenarios["S2"]["id"], "label": "S2"},
-            ],
-        },
-        headers=token,
-    ).json()
+    return build_study(client, token)
 
 
 def _section(report: dict, kind: str) -> dict:

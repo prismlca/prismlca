@@ -22,6 +22,7 @@ import {
   type McpStatusFull,
   type McpTestResult
 } from '../lib/mcp'
+import { setAS, useAppSettings } from '../lib/appSettings'
 import PrivacyLink from './overview/PrivacyLink'
 
 /** A configuration text with "Copy all" in its top-right corner — every code box here has one. */
@@ -159,6 +160,7 @@ export default function ExternalAgentsSettings(): JSX.Element {
     }
   }, [])
   const enabled = status?.enabled === true
+  const reportEdit = useAppSettings().mcpReportEdit !== false
   const setEnabled = (on: boolean): void => {
     setBusy(true)
     void mcpSetEnabled(on)
@@ -182,10 +184,27 @@ export default function ExternalAgentsSettings(): JSX.Element {
       <p className="settings-hint">
         On = an AI client on this computer that you connect yourself — Claude Code, Codex, Claude Desktop —
         can read and change your models through the same tools as the assistant, and read your reports, under
-        your eyes: every change is logged under the client’s name and can be undone, and the client asks here
-        before anything that cannot be. What the client reads goes to <b>its</b> AI provider, not through
-        PrismLCA — that is the client’s contract with its provider, not ours (<PrivacyLink plain />
+        your eyes: every change is logged under the client’s name, a change to a model can be undone, and the
+        client asks here before anything that cannot be. What the client reads goes to <b>its</b> AI provider,
+        not through PrismLCA — that is the client’s contract with its provider, not ours (
+        <PrivacyLink plain />
         ). Off = nothing listens. A client you have configured starts PrismLCA itself when it is not running.
+      </p>
+      <label className="settings-field">
+        <span>External agents may write report text</span>
+        <input
+          type="checkbox"
+          style={{ width: 'auto' }}
+          checked={reportEdit}
+          onChange={(e) => setAS({ mcpReportEdit: e.target.checked })}
+        />
+      </label>
+      <p className="settings-hint">
+        On = a connected client may also write and edit the text of report chapters. Its text has to keep
+        every number and reference linked to the report’s data, the chapter is marked “Edited by” the client
+        and the report exports as a draft until you approve it; the wording from before stays under “Earlier
+        wording” in the chapter editor. Off = clients only read reports. Switching off holds at once;
+        switching on reaches a client the next time it connects.
       </p>
       {enabled ? (
         <div className="settings-mcp">

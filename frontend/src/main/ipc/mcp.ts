@@ -233,7 +233,8 @@ export function registerMcpIpc(deps: AiIpcDeps, bridge: UiBridge): McpControl {
         return {
           disabledTools: s.disabledTools,
           preferredBackground: s.preferredBackground,
-          eurostatEnabled: s.eurostatEnabled
+          eurostatEnabled: s.eurostatEnabled,
+          reportEdit: s.mcpReportEdit
         }
       },
       // Same three conditions as the chat (ipc/chat.ts): the app setting, a geocoding key — and

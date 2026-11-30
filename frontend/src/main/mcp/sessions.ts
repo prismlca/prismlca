@@ -18,6 +18,7 @@ import { buildOrientation } from './instructions'
 import { approvalRequest, historyVerb, type ForeignStep } from './approvalRequest'
 import { MCP_EXCLUDED_TOOLS, isMcpTool, mcpToolDefs, type McpToolDef } from './catalog'
 import { MCP_ONLY_RUNNABLE, ORIENTATION_TOOL } from './ownTools'
+import { REPORT_EDIT_TOOL, REPORT_EDITING_SKILL, editedReport, withoutChapterText } from './reportEdit'
 import { REPORT_READ_TOOL } from './reportRead'
 
 /** What the backend accepts as a client label (commands.py CLIENT_LABEL_RE); anything else is dropped. */
@@ -45,14 +46,17 @@ export interface SessionDeps {
     disabledTools: string[]
     preferredBackground: string
     eurostatEnabled: boolean
+    /** "External agents may write report text" (Settings → AI → MCP); absent = on. */
+    reportEdit?: boolean
   }
   /** Transport-distance measuring for one call, or undefined when the feature is off / has no key. */
   makeDistances?: (signal?: AbortSignal) => ToolCtx['distances'] | undefined
   eurostat?: ToolCtx['eurostat']
   /** Something about this session changed (client known, a call finished): the renderer redraws. */
   onChange: (s: McpSession) => void
-  /** A MUTATING tool ran: the canvas showing this model must reload. */
-  onMutated: (database: string | null) => void
+  /** A MUTATING tool ran: the canvas showing this model must reload — and the Report page, when
+   *  `report` names the report whose chapter text changed. */
+  onMutated: (database: string | null, report?: string) => void
 }
 
 const RECENT_CALLS = 50
@@ -95,7 +99,8 @@ export class McpSession {
     this.catalog = mcpToolDefs({
       disabledTools: s.disabledTools,
       distances: distancesOn,
-      eurostat: s.eurostatEnabled && !!deps.eurostat
+      eurostat: s.eurostatEnabled && !!deps.eurostat,
+      reportEdit: s.reportEdit !== false
     })
     this.offered = new Set(this.catalog.map((t) => t.name))
     this.tools = createToolSession({
@@ -319,6 +324,8 @@ export class McpSession {
       return 'Eurostat statistics are switched off (Settings → AI → Chat).'
     if (name === 'distances' && !this.deps.makeDistances?.())
       return 'Transport distances are no longer available (setting or key).'
+    if (name === REPORT_EDIT_TOOL && s.reportEdit === false)
+      return 'Writing report text from outside is switched off (Settings → AI → MCP). Reading reports still works.'
     return null
   }
 
@@ -355,9 +362,17 @@ export class McpSession {
           this.tools.ctx.preApproved = false
           this.approvedStep = null
         }
-        if (oc.ok && oc.mutated) this.deps.onMutated(this.activeDb)
+        if (oc.ok && oc.mutated)
+          this.deps.onMutated(
+            this.activeDb,
+            (name === REPORT_EDIT_TOOL && editedReport(oc.result)) || undefined
+          )
         if (oc.ok && name === 'get_skill')
-          oc = withReportReading(withoutChatOnlyTools(oc), this.offered.has(REPORT_READ_TOOL))
+          oc = withReportTools(
+            withoutChatOnlyTools(oc),
+            this.offered.has(REPORT_READ_TOOL),
+            this.offered.has(REPORT_EDIT_TOOL)
+          )
         if (oc.ok && name === 'check_model_health') oc = withoutChatOnlyAdvice(oc)
         // The backend refused because the app moved to another project: this session's model is
         // not there any more. It ends here; the client reconnects and gets the current project.
@@ -373,7 +388,9 @@ export class McpSession {
   }
 
   private record(name: string, args: Record<string, unknown>, oc: ToolOutcome, effect: ToolEffect): void {
-    const preview = JSON.stringify(args ?? {}).slice(0, ARGS_PREVIEW)
+    // Never chapter text: the log says what was done to the report, not what the report says.
+    const shown = name === REPORT_EDIT_TOOL ? withoutChapterText(args ?? {}) : (args ?? {})
+    const preview = JSON.stringify(shown).slice(0, ARGS_PREVIEW)
     const rec: McpCallRecord = oc.ok
       ? { n: this.seq, tool: name, args: preview, ok: true, soft: oc.soft, ms: oc.ms, at: Date.now(), effect }
       : {
@@ -395,7 +412,9 @@ export class McpSession {
     const startedAt = Date.now()
     const api = this.tools.ctx.api
     const skillsBody = await api('GET', '/api/v1/ai/skills?enabled=true&audience=external').catch(() => null)
-    const skills: Skill[] = Array.isArray(skillsBody?.skills) ? skillsBody.skills : []
+    const listed: Skill[] = Array.isArray(skillsBody?.skills) ? skillsBody.skills : []
+    // A skill for a tool this session is not offered would send the model looking for it.
+    const skills = listed.filter((s) => s.name !== REPORT_EDITING_SKILL || this.offered.has(REPORT_EDIT_TOOL))
     let study: Record<string, unknown> | null = null
     let studyLanguage: string | undefined
     if (this.activeDb) {
@@ -422,6 +441,7 @@ export class McpSession {
       study,
       clientName: this.clientName,
       reportRead: this.offered.has(REPORT_READ_TOOL),
+      reportEdit: this.offered.has(REPORT_EDIT_TOOL),
       toolNotes: Object.fromEntries(
         this.catalog.filter((t) => t._note).map((t) => [t.name, t._note as string])
       )
@@ -454,15 +474,18 @@ function withoutChatOnlyTools(oc: ToolOutcome): ToolOutcome {
 
 /**
  * The skill about the app is written for the in-app chat, which has no report tool, and says so in
- * as many words ("You have no tools here at all"). A session that can read reports is told once,
- * beside the loaded text, what holds for it instead.
+ * as many words ("You have no tools here at all"). A session that can read reports, or edit their text, is told
+ * once, beside the loaded text, what holds for it instead.
  */
-function withReportReading(oc: ToolOutcome, offered: boolean): ToolOutcome {
-  if (!oc.ok || !offered || !/Report\*\* — the document\. \*\*You have no tools here/.test(oc.result))
-    return oc
+function withReportTools(oc: ToolOutcome, read: boolean, edit: boolean): ToolOutcome {
+  if (!oc.ok || !read || !/Report\*\* — the document\. \*\*You have no tools here/.test(oc.result)) return oc
   try {
     const body = JSON.parse(oc.result) as Record<string, unknown>
-    body.reports_in_this_session = `The app skill says the assistant has no tools on the Report page. That is the in-app assistant: this session can READ reports with \`${REPORT_READ_TOOL}\` (list, read, find). Writing, updating, approving and rendering remain the user's.`
+    body.reports_in_this_session =
+      `The app skill says the assistant has no tools on the Report page. That is the in-app assistant: this session can READ reports with \`${REPORT_READ_TOOL}\` (list, read, find)` +
+      (edit
+        ? ` and change or write chapter text with \`${REPORT_EDIT_TOOL}\`. Updating, approving and rendering remain the user's.`
+        : `. Writing, updating, approving and rendering remain the user's.`)
     return { ...oc, result: JSON.stringify(body) }
   } catch {
     return oc

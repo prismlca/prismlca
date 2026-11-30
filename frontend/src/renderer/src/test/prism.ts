@@ -282,6 +282,7 @@ export function makePrism(routes: Routes = {}, overrides: PrismOverrides = {}): 
       addUserModel: async () => ({ ok: true, problems: [] }),
       removeUserModel: async () => ({ ok: true, problems: [] }),
       tools: async () => [],
+      editingChapter: () => undefined,
       writeSection: async () => ({}),
       writeAll: async () => ({}),
       cancelWriteAll: async () => undefined,

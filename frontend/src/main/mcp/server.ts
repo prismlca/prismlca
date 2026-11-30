@@ -313,7 +313,8 @@ export class McpHost {
         ...this.deps.session,
         apiRaw: this.deps.apiRaw,
         onChange: () => this.emitSessions(),
-        onMutated: (database) => this.deps.emit({ type: 'refresh', database })
+        onMutated: (database, report) =>
+          this.deps.emit({ type: 'refresh', database, ...(report ? { report } : {}) })
       },
       activeDb,
       released,

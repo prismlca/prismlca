@@ -34,6 +34,7 @@ from prism_lca.engine import (
     report_portions,
     report_prompts,
     report_rebase,
+    report_record,
     report_release,
     report_review,
     report_typed_numbers,
@@ -117,11 +118,21 @@ def may(section: dict[str, Any], report: dict[str, Any], remedy: str | None = No
 
 
 def _origin(section: dict[str, Any]) -> dict[str, Any]:
-    """Who the text is from: a model (and which), or the author."""
+    """Who the text is from: a model the app called (and which), a client outside it, or the author —
+    and which client changed it last, when the present wording is a client's edit of somebody's text."""
     if not _has_text(section):
         return {}
-    if section.get("model") or section.get("source") == "ai":
-        return {"origin": "model", **({"written_by": str(section["model"])} if section.get("model") else {})}
+    model = section.get("model")
+    change = section.get("changed") if isinstance(section.get("changed"), dict) else {}
+    if change.get("by") == report_record.CLIENT:
+        client = str(change.get("name") or section.get("client") or "an external agent")
+        # A first text is stamped with one clock reading for the chapter's origin and its last change.
+        if not model and section.get("generated_at") and section["generated_at"] == change.get("at"):
+            return {"origin": "client", "written_by": client}
+        # Whose text it was before is on record only for a model's; the edit is the client's either way.
+        return {**({"origin": "model", "written_by": str(model)} if model else {}), "edited_by": client}
+    if model or section.get("source") == "ai":
+        return {"origin": "model", **({"written_by": str(model)} if model else {})}
     return {"origin": "author"}
 
 

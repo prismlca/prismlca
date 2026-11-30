@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest'
+import { outsideHand, wordingLine } from './madeBy'
+import type { ReportSection } from './model'
+
+const chapter = (patch: Partial<ReportSection>): ReportSection =>
+  ({ id: 's1', kind: 'prose', title: '', order: 0, locked: false, text: 'Text.', ...patch }) as ReportSection
+
+describe('whose wording a chapter carries', () => {
+  it('says "Written by" for a chapter the client wrote from empty', () => {
+    const at = '2026-11-28T18:00:00.000000+00:00'
+    expect(
+      outsideHand(
+        chapter({
+          source: 'ai',
+          client: 'Codex 0.153',
+          generated_at: at,
+          changed: { by: 'client', name: 'Codex 0.153', at }
+        })
+      )
+    ).toBe('Written by Codex 0.153')
+  })
+
+  it('says "Edited by" when the client changed a chapter somebody else wrote', () => {
+    const changed = { by: 'client' as const, name: 'Claude Code', at: '2026-11-28T19:00:00.000000+00:00' }
+    // A model's chapter keeps its model; a hand-written one keeps the day it was written, or none.
+    expect(
+      outsideHand(
+        chapter({
+          source: 'ai',
+          model: 'writer-x',
+          generated_at: '2026-11-28T18:00:00.000000+00:00',
+          changed
+        })
+      )
+    ).toBe('Edited by Claude Code')
+    expect(outsideHand(chapter({ source: 'ai', generated_at: null, changed }))).toBe('Edited by Claude Code')
+  })
+
+  it('says nothing once the wording is the author’s or a model’s again, or the chapter is empty', () => {
+    expect(outsideHand(chapter({ client: 'Codex', changed: { by: 'author', name: null } }))).toBeNull()
+    expect(outsideHand(chapter({ model: 'writer-x', changed: { by: 'model', name: 'writer-x' } }))).toBeNull()
+    expect(outsideHand(chapter({}))).toBeNull()
+    expect(outsideHand(chapter({ text: ' ', changed: { by: 'client', name: 'Codex' } }))).toBeNull()
+  })
+
+  it('falls back when the change carries no name', () => {
+    expect(outsideHand(chapter({ changed: { by: 'client', name: null } }))).toBe(
+      'Edited by an external agent'
+    )
+  })
+
+  it('dates the foot line by the client’s change, and a chapter of the app’s by when it was written', () => {
+    const changed = { by: 'client' as const, name: 'Codex', at: '2026-11-28T19:30:00.000000+00:00' }
+    expect(
+      wordingLine(
+        chapter({ source: 'ai', model: 'writer-x', generated_at: '2026-11-28T18:00:00+00:00', changed })
+      )
+    ).toBe('Edited by Codex · 2026-11-28 19:30')
+    expect(wordingLine(chapter({ source: 'ai', generated_at: '2026-11-28T18:00:00+00:00' }))).toBe(
+      'Written by the assistant · 2026-11-28 18:00'
+    )
+    expect(wordingLine(chapter({ source: 'user', generated_at: null }))).toBe('Written by you')
+    expect(wordingLine(chapter({ source: null }))).toBeNull()
+  })
+})

@@ -14,6 +14,7 @@ import { TOOLS, TOOL_BY_NAME } from '../ai/tools'
 import { toolCatalog } from '../ai/tools/catalog'
 import { toolAnnotations } from '../ai/tools/effects'
 import { MCP_ONLY_NAMES, MCP_ONLY_TOOLS, ORIENTATION_TOOL } from './ownTools'
+import { REPORT_EDIT_TOOL } from './reportEdit'
 
 export const MCP_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
   'research_bom',
@@ -88,6 +89,8 @@ export interface CatalogOpts {
   distances?: boolean
   /** The `eurostat_eol` tool exists only with the app setting on (chat rule). */
   eurostat?: boolean
+  /** `report_edit` exists unless the user switched "External agents may write report text" off. */
+  reportEdit?: boolean
 }
 
 /** Whether a tool name may be called through MCP at all (before any per-session switch). */
@@ -104,16 +107,20 @@ export function mcpToolDefs(o: CatalogOpts = {}): McpToolDef[] {
   const disabled = new Set(o.disabledTools ?? [])
   const labels = new Map(toolCatalog().map((e) => [e.name, e.label] as const))
   // The MCP-only tools are not in the chat's registry, so neither its switches (Settings → AI →
-  // Tools lists registry tools) nor its feature gates apply to them.
-  const own = MCP_ONLY_TOOLS.map((t): McpToolDef => {
+  // Tools lists registry tools) nor its feature gates apply to them. Writing report text has a
+  // switch of its own (Settings → AI → MCP).
+  const own = MCP_ONLY_TOOLS.filter(
+    (t) => o.reportEdit !== false || t.spec.function.name !== REPORT_EDIT_TOOL
+  ).map((t): McpToolDef => {
     const name = t.spec.function.name
+    const annotations = toolAnnotations(name)
     const { description, note } = mcpDescription(t.spec.function.description)
     return {
       name,
       title: t.title,
       description,
       inputSchema: t.spec.function.parameters,
-      annotations: { ...toolAnnotations(name), idempotentHint: true },
+      annotations: { ...annotations, ...(annotations.readOnlyHint ? { idempotentHint: true } : {}) },
       ...(note ? { _note: note } : {})
     }
   })

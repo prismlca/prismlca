@@ -6,8 +6,8 @@
  *
  * - `orientation` is what the system prompt is to the chat: an external client has no prompt of ours,
  *   so it calls a tool to get the rules. The session answers it itself, from its own state.
- * - The report tools (`report_read`, and at most two more for changing a report) serve work the chat
- *   does not do. Inside the app a report is written by the Report page's own writer, with a gate and a
+ * - The report tools (`report_read`, `report_edit`, and at most one more for a report's outline) serve
+ *   work the chat does not do. Inside the app a report is written by the Report page's own writer, with a gate and a
  *   second reader around it; the chat is told to send the user there. An external agent is that
  *   writer's counterpart from outside, and it needs the chapters, their placeholders and their tables
  *   to be any use. Offering the same tools to the chat would add a second, unguarded way to do what
@@ -21,6 +21,7 @@
  * it like any other.
  */
 import type { Tool } from '../ai/tools'
+import { reportEditTool } from './reportEdit'
 import { reportReadTool } from './reportRead'
 
 export interface McpOnlyTool {
@@ -59,7 +60,10 @@ const orientation: McpOnlyTool = {
 export const REPORT_TOOLS_MAX = 3
 
 /** The report feature's own tools, in catalogue order. */
-export const MCP_REPORT_TOOLS: readonly McpOnlyTool[] = [{ ...reportReadTool, title: 'Read reports' }]
+export const MCP_REPORT_TOOLS: readonly McpOnlyTool[] = [
+  { ...reportReadTool, title: 'Read reports' },
+  { ...reportEditTool, title: 'Edit report chapters' }
+]
 
 /** Every MCP-only tool; `orientation` first, because a client lists it first. */
 export const MCP_ONLY_TOOLS: readonly McpOnlyTool[] = [orientation, ...MCP_REPORT_TOOLS]

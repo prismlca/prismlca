@@ -303,6 +303,9 @@ const api = {
     removeUserModel: (id: string) =>
       ipcRenderer.invoke('ai:removeUserModel', id) as Promise<{ ok: boolean; problems: string[] }>,
     tools: () => ipcRenderer.invoke('ai:tools') as Promise<unknown[]>,
+    /** Which chapter this window has open in its editor (its section route; null = none) — an
+     *  external agent's edit of it is refused meanwhile. */
+    editingChapter: (key: string | null): void => ipcRenderer.send('report:editing', key),
     // Write one report chapter (Report page button; not part of the agent's tool surface).
     writeSection: (payload: {
       brief: unknown

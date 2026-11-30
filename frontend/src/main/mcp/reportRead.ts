@@ -18,7 +18,7 @@ export const REPORT_READING_SKILL = 'Reading a report'
 const enc = encodeURIComponent
 
 export const REPORT_READ_DESCRIPTION =
-  "Read the reports of this session's model. Read-only: no tool changes a report — writing, approving and rendering are the user's, on the Report page. " +
+  "Read the reports of this session's model. This tool only reads; approving and rendering a report are the user's, on the Report page. " +
   'action="list": the reports and their chapters — kind, state (written | empty | generated), who wrote the text, and `may` (what a chapter\'s state would allow: edit | write | nothing, with why). ' +
   "action=\"read\": chapters in full (chapters = ids, kinds or titles; none = all). A long answer is cut; `not_read` and `left_out` name the next call. Per chapter: `text` is the SOURCE with its placeholders, in today's positions; `printed` is what the page shows; `links` has one entry per placeholder — what it prints, which member it stands for, whether the sentence is pinned to that member, every operand of a derivation, the target of a reference; `renders` are the tables and figures printed with the chapter (reference, what it shows, caption, rows); then what the staleness check reports, open reader points, open questions to the author, the author's instructions and the chapter's writing brief. " +
   'action="find": from a printed figure (query="62.0 %") or a name (query="glass") to the placeholders that print it; catalogue=true lists every placeholder (narrow with under, page with offset). ' +
