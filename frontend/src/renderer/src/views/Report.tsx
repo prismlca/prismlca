@@ -10,8 +10,10 @@ import {
   type TagFamily
 } from '../lib/server/routes'
 
-// Stable fallback: `?? []` would be a fresh array each render and rattle every dependent memo.
+// Stable fallbacks: `?? []` would be a fresh array each render and rattle every dependent memo.
 const NO_FAMILIES: TagFamily[] = []
+const NO_ACTS: { code: string; name: string }[] = []
+const NO_SCENARIOS: { id: string; name: string }[] = []
 import { readLs, usePersisted } from '../lib/persist'
 import { viewFetch, viewSync } from '../lib/modelView'
 import { initialReportLang, reportPrefill, type ResultsViewState } from '../lib/report/prefill'
@@ -72,10 +74,21 @@ export default function Report({
    * depend on a control in a card beside it.
    */
   const [tab, setTab] = usePersisted<string>('prism.report.tab', 'full')
-  const [acts, setActs] = useState<{ code: string; name: string }[]>([])
-  const [scenarios, setScenarios] = useState<{ id: string; name: string }[]>([])
+  // The model's processes, as a subscription: the page stays mounted once visited (see `active`), so a list
+  // read once per model missed every process created after the first visit, and "New report" stayed
+  // disabled on a model whose first process was added on the canvas meanwhile. Every model edit
+  // invalidates the key; the cache keys it per model, so a late answer cannot land in another model.
+  const actsQuery = useQuery(activeDb ? activitiesRoute(activeDb) : null)
+  const acts: { code: string; name: string }[] = actsQuery.data ?? NO_ACTS
+  const actsFresh = actsQuery.fresh
+  // The same for the scenarios both tabs offer to compare: the Scenarios editor invalidates the key on every
+  // write, so a scenario made next door is offered when the page is shown again. Opening the Scope card,
+  // where the list is read (V238), asks the backend once more, so a write that did not invalidate the key
+  // shows up there too.
+  const scenarioQuery = useQuery(activeDb ? scenariosRoute(activeDb) : null)
+  const scenarios = Array.isArray(scenarioQuery.data) ? scenarioQuery.data : NO_SCENARIOS
   /** Tag families with the databases they are actually used in — see `dims` / ReportSections. */
-  // Shared cache; `loadScope` no longer refetches this — an edit elsewhere invalidates the key.
+  // Shared cache; an edit elsewhere invalidates the key.
   const dimGroups = useQuery(activeDb ? tagFamiliesRoute(activeDb) : null).data?.groups ?? NO_FAMILIES
   const [code, setCode] = usePersisted<string>('prism.report.code', '')
   const [picked, setPicked] = usePersisted<string[]>('prism.report.methods', [])
@@ -233,45 +246,6 @@ export default function Report({
   }, [storedId, tab])
   const [error, setError] = useState<string | null>(null)
 
-  // Processes of the open model, and the tag dimensions available for a contribution breakdown.
-  // Both effects ignore a response that arrives after the model changed again: without the guard, a
-  // slow answer for the previous model could overwrite the new one's list — and the code-reset effect
-  // below would then persist a process of the wrong model.
-  /**
-   * The two lists the Scope card offers to tick: the model's scenarios and its tag families. Both are
-   * made on *other* pages, so "loaded once when the model opened" is not enough — a scenario written
-   * next door was simply absent from "Compare with" until the page was left and re-entered (V238),
-   * and the tag families had it worse still: no dependency at all, so they were the ones seen at
-   * app start. Refetched whenever the card is opened, which is exactly when the answer is read.
-   */
-  const loadScope = useCallback(() => {
-    if (!activeDb) {
-      setScenarios([])
-      return
-    }
-    void fetchQuery(scenariosRoute(activeDb))
-      .then((r) => setScenarios(Array.isArray(r) ? r : []))
-      .catch(() => setScenarios([]))
-  }, [activeDb])
-
-  useEffect(() => {
-    loadScope()
-  }, [loadScope])
-
-  useEffect(() => {
-    if (!activeDb) {
-      setActs([])
-      return
-    }
-    let stale = false
-    void fetchQuery(activitiesRoute(activeDb))
-      .then((r) => !stale && setActs(r))
-      .catch(() => !stale && setActs([]))
-    return () => {
-      stale = true
-    }
-  }, [activeDb])
-
   /**
    * Families worth breaking a contribution down by, for the short report: those in use in the open model.
    * A family exists from the moment it is created, so this list used to hold every one
@@ -329,9 +303,11 @@ export default function Report({
 
   // A process from another model must not stay selected after switching models. The first pick is the
   // reference process the backend derives from the graph, not whatever the database lists first: the
-  // short report opened on "Bottle — end-of-life" for a bottle model (V352).
+  // short report opened on "Bottle — end-of-life" for a bottle model (V352). Decided only on a list read
+  // after the last model edit: the cache keeps an invalidated list on show until its refetch lands, and a
+  // process created since would read as gone there — the choice replaced by the reference process.
   useEffect(() => {
-    if (!acts.length || acts.some((a) => a.code === code)) return
+    if (!actsFresh || !acts.length || acts.some((a) => a.code === code)) return
     let alive = true
     if (!activeDb) {
       setCode(acts[0]?.code ?? '')
@@ -354,7 +330,7 @@ export default function Report({
     return () => {
       alive = false
     }
-  }, [acts, code, setCode, activeDb])
+  }, [acts, actsFresh, code, setCode, activeDb])
 
   const chosen = useMemo(() => methods.filter((m) => picked.includes(methodKey(m.method))), [methods, picked])
   // What an indicator is called in a figure — over the whole catalogue, so a chart axis says what the
@@ -1013,7 +989,7 @@ export default function Report({
               activities={acts}
               scenarios={scenarios}
               dimensions={dimGroups}
-              onScopeOpen={loadScope}
+              onScopeOpen={scenarioQuery.reload}
               methods={methods}
               active={active && tab === 'full'}
               onChecking={setCheckingChapters}

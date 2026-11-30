@@ -1,11 +1,12 @@
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import Results from './Results'
 import { renderWithPrism } from '../test/render'
 import type { Routes } from '../test/prism'
 import { invalidate, resetQueryCache } from '../lib/server/useQuery'
+import { invalidateModelCaches } from '../lib/server/modelCaches'
 import { forgetView, viewSet, viewSync } from '../lib/modelView'
 
 // The shared query cache outlives a component between mounts (deduplication is the feature);
@@ -78,6 +79,25 @@ describe('Results', () => {
     expect(await screen.findByText('PET bottle production')).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: /Calculate/ })).toBeEnabled()
     expect(screen.getByText('Ready — click Calculate.')).toBeInTheDocument()
+  })
+
+  it('offers a process created after the first visit, without leaving the page', async () => {
+    // The page stays mounted once visited (workbench/ResultsPages): its list of the model's processes has to
+    // follow the canvas, or a process created afterwards could not be added until the app restarted.
+    let acts = [{ code: 'root', name: 'PET bottle production' }]
+    const user = userEvent.setup()
+    renderWithPrism(<Results activeDb="fg-res-grow" methods={[METHOD]} databases={DBS} />, {
+      routes: { ...routes('fg-res-grow'), 'GET /api/v1/model/activities/fg-res-grow': () => acts }
+    })
+    expect(await screen.findByText('PET bottle production')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '+ Add from this model' })).toBeNull()
+
+    acts = [...acts, { code: 'cap', name: 'Cap moulding' }]
+    act(() => invalidateModelCaches())
+
+    await user.click(await screen.findByRole('button', { name: '+ Add from this model' }))
+    const dialog = screen.getByRole('dialog', { name: 'Add processes from this model' })
+    expect(within(dialog).getByText('Cap moulding')).toBeInTheDocument()
   })
 
   it('Calculate sends one compare request per subject and renders the score table', async () => {

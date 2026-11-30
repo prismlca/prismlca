@@ -110,6 +110,20 @@ first entry.
 - `"role=spinbutton:Amount (functional unit)"` takes the amount; scenarios to compare are tick boxes
   named by the scenario.
 
+"New report" needs a process in the model. The page stays open once visited and follows the canvas: on a
+model whose first process is created after the first visit, the button is enabled when the page is shown
+again (the same holds for the short report's processes and scenarios):
+
+```sh
+node scripts/control-prism.mjs click "css=.navitem >> has-text=Report"
+node scripts/control-prism.mjs wait disabled "role=button:New report"
+node scripts/control-prism.mjs click "role=navigation:Pages >> role=button:Model"
+node scripts/control-prism.mjs click "title=Add a new process to the model"
+node scripts/control-prism.mjs type "label=Name" bottle --enter
+node scripts/control-prism.mjs click "css=.navitem >> has-text=Report"
+node scripts/control-prism.mjs wait enabled "role=button:New report"
+```
+
 A full report and an agent's jump to one of its chapters. Creating a report is free; it starts with the
 standard chapters, all empty:
 
