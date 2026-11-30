@@ -14,6 +14,8 @@ no Save. "Reset" puts the page shown back to its defaults. It opens over whateve
 - Transport distances (a group): API provider (openrouteservice key and the geocoder), DAF, Limits,
   Usage & costs.
 - AI (a group): Provider, Models, Limits, Chat, MCP, Skills, Tools, Usage & costs.
+  MCP holds the switch "Let external agents drive PrismLCA (MCP server)" (off at first) and, independent
+  of it, "External agents may write report text" (on at first): off, a connected client reads reports only.
 - About: version ("Copy version info"), licence and privacy notices, and the update check; when a newer
   version is found, its release notes fold out under "What is new in …" as headings and bulleted items —
   after skipped releases under "What is new since …", the notes of every version in between under their

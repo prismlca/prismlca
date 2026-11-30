@@ -96,8 +96,14 @@ def note(
     repaired: int = 0,
     reviewer: str | None = None,
     hint_outcomes: dict[str, dict[str, int]] | None = None,
+    client: str | None = None,
 ) -> None:
-    """Append one judgement. Never raises."""
+    """Append one judgement. Never raises.
+
+    `client` marks the judgement of a text an external client sent: only the contract decided there
+    and no reader of ours judged the hints, so such a line carries no tally and is told apart from
+    the writer's own when the lists are counted.
+    """
     try:
         blocking = [_slim(f) for f in (findings or []) if isinstance(f, dict)
                     and str(f.get("kind")) not in advisory_kinds]
@@ -125,6 +131,8 @@ def note(
         if reviewer:
             row["reviewer"] = reviewer
             row["hints"] = hint_outcomes or {}
+        if client:
+            row["client"] = client
         path = _path()
         path.parent.mkdir(parents=True, exist_ok=True)
         with _LOCK:

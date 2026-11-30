@@ -44,6 +44,10 @@ export interface ReportSection {
   /** Which LLM wrote this chapter's text — stored per chapter when it is written, updated only when
    *  THAT chapter is rewritten, so a mixed run honestly reads "written by" several models. */
   model?: string | null
+  /** The external client that wrote or changed this chapter from outside the app, if one did. */
+  client?: string | null
+  /** Who made the wording the chapter has now: the author, a model the app called, or a client. */
+  changed?: ChapterRevision['by']
   /** Appendix only: rows in its inventory table. 0 = every characterised flow, undefined = the default 25. */
   inventory_rows?: number | null
   /** Inventory chapter: which parts it shows — processes | datasets | parameters | flows. */

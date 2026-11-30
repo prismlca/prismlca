@@ -1,5 +1,10 @@
 [
   {
+    "date": "2026-11-30",
+    "title": "External agents can edit report chapters",
+    "details": "An AI client connected over MCP can now change the text of a report chapter, or write an empty one, with the new tool report_edit. Text is stored only when every number and reference is linked to the report's data; the chapter is then marked \"Edited by\" the client and the report exports as a draft until you approve it. \"Earlier wording\" puts the previous text back. The switch is under Settings → AI → MCP."
+  },
+  {
     "date": "2026-11-29",
     "title": "Revise a report chapter in your own words",
     "details": "\"Revise…\" in the chapter editor asks the writer for a targeted change, such as \"shorten the second paragraph\" or \"say this more carefully\". The check and the second reader read the result as they read any chapter; you see the estimated cost before the run and the changed sentences against the old ones before anything is stored."

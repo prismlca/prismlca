@@ -91,6 +91,7 @@ function legacy(): AppSettings {
     // Both newer than the move to a file: no browser key ever existed, main's answer decides.
     newsAutoLoad: false,
     mcpEnabled: false,
+    mcpReportEdit: true,
     // Newer than the move to a file; the default stands until main answers.
     keepAwake: true,
     recentModels: [],

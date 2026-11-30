@@ -26,8 +26,8 @@ describe('MCP tool catalogue', () => {
     // tools after everything the chat shares.
     const extra = all.map((t) => t.name).filter((n) => !manifest.tools.some((t) => t.name === n))
     expect(extra).toEqual(MCP_ONLY_TOOLS.map((t) => t.spec.function.name))
-    expect(extra).toEqual([ORIENTATION_TOOL, 'report_read'])
-    expect(all.at(-1)!.name).toBe('report_read')
+    expect(extra).toEqual([ORIENTATION_TOOL, 'report_read', 'report_edit'])
+    expect(all.at(-1)!.name).toBe('report_edit')
   })
 
   it('keeps the MCP-only tools out of the chat registry, and lists them in the manifest apart', () => {
@@ -85,6 +85,20 @@ describe('MCP tool catalogue', () => {
       expect(t._note!.length).toBeGreaterThan(t.description.length)
       expect(t._note!.startsWith(t.description.slice(0, 200))).toBe(true)
     }
+  })
+
+  it('offers the report writer as a write, and not at all with its switch off', () => {
+    const writer = all.find((t) => t.name === 'report_edit')!
+    // Not read-only, not destructive: no card in the default mode, one in "ask before every change".
+    expect(writer.annotations).toEqual({ readOnlyHint: false, destructiveHint: false })
+    expect(writer._meta).toBeUndefined()
+    expect(writer._note).toBeUndefined()
+    expect(writer.title).toBe('Edit report chapters')
+    const off = mcpToolDefs({ reportEdit: false }).map((t) => t.name)
+    expect(off).not.toContain('report_edit')
+    expect(off).toContain('report_read')
+    // Absent means on: a catalogue built without the option carries the tool.
+    expect(mcpToolDefs({}).map((t) => t.name)).toContain('report_edit')
   })
 
   it('isMcpTool follows the same rule', () => {

@@ -36,7 +36,8 @@ export const ACTION_PARAM: Record<string, string> = {
   manage_method_family: 'action',
   edit_tags: 'action',
   canvas_view: 'action',
-  report_read: 'action'
+  report_read: 'action',
+  report_edit: 'action'
 }
 
 /** tool name → action → effect; '*' for tools without an action parameter */
@@ -46,6 +47,9 @@ export const TOOL_EFFECTS: Record<string, Record<string, ToolEffect>> = {
   orientation: { '*': 'read' },
   // MCP-only (mcp/ownTools.ts): the three routes behind it store nothing.
   report_read: { list: 'read', read: 'read', find: 'read' },
+  // MCP-only: chapter text is not on the undo stack, but nothing is lost — the wording an edit replaces
+  // joins the chapter's earlier wordings, and `revert` puts it back.
+  report_edit: { edit: 'write', revert: 'write' },
   list_models: { '*': 'read' },
   get_current_model: { '*': 'read' },
   // POST /search/activities is a query; the run memory (`searched`) is not user state.

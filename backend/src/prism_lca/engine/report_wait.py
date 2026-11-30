@@ -126,10 +126,24 @@ def steadily[T](
     return {"elapsed_s": 0.0, "changed": "the model or the report's scope changed while it was read"}, None
 
 
+def computing(progress: dict[str, Any]) -> dict[str, Any]:
+    """What a caller is told while the report's numbers are being computed."""
+    return {
+        "state": "computing",
+        "progress": progress,
+        "next": (
+            "The report's numbers are being computed in the background (a full study: every variant and "
+            "indicator). Nothing is lost: send the same call again in about 20 seconds — it is answered "
+            "as soon as the numbers are there."
+        ),
+    }
+
+
+
 def forget() -> None:
     """Drop every record — for tests."""
     with _lock:
         _builds.clear()
 
 
-__all__ = ["DEFAULT_WAIT_S", "MAX_WAIT_S", "forget", "ready_within", "state_key", "steadily", "warm"]
+__all__ = ["DEFAULT_WAIT_S", "MAX_WAIT_S", "computing", "forget", "ready_within", "state_key", "steadily", "warm"]

@@ -48,6 +48,7 @@ import {
 } from '../lib/report/staleness'
 import { stageBrief, writeConfirmSpec, writeStatus } from '../lib/report/writeStatus'
 import { reportBase } from '../lib/report/writeAllRuns'
+import { useOutsideEdits } from './report/useOutsideEdits'
 import { NumberInput, shownNumber } from '../components/NumberInput'
 
 // The helpers this view grew live in lib/report/*.
@@ -361,6 +362,7 @@ export default function ReportSections({
     }
   }, [base])
 
+  useOutsideEdits({ database, reportId, base, openId, reportRef, setReport, loadStaleness })
   /** The built-in prompts. Needed to show what a chapter is being asked to do — and, once it is
    *  overridden, what the override departs from. */
   const loadPlaceholder = useCallback(async () => {

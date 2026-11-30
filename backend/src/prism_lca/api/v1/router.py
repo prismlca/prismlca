@@ -20,6 +20,7 @@ from prism_lca.api.v1 import (
     provenance,
     report,
     report_ai,
+    report_external,
     report_palettes,
     report_reading,
     report_review,
@@ -54,6 +55,8 @@ api_router.include_router(report_review.router)
 api_router.include_router(report_palettes.router)
 # What an external agent reads of a report (the `report_read` tool): list, chapters in full, search.
 api_router.include_router(report_reading.router)
+# …and the two routes through which it changes a chapter's text (the `report_edit` tool).
+api_router.include_router(report_external.router)
 api_router.include_router(export.router)
 api_router.include_router(interop.router)
 api_router.include_router(search.router)

@@ -189,6 +189,7 @@ export const DEFAULTS: AppSettings = {
   recentModels: [],
   // Off: no MCP listener, no external agent, until somebody switches it on.
   mcpEnabled: false,
+  mcpReportEdit: true,
   // On: the chat asks on a card before an irreversible tool action (main/ai/approval.ts).
   chatApproval: 'irreversible',
   // Nothing chosen: every model runs on its API's own reasoning default (or its chat floor).
@@ -351,6 +352,8 @@ export function getSettings(): AppSettings {
   out.providerAllowlistRemoved = sanitiseSlugList(stored.providerAllowlistRemoved)
   // Same rule again: only a literal true opens the door for external agents.
   out.mcpEnabled = out.mcpEnabled === true
+  // On unless switched off: absent in a settings file from before the switch existed.
+  out.mcpReportEdit = out.mcpReportEdit !== false
   // Anything but the literal opt-out keeps the card: a hand-edited value must fail towards asking.
   out.chatApproval = out.chatApproval === 'never' ? 'never' : 'irreversible'
   // A map the overlay copied whole: only known levels under non-empty ids survive.

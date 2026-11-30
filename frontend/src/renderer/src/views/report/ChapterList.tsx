@@ -12,6 +12,7 @@ import {
 } from '../../lib/report/model'
 import type { StaleChapter } from '../../lib/report/staleness'
 import { chapterState } from '../../lib/report/chapterStatus'
+import { outsideHand } from '../../lib/report/madeBy'
 import { writeTooltip } from '../../lib/report/writeStatus'
 import { useChapterJump } from './reportJump'
 
@@ -332,6 +333,13 @@ export default function ChapterList({
                     >
                       {state.label}
                     </button>
+                  ) : null}
+                  {/* Whose wording it is, when an external agent wrote or changed it — beside the state,
+                      because that is the reason the chapter waits for a release. */}
+                  {outsideHand(s) ? (
+                    <span className="rsec-by" title={`${outsideHand(s)} through the MCP server.`}>
+                      {outsideHand(s)}
+                    </span>
                   ) : null}
                 </span>
                 <div className="rsec-actions">

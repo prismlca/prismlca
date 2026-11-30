@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from prism_lca.api.v1.deps import require_token
 from prism_lca.engine import (
+    report_addressing,
     report_figure_rows,
     report_find,
     report_links,
@@ -38,62 +39,6 @@ def _reports(database: str) -> list[dict]:
     # One read of the store for all of them: a report carries its cover image, and loading the file
     # once per report made a model with a handful of reports slow to list.
     return list(ReportStore().snapshot_database(database) or [])
-
-
-def _report_id(database: str, named: str | None) -> str:
-    """The id of the report a caller means: its id, its name, or the model's only report when unnamed."""
-    reports = ReportStore().list_reports(database)
-    listed = ", ".join(f"“{r.get('name') or 'untitled'}” ({r['id']})" for r in reports) or "none"
-    wanted = (named or "").strip()
-    if not wanted:
-        if len(reports) == 1:
-            return str(reports[0]["id"])
-        raise PrismError(
-            f"The model '{database}' has {len(reports) or 'no'} report{'s' if len(reports) != 1 else ''}"
-            + ("; say which one." if reports else "."),
-            code="report_not_named" if reports else "report_not_found",
-            status_code=404,
-            hint=f"Reports of this model: {listed}." if reports else "Reports are created by the user on the Report page.",
-        )
-    hits = [r for r in reports if r["id"] == wanted] or [
-        r for r in reports if str(r.get("name") or "").strip().casefold() == wanted.casefold()
-    ]
-    if len(hits) != 1:
-        raise PrismError(
-            f"No report '{wanted}' for model '{database}'." if not hits else f"Several reports are called '{wanted}'; use an id.",
-            code="report_not_found",
-            status_code=404,
-            hint=f"Reports of this model: {listed}.",
-        )
-    return str(hits[0]["id"])
-
-
-def _computing(progress: dict) -> dict:
-    return {
-        "state": "computing",
-        "progress": progress,
-        "next": (
-            "The report's numbers are being computed in the background (a full study: every variant and "
-            "indicator). Nothing is lost: send the same call again in about 20 seconds — it is answered "
-            "as soon as the numbers are there."
-        ),
-    }
-
-
-def _chapters(report: dict, wanted: list[str] | None) -> list[dict]:
-    try:
-        return report_reading.resolve_chapters(report, wanted)
-    except KeyError as exc:
-        listed = ", ".join(
-            f"{h['title']} ({h['id']})"
-            for h in (report_reading.chapter_head(s, report) for s in report_reading.resolve_chapters(report, None))
-        )
-        raise PrismError(
-            f"No chapter {exc.args[0]!r} in this report.",
-            code="report_section_not_found",
-            status_code=404,
-            hint=f"Its chapters: {listed}.",
-        ) from None
 
 
 @router.get("/{database}", summary="A model's reports with their chapters, as an outside reader lists them")
@@ -144,13 +89,13 @@ def _printed_blocks(database: str, report_id: str, report: dict, data: dict) -> 
 
 @router.post("/{database}/read", summary="Chapters in full: source, printed text, links, tables, figures, brief")
 def read_for_reading(database: str, body: ReadRequest) -> dict:
-    report_id = _report_id(database, body.report)
+    report_id = report_addressing.report_id(database, body.report)
     # Before anything is computed: a chapter nobody has is refused without paying for a study.
-    _chapters(ReportStore().get(database, report_id), body.chapters)
+    report_addressing.chapters(ReportStore().get(database, report_id), body.chapters)
     parts = _parts(body.parts)
 
     def answer(report: dict, data: dict, snapshot_id: str) -> dict:
-        _chapters(report, body.chapters)
+        report_addressing.chapters(report, body.chapters)
         return report_reading.read(
             report,
             data,
@@ -164,7 +109,7 @@ def read_for_reading(database: str, body: ReadRequest) -> dict:
     waiting, built = report_wait.steadily(
         database, report_id, report_wait.DEFAULT_WAIT_S if body.wait is None else body.wait, answer
     )
-    return _computing(waiting) if built is None else {"state": "ready", **built}
+    return report_wait.computing(waiting) if built is None else {"state": "ready", **built}
 
 
 class FindRequest(BaseModel):
@@ -183,7 +128,7 @@ class FindRequest(BaseModel):
 
 @router.post("/{database}/find", summary="A printed figure or a name → the placeholders that print it")
 def find_for_reading(database: str, body: FindRequest) -> dict:
-    report_id = _report_id(database, body.report)
+    report_id = report_addressing.report_id(database, body.report)
     if not body.catalogue and not body.query.strip():
         raise PrismError(
             "Pass a query — a printed figure, a name or part of a path — or catalogue=true for the whole list.",
@@ -194,7 +139,7 @@ def find_for_reading(database: str, body: FindRequest) -> dict:
         lang = normalise(report.get("lang"))
         in_text = None
         if body.chapter and body.chapter.strip():
-            section = _chapters(report, [body.chapter])[0]
+            section = report_addressing.chapters(report, [body.chapter])[0]
             stored = str(section.get("text") or "")
             bindings = section.get("bindings") or {}
             in_text = report_links.links(stored, report_rebase.rebase(stored, data, bindings), data, lang, bindings)
@@ -215,4 +160,4 @@ def find_for_reading(database: str, body: FindRequest) -> dict:
     waiting, built = report_wait.steadily(
         database, report_id, report_wait.DEFAULT_WAIT_S if body.wait is None else body.wait, answer
     )
-    return _computing(waiting) if built is None else {"state": "ready", **built}
+    return report_wait.computing(waiting) if built is None else {"state": "ready", **built}

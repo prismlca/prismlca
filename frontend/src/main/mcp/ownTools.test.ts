@@ -47,6 +47,20 @@ describe('MCP-only tools', () => {
   })
 
   it('declare schemas the shared argument check accepts and enforces', () => {
+    const edit = MCP_ONLY_RUNNABLE.report_edit.spec.function.parameters
+    expect(
+      validateToolArgs('report_edit', edit, {
+        action: 'edit',
+        chapter: 'lcia',
+        replacements: [{ old: 'a', new: 'b' }],
+        text_version: 'v',
+        snapshot_id: 's'
+      })
+    ).toBeNull()
+    expect(validateToolArgs('report_edit', edit, { action: 'edit' })).toMatch(/chapter/)
+    expect(validateToolArgs('report_edit', edit, { action: 'approve', chapter: 'lcia' })).toMatch(
+      /edit.*revert/
+    )
     const schema = MCP_ONLY_RUNNABLE.report_read.spec.function.parameters
     expect(validateToolArgs('report_read', schema, { action: 'read', chapters: ['lcia'] })).toBeNull()
     expect(validateToolArgs('report_read', schema, {})).toMatch(/action/)

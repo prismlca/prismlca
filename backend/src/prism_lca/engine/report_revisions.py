@@ -31,6 +31,20 @@ from prism_lca.engine import report_record
 MAX = 10
 
 
+#: What a wording was judged by while it was the chapter's: its freshness record, the evidence it was
+#: accepted with, the remarks stored with it and the fingerprint the summarising chapters compare
+#: against. Kept with the wording so that taking a change back from outside the app restores the
+#: chapter as it stood, open findings included (`judged_by`). The author putting a wording back is an
+#: edit of theirs and is stamped against today instead (`report_edit.record`).
+JUDGED_BY = ("based_on", "lookups", "findings", "written_sha")
+
+
+def judged_by(entry: dict[str, Any]) -> dict[str, Any] | None:
+    """The record an earlier wording carried, or None for one kept before records were kept with it."""
+    kept = entry.get("judged_by")
+    return dict(kept) if isinstance(kept, dict) else None
+
+
 def listed(section: dict[str, Any]) -> list[dict[str, Any]]:
     """The chapter's earlier wordings, newest first — a wording kept before the list existed included."""
     kept = section.get("revisions")
@@ -70,6 +84,7 @@ def on_text_change(section: dict[str, Any], patch: dict[str, Any], pins: dict[st
                 "origin": report_record.origin_fields(section),
                 "accepted": report_record.acceptance(section),
                 "review": _review_of(section.get("ai_review"), was),
+                "judged_by": {key: section.get(key) for key in JUDGED_BY if key in section},
             },
             *[e for e in entries if e.get("text") != was],
         ]
@@ -129,6 +144,12 @@ def clean(value: Any) -> list[dict[str, Any]]:
                 "accepted": record.get("accepted"),
                 # Only a record that names this very text — any other would describe a wording it never saw.
                 **({"review": _review_of(entry["review"], entry["text"])} if "review" in entry else {}),
+                # The record the wording was judged by, in the store's own keys and nothing beside them.
+                **(
+                    {"judged_by": {key: entry["judged_by"][key] for key in JUDGED_BY if key in entry["judged_by"]}}
+                    if isinstance(entry.get("judged_by"), dict)
+                    else {}
+                ),
             }
         )
     return out[:MAX]

@@ -32,6 +32,10 @@ report and opens it at a chapter; having a chapter written costs money and is no
 - For an external agent (MCP): `report_read` lists the reports of the session's model and reads their
   chapters, and `canvas_view` action="open_page" page="report" with `chapter` switches the window to this
   page, selects the report and scrolls to that chapter's row, which is outlined for a moment.
+- `report_edit` changes a chapter's text or writes an empty chapter from outside. The page shows the change
+  as soon as it is stored, without touching a chapter open in the editor; the row reads "Edited by ‹client›"
+  (or "Written by ‹client›") beside its state "New", and the editor's foot says the same. A chapter open in
+  the editor, or being written, is refused to the agent.
 
 ## How to get there
 
@@ -139,6 +143,32 @@ node scripts/control-prism.mjs wait count "css=.rsec-item.jumped" 0
   buttons carry the chapter's name (`"role=button:/^Reorder Conclusions/"`).
 - A chapter is named by its title, its kind or its id. With two reports in the model, `report` has to say
   which; the tool's refusal lists them.
+
+A change from outside (`report_edit`), with the switch "External agents may write report text" on as it
+is at first. What a person sees while the client writes the chapter "Life cycle impact assessment" and
+then, with another chapter open in the editor, changes it again:
+
+```sh
+#   … the client calls report_edit action="edit" chapter="lcia" with a text …
+node scripts/control-prism.mjs wait text "css=.rsec-item:has(.rsec-by) >> css=.rsec-by" "/^Written by /"
+node scripts/control-prism.mjs wait text "css=.rsec-item:has(.rsec-by) >> css=.rsec-stale" "New"
+node scripts/control-prism.mjs click "role=button:Edit this chapter >> nth=3"
+node scripts/control-prism.mjs type "role=textbox:Text" "typed and not stored yet"
+#   … the client calls report_edit again with a replacement in "lcia" …
+node scripts/control-prism.mjs wait text "css=.rsec-item:has(.rsec-by) >> css=.rsec-by" "/^Edited by /"
+node scripts/control-prism.mjs wait value "role=textbox:Text" "typed and not stored yet"
+node scripts/control-prism.mjs press Escape
+node scripts/control-prism.mjs click "css=.rsec-item:has(.rsec-by) >> role=button:/^Edit this chapter/"
+node scripts/control-prism.mjs wait text "css=.sheet-foot >> css=.meta" "/^Edited by /"
+```
+
+- The same call for the chapter that is open in the editor is refused to the client, and so is one for a
+  chapter a writer is working on; neither shows anything in the window.
+- With the switch off, a client that is already connected is refused at the call ("switched off"), and one
+  that connects afterwards is not offered the tool at all — a client's tool list is fixed when it connects.
+- In the approval mode "Ask before every change" (the "Show" button of the external agents bar, "Approval
+  mode"), the call waits on a card that shows its replacements; the call list beneath shows sizes only
+  ("34 → 25 characters"), in the row's tooltip.
 
 ## Gotchas
 

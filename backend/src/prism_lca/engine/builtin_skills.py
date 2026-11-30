@@ -181,6 +181,23 @@ BUILTIN_SKILLS: list[dict] = [
         # Names a tool only an external agent's session has (the MCP-only `report_read`).
         "audience": EXTERNAL,
     },
+    {
+        "id": "builtin-report-editing",
+        "name": "Editing a report chapter",
+        "description": (
+            "How to change or write the text of a report chapter with report_edit: replacements or a "
+            "whole text, what is refused (a typed number, an unresolved placeholder, an unknown "
+            "reference, a unit that does not fit) and how to put it right, what is only a hint, what "
+            "to tell the user after storing (draft until they approve, warnings stay open), how to "
+            "take an edit back, and which chapters stay the user's. Load it before your first edit; "
+            "it builds on Reading a report."
+        ),
+        "content": _content("builtin-report-editing"),
+        "enabled": True,
+        "builtin": True,
+        # Names the MCP-only `report_edit`; a session without that tool is not shown it.
+        "audience": EXTERNAL,
+    },
 ]
 
 BUILTIN_IDS = {s["id"] for s in BUILTIN_SKILLS}

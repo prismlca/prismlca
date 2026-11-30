@@ -9,6 +9,7 @@ import { REPEAT_LIMIT } from '../ai/toolGuards'
 import { buildOrientation } from './instructions'
 import { McpSession } from './sessions'
 import { REPORT_READ_DESCRIPTION, REPORT_READING_SKILL } from './reportRead'
+import { REPORT_EDITING_SKILL } from './reportEdit'
 
 interface Sent {
   method: string
@@ -23,12 +24,17 @@ const APP_SKILL = {
   content: '- **Report** — the document. **You have no tools here at all.**'
 }
 
-function setup(activeDb: string | null = 'Shampoo', answers: Array<Record<string, unknown>> = []) {
+function setup(
+  activeDb: string | null = 'Shampoo',
+  answers: Array<Record<string, unknown>> = [],
+  opts: { reportEdit?: boolean; skills?: unknown[] } = {}
+) {
   const sent: Sent[] = []
   const queue = [...answers]
   const apiRaw: ApiRaw = async (method, path, body) => {
     sent.push({ method, path, body })
-    if (path.startsWith('/api/v1/ai/skills')) return { status: 200, body: { skills: [APP_SKILL] } }
+    if (path.startsWith('/api/v1/ai/skills'))
+      return { status: 200, body: { skills: opts.skills ?? [APP_SKILL] } }
     if (path.startsWith('/api/v1/study')) return { status: 200, body: {} }
     if (path.startsWith('/api/v1/report/reading/Other'))
       return {
@@ -46,7 +52,12 @@ function setup(activeDb: string | null = 'Shampoo', answers: Array<Record<string
     {
       apiRaw,
       ui: async () => ({ ok: true }),
-      settings: () => ({ disabledTools: [], preferredBackground: '', eurostatEnabled: false }),
+      settings: () => ({
+        disabledTools: [],
+        preferredBackground: '',
+        eurostatEnabled: false,
+        reportEdit: opts.reportEdit
+      }),
       onChange: () => {},
       onMutated: () => {}
     },
@@ -59,10 +70,10 @@ function setup(activeDb: string | null = 'Shampoo', answers: Array<Record<string
 }
 
 describe('report_read in an external session', () => {
-  it('is offered to the client, last in its catalogue, as a read-only tool', () => {
+  it('is offered to the client, after the tools it shares with the chat, as a read-only tool', () => {
     const { session } = setup()
-    const def = session.catalog.at(-1)!
-    expect(def.name).toBe('report_read')
+    const def = session.catalog.find((t) => t.name === 'report_read')!
+    expect(session.catalog.at(-2)).toBe(def)
     expect(def.annotations.readOnlyHint).toBe(true)
     expect(def.description).toBe(REPORT_READ_DESCRIPTION)
   })
@@ -187,18 +198,47 @@ describe('what an external session is told about reports', () => {
     if (oc.ok) {
       const body = JSON.parse(oc.result) as { reports_in_this_session?: string }
       expect(body.reports_in_this_session).toMatch(/this session can READ reports with `report_read`/)
+      expect(body.reports_in_this_session).toMatch(/change or write chapter text with `report_edit`/)
       expect(body.reports_in_this_session).toMatch(/remain the user's/)
     }
   })
 
   it('says the truth in the orientation: reports can be read, nothing else', async () => {
-    const { session } = setup()
+    const { session } = setup('Shampoo', [], { reportEdit: false })
     const oc = await session.call('orientation', {})
     const text = oc.ok ? oc.result : ''
     expect(text).toContain('You can READ them with `report_read`')
     expect(text).toContain(`load the **${REPORT_READING_SKILL}** skill first`)
     expect(text).toContain('no tool to write, change, approve or render a report')
     expect(text).not.toContain('you have no tool for any of it')
+    expect(text).not.toContain('report_edit')
+  })
+
+  it('says in the orientation that chapter text can be changed, while the user allows it', async () => {
+    const { session } = setup()
+    const oc = await session.call('orientation', {})
+    const text = oc.ok ? oc.result : ''
+    expect(text).toContain('CHANGE the text of a chapter, or write one that has none, with `report_edit`')
+    expect(text).toContain(
+      `**${REPORT_READING_SKILL}** skill before you read and **${REPORT_EDITING_SKILL}** before you edit`
+    )
+    // What stays the user's is said with it, and so is the case where nothing is to be changed.
+    expect(text).toContain('the report stays a draft until the user approves it in the app')
+    expect(text).toContain(
+      'Asked to check a chapter, or for your opinion or a proposal: answer, and change nothing.'
+    )
+    expect(text).toContain('no tool to approve, update or render a report')
+  })
+
+  it('lists the editing skill only for a session that is offered the edit', async () => {
+    const skill = { ...APP_SKILL, id: 'builtin-report-editing', name: REPORT_EDITING_SKILL }
+    const listed = async (reportEdit: boolean): Promise<string> => {
+      const { session } = setup('Shampoo', [], { reportEdit, skills: [APP_SKILL, skill] })
+      const oc = await session.call('orientation', {})
+      return oc.ok ? oc.result : ''
+    }
+    expect(await listed(true)).toContain(`- **${REPORT_EDITING_SKILL}** — `)
+    expect(await listed(false)).not.toContain(REPORT_EDITING_SKILL)
   })
 
   it('keeps the chat sentence for a catalogue without the tool', () => {

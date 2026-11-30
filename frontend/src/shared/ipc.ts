@@ -481,8 +481,9 @@ export type McpTestResult =
 export type McpEvent =
   | { type: 'status'; running: boolean; url: string | null }
   | { type: 'sessions'; sessions: McpSessionSnapshot[] }
-  /** An external agent changed this model: the canvas showing it must reload. */
-  | { type: 'refresh'; database: string | null }
+  /** An external agent changed this model: the canvas showing it must reload. `report` names the
+   *  report whose chapter text it changed, for the Report page to read again. */
+  | { type: 'refresh'; database: string | null; report?: string }
 
 export interface AppSettings {
   /**
@@ -587,6 +588,9 @@ export interface AppSettings {
   /** The MCP server for external agents (Settings → AI → External agents). Off by default: nothing
    *  listens, and no data leaves through a client, until the user switches it on. */
   mcpEnabled: boolean
+  /** Whether an external agent may write and change report chapter text (`report_edit`). On by
+   *  default — it opens no channel of its own: nothing reaches an agent while `mcpEnabled` is off. */
+  mcpReportEdit: boolean
   /** The chat's confirmation card before irreversible tool actions (main/ai/approval.ts):
    *  'irreversible' (default) shows it, 'never' lets the model act and tells it to confirm itself. */
   chatApproval: 'irreversible' | 'never'
