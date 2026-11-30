@@ -28,7 +28,8 @@ report and opens it at a chapter; having a chapter written costs money and is no
 - "Render PDF" and "Export sources" ask before exporting while chapters a model wrote wait for
   "Approve report"; "Export anyway" exports with "Draft" on every page.
 - The chapter list of a full report: one row per chapter with its title, its state and its controls
-  (write, edit, lock, delete); drag a row or use its handle to reorder.
+  (write, edit, lock, delete); drag a row or use its handle to reorder. A locked chapter is neither
+  written nor deleted: both buttons are disabled, with "Locked — unlock it first" in their tooltips.
 - For an external agent (MCP): `report_read` lists the reports of the session's model and reads their
   chapters, and `canvas_view` action="open_page" page="report" with `chapter` switches the window to this
   page, selects the report and scrolls to that chapter's row, which is outlined for a moment.
@@ -118,6 +119,15 @@ node scripts/control-prism.mjs click "role=tab:Full reports (AI)"
 node scripts/control-prism.mjs click "role=button:New report"
 node scripts/control-prism.mjs wait value "role=combobox:Report" "/^rep-/"
 node scripts/control-prism.mjs wait visible "role=button:Edit this chapter >> nth=0"
+```
+
+Locking a chapter takes its delete button away until it is unlocked again:
+
+```sh
+node scripts/control-prism.mjs click "role=button:/^Lock this chapter/ >> nth=0"
+node scripts/control-prism.mjs wait disabled "role=button:Delete this chapter >> nth=0"
+node scripts/control-prism.mjs click "role=button:Locked — click to unlock >> nth=0"
+node scripts/control-prism.mjs wait enabled "role=button:Delete this chapter >> nth=0"
 ```
 
 The agent's side needs the MCP server, switched on like a person does it:
