@@ -41,13 +41,13 @@ import {
   CHECK_LABEL,
   checkProgressText,
   failureText,
-  reviewPendingCount,
   stalenessNotice,
   type CheckProgress,
   type StaleChapter
 } from '../lib/report/staleness'
 import { stageBrief, writeConfirmSpec, writeStatus } from '../lib/report/writeStatus'
 import { reportBase } from '../lib/report/writeAllRuns'
+import { useApprovalPending } from './report/useApprovalPending'
 import { useOutsideEdits } from './report/useOutsideEdits'
 import { NumberInput, shownNumber } from '../components/NumberInput'
 
@@ -108,7 +108,7 @@ export default function ReportSections({
    *  with moved figures under unmoved wording (V151). */
   onChecking?: (busy: boolean) => void
   /** How many model-written chapters still await the author's release — the export asks about them. */
-  onReviewPending?: (count: number) => void
+  onReviewPending?: (count: number, toUpdate: number) => void
   /** Raised while chapters are being written or corrected — the report must not be deleted under it. */
   onWriting?: (busy: boolean) => void
   /** Raised when the Scope card is opened: `scenarios` and `dimensions` are made on other pages, so
@@ -442,12 +442,9 @@ export default function ReportSections({
   useEffect(() => {
     onChecking?.(checking)
   }, [checking, onChecking])
-  /** Counted here, before the early returns below, because the parent's export gate needs it whether
-   *  or not the list has rendered yet. */
-  const reviewPending = reviewPendingCount(report?.sections ?? [], stale)
-  useEffect(() => {
-    onReviewPending?.(reviewPending)
-  }, [reviewPending, onReviewPending])
+  // Before the early returns below: the parent's export gate needs the counts whether or not the list
+  // has rendered yet.
+  useApprovalPending(report?.sections ?? [], stale, onReviewPending)
 
   const wasActive = useRef(active)
   useEffect(() => {

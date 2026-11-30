@@ -86,13 +86,41 @@ export function reviewPendingCount(
   return sections.filter((s) => (s.text ?? '').trim() && stale[s.id]?.review === 'pending').length
 }
 
-/** What the export says when it stops over chapters the author has not read since they changed. */
-export function reviewRefusal(pending: number): string {
-  const one = pending === 1
-  return (
-    `${pending} chapter${one ? ' is' : 's are'} new since you last approved the report. Read ` +
-    `${one ? 'it' : 'them'} and approve the report, or export anyway.`
-  )
+/**
+ * Of the chapters that wait for approval, those the model moved under. "Approve report" does not take
+ * them — it is disabled while they are all that is left — only "Update report" or the author's own
+ * edit does.
+ */
+export function updatePendingCount(
+  sections: { id: string; text?: string | null }[],
+  stale: Record<string, { review?: string | null; remedy?: string | null }>
+): number {
+  return sections.filter(
+    (s) =>
+      (s.text ?? '').trim() && stale[s.id]?.review === 'pending' && (stale[s.id]?.remedy ?? 'none') !== 'none'
+  ).length
+}
+
+/**
+ * What the export says when it stops over chapters the author has not approved as they stand:
+ * `pending` of them, of which `toUpdate` are marked "Needs update". Telling the author to read and
+ * approve a chapter the Approve button will not take sends them to a disabled button.
+ */
+export function reviewRefusal(pending: number, toUpdate = 0): string {
+  const fresh = pending - toUpdate
+  const chapters = (n: number): string => `${n} chapter${n === 1 ? '' : 's'}`
+  const read =
+    fresh > 0
+      ? `${chapters(fresh)} ${fresh === 1 ? 'is' : 'are'} new since you last approved the report. Read ` +
+        `${fresh === 1 ? 'it' : 'them'} and approve the report`
+      : ''
+  const update =
+    toUpdate > 0
+      ? `${chapters(toUpdate)} ${toUpdate === 1 ? 'needs' : 'need'} an update before ` +
+        `${toUpdate === 1 ? 'it' : 'they'} can be approved: run “Update report”, or edit ` +
+        `${toUpdate === 1 ? 'it' : 'them'} yourself`
+      : ''
+  return `${[read, update].filter(Boolean).join('. ')}, or export anyway.`
 }
 
 /**

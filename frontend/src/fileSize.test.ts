@@ -34,7 +34,7 @@ const SHRINK = 50
 const CEILINGS: Record<string, number> = {
   'main/ai/agent.ts': 1855, // 1830, after the record of opened datasets carried between turns moved to inspectedAcrossTurns.ts
   'renderer/src/Workbench.tsx': 1751, // 1726, after the canvas calculation (workbench/useCanvasCalc.ts) moved out
-  'renderer/src/views/ReportSections.tsx': 1398, // 1373, after the chapter title got a field of its own
+  'renderer/src/views/ReportSections.tsx': 1395, // 1370, after the approval counts went to a hook of their own
   'renderer/src/CanvasChat.tsx': 1195, // 1170, after the canvas requests moved to the Workbench (workbench/useCanvasUiTools.ts)
   'renderer/src/views/report/useChapterWriter.ts': 852, // 827, after the held drafts moved to useHeldDrafts.ts
   'renderer/src/workbench/useCanvasModel.ts': 1141, // 1116

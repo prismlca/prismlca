@@ -8,6 +8,7 @@ a stored chapter.
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 from report_study import DB, build_study
@@ -79,13 +80,15 @@ CONTRIBUTION = (
 
 def test_the_list_names_every_chapter_with_what_may_be_done_and_the_kinds_the_report_lacks(client, token, study):
     _store_text(client, token, study, "contribution", CONTRIBUTION)
-    listing = client.get(f"/api/v1/report/reading/{DB}", headers=token).json()
+    listing = client.get(f"/api/v1/report/reading/{DB}", params={"judged": True}, headers=token).json()
     assert listing["model"] == DB and [r["name"] for r in listing["reports"]] == ["Bottle study"]
     chapters = {c["kind"]: c for c in listing["reports"][0]["chapters"]}
     assert chapters["contribution"] == {
         "id": _section(study, "contribution")["id"], "kind": "contribution", "title": "Contribution analysis",
         "state": "written", "origin": "model", "written_by": "writer-x", "may": "edit",
         "characters": len(CONTRIBUTION),
+        # Storing the text computed the study, so the list can say what the staleness check finds.
+        "freshness": "none",
     }
     assert chapters["introduction"]["state"] == "empty" and chapters["introduction"]["may"] == "write"
     assert chapters["limitations"]["state"] == "generated" and chapters["limitations"]["may"] == "nothing"
@@ -179,6 +182,22 @@ def test_find_goes_from_a_printed_share_and_from_a_name_to_the_placeholder(clien
     # The sum the chapter prints is in no index — only the chapter's own derivation prints it.
     derived = _find(client, token, query="100.0 %", chapter="contribution")
     assert [o["kind"] for o in derived["in_this_chapter"]] == ["derivation"]
+
+
+def test_a_found_figure_says_whose_value_it_is_down_to_indicator_and_variant(client, token, study):
+    """A comparison prints one group's share once per indicator and per variant, a few tenths apart.
+    The group's name alone leaves an agent to decode the path; the answer names all three."""
+    listed = _find(client, token, catalogue=True, under="contributions.1.subjects.2.groups.0")
+    line = next(e for e in listed["entries"] if e.startswith("{{contributions.1.subjects.2.groups.0.share_text}}"))
+    figure = re.search(r"prints “([^”]+)”", line).group(1)
+    found = _find(client, token, query=figure)
+    everything = [*found["matches"], *found.get("close_but_not_equal", [])]
+    ours = next(m for m in everything if m["placeholder"] == "{{contributions.1.subjects.2.groups.0.share_text}}")
+    variant = next(m for m in _find(client, token, query="subjects.2.label")["matches"] if m["placeholder"] == "{{subjects.2.label}}")
+    assert variant["prints"].startswith("S2") and ours["of"] == f"t / ap › {variant['prints']} › DE"
+    # The reference variant's own value carries no variant: the indicator and the member.
+    base = next(m for m in everything if m["placeholder"] == "{{contributions.1.groups.0.share_text}}")
+    assert base["of"] == "t / ap › DE"
 
 
 def test_the_catalogue_is_paged_and_cut_by_root(client, token, study):
@@ -317,6 +336,7 @@ def faked(monkeypatch):
     )
     monkeypatch.setattr(report_wait, "ready_within", lambda database, rid, wait_s=0: None)
     monkeypatch.setattr(report_wait, "warm", lambda key: True)
+    monkeypatch.setattr(report_wait, "judgeable", lambda key: True)
     monkeypatch.setattr(routes, "_printed_blocks", lambda database, rid, report, data: [])
     return state
 
@@ -619,3 +639,42 @@ def test_a_generated_chapter_hands_over_the_sentences_it_prints(client, token, s
     # Only its own blocks: the neighbouring chapters' sentences are not in it.
     (references,) = _read(client, token, chapters=["references"])["chapters"]
     assert "supplier statement" not in references.get("printed", "")
+
+
+def _listed(client, token) -> dict:
+    r = client.get(f"/api/v1/report/reading/{DB}", params={"judged": True}, headers=token)
+    assert r.status_code == 200, r.text
+    return r.json()["reports"][0]
+
+
+def test_the_list_says_which_chapters_the_model_moved_under_once_the_numbers_are_there(client, token, project, faked):
+    """The Report page marks such a chapter; a list that called it editable promised what the read
+    then refused."""
+    _written(client, token, MOVED)
+    fresh = _listed(client, token)
+    head = next(c for c in fresh["chapters"] if c["kind"] == "contribution")
+    assert (head["freshness"], head["may"]) == ("none", "edit") and "freshness" not in fresh
+    # A chapter without text has nothing the model could move under.
+    assert all("freshness" not in c for c in fresh["chapters"] if c["state"] != "written")
+    # The member the second half of the sentence is pinned to leaves the results.
+    faked["data"] = {**THEN, "hotspots": [BOX]}
+    head = next(c for c in _listed(client, token)["chapters"] if c["kind"] == "contribution")
+    assert head["freshness"] == "rewrite" and head["may"] == "nothing" and "needs an update first" in head["why"]
+
+
+def test_a_list_of_a_report_whose_numbers_are_not_in_memory_says_that_it_was_not_judged(client, token, project, faked, monkeypatch):
+    _written(client, token, MOVED)
+    monkeypatch.setattr(report_wait, "judgeable", lambda key: False)
+    # …and it finds that out from the definitions the list has loaded anyway: one read of the store for
+    # all reports, not one more per report (the file carries cover images and earlier wordings).
+    asked: list[str] = []
+    one = ReportStore.get
+    monkeypatch.setattr(ReportStore, "get", lambda self, database, rid: asked.append(rid) or one(self, database, rid))
+    cold = _listed(client, token)
+    assert asked == []
+    assert cold["freshness"].startswith("not computed") and 'action="read"' in cold["freshness"]
+    head = next(c for c in cold["chapters"] if c["kind"] == "contribution")
+    assert head["may"] == "edit" and "freshness" not in head
+    # A caller that only looks a chapter up by name asks for no verdict, and gets neither it nor the note.
+    plain = client.get(f"/api/v1/report/reading/{DB}", headers=token).json()["reports"][0]
+    assert "freshness" not in plain and all("freshness" not in c for c in plain["chapters"])

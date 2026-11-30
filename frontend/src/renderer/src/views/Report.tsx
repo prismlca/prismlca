@@ -226,7 +226,9 @@ export default function Report({
     allowReview: boolean
   } | null>(null)
   /** Model-written chapters still awaiting the author's release, as the chapter panel counts them. */
-  const [reviewPending, setReviewPending] = useState(0)
+  // …and how many of those need an update before the author can approve them (see reviewRefusal).
+  const [[reviewPending, updatePending], setPending] = useState<[number, number]>([0, 0])
+  const setReviewPending = useCallback((count: number, toUpdate: number) => setPending([count, toUpdate]), [])
   /** Said after a data hand-out, not before it — see `exportData` on why this is a note, not a refusal. */
   const [dataNote, setDataNote] = useState<string | null>(null)
   /** What a just-created report took over from the Results page and the study (V407) — said once, for
@@ -578,7 +580,7 @@ export default function Report({
       // nobody has vouched for is a decision, not a surprise.
       if (!allowReview && reviewPending > 0) {
         setGapExport({ kind: 'pdf', reason: 'review', allowReview: false })
-        setError(reviewRefusal(reviewPending))
+        setError(reviewRefusal(reviewPending, updatePending))
         return
       }
       // Behind the chapter panel's mutation queue: a blur-save or reorder still in flight would
@@ -630,7 +632,7 @@ export default function Report({
         setDoing(null)
       }
     },
-    [activeDb, storedId, figuresFor, reviewPending]
+    [activeDb, storedId, figuresFor, reviewPending, updatePending]
   )
 
   /**
@@ -709,7 +711,7 @@ export default function Report({
       // Same review gate as the PDF: the bundle is a deliverable too.
       if (!allowReview && reviewPending > 0) {
         setGapExport({ kind: 'bundle', reason: 'review', allowReview: false })
-        setError(reviewRefusal(reviewPending))
+        setError(reviewRefusal(reviewPending, updatePending))
         return
       }
       setDoing('Packing the sources')
@@ -739,7 +741,7 @@ export default function Report({
         setDoing(null)
       }
     },
-    [activeDb, storedId, figuresFor, reviewPending]
+    [activeDb, storedId, figuresFor, reviewPending, updatePending]
   )
 
   /**

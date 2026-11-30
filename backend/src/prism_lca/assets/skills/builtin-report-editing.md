@@ -55,9 +55,11 @@ The answer says `stored: true` or `stored: false`.
 - **`refused`** — nothing was stored and the chapter is as it was. Each entry has a `kind`, `what`
   is wrong, and what to `do`:
   - `literal_number`: you typed a computed number. `candidates` lists the placeholders that print
-    that figure today, each with `of` (whose value it is). Take the one that *means* what your
-    sentence says — two placeholders can print the same figure. No candidate that fits: the figure
-    may be a derivation of two values, or it may not be a value of this report at all.
+    that figure today, each with `of` (whose value it is: indicator, variant, member).
+    `close_but_not_equal` lists values near it, which a rounded figure may have meant. Take the
+    one that *means* what your sentence says — two placeholders can print the same figure. No
+    candidate that fits: the figure may be a derivation of two values, or it may not be a value of
+    this report at all.
   - `unresolved_placeholder`, `malformed_placeholder`: a path that does not exist or is misspelt —
     look it up with `find`.
   - `unknown_reference`: a `{{ref:…}}` the report does not print — take a label from `renders`.
@@ -90,7 +92,8 @@ The answer says `stored: true` or `stored: false`.
   report waits for their approval.
 - `warnings_still_open` lists what the staleness check had open under the chapter. Your edit does
   not close them, even when it corrected the sentence they were about: only *Update report* in the
-  app, or the author, answers a warning. Say so rather than calling the chapter up to date.
+  app answers a warning — the app has no button that confirms one, so do not send the user to
+  look for it. Say so rather than calling the chapter up to date.
 - **`changes_claims=true`** when your edit changes *what* the chapter says — a finding, a ranking,
   a conclusion — and not only how it says it. The summary and the conclusions are then asked to
   check their wording against yours. Leave it out for a rewording that keeps the claim.
@@ -141,7 +144,9 @@ nothing in it.
 
 `report_edit` refuses these, and each refusal says why. None of them is yours to work around:
 
-- a chapter that **needs an update** (the model changed under it): the user runs *Update report*;
+- a chapter that **needs an update** — `freshness.remedy` is `rewrite`, the model changed under
+  it: the user runs *Update report*. The Report page marks a chapter whose remedy is `review`
+  with the same words; that one you may edit, and the mark stays;
 - a **locked** chapter, and a **generated** one — for those, change the model data they are built
   from (`model_info`, `edit_process`);
 - a chapter with an **open question to the author**: they answer it on the Report page;
@@ -154,6 +159,14 @@ nothing in it.
 
 Approving, updating and rendering the report are the user's too, and so are a chapter's settings,
 its figures and captions, its additional instructions, and the report's own settings.
+
+Where the user finds these on the Report page, so that you can say it: *Approve report*, *Update
+report* and *Render PDF* are the buttons under the chapter list. A chapter's row has its lock
+button (the same button unlocks) and *Edit this chapter*, which opens the chapter editor: the
+text, the chapter's settings (figures added to it with their captions, how many rows a table
+shows), its instruction and additional instructions, and "Earlier wording". What the author types
+into the text there is the author's own: the app does not check it, and a number typed there
+stays as typed.
 
 ## Wording
 

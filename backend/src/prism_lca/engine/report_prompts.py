@@ -31,7 +31,7 @@ from prism_lca.engine import (
 )
 from prism_lca.engine import report_data as rd
 from prism_lca.engine import report_typst as rt
-from prism_lca.engine.report_i18n import LANGUAGES, kind_title, normalise
+from prism_lca.engine.report_i18n import LANGUAGES, chapter_name, kind_title, normalise
 from prism_lca.engine.report_model import PROSE_KINDS
 from prism_lca.errors import PrismError
 
@@ -1597,7 +1597,9 @@ def check_proposal(
     # Facts: every dataset, method or group the text names has to appear in what we handed over.
     # All five report languages' quotation marks — checking only "…"/“…” meant a German „…“ or a
     # French «…» quotation was never looked at, in two of the languages this product ships.
-    known = _normalise_name(_known_text(data))
+    # …and the report's own chapter headings: "see the chapter “Goal and scope”" names nothing invented.
+    headings = [chapter_name(s, lang) for s in (report or {}).get("sections") or []]
+    known = _normalise_name(" \u0001 ".join([_known_text(data), *headings]))
     # The length window is a FILTER on what came out, never part of the pairing. When it was part of
     # the pattern, a quoted span outside it made its pair fail — and the scanner then paired that
     # span's CLOSING mark with the next span's OPENING one, turning the prose between two dataset

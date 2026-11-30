@@ -26,7 +26,9 @@ report and opens it at a chapter; having a chapter written costs money and is no
 - A text the check refused is held as a draft in the chapter editor ("Check & store", "Discard draft").
   A draft written against an earlier wording of the chapter is refused, and the note under it says so.
 - "Render PDF" and "Export sources" ask before exporting while chapters a model wrote wait for
-  "Approve report"; "Export anyway" exports with "Draft" on every page.
+  "Approve report"; "Export anyway" exports with "Draft" on every page. The question says how many
+  chapters are new and how many need an update before they can be approved ("run “Update report”, or
+  edit them yourself") — "Approve report" does not take those.
 - The chapter list of a full report: one row per chapter with its title, its state and its controls
   (write, edit, lock, delete); drag a row or use its handle to reorder. A locked chapter is neither
   written nor deleted: both buttons are disabled, with "Locked — unlock it first" in their tooltips.
@@ -35,8 +37,9 @@ report and opens it at a chapter; having a chapter written costs money and is no
   page, selects the report and scrolls to that chapter's row, which is outlined for a moment.
 - `report_edit` changes a chapter's text or writes an empty chapter from outside. The page shows the change
   as soon as it is stored, without touching a chapter open in the editor; the row reads "Edited by ‹client›"
-  (or "Written by ‹client›") beside its state "New", and the editor's foot says the same. A chapter open in
-  the editor, or being written, is refused to the agent.
+  (or "Written by ‹client›") beside its state "New", and the editor's foot says the same, with the time
+  of the change on the computer's own clock. A chapter open in the editor, or being written, is refused
+  to the agent.
 - `report_outline` adds, renames and moves chapters from outside, takes a chapter out again and fills the
   abbreviation list; the list shows each change as soon as it is stored. An empty chapter a client added
   reads "Added by ‹client›". A title being typed in the list stays as typed, and is stored when the field
@@ -125,7 +128,7 @@ node scripts/control-prism.mjs wait enabled "role=button:New report"
 ```
 
 A full report and an agent's jump to one of its chapters. Creating a report is free; it starts with the
-standard chapters, all empty:
+standard chapters, all empty, and a model's second report is named like its first with " (2)" behind:
 
 ```sh
 node scripts/control-prism.mjs click "css=.navitem >> has-text=Report"

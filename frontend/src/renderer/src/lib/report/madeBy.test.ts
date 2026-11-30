@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addedBy, outsideHand, outsideLine, wordingLine } from './madeBy'
+import { addedBy, localMinute, outsideHand, outsideLine, wordingLine } from './madeBy'
 import type { ReportSection } from './model'
 
 const chapter = (patch: Partial<ReportSection>): ReportSection =>
@@ -70,11 +70,24 @@ describe('whose wording a chapter carries', () => {
       wordingLine(
         chapter({ source: 'ai', model: 'writer-x', generated_at: '2026-11-28T18:00:00+00:00', changed })
       )
-    ).toBe('Edited by Codex · 2026-11-28 19:30')
+    ).toBe(`Edited by Codex · ${localMinute('2026-11-28T19:30:00+00:00')}`)
     expect(wordingLine(chapter({ source: 'ai', generated_at: '2026-11-28T18:00:00+00:00' }))).toBe(
-      'Written by the assistant · 2026-11-28 18:00'
+      `Written by the assistant · ${localMinute('2026-11-28T18:00:00+00:00')}`
     )
     expect(wordingLine(chapter({ source: 'user', generated_at: null }))).toBe('Written by you')
     expect(wordingLine(chapter({ source: null }))).toBeNull()
+  })
+
+  it('prints a stamp on the reader’s clock, not on the one it was stored on', () => {
+    // A stamp without an offset is local by definition: whatever the machine's zone, it reads back as written.
+    expect(localMinute('2026-11-28T19:30:00')).toBe('2026-11-28 19:30')
+    // One with an offset is a moment, and the same moment whichever offset names it.
+    expect(localMinute('2026-11-28T19:30:00+00:00')).toBe(localMinute('2026-11-28T21:30:00+02:00'))
+    const utc = new Date('2026-11-28T19:30:00+00:00')
+    expect(localMinute('2026-11-28T19:30:00+00:00').slice(11, 13)).toBe(
+      String(utc.getHours()).padStart(2, '0')
+    )
+    // An unreadable stamp is shown as it is rather than as "NaN".
+    expect(localMinute('some day')).toBe('some day')
   })
 })

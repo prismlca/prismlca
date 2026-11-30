@@ -102,7 +102,9 @@ export function chapterState(
       label: 'Needs update',
       title:
         remedy === 'rewrite' || remedy === 'review'
-          ? 'The model changed under this chapter. “Update report” brings it up to date.'
+          ? // Not the model alone: a summary is marked as well when a chapter it sums up was changed
+            // or deleted, and "the model changed" then sends the author looking for a change nobody made.
+            'The model, or a chapter this one was written from, changed under it. “Update report” brings it up to date.'
           : 'You answered a question this chapter asked. “Update report” works the answer in.'
     }
   const questions = openQuestions(section, ctx.answers).length

@@ -86,7 +86,7 @@ describe('report_read in an external session', () => {
     await session.call('report_read', { action: 'find', query: '62.0 %', chapter: 'lcia' })
     await session.call('report_read', { action: 'find', catalogue: true, under: 'results', offset: 200 })
     expect(reading()).toEqual([
-      { method: 'GET', path: '/api/v1/report/reading/Shampoo', body: undefined },
+      { method: 'GET', path: '/api/v1/report/reading/Shampoo?judged=true', body: undefined },
       {
         method: 'POST',
         path: '/api/v1/report/reading/Shampoo/read',

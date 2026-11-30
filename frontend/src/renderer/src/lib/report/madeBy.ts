@@ -39,5 +39,20 @@ export function wordingLine(section: ReportSection): string | null {
   if (!outside && !section.source) return null
   const who = outside ?? `Written by ${section.source === 'ai' ? 'the assistant' : 'you'}`
   const at = outside ? section.changed?.at : section.generated_at
-  return at ? `${who} · ${at.slice(0, 16).replace('T', ' ')}` : who
+  return at ? `${who} · ${localMinute(at)}` : who
+}
+
+/**
+ * A stored stamp as the author's clock reads it, to the minute. The stamps are UTC; cut off and
+ * printed as they are, the foot line was an hour or two off for anybody not living on that clock —
+ * beside "Earlier wording", which says the same moment in local time.
+ */
+export function localMinute(stamp: string): string {
+  const at = new Date(stamp)
+  if (Number.isNaN(at.getTime())) return stamp.slice(0, 16).replace('T', ' ')
+  const two = (n: number): string => String(n).padStart(2, '0')
+  return (
+    `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ` +
+    `${two(at.getHours())}:${two(at.getMinutes())}`
+  )
 }

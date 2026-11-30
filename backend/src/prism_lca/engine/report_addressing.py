@@ -40,6 +40,21 @@ def report_id(database: str, named: str | None) -> str:
     return str(hits[0]["id"])
 
 
+def free_name(database: str, wanted: str | None) -> str | None:
+    """`wanted`, or "`wanted` (2)", "(3)" … while a report of this model already carries the name.
+
+    A new report takes its name from the study, so a model's second report was called exactly like
+    its first. A report is told from another by its name everywhere a person meets it — in the Report
+    page's picker, on the card that asks before an agent deletes a chapter — and an agent had to fall
+    back to ids. The author can still give two reports one name; a new one no longer starts out so.
+    """
+    name = (wanted or "").strip()
+    taken = {str(r.get("name") or "").strip().casefold() for r in ReportStore().list_reports(database)}
+    if not name or name.casefold() not in taken:
+        return wanted
+    return next(f"{name} ({n})" for n in range(2, len(taken) + 3) if f"{name} ({n})".casefold() not in taken)
+
+
 def chapters(report: dict, wanted: list[str] | None) -> list[dict]:
     try:
         return report_reading.resolve_chapters(report, wanted)
@@ -57,4 +72,4 @@ def chapters(report: dict, wanted: list[str] | None) -> list[dict]:
 
 
 
-__all__ = ["chapters", "report_id"]
+__all__ = ["chapters", "free_name", "report_id"]

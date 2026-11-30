@@ -27,6 +27,7 @@ from typing import Any
 
 from prism_lca.engine import (
     report_claims,
+    report_member_names,
     report_prompts,
     report_sentences,
     report_typed_numbers,
@@ -373,7 +374,7 @@ def _leader_change(head: str, was: dict[str, Any], data: dict[str, Any], binding
     identity is what has to be spelled out instead.
     """
     now = _leader_of(head, data, bindings) or {}
-    label_now, label_was = _member_label(now), _member_label(was)
+    label_now, label_was = (report_member_names.called(head, who, data, bindings) for who in (now, was))
     if label_now != label_was:
         return f"{head} is now led by {label_now}, not {label_was}"
     # Same name, different member. `describe_identity` prints the fields that actually differ, which is
@@ -1510,7 +1511,8 @@ def _source_verdicts(
     for other_id, sha in (recorded.get("siblings") or {}).items():
         if (now.get("siblings") or {}).get(other_id) != sha:
             other = next((s for s in report.get("sections") or [] if str(s.get("id")) == other_id), None)
-            titles.append(chapter_name(other) if other else other_id)
+            # A chapter that is gone has no name left, and its id says nothing to whoever reads this.
+            titles.append(chapter_name(other) if other else "a chapter that has been deleted since")
     if titles:
         out.append(
             {

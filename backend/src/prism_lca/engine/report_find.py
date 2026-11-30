@@ -166,7 +166,19 @@ def _members(entries: list[dict[str, Any]], needle: str, data: dict[str, Any]) -
     return out
 
 
-def _number_matches(data: dict[str, Any], lang: str, sign: str, typed: str, rest: str) -> tuple[list[dict], list[dict]]:
+def owners(entries: list[dict[str, Any]]) -> dict[str, str]:
+    """Whose value each placeholder of the catalogue prints, outermost first: the indicator, the
+    variant where the value is another variant's than the reference one's, then the member.
+
+    The member's name alone does not say which value it is: a comparison prints "Raw materials" once
+    per indicator and per variant, and several of those shares differ by a few tenths of a percent.
+    """
+    return {e["placeholder"]: e["of"] for e in entries if e.get("of")}
+
+
+def _number_matches(
+    data: dict[str, Any], lang: str, sign: str, typed: str, rest: str, whose: dict[str, str]
+) -> tuple[list[dict], list[dict]]:
     """Placeholders that print the typed figure exactly, and those close to it (never the same list)."""
     symbol = "%" if rest.startswith("%") else None
     claim = report_printed.claim(report_printed.index(data, lang), typed.strip(), sign, symbol, lang)
@@ -176,8 +188,9 @@ def _number_matches(data: dict[str, Any], lang: str, sign: str, typed: str, rest
             "placeholder": "{{" + e.path + "}}",
             "prints": f"{e.prints} %" if e.own_percent else e.prints,
         }
-        if e.label:
-            entry["of"] = e.label
+        of = whose.get(entry["placeholder"]) or e.label
+        if of:
+            entry["of"] = of
         if e.unit and not e.own_percent:
             entry["unit"] = e.unit
         return entry
@@ -237,7 +250,7 @@ def find(
     number = _NUMBER.match(query)
     if number and any(ch.isdigit() for ch in number.group(2)):
         sign, typed, rest = number.group(1), number.group(2), number.group(3)
-        exact, near = _number_matches(data, lang, sign, typed, rest)
+        exact, near = _number_matches(data, lang, sign, typed, rest, owners(entries))
         written = f"{'-' if sign in ('-', '−') else ''}{typed.strip()}"
         # Parameter values are in no printed index (their own rule reads every written form of them).
         exact += [
@@ -283,4 +296,4 @@ def find(
     return answer
 
 
-__all__ = ["DEFAULT_LIMIT", "MAX_LIMIT", "catalogue", "find", "line"]
+__all__ = ["DEFAULT_LIMIT", "MAX_LIMIT", "catalogue", "find", "line", "owners"]

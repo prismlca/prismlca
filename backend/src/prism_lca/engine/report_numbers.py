@@ -265,6 +265,8 @@ def literal_number_findings(
                 **(_repair_for(without_placeholders, number, end, named, data) if named and not cited else {}),
                 **({"repair": printed["repair"]} if printed.get("repair") else {}),
                 **({"candidates": printed["candidates"]} if printed.get("candidates") else {}),
+                **({"near": printed["near"]} if printed.get("near") else {}),
+                **({"near_only": True} if printed.get("near_only") else {}),
                 "detail": printed.get("detail") or (
                     f"The number {number} is the current value of parameter '{named[0]}' and also a figure "
                     "in a research finding. If the sentence is about this model, write "
@@ -384,6 +386,9 @@ def _printed_remedy(
         e = found.exact[0]
         out: dict[str, Any] = {
             "candidates": _candidates([e]),
+            # A rounded figure matches by accident: "57 %" is exactly what one variant's share prints
+            # and nearly what the reference variant's does. Whoever chooses by meaning sees both.
+            **({"near": _candidates(found.near)} if found.near else {}),
             "detail": (
                 f"The figure {shown} is what {report_printed.describe(e)}. Write that placeholder — typed "
                 "out, it will be wrong the next time the model is recomputed."
@@ -400,6 +405,8 @@ def _printed_remedy(
         signed = [e for e in near if e.prints[:1] in "+-\u2212" and not sign]
         return {
             "candidates": _candidates(near),
+            # None of them prints the figure as typed: whoever words a refusal must not call them exact.
+            "near_only": True,
             "hint": (
                 " Close to it in your brief: "
                 + "; ".join(report_printed.describe(e) for e in near)

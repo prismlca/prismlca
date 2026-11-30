@@ -414,7 +414,10 @@ def test_summary_and_conclusions_stand_after_an_outside_deletion_as_after_the_au
         url = f"/api/v1/report/one/{DB}/{rep['id']}"
         chapters = client.post(f"{url}/staleness", json={}, headers=token).json()["chapters"]
         row = next(c for c in chapters if c["section_id"] == summary["id"])
-        assert [f["kind"] for f in row["findings"]] == ["sources"] and contribution["id"] in row["findings"][0]["message"]
+        assert [f["kind"] for f in row["findings"]] == ["sources"]
+        # The chapter is gone and has no name left; its id would say nothing to whoever reads this.
+        said = row["findings"][0]["message"]
+        assert "a chapter that has been deleted since" in said and contribution["id"] not in said
         rows[by_author] = {
             k: v for k, v in row.items() if k not in ("section_id", "generated_at", "findings", "findings_full")
         }
