@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from prism_lca.api.v1.deps import require_token
 from prism_lca.engine import commands, lca, model_scope
 from prism_lca.engine.research_log import ResearchLogStore
+from prism_lca.engine.review_lag import review_lag
 from prism_lca.engine.review_log import ReviewLogStore
 
 router = APIRouter(prefix="/provenance", tags=["provenance"], dependencies=[Depends(require_token)])
@@ -57,6 +58,12 @@ class ResolutionsRequest(BaseModel):
 @router.get("/review", summary="A model's internal reviews (latest last), each marked if stale")
 async def get_reviews(database: str) -> list[dict]:
     return ReviewLogStore().history(database, lca.model_generation())
+
+
+@router.get("/review/lag", summary="The in-app assistant's structural changes to a model since its latest review")
+def get_review_lag(database: str) -> dict:
+    # A plain `def`: it reads the whole audit log, which belongs in the thread pool, not on the event loop.
+    return review_lag(database)
 
 
 @router.post("/review", summary="Record an internal review, stamped with the current model generation")

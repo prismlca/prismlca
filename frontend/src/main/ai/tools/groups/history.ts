@@ -7,6 +7,7 @@ import type { Tool } from '../context'
 import { obj, str } from '../schema'
 import { S } from '../format'
 import { delegate } from '../impl'
+import { withReviewDue } from './reviewDue'
 
 export const historyTools: Tool[] = [
   {
@@ -24,7 +25,10 @@ export const historyTools: Tool[] = [
       // out that cost a round whenever the model looked the name up first to be safe.
       const db = a.database || ctx.activeDb
       if (!db) return S({ error: 'No model is open — pass "database" or open a model first.' })
-      return S(await ctx.api('GET', `/api/v1/model/health/${encodeURIComponent(db)}`))
+      // In the chat, a review that has fallen behind the build is said beside the findings (reviewDue.ts).
+      return S(
+        await withReviewDue(ctx, db, await ctx.api('GET', `/api/v1/model/health/${encodeURIComponent(db)}`))
+      )
     }
   },
   {
