@@ -40,6 +40,7 @@ from prism_lca.engine.report_kinds import KIND_ORDER  # noqa: F401
 # The section-kind vocabulary lives in the ChapterKind registry — re-imported via report_model
 # because the store validates against it and long-standing callers read it off this module.
 from prism_lca.engine.report_model import DETERMINISTIC_KINDS, PROSE_KINDS
+from prism_lca.engine.report_section_fields import CONTENT_FIELDS, SECTION_FIELDS
 from prism_lca.errors import PrismError
 
 
@@ -709,69 +710,8 @@ class ReportStore(JsonFileStore):
 
     def update_section(self, database: str, report_id: str, section_id: str, patch: dict[str, Any]) -> dict:
         """Merge section fields. A **locked** section refuses content changes — that is the whole
-        point of the flag: regenerating must not overwrite text a reviewer already signed off."""
-        # `lookups` and `findings` are the acceptance evidence: what the writer looked up (the gate
-        # accepts a quoted fact only against them, including at patch time) and which advisory findings
-        # were on the table when the text was stored.
-        content_keys = {"text", "source", "model", "generated_at", "based_on", "bindings", "figure",
-                        "lookups", "findings",
-                        # What the second reader checked and how each point ended — written with the text
-                        # it read, so it is a content key like the evidence above.
-                        "ai_review",
-                        # The text as last WRITTEN (writer store, hand edit) — what summarising chapters
-                        # compare against; a correction leaves it alone (V423).
-                        "written_sha",
-                        # Who wrote the chapter from outside the app, who made its present wording and
-                        # how that wording was accepted (`report_record`) — written with the text.
-                        "client", "changed", "accepted"}
-        allowed = content_keys | {
-            "title", "locked", "prompt_override", "extra_instructions", "kind",
-            # "This is how I knew it": the text the author last read, kept so PrismLCA can show what has
-            # moved since. Not a content key — marking a chapter read changes no sentence, and it must
-            # work on a frozen chapter too, which is exactly where a reviewer works.
-            "reviewed",
-            # "A correction round has already run against this wording, and here is what it refused."
-            # Not a content key either: it changes no sentence, and it is bookkeeping *about* an
-            # attempt rather than a claim about the numbers — the freshness record stays the sole
-            # authority on whether the chapter is stale (api/v1/report_ai.section_correction_tried).
-            "correction_tried",
-            # The chapter's own figures, in the order they are drawn. Not a content key: a figure is a
-            # drawing *of* the numbers, so adding one to a frozen chapter changes no reviewed sentence —
-            # and a reviewer who froze the text should still be able to say how it is illustrated.
-            "figures",
-            # The captions' own pins and record, written with a caption edit. Not content
-            # keys, for the same reason `figures` is not: a caption can be reworded on a frozen
-            # chapter, and its pins have to follow it — they touch nothing the text claims.
-            "caption_bindings",
-            "caption_based_on",
-            # Appendix only: how many inventory rows its table lists. 0 = every characterised flow, which is
-            # thousands on an ecoinvent-backed model — the author's call, not ours.
-            "inventory_rows",
-            # Results chapter only: how its matrix is set, and which indicators get a chart of their
-            # own. Presentation, like `figures` — it cannot be wrong about a number, so it is not a
-            # content key and may be changed on a frozen chapter.
-            "table_layout",
-            "per_indicator_charts",
-            # Contribution chapter only: the indicators it leaves out, by method label. Presentation
-            # too — dropping one changes no number, and a label survives a reordered method list.
-            "hidden_indicators",
-            # Inventory chapter only: which of its parts are shown, and how much of each note.
-            "inventory_parts",
-            "inventory_detail",
-            # Contribution chapter: the hotspot table under each breakdown, and a breakdown dimension
-            # of the chapter's own (a second contribution chapter by another tag family; empty = the
-            # report's). Presentation and scope of one chapter, never a claim about a number.
-            "hotspots",
-            "aggregate_by",
-            # System-model chapter: what the figure draws and how it is coloured.
-            "background_tier",
-            "per_process",
-            "colour_by",
-            "edge_amounts",
-            # Introduction and interpretation: whether the writer may search the literature (absent = it
-            # may). How the next text is written, not a claim in this one, so a frozen chapter keeps it.
-            "literature_search",
-        }
+        point of the flag: regenerating must not overwrite text a reviewer already signed off. Which
+        fields count as content is listed in `report_section_fields`."""
         # Same refusal as the report-level update: a misspelt field returned 200 and stored nothing,
         # which is the failure mode the whitelist exists to prevent, not to cause.
         # The text version the writer read before it wrote: not a field, a precondition. A single chapter
@@ -781,7 +721,7 @@ class ReportStore(JsonFileStore):
         # when the caller states what it read.
         expected = patch.get("expected_text_version")
         patch = {k: v for k, v in patch.items() if k != "expected_text_version"}
-        unknown = sorted(set(patch) - allowed)
+        unknown = sorted(set(patch) - SECTION_FIELDS)
         if unknown:
             raise PrismError(
                 f"Unknown section fields: {', '.join(unknown)}.", code="report_section_field_unknown"
@@ -800,7 +740,7 @@ class ReportStore(JsonFileStore):
                         status_code=409,
                         hint="Read the chapter again and redo the change against its current text.",
                     )
-                if s.get("locked") and any(k in patch for k in content_keys) and patch.get("locked") is not False:
+                if s.get("locked") and any(k in patch for k in CONTENT_FIELDS) and patch.get("locked") is not False:
                     raise PrismError(
                         f"Section '{chapter_name(s)}' is locked — unlock it first.",
                         code="report_section_locked",
@@ -842,7 +782,7 @@ class ReportStore(JsonFileStore):
                 # earlier wording stored again brings its own record back (`report_revisions`).
                 history = report_revisions.on_text_change(s, patch, pins_before, now_iso()) if "text" in patch else {}
                 for key, value in patch.items():
-                    if key in allowed:
+                    if key in SECTION_FIELDS:
                         s[key] = value
                 for key, value in history.items():
                     if value is None:
@@ -871,7 +811,11 @@ class ReportStore(JsonFileStore):
     def delete_section(
         self, database: str, report_id: str, section_id: str, *, check: Callable[[dict], None] | None = None
     ) -> dict:
-        """`check` sees the chapter as it is stored at this moment and raises to keep it."""
+        """`check` sees the chapter as it is stored at this moment and raises to keep it.
+
+        A **locked** chapter is kept whoever asks: deleting it would lose the very text the lock protects
+        from being overwritten. The caller's `check` goes first, so a refusal worded for its reader wins.
+        """
         with self._lock:
             data = self._load()
             report = self._find(data, database, report_id)
@@ -880,6 +824,14 @@ class ReportStore(JsonFileStore):
                 raise PrismError(f"No section '{section_id}'.", code="report_section_not_found", status_code=404)
             if check is not None:
                 check(gone[0])
+            # Every match, not the first: a chapter keeps the id it is given (a bundle brings its own), so
+            # one id can stand for two chapters, and the line below takes out all of them.
+            if locked := next((s for s in gone if s.get("locked")), None):
+                raise PrismError(
+                    f"The chapter “{chapter_name(locked)}” is locked — unlock it before you delete it.",
+                    code="report_section_locked",
+                    hint="A locked chapter refuses every change; the padlock in the chapter list unlocks it.",
+                )
             report["sections"] = [s for s in report["sections"] if s["id"] != section_id]
             self._renumber(report["sections"])
             report["updated"] = now_iso()

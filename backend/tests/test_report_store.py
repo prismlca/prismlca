@@ -116,6 +116,47 @@ def test_a_frozen_section_refuses_content_changes(client, token, project):
     assert ok.status_code == 200 and ok.json()["text"] == "new"
 
 
+def test_a_locked_chapter_is_not_deleted(client, token, project):
+    """Deleting would lose the very text the lock keeps from being overwritten — empty or not, and the
+    refusal is the store's, so no path into it can skip it."""
+    client.post("/api/v1/databases/foreground", json={"name": "rs5d"}, headers=token)
+    rep = client.post("/api/v1/report/create", json={"database": "rs5d"}, headers=token).json()
+    url = f"/api/v1/report/one/rs5d/{rep['id']}"
+    written, empty = (s for s in rep["sections"] if s["kind"] in ("methods", "conclusions"))
+    client.post(f"{url}/sections/{written['id']}", json={"kind": "methods", "text": "Reviewed."}, headers=token)
+    for sec in (written, empty):
+        client.post(f"{url}/sections/{sec['id']}", json={"kind": sec["kind"], "locked": True}, headers=token)
+        blocked = client.post(f"{url}/sections/{sec['id']}/delete", headers=token)
+        assert blocked.status_code == 400 and blocked.json()["error"]["code"] == "report_section_locked"
+        assert "is locked" in blocked.json()["error"]["message"]
+    kept = client.get(url, headers=token).json()["sections"]
+    assert {written["id"], empty["id"]} <= {s["id"] for s in kept}
+    assert next(s for s in kept if s["id"] == written["id"])["text"] == "Reviewed."
+
+    # Unlocked, it goes as before.
+    client.post(f"{url}/sections/{written['id']}", json={"kind": "methods", "locked": False}, headers=token)
+    assert client.post(f"{url}/sections/{written['id']}/delete", headers=token).status_code == 200
+    assert written["id"] not in [s["id"] for s in client.get(url, headers=token).json()["sections"]]
+
+
+def test_a_locked_chapter_is_kept_when_another_chapter_shares_its_id(client, token, project):
+    """A chapter keeps the id it arrives with, so a bundle can bring two under one id — and a deletion
+    takes out every chapter with that id. The lock of the second one still holds."""
+    from prism_lca.engine.report_store import ReportStore
+
+    client.post("/api/v1/databases/foreground", json={"name": "rs5e"}, headers=token)
+    store = ReportStore()
+    rep = store.create("rs5e", name="Twins")
+    store.replace_sections("rs5e", rep["id"], [
+        {"id": "sec-twin", "kind": "prose"},
+        {"id": "sec-twin", "kind": "conclusions", "locked": True, "text": "Signed off."},
+    ])
+    with pytest.raises(PrismError) as refused:
+        store.delete_section("rs5e", rep["id"], "sec-twin")
+    assert refused.value.code == "report_section_locked" and "Conclusions" in refused.value.message
+    assert [s["kind"] for s in store.get("rs5e", rep["id"])["sections"]] == ["prose", "conclusions"]
+
+
 def test_project_defaults_do_not_rewrite_existing_reports(client, token, project):
     client.post("/api/v1/databases/foreground", json={"name": "rs6"}, headers=token)
     before = client.post("/api/v1/report/create", json={"database": "rs6"}, headers=token).json()

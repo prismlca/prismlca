@@ -173,4 +173,19 @@ describe('the chapter row', () => {
     const chip = screen.getByRole('button', { name: /^Couldn’t finish/ })
     expect(chip.getAttribute('title')).toContain('a placeholder does not resolve')
   })
+
+  it('keeps a locked chapter: its delete button cannot be pressed and says why', () => {
+    const h = list({ ...base, locked: true } as ReportSection)
+    const trash = screen.getByRole('button', { name: 'Delete this chapter' }) as HTMLButtonElement
+    expect(trash.disabled).toBe(true)
+    expect(trash.getAttribute('title')).toContain('unlock it first')
+    fireEvent.click(trash)
+    expect(h.onDelete).not.toHaveBeenCalled()
+  })
+
+  it('deletes an unlocked chapter through the usual question', () => {
+    const h = list(base)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete this chapter' }))
+    expect(h.onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }))
+  })
 })

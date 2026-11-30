@@ -397,11 +397,17 @@ export default function ChapterList({
                   >
                     {s.locked ? <LockIcon /> : <UnlockIcon />}
                   </button>
+                  {/* A locked chapter refuses every change, its removal included — the store says so too. */}
                   <button
                     type="button"
                     className="act-icon danger"
+                    disabled={Boolean(s.locked)}
                     aria-label="Delete this chapter"
-                    title="Remove this chapter from the report"
+                    title={
+                      s.locked
+                        ? 'Remove this chapter from the report\nLocked — unlock it first'
+                        : 'Remove this chapter from the report'
+                    }
                     onClick={() => onDelete(s)}
                   >
                     <TrashIcon />
