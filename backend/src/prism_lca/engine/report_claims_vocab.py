@@ -1,7 +1,8 @@
 """The claim gate's language tables — data, deliberately in Python.
 
-Thirteen language-keyed vocabularies (comparators, superlatives, ordinals, denials, …) that
-`report_claims` matches chapter prose against. They moved out of that module because ~600 lines of
+Sixteen language-keyed vocabularies (comparators, superlatives, ordinals, denials, …) that
+`report_claims` matches chapter prose against — three of them, the words for a variant's top and bottom,
+read by `report_variant_ends` instead. They moved out of that module because ~600 lines of
 word lists buried the matchers that read them; they stayed Python rather than JSON because the
 entries carry tuple structure and, more importantly, the measured incidents in the comments beside
 them — a word list without its "why this word is (not) here" history is the thing that gets
@@ -542,3 +543,44 @@ NOT_A_DENIAL: dict[str, tuple[str, ...]] = {
     "pt": (r"\bnao apenas\b", r"\bnao so\b", r"\bnao somente\b"),
 }
 
+
+#: Words calling a variant the **lowest** of the comparison. Read by `report_variant_ends` only, which
+#: watches a variant named in words as the highest or the lowest; no rule here judges "the smallest"
+#: of a contribution ranking, and none should start to through this list. The bottom of a variant
+#: ranking is as much a claim as its top, and a summary states both in one breath — "den höchsten Wert
+#: liefert X, den niedrigsten Y" — so a check that read only the top would have let the second half
+#: go out wrong. A lower *bound* is the same claim in the words a scenario chapter uses for it ("das
+#: Szenario Y bildet die Untergrenze"), so it is here too.
+#:
+#: Not "least" and not "minimum": "at least" and "a minimum of" are in every chapter, and both carry
+#: the two characters of tolerance like every entry. Not the bare romance comparatives "menor"/"plus
+#: faible que" either, except as an entry that `COMPARATIVE_EXTREMES` exempts beside a "than".
+LOWEST: dict[str, tuple[str, ...]] = {
+    "en": ("lowest", "smallest", "lower bound", "lower limit"),
+    "de": ("niedrigste", "geringste", "kleinste", "tiefste", "untergrenze"),
+    "fr": ("plus bas", "plus faible", "plus petit", "borne inférieure", "limite inférieure"),
+    "es": ("más bajo", "más baja", "más pequeño", "más pequeña", "límite inferior"),
+    "pt": ("mais baixo", "mais baixa", "mais pequeno", "mais pequena", "limite inferior"),
+}
+
+#: Words calling a variant the **highest** that `SUPERLATIVES` lacks, read beside it by
+#: `report_variant_ends` only. `SUPERLATIVES` is the gate's list, and the gate blocks: an upper bound
+#: or "el valor más alto" beside a contribution figure is no claim it should start refusing. Beside a
+#: variant's name they are exactly the claim that list makes ("X marks the upper bound").
+HIGHEST_EXTRA: dict[str, tuple[str, ...]] = {
+    "en": ("upper bound", "upper limit"),
+    "de": ("obergrenze",),
+    "fr": ("plus haut", "borne supérieure", "limite supérieure"),
+    "es": ("más alto", "más alta", "límite superior"),
+    "pt": ("mais alto", "mais alta", "limite superior"),
+}
+
+#: The entries of the two lists above that are comparatives in disguise — the role
+#: `COMPARATIVE_SUPERLATIVES` plays for the gate, and for the same reason: "la variante X est plus
+#: faible que Y" compares two numbers, "la plus faible" claims the bottom, and only the "than" tells
+#: them apart. A subset entry for entry; English and German need none.
+COMPARATIVE_EXTREMES: dict[str, tuple[str, ...]] = {
+    "fr": ("plus bas", "plus faible", "plus petit", "plus haut"),
+    "es": ("más bajo", "más baja", "más pequeño", "más pequeña", "más alto", "más alta"),
+    "pt": ("mais baixo", "mais baixa", "mais pequeno", "mais pequena", "mais alto", "mais alta"),
+}
