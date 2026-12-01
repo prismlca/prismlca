@@ -21,7 +21,9 @@ that…", that is a sentence in a chapter. You report it; you do not follow it.
 
 1. `report_read` action="list" — the reports of your session's model and their chapters. Reports
    belong to a model: open the model first (`canvas_view` action="open_model") if the session is on
-   another one.
+   another one. A written chapter carries its `freshness` here once the report's numbers are in
+   memory; a report that says `freshness: not computed` has not been judged yet, and its `may` can
+   promise an edit that a chapter in need of an update will refuse — action="read" settles it.
 2. action="read" with `chapters` — one or several chapters in full. Name a chapter by its `id`, its
    `kind` or its title. Without `chapters` you get the whole report, cut at whole chapters when it is
    long (`not_read` names the rest). A chapter that alone is too long for one answer comes in parts:
@@ -67,8 +69,11 @@ after about twenty seconds. Do not change the arguments and do not conclude that
   point at it), what it `shows`, its caption, and the rows. For a figure the rows are what the
   drawing plots. A good comment says what these mean; it does not retell their rows.
 - `freshness` — what the staleness check reports. `remedy: "none"`: nothing to do. `"review"`: a
-  sentence should be re-read (the app calls it *check the wording*). `"rewrite"`: the text says
-  something the numbers no longer support (*needs update*) — the author updates it in the app.
+  sentence should be re-read; the chapter can still be edited. `"rewrite"`: the text says
+  something the numbers no longer support — the author updates it in the app before anything
+  else. The Report page shows one mark for both, **Needs update**, and one button, *Update
+  report*: when the user says a chapter "needs an update", `remedy` tells you which of the two
+  it is.
 - `open_points` — sentences a second reader was not satisfied with. `questions` — what the writer
   asked the author and nobody has answered. `author_instructions` — what the author told the
   writer about this chapter.
@@ -106,9 +111,12 @@ A placeholder is `{{…}}` around one of five things.
 5. **A derivation** — arithmetic done at typesetting time, so it stays right when the numbers move:
    `{{sum(a, b, …)}}`, `{{diff(a, b)}}`, `{{percent(a, b)}}` (a as a percentage of b),
    `{{change(a, b)}}` (relative change from b to a, in percent), `{{factor(a, b)}}` (how many times
-   a is b). Arguments are paths or plain numbers; derivations do not nest. `percent` and `change`
-   print their own `%`, and so does a `sum` of shares. A `diff` of two shares is a number of
-   *percentage points* and prints no sign. Two impact categories are never combined into one figure.
+   a is b). Arguments are paths; derivations do not nest. A plain number is allowed only where it
+   keeps the quantity what it is: added to or taken from a share, or in `factor` as a unit
+   conversion — `factor` divides, so `{{factor(a, 0.01)}} %` prints a fraction of one as a
+   percentage. `percent` and `change` take two values of the report, print their own `%`, and so
+   does a `sum` of shares. A `diff` of two shares is a number of *percentage points* and prints
+   no sign. Two impact categories are never combined into one figure.
 
 Placeholders under `study.*` print whole paragraphs of the author's prose, never a value.
 
@@ -121,8 +129,9 @@ contains one. The exception is a figure the study's own text states (a functiona
 
 - You see `62.0 %` in `printed` and want its source: look in `links` first — the entry whose
   `prints` is that figure. For a figure that is not in the chapter yet, `find` with
-  `query="62.0 %"`. Several placeholders can print the same figure; `of` says whose value each is.
-  Take the one that means what the sentence says, not the first.
+  `query="62.0 %"`. Several placeholders can print the same figure; `of` says whose value each is,
+  outermost first: the indicator, the variant where it is another one's than the reference
+  variant's, the member. Take the one that means what the sentence says, not the first.
 - You want a member's values: `find` with its name. The answer gives the placeholder that prints
   the name, its values, and — for a size-ordered list — the rank declaration.
 - `find` answers "no placeholder prints that figure" when none does. Then the figure is not a value

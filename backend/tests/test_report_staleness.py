@@ -1133,3 +1133,27 @@ def test_a_rank_finding_names_the_stable_path_as_the_exit():
     assert "was rank 1 and is now rank 2" in found[0]["message"]
     assert "{{subjects.1.label}}" in found[0]["message"]
     assert "{{rank:results.0.subjects_by_score.1}}" in found[0]["message"]
+
+
+def test_a_leader_change_between_variants_names_them_as_the_page_does():
+    """A variant is identified by an opaque key and called by its label. The message said "now led by
+    variant=312e… · 58f3…, not variant=312e… · a2ad…": two keys, to an author who knows the variants
+    as "Heavy pack" and "Rich recipe"."""
+    from prism_lca.engine import report_staleness as rs
+
+    data = {
+        "results": [
+            {
+                "method_label": "t / gwp",
+                "subjects_by_score": [
+                    {"variant": "p1 · heavy", "label": "Heavy pack", "score": 3.0},
+                    {"variant": "p1 · rich", "label": "Rich recipe", "score": 2.0},
+                ],
+            }
+        ]
+    }
+    line = rs._leader_change("results.0.subjects_by_score", {"variant": "p1 · rich"}, data, {})
+    assert line == "results.0.subjects_by_score is now led by Heavy pack, not Rich recipe"
+    # A variant that has left the comparison has no name left to give: its key is all there is.
+    gone = rs._leader_change("results.0.subjects_by_score", {"variant": "p1 · light"}, data, {})
+    assert gone == "results.0.subjects_by_score is now led by Heavy pack, not variant=p1 · light"

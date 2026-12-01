@@ -61,13 +61,26 @@ function canonical(v: unknown): string {
  * "a required one for this action may be missing" — after four `year: 0` refusals that pointed the wrong
  * way: the call had a value too many, not one too few, and the refusal it kept ignoring said so (V464).
  */
-export function makeRepeatGuard(escape: string, limit: number = REPEAT_LIMIT): RepeatGuard {
+export function makeRepeatGuard(
+  escape: string,
+  limit: number = REPEAT_LIMIT,
+  { inARow = false }: { inARow?: boolean } = {}
+): RepeatGuard {
   const repeats = new Map<string, number>()
   const errors = new Map<string, string>()
   const signatureOf = (name: string, args: string | undefined): string => `${name}:${canonicalArgs(args)}`
+  let latest = ''
   return {
     block(name, args) {
       const signature = signatureOf(name, args)
+      // `inARow`: only an unbroken run of one call counts. A chat turn is short and ends, so a count
+      // over all of it is a count of a loop. An external agent's session lasts for hours, serves
+      // several of the client's agents at once, and its reads answer for a window the user keeps
+      // working in: the fourth "which model is open?" of an afternoon is a question, not a loop,
+      // and "the result will not change" is false for it. A model stuck on one call still sends
+      // nothing else in between.
+      if (inARow && signature !== latest) repeats.clear()
+      latest = signature
       const times = (repeats.get(signature) ?? 0) + 1
       repeats.set(signature, times)
       if (times <= limit) return null

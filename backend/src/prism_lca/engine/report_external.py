@@ -27,6 +27,7 @@ becomes an open point for the author.
 """
 from __future__ import annotations
 
+import re
 from collections import Counter
 from typing import Any
 
@@ -36,6 +37,7 @@ from prism_lca.engine import (
     gate_journal,
     report_audit,
     report_data,
+    report_find,
     report_gate,
     report_pipeline,
     report_prompts,
@@ -49,6 +51,7 @@ from prism_lca.engine import (
     report_staleness,
     report_typed_numbers,
 )
+from prism_lca.engine.report_i18n import chapter_name, normalise
 from prism_lca.engine.report_pipeline import significance
 from prism_lca.engine.report_store import ReportStore, text_version
 from prism_lca.errors import PrismError
@@ -119,8 +122,41 @@ _REMEDIES = {
     "emoji": "Remove the emoji.",
 }
 _TYPED_WITH_CANDIDATES = (
-    "Write the placeholder under `candidates` that means what your sentence says (`of` names whose value "
-    "each is). If none of them means it, the figure is not that value: do not take the nearest one."
+    "Write the placeholder that means what your sentence says. `of` names whose value each is, outermost "
+    "first: the indicator, the variant where it is another one's than the reference variant's, the member. "
+    "`candidates` print exactly the figure you typed; `close_but_not_equal` print a value near it, which a "
+    "rounded figure may have meant — the placeholder then prints the value unrounded. If none of them means "
+    "it, the figure is not that value: do not take the nearest one."
+)
+#: A typed figure a parameter of the model holds: the check's sentence names the parameter's two
+#: placeholders, so the remedy for a figure nothing prints would contradict it.
+#: Values near the typed figure, none of which prints it as typed. A placeholder prints its value as
+#: the document shows it, sign included: "4,2 % lower" with one that prints "-4,2 %" reads "-4,2 % lower".
+_TYPED_NEAR = (
+    "No placeholder prints exactly this figure; `close_but_not_equal` lists values near it, and `of` names "
+    "whose value each is, outermost first: the indicator, the variant where it is another one's than the "
+    "reference variant's, the member. If your sentence means one of them, write its placeholder — it prints "
+    "the value unrounded and with its sign, so word the sentence around it (“changes by …”, not “… lower”). "
+    "If it means none of them, the figure may be a derivation of two values of the report, or no value of "
+    "this report at all: do not take the nearest one."
+)
+_TYPED_THRESHOLD = (
+    "Where the sentence names the threshold, write {{report.significance_text}}. If it means another figure "
+    "of that size, take the placeholder under `candidates` whose `of` is what the sentence is about — not "
+    "every one listed there prints the figure exactly."
+)
+_TYPED_PARAMETER = (
+    "If your sentence means that input of the model, write the two placeholders the sentence above names: "
+    "the amount prints in the parameter's own unit, so word the sentence in that unit. If it means something "
+    "else that happens to be equal (a pack size in a product's name), leave the figure out of the sentence, "
+    "or — only if it is not a quantity of this model at all — send the edit again with unlinked_numbers=true, "
+    "and the number is left for the author to check."
+)
+_DERIVATION = (
+    "Correct the derivation as the sentence above says. Its arguments are paths as report_read "
+    'action="find" gives them; a plain number is allowed only where it keeps the quantity what it is — added '
+    "to or taken from a share, or in factor as a unit conversion (factor divides: factor(a, 0.01) prints a "
+    "fraction of one as a percentage; write the % after it)."
 )
 _TYPED_ALONE = (
     "No placeholder prints this figure today. If it is computed from values of the report, write the "
@@ -131,32 +167,125 @@ _TYPED_ALONE = (
 )
 
 
-def _shown(finding: dict[str, Any], *, refusing: bool = False) -> dict[str, Any]:
+#: A remark on causes, in an agent's terms. The check's own sentence counts the lookups the app's
+#: writer opened for the chapter, which an agent never opened and cannot read.
+_CAUSES = (
+    "A cause you read in the model — a dataset's description (get_process_details), a contribution you "
+    "opened (explain_result) — is yours to state. One inferred from a share is not: that a phase is large "
+    "says nothing about why. Worth a second read, not a correction."
+)
+
+
+#: A quoted name the report's data does not carry, in an agent's terms. The check's own sentence
+#: speaks of "the results handed over" — the app's writer is handed a brief, an agent reads the model
+#: itself, and what it read there the check cannot see.
+_UNKNOWN_NAME = (
+    "is quoted like the name of a dataset or a method, and nothing in this report's data carries it. A name "
+    "you read in the model (get_process_details, search_background) stands: the check does not see what you "
+    "looked up. One written from memory may not exist — look it up, or say it without the name."
+)
+
+
+def _unresolved(path: str) -> tuple[str, str | None]:
+    """What is wrong with a placeholder that resolves to nothing, and the remedy where it is certain.
+
+    The check files a derivation under its token followed by the reason, and its sentence then quotes
+    both as the thing that "does not exist" — the reason, the one part an agent can act on, sits
+    inside the quotation marks. A rank declaration built on a field is the other case an agent meets:
+    the path is real, the form is not.
+    """
+    token, _, reason = path.partition(" — ")
+    if reason:
+        return f"“{{{{{token}}}}}” cannot be worked out: {reason}", _DERIVATION
+    member = report_data.rank_path(token) or ""
+    while "." in member:
+        member = member.rsplit(".", 1)[0]
+        if report_data.rank_claim(f"rank:{member}"):
+            return (
+                f"“{{{{{token}}}}}” is no rank declaration: a declaration names a member of a size-ordered "
+                "list, never one of its fields.",
+                f"Write {{{{rank:{member}}}}} — it prints the member's name and declares its rank.",
+            )
+    return f"“{path}” does not exist in this report's data, so it would print as a gap.", None
+
+
+def _title(section: dict[str, Any], report: dict[str, Any]) -> str:
+    """The chapter's heading as `report_read` lists it — its own title, else its kind's name in the
+    report's language. An answer that calls the chapter by another name reads as another chapter."""
+    return chapter_name(section, normalise(report.get("lang")))
+
+
+def _offered(candidates: list[dict[str, Any]], whose: dict[str, str]) -> list[dict[str, Any]]:
+    """Placeholders a finding names, each with what it prints and whose value it is."""
+    out = []
+    for c in candidates[:3]:
+        placeholder = "{{" + str(c.get("path")) + "}}"
+        of = whose.get(placeholder) or str(c.get("label") or "")
+        out.append({"placeholder": placeholder, "prints": str(c.get("prints")), **({"of": of} if of else {})})
+    return out
+
+
+def _shown(
+    finding: dict[str, Any], *, refusing: bool = False, whose: dict[str, str] | None = None
+) -> dict[str, Any]:
     """A finding as the agent gets it: what it is, what the check says, the candidates — and, where it
-    refuses the edit, what the agent does about it with the tools it has."""
+    refuses the edit, what the agent does about it with the tools it has. `whose` names the owner of
+    each placeholder in full (`report_find.owners`)."""
     kind = str(finding.get("kind") or "")
     out: dict[str, Any] = {"kind": kind}
     said = str(finding.get("detail") or finding.get("message") or "").strip()
+    if kind == "unverifiable_claim" and said.startswith("The chapter explains causes"):
+        said = said.split(").", 1)[0] + "). " + _CAUSES
     if said:
         out["what"] = said
+    remedy = None
+    if kind == "unresolved_placeholder" and finding.get("path"):
+        out["what"], remedy = _unresolved(str(finding["path"]))
     if finding.get("names"):
         out["names"] = [str(n) for n in finding["names"]][:6]
+        if kind == "unsupported_fact":
+            out["what"] = f"“{out['names'][0]}” {_UNKNOWN_NAME}"
     candidates = [c for c in finding.get("candidates") or [] if isinstance(c, dict)]
+    # The check files values that are merely close under `candidates` too (the author is offered them
+    # in the chapter editor). An agent is told which they are: taken for exact, a rounded or unsigned
+    # figure is swapped for a value the sentence may not be about.
+    near_only = bool(finding.get("near_only")) and kind == "literal_number"
+    # The report's significance threshold has a sentence of its own, which says what to write and lists
+    # figures of that size beside it, exact and near alike: it stays as the check words it.
+    threshold = kind == "literal_number" and "significance threshold" in said
     if candidates:
-        out["candidates"] = [
-            {
-                "placeholder": "{{" + str(c.get("path")) + "}}",
-                "prints": str(c.get("prints")),
-                **({"of": str(c["label"])} if c.get("label") else {}),
-            }
-            for c in candidates[:3]
-        ]
+        out["close_but_not_equal" if near_only else "candidates"] = _offered(candidates, whose or {})
     if refusing:
-        if kind == "literal_number" and len(candidates) > 1:
+        if near_only and candidates:
+            figure = re.match(r"The (?:figure|number) (.+?) is\b", said)
+            out["what"] = (
+                f"The figure {figure.group(1) if figure else out.get('names', ['?'])[0]} is typed out; "
+                "no placeholder prints exactly that today."
+            )
+        elif kind == "literal_number" and candidates and not threshold:
             # The check's sentence names the first candidate as the one to write, which is right for
-            # the app's own repair and wrong for an agent that has to choose by meaning.
-            out["what"] = f"The figure {out.get('names', ['?'])[0]} is typed out; {len(candidates)} placeholders print it today."
-        do = (_TYPED_WITH_CANDIDATES if candidates else _TYPED_ALONE) if kind == "literal_number" else _REMEDIES.get(kind)
+            # the app's own repair and wrong for an agent that has to choose by meaning: a rounded
+            # figure is printed exactly by a value the sentence is not about.
+            n = len(candidates)
+            # With its unit, as the check's sentence has it: "57 %" and "57" are not the same claim.
+            figure = re.match(r"The figure (.+?) is\b", said)
+            out["what"] = (
+                f"The figure {figure.group(1) if figure else out.get('names', ['?'])[0]} is typed out; "
+                f"{'one placeholder prints' if n == 1 else f'{n} placeholders print'} exactly that today."
+            )
+            near = [c for c in finding.get("near") or [] if isinstance(c, dict)]
+            if near:
+                out["close_but_not_equal"] = _offered(near, whose or {})
+        if kind == "literal_number":
+            typed_alone = _TYPED_PARAMETER if "{{parameters." in said else _TYPED_ALONE
+            do = (
+                _TYPED_THRESHOLD if threshold
+                else _TYPED_NEAR if near_only and candidates
+                else _TYPED_WITH_CANDIDATES if candidates
+                else typed_alone
+            )
+        else:
+            do = remedy or _REMEDIES.get(kind)
         if do:
             out["do"] = do
     return out
@@ -235,7 +364,8 @@ def edit(
     section = next((s for s in report.get("sections") or [] if s.get("id") == section_id), None)
     if section is None:
         raise PrismError(f"No section '{section_id}'.", code="report_section_not_found", status_code=404)
-    name = report_audit.chapter_label(section)
+    # Two names for one chapter: the audit log's (the author's window) and the agent's (its listing).
+    label, name = report_audit.chapter_label(section), _title(section, report)
     stored = str(section.get("text") or "")
     writing = not stored.strip()
 
@@ -333,6 +463,9 @@ def edit(
     if hints:
         answer["hints"] = [_shown(f) for f in hints]
     if blocking:
+        # Only where a finding offers placeholders: the catalogue is a walk over every value.
+        offers = any(f.get("candidates") or f.get("near") for f in blocking)
+        whose = report_find.owners(report_find.catalogue(judged_against, lang)) if offers else {}
         return {
             **answer,
             "stored": False,
@@ -341,7 +474,7 @@ def edit(
                 f"{'' if len(blocking) != 1 else 's'} the link between the chapter and the report's data. "
                 "Each entry under `refused` says `what` is wrong and what to `do`; the chapter is unchanged."
             ),
-            "refused": [_shown(f, refusing=True) for f in blocking],
+            "refused": [_shown(f, refusing=True, whose=whose) for f in blocking],
         }
     printed_before = report_review.printed(stored, data, lang, section.get("bindings") or {})
     printed_after = report_review.printed(text, judged_against, lang, bindings)
@@ -398,7 +531,7 @@ def edit(
     report_audit.note(
         audit,
         "write_report_chapter_external" if writing else "edit_report_chapter_external",
-        f"{'Write' if writing else 'Edit'} chapter '{name}' in report '{report_audit.report_label(report)}' from "
+        f"{'Write' if writing else 'Edit'} chapter '{label}' in report '{report_audit.report_label(report)}' from "
         f"outside the app ({section.get('kind', 'prose')}, {report_audit.size(text)}"
         + (f", {len(points)} typed number(s) left to check" if points else "")
         + f", client '{client}')",
@@ -442,7 +575,7 @@ def revert(audit: Any, database: str, report_id: str, section_id: str, client: s
     section = next((s for s in report.get("sections") or [] if s.get("id") == section_id), None)
     if section is None:
         raise PrismError(f"No section '{section_id}'.", code="report_section_not_found", status_code=404)
-    name = report_audit.chapter_label(section)
+    label, name = report_audit.chapter_label(section), _title(section, report)
     maker = section.get("changed") or {}
     if maker.get("by") != report_record.CLIENT or maker.get("name") != client:
         raise _refused(
@@ -489,7 +622,7 @@ def revert(audit: Any, database: str, report_id: str, section_id: str, client: s
     report_audit.note(
         audit,
         "revert_report_chapter_external",
-        f"Take back the external edit of chapter '{name}' in report '{report_audit.report_label(report)}' "
+        f"Take back the external edit of chapter '{label}' in report '{report_audit.report_label(report)}' "
         f"(client '{client}')",
         database=database,
         source="ai",

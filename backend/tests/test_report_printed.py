@@ -156,6 +156,22 @@ def test_a_rounded_raw_or_unsigned_figure_is_named_never_replaced():
     assert "{{subjects.1.change_text}} (Nachfüllbeutel) prints “-4,2 %”" in unsigned[0]["detail"]
 
 
+def test_a_rounded_figure_one_value_prints_exactly_keeps_the_values_near_it():
+    """Typed "55 %" where the leading share is 54,8 %: a variant's share of exactly 55 claims the
+    figure, and it is the only value the finding named. Whoever chooses by meaning needs both."""
+    data = copy.deepcopy(DATA)
+    data["contribution_subjects"] = [
+        {"label": "Nachfüllbeutel", "groups": [{"key": "Verpackung", "label": "Verpackung", "share": 0.55, "share_percent": 55.0, "share_text": "55,0 %"}]}
+    ]
+    (found,) = _literals("Die Verpackung trägt 55 % bei.", data)
+    assert [c["path"] for c in found["candidates"]] == ["contribution_subjects.0.groups.0.share_percent"]
+    assert "contribution.groups.0.share_text" in [c["path"] for c in found["near"]]
+    # A figure nothing prints exactly names the near values as before, under `candidates` — and says
+    # that they are only near.
+    rounded = _literals("Die Verpackung trägt rund 55 % bei.")[0]
+    assert "near" not in rounded and rounded["near_only"] is True and "near_only" not in found
+
+
 def test_the_threshold_is_refused_with_its_own_placeholder_and_never_bound():
     found = _literals("Unterschiede unter 5 % gelten als nicht belastbar.")
     assert "repair" not in found[0]

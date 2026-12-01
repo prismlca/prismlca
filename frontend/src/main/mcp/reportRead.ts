@@ -85,7 +85,8 @@ export const reportReadTool: Tool = {
     const base = `/api/v1/report/reading/${enc(db)}`
     switch (String(a.action ?? '')) {
       case 'list':
-        return S(await ctx.api('GET', base))
+        // With the staleness verdicts where the numbers are in memory: this list is what an agent plans from.
+        return S(await ctx.api('GET', `${base}?judged=true`))
       case 'read':
         return S(
           await ctx.api('POST', `${base}/read`, {

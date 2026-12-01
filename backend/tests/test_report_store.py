@@ -546,3 +546,16 @@ def test_replacing_the_chapter_list_is_refused_once_a_chapter_holds_text(client,
     assert "1 chapter" in str(raised.value)
     # And nothing changed.
     assert any(s.get("text") == "Reviewed prose." for s in client.get(url, headers=token).json()["sections"])
+
+
+def test_a_models_second_report_does_not_start_out_with_the_name_of_its_first(client, token, project):
+    """A new report takes its name from the study, so the second was called exactly like the first —
+    in the picker, on the card that asks before an agent deletes a chapter, and for the agent itself."""
+    def create(name=None):
+        r = client.post("/api/v1/report/create", json={"database": "rs-names", **({"name": name} if name else {})}, headers=token)
+        assert r.status_code == 200, r.text
+        return r.json()["name"]
+
+    assert [create("Bottle study"), create("Bottle study"), create("bottle study"), create("Other")] == [
+        "Bottle study", "Bottle study (2)", "bottle study (3)", "Other",
+    ]

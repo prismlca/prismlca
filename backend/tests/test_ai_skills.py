@@ -91,7 +91,7 @@ def test_every_tool_a_builtin_skill_names_actually_exists():
         # Arguments and answer fields of `report_edit`, and the findings that refuse an edit.
         "would_store", "check_only", "unlinked_numbers", "changes_claims", "warnings_still_open",
         "literal_number", "unresolved_placeholder", "malformed_placeholder", "unknown_reference",
-        "unit_mismatch", "duplicated_unit", "empty_chapter",
+        "unit_mismatch", "duplicated_unit", "empty_chapter", "close_but_not_equal",
         # Answer fields and actions of `report_outline`, and the listing fields it works from.
         "missing_kinds", "added_by", "stands_in", "explain_abbreviations",
     }

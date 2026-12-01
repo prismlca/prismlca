@@ -326,7 +326,13 @@ export function createToolSession(o: ToolSessionOpts): ToolSession {
     appState: o.appState
   }
   // The byte-identical-repeat guard, shared with the chapter writer (toolGuards.ts).
-  const repeats = makeRepeatGuard(o.repeatEscape ?? 'answer the user with what you already have.')
+  const repeats = makeRepeatGuard(
+    o.repeatEscape ?? 'answer the user with what you already have.',
+    undefined,
+    {
+      inARow: o.external === true
+    }
+  )
 
   const run: ToolSession['run'] = async (name, rawArgs, opts) => {
     const tool: Tool | undefined = Object.hasOwn(TOOL_BY_NAME, name)

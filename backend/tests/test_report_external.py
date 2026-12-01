@@ -219,7 +219,21 @@ def test_a_quoted_dataset_name_the_report_does_not_know_is_a_hint_too(client, to
     assert out["stored"] is True
     (hint,) = [h for h in out["hints"] if h["kind"] == "unsupported_fact"]
     assert hint["names"] == ["Norwegian spruce forestry"] and "do" not in hint
+    # Said in the agent's terms: what it read in the model stands, what it wrote from memory may not exist.
+    assert hint["what"].startswith("“Norwegian spruce forestry” is quoted like the name of a dataset")
+    assert "handed over" not in hint["what"] and "get_process_details" in hint["what"]
     assert "unsupported_fact" in [f["kind"] for f in _stored(rep, sec)["findings"]]
+
+
+def test_a_quoted_chapter_heading_of_the_report_is_no_unknown_name(client, token, project, faked):
+    """"…as set out in the chapter “Goal and scope definition”" quotes the report's own heading. Both
+    clients of a practice run were told that the name appears nowhere, and one cut the reference."""
+    rep, sec = _report(client, token)
+    out = _edit(
+        client, token, rep, sec,
+        replacements=[{"old": "of the result.", "new": "of the result, within the boundaries the chapter “Goal and scope definition” sets."}],
+    )
+    assert out["stored"] is True and not [h for h in out.get("hints") or [] if h["kind"] == "unsupported_fact"]
 
 
 def test_a_refused_number_says_what_the_agent_does_with_or_without_a_candidate():
@@ -229,18 +243,81 @@ def test_a_refused_number_says_what_the_agent_does_with_or_without_a_candidate()
     alone = _shown(typed, refusing=True)
     # No placeholder prints it: a derivation, or — only for a number that is no result — the statement.
     assert "{{sum(a, b)}}" in alone["do"] and "unlinked_numbers=true" in alone["do"] and "candidates" not in alone
-    one = _shown({**typed, "candidates": [{"path": "a.share_text", "prints": "9.1 %", "label": "Glass"}]}, refusing=True)
-    assert one["what"] == typed["detail"] and "unlinked_numbers" not in one["do"]
-    # Two print it: the check's sentence names the first, and the agent has to choose by meaning.
+    # One prints it: the check's sentence tells the app's writer to write that one, and an agent has
+    # to choose by meaning all the same — a rounded figure is printed exactly by a value the sentence
+    # is not about. So the sentence is neutral, and the values close to the figure stand beside it.
+    glass = {"path": "a.share_text", "prints": "9.1 %", "label": "Glass"}
+    one = _shown(
+        {**typed, "candidates": [glass], "near": [{"path": "c.share_text", "prints": "9.3 %", "label": "Glass"}]},
+        refusing=True,
+        whose={"{{a.share_text}}": "gwp › Heavy pack › Glass", "{{c.share_text}}": "gwp › Glass"},
+    )
+    assert one["what"] == "The figure 9.1 % is typed out; one placeholder prints exactly that today."
+    assert "unlinked_numbers" not in one["do"] and "close_but_not_equal" in one["do"]
+    # Whose value each is, in full: two shares of "Glass" are told apart by indicator and variant.
+    assert one["candidates"] == [{"placeholder": "{{a.share_text}}", "prints": "9.1 %", "of": "gwp › Heavy pack › Glass"}]
+    assert one["close_but_not_equal"] == [{"placeholder": "{{c.share_text}}", "prints": "9.3 %", "of": "gwp › Glass"}]
+    # Two print it.
     two = _shown(
-        {**typed, "candidates": [{"path": "a.share_text", "prints": "9.1 %", "label": "Glass"},
-                                 {"path": "b.share_text", "prints": "9.1 %", "label": "Power"}]},
+        {**typed, "candidates": [glass, {"path": "b.share_text", "prints": "9.1 %", "label": "Power"}]},
         refusing=True,
     )
-    assert "Glass" not in two["what"] and "2 placeholders print it" in two["what"]
+    assert "Glass" not in two["what"] and "2 placeholders print exactly that" in two["what"]
     assert [c["of"] for c in two["candidates"]] == ["Glass", "Power"] and "means what your sentence says" in two["do"]
+    assert "close_but_not_equal" not in two
     # A hint carries no order: it does not block.
     assert "do" not in _shown({"kind": "contradicted_claim", "message": "claims the largest"})
+
+
+def test_values_that_are_only_close_are_never_called_exact():
+    """Typed "4.2 % lower" where a variant's change prints "-4.2 %": the check files the close value
+    under `candidates` (the author is offered it in the editor), and its sentence warns about the sign.
+    An agent told "one placeholder prints exactly that" would swap it in and reverse the claim."""
+    from prism_lca.engine.report_external import _shown
+
+    close = {
+        "kind": "literal_number", "names": ["4.2"], "near_only": True,
+        "detail": "The number 4.2 is written out. Reference it as a placeholder instead. Close to it in your brief: …",
+        "candidates": [{"path": "subjects.1.change_text", "prints": "-4.2 %", "label": "Pouch"}],
+    }
+    said = _shown(close, refusing=True, whose={"{{subjects.1.change_text}}": "gwp › Pouch"})
+    assert said["what"] == "The figure 4.2 is typed out; no placeholder prints exactly that today."
+    assert "candidates" not in said
+    assert said["close_but_not_equal"] == [{"placeholder": "{{subjects.1.change_text}}", "prints": "-4.2 %", "of": "gwp › Pouch"}]
+    # The sign stays said, in the agent's terms.
+    assert "with its sign" in said["do"] and "not “… lower”" in said["do"] and "exactly the figure" not in said["do"]
+
+
+def test_the_threshold_keeps_the_sentence_that_says_what_to_write():
+    from prism_lca.engine.report_external import _shown
+
+    said = "5 % is this report's significance threshold. Where the sentence names it, write {{report.significance_text}}."
+    out = _shown(
+        {"kind": "literal_number", "names": ["5"], "detail": said,
+         "candidates": [{"path": "report.significance_text", "prints": "5 %", "label": ""},
+                        {"path": "subjects.1.change_text", "prints": "-4.8 %", "label": "Pouch"}]},
+        refusing=True,
+    )
+    # Exact and near stand side by side in that list, so nothing here calls them all exact.
+    assert out["what"] == said and "exactly that today" not in out["what"]
+    assert "{{report.significance_text}}" in out["do"] and "not every one listed there prints the figure exactly" in out["do"]
+
+
+def test_a_remark_on_causes_speaks_of_what_an_agent_can_read():
+    """The check's sentence counts the lookups the app's writer opened for the chapter. An agent
+    opened none of them and cannot read them: it is told where a cause can be read with its tools."""
+    from prism_lca.engine.report_external import _shown
+
+    internal = (
+        "The chapter explains causes (because, weil). You opened 3 lookups for this chapter, so a cause you "
+        "READ there is yours to state. One inferred from a share is not."
+    )
+    said = _shown({"kind": "unverifiable_claim", "detail": internal})["what"]
+    assert said.startswith("The chapter explains causes (because, weil). ")
+    assert "lookup" not in said and "get_process_details" in said and "inferred from a share is not" in said
+    # Another remark of that kind is passed on as it is.
+    other = "The sentence states a trend the results do not show."
+    assert _shown({"kind": "unverifiable_claim", "detail": other})["what"] == other
 
 
 def test_a_matter_of_wording_comes_back_as_a_hint_and_does_not_block(client, token, project, faked):
@@ -614,3 +691,43 @@ def test_revert_brings_the_open_findings_of_the_earlier_wording_back(client, tok
     # The wording is back with the record it had: what was open about it is open again, word for word.
     after = _read(client, token, rep, sec)["freshness"]
     assert after["remedy"] == "review" and after["reports"] == before["reports"]
+
+
+def test_a_refusal_puts_the_reason_outside_the_quotation_and_names_the_remedy_it_is_sure_of():
+    """Three refusals a client ran into while writing a report from empty chapters."""
+    from prism_lca.engine.report_external import _shown
+
+    # A derivation the check cannot work out: its reason stood inside the quotation marks of the thing
+    # that "does not exist", and the remedy said to look up a path that exists.
+    path = "percent(parameters.10.amount, 1) — percent takes two values from the data, not a constant."
+    derived = _shown({"kind": "unresolved_placeholder", "path": path, "detail": f"“{path}” does not exist."}, refusing=True)
+    assert derived["what"] == "“{{percent(parameters.10.amount, 1)}}” cannot be worked out: percent takes two values from the data, not a constant."
+    assert "factor(a, 0.01)" in derived["do"] and "look it up" not in derived["do"]
+    # A rank declaration built on a field: the path is real, the form is not.
+    ranked = _shown({"kind": "unresolved_placeholder", "path": "rank:inventory.flows.0.flow", "detail": "…"}, refusing=True)
+    assert "never one of its fields" in ranked["what"] and ranked["do"].startswith("Write {{rank:inventory.flows.0}}")
+    # A path that simply is not there keeps the plain sentence and the lookup.
+    gone = _shown({"kind": "unresolved_placeholder", "path": "hotspots.7.share_text", "detail": "…"}, refusing=True)
+    assert gone["what"].startswith("“hotspots.7.share_text” does not exist") and "look it up" in gone["do"]
+    # …and so does a declaration on a list that carries no rank.
+    unranked = _shown({"kind": "unresolved_placeholder", "path": "rank:subjects.0", "detail": "…"}, refusing=True)
+    assert "does not exist" in unranked["what"] and "look it up" in unranked["do"]
+    # A typed figure a parameter holds: the sentence names its placeholders, the remedy must not deny them.
+    held = {
+        "kind": "literal_number", "names": ["250"],
+        "detail": "The number 250 is the current value of parameter 'fill_volume_l'. Write it as {{parameters.15.amount}} (the unit is {{parameters.15.unit}}).",
+    }
+    said = _shown(held, refusing=True)
+    assert "No placeholder prints this figure" not in said["do"] and "the two placeholders the sentence above names" in said["do"]
+
+
+def test_a_fraction_prints_as_a_percentage_through_factor_and_percent_says_so():
+    from prism_lca.engine import report_bindings as rb
+
+    data = {"parameters": [{"name": "w_sles", "amount": 0.1, "unit": "kg/kg"}]}
+    assert rb.resolve("{{factor(parameters.0.amount, 0.01)}} %", data, "en")[0] == "10.00 %"
+    _text, missing = rb.resolve("{{percent(parameters.0.amount, 1)}}", data, "en")
+    assert any("factor(value, 0.01)" in m for m in missing)
+    # `change` compares two results: a fraction shown as a percentage is not what it was mistaken for.
+    _text, missing = rb.resolve("{{change(parameters.0.amount, 1)}}", data, "en")
+    assert missing and not any("factor(value, 0.01)" in m for m in missing)

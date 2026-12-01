@@ -656,7 +656,9 @@ def _derive_raw(
         ):
             return name, args, None, (
                 f"{name} takes two values from the data, not a constant: it says how one figure relates "
-                "to another. For a fixed share, write the figure the data carries."
+                "to another. For a fixed share, write the figure the data carries"
+                # The constant is nearly always 1 or 100, and the intent a fraction shown as a percentage.
+                + (" — a fraction of one prints as a percentage with factor(value, 0.01) and the % sign after it." if name == "percent" else ".")
             )
         if name in ("sum", "diff") and not all(
             a.endswith(PERCENT_ARG_SUFFIXES) or units.get(a) == "%" for a in paths

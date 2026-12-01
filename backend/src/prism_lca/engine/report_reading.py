@@ -169,20 +169,57 @@ def chapter_head(section: dict[str, Any], report: dict[str, Any], remedy: str | 
     return head
 
 
-def listing(database: str, reports: list[dict[str, Any]]) -> dict[str, Any]:
-    """The reports of one model with their chapters, in document order, and the kinds each lacks."""
+#: What a listed report says while its numbers are not in memory: the list computes nothing, and
+#: whether the model has moved under a chapter is a question about the numbers.
+NOT_JUDGED = (
+    'not computed: `may` rests on the chapters\' own state. action="read" computes the numbers and says '
+    "under `freshness` which chapters the model has moved under — one that needs an update first is "
+    "refused then."
+)
+
+
+def remedies(report: dict[str, Any], data: dict[str, Any]) -> dict[str, str]:
+    """The staleness check's verdict for every chapter of `report` that has text, by chapter id."""
+    known = report_gate.known_method_families()
+    return {
+        str(s.get("id")): report_release.judged(s, report, data, known)[1]
+        for s in report.get("sections") or []
+        if str(s.get("kind") or "prose") in TEXT_KINDS and _has_text(s)
+    }
+
+
+def listing(
+    database: str, reports: list[dict[str, Any]], judged: dict[str, dict[str, str]] | None = None
+) -> dict[str, Any]:
+    """The reports of one model with their chapters, in document order, and the kinds each lacks.
+
+    `judged` holds the staleness verdicts (`remedies`) of the reports whose numbers are in memory, by
+    report id — None when the caller asked for none (it only looks something up by name). Such a
+    report's chapters carry `freshness` and a `may` that knows it; any other report of a judged list
+    says once that it was not judged, because its `may` then promises more than a read will keep.
+    """
     out = []
     for report in reports:
         lang = normalise(report.get("lang"))
         sections = sorted(report.get("sections") or [], key=lambda s: s.get("order", 0))
         present = {str(s.get("kind") or "") for s in sections}
+        verdicts = (judged or {}).get(str(report.get("id")))
+        heads = []
+        for s in sections:
+            remedy = (verdicts or {}).get(str(s.get("id")))
+            heads.append({**chapter_head(s, report, remedy), **({"freshness": remedy} if remedy else {})})
         out.append(
             {
                 "id": report.get("id"),
                 "name": str(report.get("name") or ""),
                 "language": lang,
                 "updated": report.get("updated"),
-                "chapters": [chapter_head(s, report) for s in sections],
+                **(
+                    {"freshness": NOT_JUDGED}
+                    if judged is not None and verdicts is None and any(_has_text(s) for s in sections)
+                    else {}
+                ),
+                "chapters": heads,
                 "missing_kinds": [
                     {
                         "kind": k.kind,

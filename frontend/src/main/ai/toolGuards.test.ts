@@ -115,6 +115,39 @@ describe('makeRepeatGuard', () => {
   })
 })
 
+describe("makeRepeatGuard — an external agent's session counts an unbroken run only", () => {
+  it('lets the same read through again once another call stood in between', () => {
+    const g = makeRepeatGuard('stop.', 3, { inARow: true })
+    // Four agents of one client each ask which scenarios the model has, between their other calls.
+    for (let i = 0; i < 6; i++) {
+      expect(g.block('list_scenarios', '{}')).toBeNull()
+      expect(g.block('get_process_details', `{"code":"p${i}"}`)).toBeNull()
+    }
+  })
+
+  it('still stops a call sent again and again with nothing in between', () => {
+    const g = makeRepeatGuard('stop.', 3, { inARow: true })
+    for (let i = 0; i < 3; i++) expect(g.block('edit_exchange', '{"amount":0}')).toBeNull()
+    g.answered('edit_exchange', '{"amount":0}', 'amount must be greater than 0')
+    const blocked = g.block('edit_exchange', '{ "amount": 0 }')
+    expect(blocked).toMatch(/already called edit_exchange/)
+    expect(blocked).toContain('amount must be greater than 0')
+    // …and goes on refusing it until something else is sent.
+    expect(g.block('edit_exchange', '{"amount":0}')).not.toBeNull()
+    expect(g.block('get_current_model', '{}')).toBeNull()
+    expect(g.block('edit_exchange', '{"amount":0}')).toBeNull()
+  })
+
+  it("leaves the chat's count over the whole turn as it was", () => {
+    const g = makeRepeatGuard('stop.')
+    for (let i = 0; i < 3; i++) {
+      expect(g.block('list_scenarios', '{}')).toBeNull()
+      expect(g.block('get_process_details', `{"code":"p${i}"}`)).toBeNull()
+    }
+    expect(g.block('list_scenarios', '{}')).not.toBeNull()
+  })
+})
+
 describe('canonicalArgs', () => {
   it('sorts keys at every depth and drops whitespace', () => {
     expect(canonicalArgs('{"z": {"b": 1, "a": 2}, "a": [ {"y":1,"x":2} ]}')).toBe(

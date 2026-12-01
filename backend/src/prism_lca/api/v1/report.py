@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from prism_lca import _log
 from prism_lca.api.v1.deps import MethodRef, require_token
 from prism_lca.engine import (
+    report_addressing,
     report_audit,
     report_bundle_readme,
     report_edit,
@@ -297,7 +298,7 @@ def report_progress(database: str, report_id: str) -> dict:
 def create_report(request: Request, body: NewReportRequest) -> dict:
     created = _store().create(
         body.database,
-        name=body.name,
+        name=report_addressing.free_name(body.database, body.name),
         subtitle=body.subtitle,
         aggregate_by=body.aggregate_by,
         lang=body.lang,

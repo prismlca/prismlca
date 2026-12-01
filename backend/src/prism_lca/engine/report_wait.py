@@ -42,6 +42,15 @@ def warm(key: tuple) -> bool:
     return report_snapshot.snapshot_get(key) is not None and report_snapshot.memo_get(key) is not None
 
 
+def judgeable(key: tuple) -> bool:
+    """The judging snapshot is in memory — enough for the staleness verdict on a chapter.
+
+    Less than `warm`: the Report page's own staleness check leaves the snapshot behind, while the
+    document's inputs are built only for a read or a preview, and a verdict needs none of them.
+    """
+    return report_snapshot.snapshot_get(key) is not None
+
+
 def _build(database: str, report_id: str, key: tuple) -> None:
     record = _builds.get(key)
     try:

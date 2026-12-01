@@ -25,6 +25,7 @@ from prism_lca.engine import (
     report_portions,
     report_reading,
     report_rebase,
+    report_snapshot,
     report_wait,
 )
 from prism_lca.engine.report_i18n import normalise
@@ -42,8 +43,33 @@ def _reports(database: str) -> list[dict]:
 
 
 @router.get("/{database}", summary="A model's reports with their chapters, as an outside reader lists them")
-def list_for_reading(database: str) -> dict:
-    return report_reading.listing(database, _reports(database))
+def list_for_reading(database: str, judged: bool = False) -> dict:
+    reports = _reports(database)
+    if not judged:
+        # Whoever only looks a report or a chapter up by its name (the tools that write, the jump to a
+        # chapter) asks for no verdicts and pays for none.
+        return report_reading.listing(database, reports)
+    # The list computes no study. A report whose numbers are in memory anyway is judged, so that its
+    # list says what the Report page shows beside each chapter; a cold one says that it was not.
+    verdicts_of: dict[str, dict[str, str]] = {}
+    for listed in reports:
+        report_id = str(listed.get("id"))
+        try:
+            # The key from the definition already in hand: asking the store for each report again read
+            # the whole file once per report, cover images and earlier wordings included — also for a
+            # model none of whose reports is in memory.
+            key = report_snapshot.snapshot_key(database, report_id, listed, RenderRequest())
+            if not report_wait.judgeable(key):
+                continue
+            report, data = report_pipeline.analysis_snapshot(database, report_id, RenderRequest())
+            verdicts = report_reading.remedies(report, data)
+            # Judged on one state from first line to last, or not at all (the model may have moved).
+            if report_snapshot.snapshot_key(database, report_id, report, RenderRequest()) == key:
+                verdicts_of[report_id] = verdicts
+        except PrismError:
+            # A report the model cannot compute right now is listed all the same, unjudged.
+            continue
+    return report_reading.listing(database, reports, verdicts_of)
 
 
 class ReadRequest(BaseModel):
