@@ -20,7 +20,10 @@
  */
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError
+} from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js'
 import type { SpawnOptions } from 'node:child_process'
@@ -186,7 +189,13 @@ export class ProxyCore {
     transport.onerror = (e) => {
       if (this.transport === transport) {
         this.deps.log(`connection to the app failed: ${msg(e)}`)
-        this.markLost()
+        // A request the app answered 404 (it no longer has the session) fails with exactly that error,
+        // and the call reports it as not run. Forgetting the connection here, before the call sees it,
+        // would close the client under the call and turn the 404 into "Connection closed".
+        if (isSessionGone(e)) return
+        // The event stream found the session gone (the user disconnected it): the next call says so.
+        if (isStreamRefused(e)) this.markGone(null)
+        else this.markLost()
       }
     }
     await client.connect(transport)
@@ -206,6 +215,24 @@ export class ProxyCore {
     this.client = null
     this.transport = null
     if (c) void c.close().catch(() => undefined)
+  }
+
+  /** Found gone outside a call (a tools/list or the event stream answered 404): why, for the next call to say. The new
+   *  session starts on the model open in the window, and the agent must not learn that from a write
+   *  that landed elsewhere. `''` = the app gave no reason. */
+  private gone: string | null = null
+
+  /** The session is gone and no call has said so yet. */
+  markGone(reason: string | null): void {
+    this.gone = reason ?? ''
+    this.markLost()
+  }
+
+  /** The reason a pending notice carries (`''` without one), once; null = nothing to tell. */
+  takeGone(): string | null {
+    const g = this.gone
+    this.gone = null
+    return g
   }
 
   private upstream: { name: string; version: string } | null = null
@@ -287,6 +314,8 @@ export function createProxyServer(deps: ProxyDeps, core: ProxyCore): Server {
       const { tools } = await client.listTools()
       return { tools }
     } catch (e) {
+      // The app no longer has the session: forget it, and let the next call say so before it reconnects.
+      if (isSessionGone(e)) core.markGone(serverReason((e as Error).message))
       if (!(e instanceof BridgeError)) deps.log(`tools/list fell back to the built-in catalogue: ${msg(e)}`)
       return { tools: deps.catalogFallback() }
     }
@@ -300,6 +329,9 @@ export function createProxyServer(deps: ProxyDeps, core: ProxyCore): Server {
         params: { progressToken, progress: Math.round(elapsedMs / 1000), message }
       })
     }
+    // The session was found gone before this call: it does not run on the new one unannounced.
+    const gone = core.takeGone()
+    if (gone !== null) return refusal(sessionGone(gone || null))
     let client: Client
     try {
       client = await core.ensureClient({ launch: true, timeoutMs: 90_000, onProgress: progress })
@@ -316,6 +348,13 @@ export function createProxyServer(deps: ProxyDeps, core: ProxyCore): Server {
         onprogress: (p) => progress(p.message ?? 'working…', (p.progress ?? 0) * 1000)
       })
     } catch (e) {
+      // 404: the app no longer has this bridge's session (it ended it after a long silence, or the
+      // user disconnected it) and refused the call before running anything — so it is safe to say
+      // it did not run. The next call opens a new session, pinned to the model the app has open.
+      if (isSessionGone(e)) {
+        core.markLost()
+        return refusal(sessionGone(serverReason((e as Error).message)))
+      }
       const m = msg(e)
       // Anything that THROWS here is transport or protocol — a tool's own refusal comes back as an
       // `isError` result, not as an exception. So the connection is forgotten on every throw (a
@@ -332,6 +371,41 @@ export function createProxyServer(deps: ProxyDeps, core: ProxyCore): Server {
 }
 
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+/** The app answered a request of this bridge 404: it no longer has the session, and ran nothing.
+ *  Only a POST — a 404 on reopening the event stream belongs to no call. */
+function isSessionGone(e: unknown): boolean {
+  return e instanceof StreamableHTTPError && e.code === 404 && /Error POSTing/.test(e.message)
+}
+
+/** The SDK could not reopen the event stream because the app no longer has the session. It wraps the
+ *  404 into a plain error ("Failed to reconnect SSE stream: … Failed to open SSE stream: Not Found"). */
+function isStreamRefused(e: unknown): boolean {
+  return e instanceof Error && /Failed to open SSE stream: Not Found/.test(e.message)
+}
+
+/** Why the app ended the session, as its 404 answer says (`{"reason": "…"}` in "Error POSTing to
+ *  endpoint: {…}"); null when it does not say. */
+export function serverReason(message: string): string | null {
+  const at = message.indexOf('{')
+  if (at < 0) return null
+  try {
+    const why = (JSON.parse(message.slice(at)) as { reason?: unknown }).reason
+    return typeof why === 'string' && why.trim() ? why.trim() : null
+  } catch {
+    return null
+  }
+}
+
+/** What the client's model reads when the app no longer had the bridge's session. */
+export function sessionGone(reason: string | null): string {
+  return (
+    `This call did not run. ${reason ?? 'PrismLCA no longer had this session.'} ` +
+    'Your next call opens a new session. It starts on the model open in the PrismLCA window, which may ' +
+    'not be the one you were working on — before you change anything, check with get_current_model or ' +
+    'pass `database`.'
+  )
+}
 
 const refusal = (text: string): { content: Array<{ type: 'text'; text: string }>; isError: true } => ({
   content: [{ type: 'text', text: JSON.stringify({ error: text }) }],

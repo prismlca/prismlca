@@ -11,6 +11,9 @@
  * `stop`. Switching off and a new token take effect at once: nothing that arrived on a stopped
  * server is served, and its connections are cut rather than waited for.
  *
+ * A session ends when its client says so, when the user disconnects it, when the server stops — and
+ * when its client has gone without saying so (see `endIdleSessions`).
+ *
  * Electron-free — the window, the keys, the settings store and the user-data path come in through
  * `McpHostDeps`, so server.test.ts runs it under plain Node with a fake backend.
  */
@@ -29,6 +32,7 @@ import type { McpEvent, McpSessionSnapshot, McpStatus } from '../../shared/ipc'
 import { INSTRUCTIONS } from './instructions'
 import { McpSession, type SessionDeps } from './sessions'
 import { MCP_ASK_TIMEOUT_MS } from './timeouts'
+import { MCP_SESSION_IDLE_MS, idleSpanText } from '../../shared/mcpSessionIdle'
 
 /** How often a pending card is reported as progress to the client. Test hook via `setProgressEvery`. */
 let PROGRESS_EVERY_MS = 30_000
@@ -39,6 +43,10 @@ import { PROOF_NONCE, PROOF_PATH, endpointProof, removeEndpoint, writeEndpoint }
 
 export const MCP_PATH = '/mcp'
 const MAX_BODY_BYTES = 8 * 1024 * 1024
+/** How often the host looks for sessions whose client has gone. */
+const IDLE_SWEEP_MS = 60_000
+/** How many ended sessions the host still recognises, to tell a late request why its session is gone. */
+const ENDED_KEPT = 200
 
 export interface McpHostDeps {
   version: string
@@ -67,6 +75,9 @@ interface Entry {
   session: McpSession
   /** The listener the session was opened on — stopping that one ends it. */
   http: HttpServer
+  /** Event streams (GET) the client holds open right now. An open one is a client that is there: on
+   *  loopback, a client that exits closes its connections with it. */
+  streams: number
 }
 
 export class McpHost {
@@ -74,6 +85,9 @@ export class McpHost {
   private port = 0
   private token = ''
   private readonly entries = new Map<string, Entry>()
+  /** Why recently ended sessions ended, oldest first — the answer to a request that still names one. */
+  private readonly ended = new Map<string, string>()
+  private sweep: ReturnType<typeof setInterval> | null = null
 
   constructor(private readonly deps: McpHostDeps) {}
 
@@ -115,6 +129,11 @@ export class McpHost {
     const addr = http.address()
     this.port = typeof addr === 'object' && addr ? addr.port : 0
     this.http = http
+    if (!this.sweep) {
+      this.sweep = setInterval(() => void this.endIdleSessions(), IDLE_SWEEP_MS)
+      // Never keep the process alive on this timer's account alone.
+      this.sweep.unref?.()
+    }
     writeEndpoint(this.deps.userData(), {
       url: this.url!,
       token: this.token,
@@ -132,6 +151,7 @@ export class McpHost {
     if (!http) return
     // From here on handle() refuses whatever arrives on this server, on a kept-alive connection too.
     this.http = null
+    this.stopSweep()
     removeEndpoint(this.deps.userData())
     const closed = new Promise<void>((resolve) => http.close(() => resolve()))
     // Sessions of this listener opened while closing go too; those of a listener started meanwhile stay.
@@ -151,6 +171,7 @@ export class McpHost {
     const http = this.http
     if (!http) return
     this.http = null
+    this.stopSweep()
     for (const e of this.entries.values()) e.session.end()
     this.entries.clear()
     http.close()
@@ -171,6 +192,35 @@ export class McpHost {
     if (!this.entries.has(sessionId)) return false
     await this.closeSession(sessionId, 'Disconnected by the user in PrismLCA.')
     return true
+  }
+
+  /**
+   * End the sessions whose client has gone without ending them. Over Streamable HTTP nothing closes
+   * when a client exits without its DELETE — every `claude -p` turn does, a crashed client would — so
+   * such a session would stay listed as connected, and keep its tool session, until the app quits.
+   * A session is in use, whatever the clock says, while a call of it is queued or running (a card
+   * waiting on a person included) and while its client holds an event stream open; any other ends
+   * after MCP_SESSION_IDLE_MS without hearing from its client. A client that calls again is answered
+   * 404 with the reason and starts a new session, as the protocol has it.
+   * A session the user set to ask before every change is never ended here: its successor would start
+   * in the default mode, and ending a session for silence must not loosen what the user required.
+   * It stays until the user disconnects it.
+   */
+  async endIdleSessions(now: number = Date.now()): Promise<string[]> {
+    const idle = (e: Entry): boolean =>
+      !e.session.busy && e.streams === 0 && e.session.approval !== 'every-write'
+    const quiet = [...this.entries]
+      .filter(([, e]) => idle(e) && now - e.session.lastSeen >= MCP_SESSION_IDLE_MS)
+      .map(([id, e]) => [id, e.session.lastSeen] as const)
+    const gone: string[] = []
+    for (const [id, seen] of quiet) {
+      // Closing the one before awaits; a request that arrived meanwhile keeps its session.
+      const e = this.entries.get(id)
+      if (!e || !idle(e) || e.session.lastSeen !== seen) continue
+      gone.push(id)
+      await this.closeSession(id, IDLE_REASON)
+    }
+    return gone
   }
 
   setApproval(sessionId: string, mode: McpSessionSnapshot['approval']): boolean {
@@ -233,8 +283,26 @@ export class McpHost {
       const entry = this.entries.get(sid)
       // A session is reachable only through the listener it was opened on.
       if (!entry || entry.http !== srv) {
-        this.json(res, 404, { error: 'Unknown session — initialize again.' })
+        // `reason` alone, for the bridge to pass on to its client's model; `error` for the client itself.
+        const why = this.ended.get(sid)
+        this.json(
+          res,
+          404,
+          why
+            ? { error: `${why} Send an initialize request to start a new session.`, reason: why }
+            : { error: 'Unknown session — initialize again.' }
+        )
         return
+      }
+      entry.session.touch()
+      if (req.method === 'GET') {
+        // The client's event stream. It stays open for as long as the client is there; when it
+        // closes, the client was last heard from then.
+        entry.streams++
+        res.once('close', () => {
+          entry.streams--
+          entry.session.touch()
+        })
       }
       const body = req.method === 'POST' ? await this.readJson(req) : undefined
       // Reading the body can outlast a switch-off.
@@ -391,7 +459,7 @@ export class McpHost {
         this.deps.onActivity?.()
       }
     })
-    const entry: Entry = { transport, server, session, http }
+    const entry: Entry = { transport, server, session, http, streams: 0 }
     this.deps.onActivity?.()
     this.entries.set(id, entry)
     // BEFORE connect: the SDK chains an existing onclose in front of its own (which aborts the
@@ -409,6 +477,8 @@ export class McpHost {
     const entry = this.entries.get(id)
     if (!entry) return
     this.entries.delete(id)
+    this.ended.set(id, reason)
+    if (this.ended.size > ENDED_KEPT) this.ended.delete(this.ended.keys().next().value as string)
     // Order matters: end the session first (aborts its waits and its next backend request), then
     // its open cards, then the transport — whose onclose finds the entry gone and returns.
     entry.session.end()
@@ -444,6 +514,11 @@ export class McpHost {
     }
   }
 
+  private stopSweep(): void {
+    if (this.sweep) clearInterval(this.sweep)
+    this.sweep = null
+  }
+
   private emitSessions(): void {
     this.deps.emit({ type: 'sessions', sessions: this.sessions() })
   }
@@ -452,6 +527,9 @@ export class McpHost {
     this.deps.emit({ type: 'status', running: this.running, url: this.url })
   }
 }
+
+/** Why an idle session ended — kept for a later request that still names it. */
+const IDLE_REASON = `PrismLCA ended this session after ${idleSpanText()} without a call from its client.`
 
 /** The backend named no active project, or could not be asked. */
 class NoProjectError extends Error {

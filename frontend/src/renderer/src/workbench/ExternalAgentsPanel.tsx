@@ -20,6 +20,7 @@ import EscapeCloser from '../components/EscapeCloser'
 import { isUnclaimedBridgeLaunch, useBridgeState } from '../lib/bridgeState'
 import { askQuestions } from '../chat/askCards'
 import { OwnAnswerRow, useAskAnswers } from '../chat/askAnswers'
+import { idleSpanText } from '../../../shared/mcpSessionIdle'
 
 const fmtMs = (ms: number): string => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`)
 
@@ -157,6 +158,8 @@ function ApprovalCard({ ask }: { ask: PendingAsk }): JSX.Element {
 
 function SessionRow({ s }: { s: McpSessionSnapshot }): JSX.Element {
   const [busy, setBusy] = useState(false)
+  // A client that has gone looks like one that is waiting; when it last called tells them apart.
+  const lastCall = s.recent.length ? s.recent[s.recent.length - 1].at : null
   return (
     <div className="xa-session">
       <div className="xa-session-head">
@@ -167,6 +170,7 @@ function SessionRow({ s }: { s: McpSessionSnapshot }): JSX.Element {
         <span className="xa-muted">
           {s.activeDb ? `model ${s.activeDb}` : 'no model'} · {s.calls} call{s.calls === 1 ? '' : 's'} · since{' '}
           {new Date(s.startedAt).toLocaleTimeString()}
+          {lastCall !== null ? ` · last call ${new Date(lastCall).toLocaleTimeString()}` : ''}
         </span>
         <button
           type="button"
@@ -243,7 +247,15 @@ export default function ExternalAgentsPanel(props: {
         a.kind === 'approval' ? <ApprovalCard key={a.reqId} ask={a} /> : <AskCard key={a.reqId} ask={a} />
       )}
       {sessions.length ? (
-        sessions.map((s) => <SessionRow key={s.id} s={s} />)
+        <>
+          {sessions.map((s) => (
+            <SessionRow key={s.id} s={s} />
+          ))}
+          <p className="xa-muted">
+            A session whose client has closed its connection ends after {idleSpanText()} without a call,
+            unless you set it to ask before every change; a client that calls again starts a new one.
+          </p>
+        </>
       ) : (
         <p className="xa-muted">
           {running

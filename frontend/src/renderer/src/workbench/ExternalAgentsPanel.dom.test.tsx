@@ -179,6 +179,23 @@ describe('ExternalAgentsPanel', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it('says when each session last called, and that a session of a client that left ends', () => {
+    const at = new Date(2026, 10, 28, 18, 40, 5).getTime()
+    const quiet: McpSessionSnapshot = { ...session, id: 's2', calls: 0, recent: [] }
+    const called: McpSessionSnapshot = {
+      ...session,
+      recent: [...session.recent.slice(0, 1), { ...session.recent[1], at }]
+    }
+    renderWithPrism(<ExternalAgentsPanel sessions={[called, quiet]} asks={[]} running onClose={() => {}} />)
+    const dialog = screen.getByRole('dialog', { name: 'External agents' })
+    // The newest record is the last call; a session without calls names none.
+    expect(dialog).toHaveTextContent(`last call ${new Date(at).toLocaleTimeString()}`)
+    expect(dialog.textContent?.match(/last call/g)).toHaveLength(1)
+    expect(dialog).toHaveTextContent(
+      'A session whose client has closed its connection ends after an hour without a call, unless you set it to ask before every change'
+    )
+  })
+
   it('says what to do when nothing is connected', () => {
     renderWithPrism(<ExternalAgentsPanel sessions={[]} asks={[]} running={false} onClose={() => {}} />)
     expect(screen.getByRole('dialog', { name: 'External agents' })).toHaveTextContent('Settings → AI → MCP')

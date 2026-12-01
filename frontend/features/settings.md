@@ -16,6 +16,10 @@ no Save. "Reset" puts the page shown back to its defaults. It opens over whateve
 - AI (a group): Provider, Models, Limits, Chat, MCP, Skills, Tools, Usage & costs.
   MCP holds the switch "Let external agents drive PrismLCA (MCP server)" (off at first) and, independent
   of it, "External agents may write report text" (on at first): off, a connected client reads reports only.
+  A connected client shows in the external agents bar; its "Show" button opens the External agents panel,
+  one row per session with its calls and the time of its last call. A session whose client has closed its
+  connection ends after an hour without a call, and leaves the bar and the panel — unless its approval mode
+  is "Ask before every change", which a new session would not keep.
 - About: version ("Copy version info"), licence and privacy notices, and the update check; when a newer
   version is found, its release notes fold out under "What is new in …" as headings and bulleted items —
   after skipped releases under "What is new since …", the notes of every version in between under their
