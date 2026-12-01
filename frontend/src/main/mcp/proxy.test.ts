@@ -12,7 +12,15 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 
 import { McpHost } from './server'
 import { proveEndpoint, readEndpoint, writeEndpoint } from './endpoint'
-import { ProxyCore, appSpawnOptions, createProxyServer, createShutdown, type ProxyDeps } from './proxy'
+import {
+  ProxyCore,
+  appSpawnOptions,
+  createProxyServer,
+  createShutdown,
+  serverReason,
+  sessionGone,
+  type ProxyDeps
+} from './proxy'
 import { mcpToolDefs } from './catalog'
 import type { ApiRaw } from '../ai/execute'
 
@@ -272,15 +280,73 @@ describe('the stdio bridge', () => {
     await c.callTool({ name: 'get_current_model', arguments: {} })
     const first = host.sessions()[0].id
     await host.disconnect(first)
-    // No standing connection tells the bridge: the first call after the loss reports it...
+    // The first call after the loss finds the session gone. The app refused it before running
+    // anything, so the bridge says so — with the app's reason, and what a new session means.
     const lost = await c.callTool({ name: 'get_current_model', arguments: {} })
     expect(lost.isError).toBe(true)
-    expect(text(lost)).toMatch(/connection to PrismLCA failed during this call/)
+    expect(text(lost)).toMatch(/This call did not run\. Disconnected by the user in PrismLCA\./)
+    expect(text(lost)).toMatch(/get_current_model/)
+    expect(text(lost)).not.toMatch(/may have been applied/)
     // ...and the next one runs in a fresh session.
     const r = await c.callTool({ name: 'get_current_model', arguments: {} })
     expect(r.isError).toBe(false)
     expect(host.sessions()).toHaveLength(1)
     expect(host.sessions()[0].id).not.toBe(first)
+  })
+})
+
+describe('a session the app no longer has', () => {
+  it('a tools/list that finds it gone has the next call say so, and the one after reconnect', async () => {
+    host = makeHost(userData)
+    await host.start()
+    const { c } = await bridge(deps())
+    await c.callTool({ name: 'get_current_model', arguments: {} })
+    const first = host.sessions()[0].id
+    await host.disconnect(first)
+    // The list falls back to the built-in catalogue — and forgets the session it found gone...
+    const { tools } = await c.listTools()
+    expect(tools.map((t) => t.name)).toContain('get_current_model')
+    // ...the next call is told, once, before anything runs on a new session (which may sit on another model)...
+    const told = await c.callTool({ name: 'get_current_model', arguments: {} })
+    expect(told.isError).toBe(true)
+    expect(text(told)).toMatch(/This call did not run\. Disconnected by the user in PrismLCA\./)
+    expect(host.sessions()).toHaveLength(0)
+    // ...and the one after runs in a new session, without finding out a second time.
+    const r = await c.callTool({ name: 'get_current_model', arguments: {} })
+    expect(r.isError).toBe(false)
+    expect(host.sessions().map((s) => s.id)).not.toContain(first)
+  })
+
+  it('the event stream finding it gone has the next call say so, not reconnect unannounced', async () => {
+    host = makeHost(userData)
+    await host.start()
+    const { c, core } = await bridge(deps())
+    await c.callTool({ name: 'get_current_model', arguments: {} })
+    await host.disconnect(host.sessions()[0].id)
+    // The SDK reopens its event stream about a second later and is refused: that is how the bridge learns.
+    for (let i = 0; i < 150 && core.connected; i++) await new Promise((r) => setTimeout(r, 20))
+    expect(core.connected).toBe(false)
+    const told = await c.callTool({ name: 'get_current_model', arguments: {} })
+    expect(told.isError).toBe(true)
+    expect(text(told)).toMatch(/This call did not run\. PrismLCA no longer had this session\./)
+    expect(host.sessions()).toHaveLength(0)
+    const r = await c.callTool({ name: 'get_current_model', arguments: {} })
+    expect(r.isError).toBe(false)
+  })
+
+  it("reads the app's reason from its 404, and says without one that the session is gone", () => {
+    const m =
+      'Streamable HTTP error: Error POSTing to endpoint: {"error":"PrismLCA ended this session after an hour without a call from its client. Send an initialize request to start a new session.","reason":"PrismLCA ended this session after an hour without a call from its client."}'
+    expect(serverReason(m)).toBe('PrismLCA ended this session after an hour without a call from its client.')
+    expect(sessionGone(serverReason(m))).toMatch(
+      /^This call did not run\. PrismLCA ended this session after an hour without a call from its client\. Your next call opens a new session\./
+    )
+    // An older app answers without a reason; a body that is not JSON says nothing either.
+    expect(
+      serverReason('Error POSTing to endpoint: {"error":"Unknown session — initialize again."}')
+    ).toBeNull()
+    expect(serverReason('Error POSTing to endpoint: Not Found')).toBeNull()
+    expect(sessionGone(null)).toMatch(/^This call did not run\. PrismLCA no longer had this session\./)
   })
 })
 

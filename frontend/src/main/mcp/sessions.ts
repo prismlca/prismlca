@@ -69,10 +69,14 @@ export class McpSession {
   humanWait: { tool: string; since: number } | null = null
   clientVersion = ''
   readonly startedAt = Date.now()
+  /** When the client was last heard from: a request on the session, the end of a call, or its event
+   *  stream closing. The server ends a session that stays silent too long (server.ts). */
   lastSeen = Date.now()
   /** Default: ask before irreversible operations only. */
   approval: McpApprovalMode = 'irreversible'
   private seq = 0
+  /** Calls queued or running — a session with one is in use, however long the call takes. */
+  private pending = 0
   private readonly recent: McpCallRecord[] = []
   private chain: Promise<unknown> = Promise.resolve()
   private readonly tools: ToolSession
@@ -311,8 +315,18 @@ export class McpSession {
     }
   }
 
-  /** The session ended (client DELETE, disconnect from the panel, server stop): nothing that is
-   *  waiting or running for it may still write. */
+  /** The client was heard from (any request on the session, its event stream closing). */
+  touch(): void {
+    this.lastSeen = Date.now()
+  }
+
+  /** A call is queued or running — a card waiting on a person included. */
+  get busy(): boolean {
+    return this.pending > 0
+  }
+
+  /** The session ended (client DELETE, disconnect from the panel, idle end, server stop): nothing
+   *  that is waiting or running for it may still write. */
   end(): void {
     if (this.ended) return
     this.ended = true
@@ -392,9 +406,14 @@ export class McpSession {
       return oc
     }
     // Serial per session; a failure of one call never breaks the chain for the next.
+    this.pending++
     const next = this.chain.then(run, run)
     this.chain = next.catch(() => undefined)
-    return next
+    // A call that took long counts as the client's latest sign of life from its END, not its start.
+    return next.finally(() => {
+      this.pending--
+      this.lastSeen = Date.now()
+    })
   }
 
   private record(name: string, args: Record<string, unknown>, oc: ToolOutcome, effect: ToolEffect): void {
