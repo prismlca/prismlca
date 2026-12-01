@@ -587,7 +587,7 @@ def test_the_summary_reads_the_chapters_it_summarises_with_placeholders_intact()
     survives the gate, which refuses a literal number that is not in the metadata whitelist. Ordinary
     chapters see none of this: it would be length without purpose.
     """
-    from prism_lca.engine.report_prompts import written_siblings
+    from prism_lca.engine.report_plan import written_siblings
 
     report = {
         "sections": [

@@ -31,6 +31,7 @@ from prism_lca.engine import (
     report_gate,
     report_kinds,
     report_links,
+    report_plan,
     report_portions,
     report_prompts,
     report_rebase,
@@ -114,7 +115,7 @@ def may(section: dict[str, Any], report: dict[str, Any], remedy: str | None = No
                 "and the author updates it in the app (Report page, Update report)"
             )
         return "edit", ""
-    if report_kinds.BY_KIND[kind].summarising and not report_prompts.written_siblings(section, report):
+    if report_kinds.BY_KIND[kind].summarising and not report_plan.written_siblings(section, report):
         return "nothing", "sums up the other chapters, and none of the chapters it reads has text yet"
     return "write", ""
 
@@ -424,18 +425,21 @@ def brief(section: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
     }
     if report_kinds.BY_KIND[kind].summarising:
         # The summarising chapters are written from the others: which of them have text to sum up.
-        out["sums_up"] = [str(s.get("title") or "") for s in report_prompts.written_siblings(section, report)]
+        out["sums_up"] = [str(s.get("title") or "") for s in report_plan.written_siblings(section, report)]
     return out
 
 
 def document_brief(report: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
     """What every chapter of this report is written under: which chapter covers what, where each
-    framing fact is settled, and the cautions the report's own situation raises."""
+    framing fact is settled and each finding told, and the cautions the report's own situation raises.
+
+    `told_elsewhere` keeps the brief's own name: the chapter assignments refer to it by that name."""
     lang = normalise(report.get("lang"))
-    plan = report_prompts.document_plan({}, report, lang)
+    plan = report_plan.document_plan({}, report, lang)
     return {
         "chapters": plan["chapters"],
         "settled_in": plan["settled_elsewhere"],
+        "told_elsewhere": plan["told_elsewhere"],
         "cautions": report_prompts.cautions(report, data),
         "functional_unit": str((data.get("study") or {}).get("functional_unit") or ""),
     }

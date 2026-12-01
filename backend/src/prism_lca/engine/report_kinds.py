@@ -36,8 +36,8 @@ class ChapterKind:
     #: What the chapter is for, in one clause — the document plan handed to every writer.
     #: Deliberately terse: the point is not to teach a writer what an inventory chapter is (its own
     #: prompt does that) but to tell it that one EXISTS, elsewhere, so it can point instead of repeat.
-    #: Empty for the free `prose` chapter: it has no fixed job, and the document plan says nothing
-    #: for it (the historical table simply had no entry).
+    #: Empty for the free `prose` chapter: it has no fixed job of its own. On its standard prompt it is
+    #: the interpretation, and the document plan describes it as that (`report_prompts`).
     covers: str
     #: A model writes it: the text *is* the chapter. Everything else is built by code and may carry a
     #: written comment underneath its tables.
@@ -85,13 +85,15 @@ KINDS: tuple[ChapterKind, ...] = (
                 worth_reading=True, own_prompt=True),
     ChapterKind("lcia", "lcia.title", "the indicator results and how the variants compare",
                 worth_reading=True, own_prompt=True),
-    ChapterKind("contribution", "contribution.title", "the breakdown by phase or location",
+    ChapterKind("contribution", "contribution.title", "which phases, processes and emissions carry each indicator",
                 worth_reading=True, own_prompt=True),
-    ChapterKind("interpretation_checks", "checks.title", "completeness, sensitivity and consistency",
+    ChapterKind("interpretation_checks", "checks.title",
+                "completeness, the spread across the variants, consistency and data quality",
                 worth_reading=True, own_prompt=True),
     ChapterKind("limitations", "limits.title", "what the study cannot support",
                 worth_reading=True),
-    ChapterKind("conclusions", "conclusions.title", "what follows from the results",
+    ChapterKind("conclusions", "conclusions.title",
+                "what follows from the results: the answer to the goal, how far it holds, recommendations",
                 prose=True, summarising=True, own_prompt=True),
     ChapterKind("prose", "interpretation.title", "",
                 prose=True, worth_reading=True, own_prompt=True, literature=True),

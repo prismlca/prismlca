@@ -146,8 +146,14 @@ def test_a_chapter_reads_with_every_placeholder_worked_out(client, token, study)
 def test_the_report_brief_is_said_once_for_all_chapters(client, token, study):
     out = _read(client, token, chapters=["introduction"])
     document = out["document"]
-    assert {"title": "Contribution analysis", "covers": "the breakdown by phase or location"} in document["chapters"]
+    assert {
+        "title": "Contribution analysis", "covers": "which phases, processes and emissions carry each indicator"
+    } in document["chapters"]
     assert document["settled_in"]["functional unit"] == "Goal and scope definition"
+    # The chapter assignments name `told_elsewhere`, so the external brief carries it under that name.
+    assert document["told_elsewhere"]["which phases, processes and emissions carry each indicator"] == (
+        "Contribution analysis"
+    )
     assert any("{{report.significance_text}}" in caution for caution in document["cautions"])
     assert "document_plan" not in out["chapters"][0]["brief"]
 

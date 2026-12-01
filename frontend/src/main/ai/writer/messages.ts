@@ -181,8 +181,8 @@ export function writerUser(brief: WriteBrief, earlier: Lookup[] = []): string {
       ? [
           '',
           'Where you are in the document. These chapters are being written beside yours and you cannot ' +
-            'read them; `this_one` marks yours, and `settled_elsewhere` names the chapter where each ' +
-            'framing fact is already fixed:',
+            'read them; `this_one` marks yours, `settled_elsewhere` names the chapter where each ' +
+            'framing fact is already fixed, and `told_elsewhere` the chapter that tells each finding in full:',
           JSON.stringify(brief.document_plan, null, 1)
         ]
       : []),

@@ -30,9 +30,10 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 
 #: Paths relative to backend/src. ``<count + HEADROOM>`` — the comment keeps the count it was set from.
 CEILINGS: dict[str, int] = {
-    # 1811 — prompts AND the proposal gate, so not exempt. The abbreviations moved to report_abbreviations,
-    # the figure rules to report_numbers and their reading of numbers and units to prose_numbers.
-    "prism_lca/engine/report_prompts.py": 1836,
+    # 1770 — prompts AND the proposal gate, so not exempt. The abbreviations moved to report_abbreviations,
+    # the figure rules to report_numbers and their reading of numbers and units to prose_numbers, the
+    # document plan to report_plan.
+    "prism_lca/engine/report_prompts.py": 1795,
     # 1575 — the provenance count moved to health_provenance, the same-product rules to health_supply,
     # the bill-of-materials entry to health_bom.
     "prism_lca/engine/health.py": 1592,
