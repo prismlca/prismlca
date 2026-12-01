@@ -31,6 +31,7 @@ from prism_lca.engine import (
     report_prompts,
     report_sentences,
     report_typed_numbers,
+    report_variant_ends,
 )
 from prism_lca.engine import report_data as rd
 from prism_lca.engine import report_tornado as rtor
@@ -560,6 +561,7 @@ def components(
         "ranks": ranks,
         "selection": selection,
         "leaders": leaders_of(text, bindings, data),
+        **report_variant_ends.record(data),
     }
 
 
@@ -711,6 +713,8 @@ def keep_stale(
             # correction re-stamps the chapter, and a fresh record would say the ranking never moved
             # (V162's lesson, V206's case).
             out["leaders"] = {**out["leaders"], **(finding.get("was") or {})}
+        elif kind == report_variant_ends.KIND:
+            out = report_variant_ends.kept(out, finding)
         elif kind == "sources" and isinstance(stored.get("sources"), dict):
             # A patch elsewhere in the chapter must not re-stamp the study text or the sibling the
             # finding is about — the same lesson as the bands and ranks above.
@@ -1355,6 +1359,8 @@ def _judge(  # noqa: C901 — the verdict per kind of finding is one decision ta
                         ),
                     }
                 )
+        # The same claim about a variant, which a sentence can name in words: both ends, every indicator.
+        found.extend(report_variant_ends.verdicts(words, bindings, stored, data, current["selection"]["lang"]))
 
         # The texts the chapter drew on: study prose, looked-up datasets, the sibling
         # chapters a summary read. Compared against the record's fingerprints where the record has them.
@@ -1454,6 +1460,10 @@ def unresolved_after(
         elif kind == "wording":
             still = {s for s, _w in unanchored_claims(text, lang)}
             if str(finding.get("sentence") or "") not in still and not still:
+                continue
+            out.append(finding)
+        elif kind == report_variant_ends.KIND:
+            if report_variant_ends.answered(finding, text, bindings, data, lang):
                 continue
             out.append(finding)
         elif kind == "selection" and finding.get("names"):
