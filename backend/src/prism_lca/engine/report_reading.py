@@ -69,7 +69,9 @@ TIGHT_ROWS = 10
 #: tightest client: Codex shortens a tool result above 10,000 tokens by itself, in the middle, and a
 #: model reading the remains mistook the document plan for the chapters it had been given. Measured,
 #: an answer of 41,500 characters was 10,966 tokens there (3.8 characters per token); with the report's
-#: own head on top, this keeps a whole answer near 8,000.
+#: own head on top, this keeps a whole answer near 8,000. A catalogue page of `find` is held to it too.
+#: A client that runs calls from a script cuts the script's output, not each answer: the skill
+#: "Reading a report" quotes the 8,000 to tell such a client to give each large answer a script alone.
 ANSWER_CHARS = 26_000
 
 
