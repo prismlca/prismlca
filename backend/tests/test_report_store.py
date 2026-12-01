@@ -140,17 +140,20 @@ def test_a_locked_chapter_is_not_deleted(client, token, project):
 
 
 def test_a_locked_chapter_is_kept_when_another_chapter_shares_its_id(client, token, project):
-    """A chapter keeps the id it arrives with, so a bundle can bring two under one id — and a deletion
+    """A store written before ids were kept unique can hold two chapters under one id, and a deletion
     takes out every chapter with that id. The lock of the second one still holds."""
     from prism_lca.engine.report_store import ReportStore
 
     client.post("/api/v1/databases/foreground", json={"name": "rs5e"}, headers=token)
     store = ReportStore()
-    rep = store.create("rs5e", name="Twins")
-    store.replace_sections("rs5e", rep["id"], [
-        {"id": "sec-twin", "kind": "prose"},
-        {"id": "sec-twin", "kind": "conclusions", "locked": True, "text": "Signed off."},
-    ])
+    rep = store.create("rs5e", name="Twins", sections=[{"id": "sec-twin", "kind": "prose"}])
+    twin = {**rep["sections"][0], "kind": "conclusions", "locked": True, "text": "Signed off.", "order": 1}
+
+    def add_twin(reports: list[dict]) -> bool:
+        reports[0]["sections"].append(twin)
+        return True
+
+    store.edit_reports("rs5e", add_twin)
     with pytest.raises(PrismError) as refused:
         store.delete_section("rs5e", rep["id"], "sec-twin")
     assert refused.value.code == "report_section_locked" and "Conclusions" in refused.value.message
@@ -559,3 +562,28 @@ def test_a_models_second_report_does_not_start_out_with_the_name_of_its_first(cl
     assert [create("Bottle study"), create("Bottle study"), create("bottle study"), create("Other")] == [
         "Bottle study", "Bottle study (2)", "bottle study (3)", "Other",
     ]
+
+
+def test_two_chapters_under_one_id_are_refused(client, token, project):
+    """An id is how every later call finds a chapter, so a list that brings one twice is refused whole —
+    on creation and on a swap — like an added chapter whose id is taken. A number counts as its text."""
+    from prism_lca.engine.report_store import ReportStore
+
+    client.post("/api/v1/databases/foreground", json={"name": "rtw"}, headers=token)
+    twins = [{"id": "sec-a", "kind": "prose"}, {"id": "sec-b", "kind": "lcia"}, {"id": "sec-a", "kind": "conclusions"}]
+    refused = client.post("/api/v1/report/create", json={"database": "rtw", "sections": twins}, headers=token)
+    assert refused.status_code == 400 and refused.json()["error"]["code"] == "report_section_duplicate"
+    assert "sec-a" in refused.json()["error"]["message"]
+    assert client.get("/api/v1/report/list/rtw", headers=token).json()["reports"] == []
+
+    store = ReportStore()
+    rep = store.create("rtw", sections=[{"id": 7, "kind": "prose"}, {"kind": "lcia"}])
+    assert rep["sections"][0]["id"] == "7"
+    for chapters in (twins, [{"id": 7, "kind": "prose"}, {"id": "7", "kind": "lcia"}]):
+        with pytest.raises(PrismError) as raised:
+            store.replace_sections("rtw", rep["id"], chapters)
+        assert raised.value.code == "report_section_duplicate"
+    assert [s["kind"] for s in store.get("rtw", rep["id"])["sections"]] == ["prose", "lcia"]
+    # Distinct ids, and ids left out, still go through.
+    swapped = store.replace_sections("rtw", rep["id"], [{"id": "sec-a", "kind": "prose"}, {"kind": "lcia"}, {"kind": "lcia"}])
+    assert len({s["id"] for s in swapped["sections"]}) == 3

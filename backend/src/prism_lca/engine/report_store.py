@@ -250,7 +250,8 @@ def _section(spec: dict[str, Any], order: int) -> dict[str, Any]:
             hint=f"Known kinds: {', '.join(DETERMINISTIC_KINDS + PROSE_KINDS)}.",
         )
     out = {
-        "id": spec.get("id") or _new_id("sec"),
+        # A text id: requests name a chapter by a string, and `5` and `"5"` would both draw `f-section-5`.
+        "id": str(spec.get("id") or "") or _new_id("sec"),
         "kind": kind,
         # Empty = "localise the standard heading for this kind at render time".
         "title": str(spec.get("title") or ""),
@@ -268,6 +269,24 @@ def _section(spec: dict[str, Any], order: int) -> dict[str, Any]:
         if spec.get(key) is not None:
             out[key] = spec[key]
     return out
+
+
+def _check_unique_ids(sections: list[dict[str, Any]]) -> None:
+    """Refuse a chapter list in which two chapters share an id.
+
+    A chapter keeps the id it is given, and an id is how every later call finds it: with twins an edit
+    reached the first one only, a deletion took out both, a reorder kept one of them, and their figures drew
+    under one label, which the document cannot reference. Same refusal as `add_section`.
+    """
+    seen: set[str] = set()
+    for s in sections:
+        if s["id"] in seen:
+            raise PrismError(
+                f"Two chapters share the id '{s['id']}'.",
+                code="report_section_duplicate",
+                hint="Give each chapter its own id, or leave the id out and the report assigns one.",
+            )
+        seen.add(s["id"])
 
 
 def text_version(text: str | None) -> str:
@@ -575,6 +594,7 @@ class ReportStore(JsonFileStore):
             },
             "sections": [_section(s, i) for i, s in enumerate(specs)],
         }
+        _check_unique_ids(report["sections"])
         with self._lock:
             data = self._load()
             data.setdefault(_check_db(database), []).append(report)
@@ -824,8 +844,8 @@ class ReportStore(JsonFileStore):
                 raise PrismError(f"No section '{section_id}'.", code="report_section_not_found", status_code=404)
             if check is not None:
                 check(gone[0])
-            # Every match, not the first: a chapter keeps the id it is given (a bundle brings its own), so
-            # one id can stand for two chapters, and the line below takes out all of them.
+            # Every match, not the first: a store written before chapter ids were kept unique can still hold
+            # two chapters under one id, and the line below takes out all of them.
             if locked := next((s for s in gone if s.get("locked")), None):
                 raise PrismError(
                     f"The chapter “{chapter_name(locked)}” is locked — unlock it before you delete it.",
@@ -860,7 +880,7 @@ class ReportStore(JsonFileStore):
             # and its record of who wrote it and how it was accepted. `_section` builds chapters from a
             # structure, which has none of these, and so a round trip lost them. The two a foreign file
             # could misuse — the wordings and the record — are taken in the stored shape only.
-            report["sections"] = [
+            sections = [
                 {
                     **_section(s, i),
                     **{k: s[k] for k in SECTION_HISTORY_FIELDS if s.get(k) is not None},
@@ -869,6 +889,8 @@ class ReportStore(JsonFileStore):
                 }
                 for i, s in enumerate(specs)
             ]
+            _check_unique_ids(sections)
+            report["sections"] = sections
             report["updated"] = now_iso()
             self._save(data)
             return report

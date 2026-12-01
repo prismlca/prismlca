@@ -223,3 +223,40 @@ def test_an_export_names_no_comparison_model(client, token, filled):
         study = json.loads(zf.read("study.json"))["study"]
     assert "compared_with" not in study
     assert study["goal"] == "PCF of a bottle"
+
+
+def test_a_bundle_with_two_chapters_under_one_id_imports_with_the_later_one_renamed(client, token, filled):
+    """The store refuses twins; the import must not drop the model over them. The later twin gets a fresh id
+    and its own figure references follow it, the earlier one keeps id and text."""
+    rep = client.post("/api/v1/report/create", json={"database": filled, "name": "Twinned"}, headers=token).json()
+    assert rep["sections"]
+
+    def edit(section):
+        for r in section["reports"]:
+            if r["name"] != "Twinned":
+                continue
+            first = r["sections"][0]
+            first["text"] = "See {{ref:f-section-" + first["id"] + "-0}}."
+            # The placeholder grammar allows spaces inside the braces.
+            mine = "Mine: {{ ref:f-section-" + first["id"] + "-0 }}."
+            earlier = [{"text": "Before: {{ref:f-section-" + first["id"] + "}}.", "at": "2026-11-28T18:00:00"}]
+            figures = [
+                {"kind": "bar", "source": "subjects"},
+                {"kind": "bar", "source": "hotspots", "caption": "As in {{ref:f-section-" + first["id"] + "-0}}."},
+            ]
+            r["sections"].append({**first, "kind": "prose", "text": mine, "revisions": earlier, "figures": figures})
+
+    data = _repack(_export(client, token, filled), "reports.json", edit)
+    r = client.post("/api/v1/bundle/import", json={"content": _b64(data), "name": "Twinned copy"}, headers=token)
+    assert r.status_code == 200, r.text
+    rows = client.get("/api/v1/report/list/Twinned copy", headers=token).json()["reports"]
+    rid = next(x["id"] for x in rows if x["name"] == "Twinned")
+    sections = client.get(f"/api/v1/report/one/Twinned copy/{rid}", headers=token).json()["sections"]
+    first, twin = sections[0], sections[-1]
+    assert len({s["id"] for s in sections}) == len(sections) == len(rep["sections"]) + 1
+    assert first["id"] == rep["sections"][0]["id"] and first["text"] == "See {{ref:f-section-" + first["id"] + "-0}}."
+    assert twin["id"] != first["id"] and twin["text"] == "Mine: {{ ref:f-section-" + twin["id"] + "-0 }}."
+    assert twin["figures"][1]["caption"] == "As in {{ref:f-section-" + twin["id"] + "-0}}."
+    # An earlier wording put back must point at the chapter's own figure too.
+    assert [w["text"] for w in twin["revisions"]] == ["Before: {{ref:f-section-" + twin["id"] + "}}."]
+    assert not first.get("revisions")

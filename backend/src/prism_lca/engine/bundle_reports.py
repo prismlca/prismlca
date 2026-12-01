@@ -7,6 +7,7 @@ sections and the reading order.
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from prism_lca.errors import PrismError
@@ -88,7 +89,57 @@ def read_reports(database: str, data: Any, scenario_ids: dict[str, str]) -> None
         sections = rep.get("sections")
         if sections:
             # Chapters go through their own path — `update` says so and refuses them.
-            store.replace_sections(database, created["id"], sections)
+            store.replace_sections(database, created["id"], _distinct_ids(sections))
+
+
+def _distinct_ids(sections: list) -> list:
+    """The chapters with a fresh id for every later one that repeats an earlier id.
+
+    The store refuses two chapters under one id, and a refusal here would drop the whole model over one
+    hand-edited file. The renamed chapter's own figure references follow it (`_renamed`).
+    """
+    from prism_lca.engine.report_store import _new_id
+
+    seen: set[str] = set()
+    out = []
+    for spec in sections:
+        sid = str(spec.get("id") or "") if isinstance(spec, dict) else ""
+        if sid in seen:
+            spec = _renamed(spec, sid, _new_id("sec"))
+            sid = spec["id"]
+        if sid:
+            seen.add(sid)
+        out.append(spec)
+    return out
+
+
+def _renamed(spec: dict, old: str, new: str) -> dict:
+    """The chapter under id `new`, its own figure references (`{{ref:f-section-<id>…}}`, the only place its id
+    is written into its prose) following it — in the text, in the earlier wordings it can be put back to and
+    in its figures' captions, which resolve references too. That changes its text, so an acceptance lapses."""
+    from prism_lca.engine.report_tokens import PLACEHOLDER
+
+    label = re.compile(r"ref:f-section-" + re.escape(old) + r"(-\d+)?")
+
+    def swap(m: re.Match) -> str:
+        hit = label.fullmatch(m.group(1))
+        return m.group(0).replace(m.group(1), f"ref:f-section-{new}{hit.group(1) or ''}") if hit else m.group(0)
+
+    def follow(item: Any, key: str) -> Any:
+        if not isinstance(item, dict) or not isinstance(item.get(key), str):
+            return item
+        return {**item, key: PLACEHOLDER.sub(swap, item[key])}
+
+    out = {**follow(spec, "text"), "id": new}
+    if isinstance(spec.get("revisions"), list):
+        out["revisions"] = [follow(w, "text") for w in spec["revisions"]]
+    if "previous" in spec:
+        out["previous"] = follow(spec["previous"], "text")
+    if isinstance(spec.get("figures"), list):
+        out["figures"] = [follow(f, "caption") for f in spec["figures"]]
+    if "figure" in spec:
+        out["figure"] = follow(spec["figure"], "caption")
+    return out
 
 
 def _check_images(patch: dict) -> None:
