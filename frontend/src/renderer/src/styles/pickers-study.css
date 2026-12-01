@@ -526,3 +526,12 @@
   animation: pspot-in .9s ease-out; }
 @keyframes pspot-in { from { background: color-mix(in srgb, var(--green) 32%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .prow-item.spot { animation: none; } }
+
+/* A locked card from BAFU or the own library (PrismNode, `sourceTint`): its source's chip colour as a light tint,
+   and the lock in that colour. ecoinvent, where most cards come from, keeps the grey of .pnode.external, so the
+   two rarer sources stand out. The dashed line stays that grey one too: the tint says where the card comes from,
+   the line only that it is locked — in the source colour it read louder than the grey cards around it. */
+.pnode.external.src-bafu { --src: var(--violet); }
+.pnode.external.src-lib { --src: var(--gold); }
+.pnode.external:is(.src-bafu, .src-lib) { background: color-mix(in srgb, var(--src) 20%, var(--surface)); }
+.pnode.external:is(.src-bafu, .src-lib) .pnode-title svg { color: var(--src); }

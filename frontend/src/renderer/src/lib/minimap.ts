@@ -7,6 +7,8 @@
  * every node rect on every pan frame. Module-level functions cannot do that.
  */
 import type { Node } from '@xyflow/react'
+import { splitId } from './canvas'
+import { sourceTint } from './search'
 
 /** The three facts the card on the canvas paints with — see `PrismNode` and `Workbench.nodeData`. */
 type PaintedData = {
@@ -34,12 +36,18 @@ export function minimapNodeColor(node: Node): string {
 /**
  * The class that decides the fill when the user has not colour-coded the process. One class, not a
  * set: a rect has one fill, so the states are ranked instead of combined. Highlight wins over
- * locked because highlighting is an answer to a question the user just asked.
+ * locked because highlighting is an answer to a question the user just asked. A locked process from
+ * BAFU or the own library adds its source's tint, as its card does (`sourceTint`); `kindOf` says what
+ * kind a database is, and without it — or for a kind not known yet — the rect stays plain grey.
  */
-export function minimapNodeClass(node: Node): string {
+export function minimapNodeClass(node: Node, kindOf?: (database: string) => string | undefined): string {
   const d = painted(node)
   if (d.highlight) return 'mm-node hl'
-  if (d.readOnly) return 'mm-node ext'
+  if (d.readOnly) {
+    const database = splitId(node.id)[0]
+    const tint = kindOf ? sourceTint(database, kindOf(database)) : null
+    return tint ? `mm-node ext src-${tint}` : 'mm-node ext'
+  }
   return 'mm-node'
 }
 

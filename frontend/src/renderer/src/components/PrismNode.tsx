@@ -1,13 +1,17 @@
 import { useState } from 'react'
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import { NODE_COLORS } from '../lib/palette'
+import { splitId } from '../lib/canvas'
+import { useQuery } from '../lib/server/useQuery'
+import { sourceTint } from '../lib/search'
 import { LockIcon, TagIcon } from './icons'
 
 /** The one React Flow node type PrismLCA uses: a process card with colour bar, tag chips,
  * expand/collapse badge and Sankey share. All interactivity is injected via callbacks on
  * `data` (see Workbench's nodeData) so the component itself stays stateless apart from the
- * colour-swatch popover. */
-export default function PrismNode({ data, selected }: NodeProps): JSX.Element {
+ * colour-swatch popover. A locked card from BAFU or the own library is tinted in its source's chip
+ * colour; ecoinvent keeps the plain grey. */
+export default function PrismNode({ id, data, selected }: NodeProps): JSX.Element {
   const d = data as {
     label: string
     geo: string | null
@@ -31,9 +35,16 @@ export default function PrismNode({ data, selected }: NodeProps): JSX.Element {
   const up = d.upstream ?? 0
   const expandable = up !== 0 // >0 = known count; -1 = reference, count unknown until expanded
   const [palette, setPalette] = useState(false)
+  // Which source a locked card comes from: the id says the database (`<database>/<code>`), the shared
+  // list says what kind it is. Keyed on `readOnly`, not `external`: a node revealed under an expanded
+  // box is compared with that box's database, so BAFU under BAFU arrives as not external — and is
+  // locked, and BAFU, all the same. A kind not known yet tints nothing.
+  const database = splitId(id)[0]
+  const { data: dbs } = useQuery('/api/v1/databases')
+  const tint = d.readOnly ? sourceTint(database, dbs?.find((x) => x.name === database)?.kind) : null
   return (
     <div
-      className={`pnode${d.readOnly ? ' external' : ''}${selected ? ' sel' : ''}${hasShare ? ' hot' : ''}${d.highlight ? ' hl' : ''}`}
+      className={`pnode${d.readOnly ? ' external' : ''}${tint ? ` src-${tint}` : ''}${selected ? ' sel' : ''}${hasShare ? ' hot' : ''}${d.highlight ? ' hl' : ''}`}
     >
       {d.color ? <div className="pnode-color-bar" style={{ background: d.color }} /> : null}
       <button

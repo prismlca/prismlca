@@ -46,6 +46,27 @@ describe('what a node looks like on the minimap', () => {
     expect(minimapNodeClass(node({ readOnly: true, highlight: true }))).toBe('mm-node hl')
   })
 
+  it('adds the source tint of a locked BAFU or library process, as its card wears it', () => {
+    const kinds: Record<string, string> = {
+      'bafu-2026-v1': 'background',
+      'ecoinvent-3.12-cutoff': 'background',
+      'My processes': 'library',
+      Bottle: 'foreground'
+    }
+    const kindOf = (db: string): string | undefined => kinds[db]
+    const at = (id: string, data: Record<string, unknown>): Node => ({ ...node(data), id })
+    expect(minimapNodeClass(at('bafu-2026-v1/x', { readOnly: true }), kindOf)).toBe('mm-node ext src-bafu')
+    expect(minimapNodeClass(at('My processes/1', { readOnly: true }), kindOf)).toBe('mm-node ext src-lib')
+    expect(minimapNodeClass(at('ecoinvent-3.12-cutoff/x', { readOnly: true }), kindOf)).toBe('mm-node ext')
+    expect(minimapNodeClass(at('Bottle/p', { readOnly: true }), kindOf)).toBe('mm-node ext')
+    // Unlocked, highlighted, or of a kind not known yet: no tint.
+    expect(minimapNodeClass(at('My processes/1', {}), kindOf)).toBe('mm-node')
+    expect(minimapNodeClass(at('bafu-2026-v1/x', { readOnly: true, highlight: true }), kindOf)).toBe(
+      'mm-node hl'
+    )
+    expect(minimapNodeClass(at('bafu-2026-v1/x', { readOnly: true }), () => undefined)).toBe('mm-node ext')
+  })
+
   it('survives a node with no data at all rather than throwing inside the store subscription', () => {
     // The minimap reads every node in the store, including one a caller built without `data`. A
     // throw here happens inside React Flow's per-node subscription, i.e. it takes the canvas down.
