@@ -81,6 +81,29 @@ const PLAN_DEFAULT = new Set<PlanAction>(['write', 'update', 'glossary'])
 export const defaultTicks = (items: PlanItem[]): string[] =>
   items.filter((i) => PLAN_DEFAULT.has(i.action)).map((i) => i.section.id)
 
+/** The boxes of an open plan: which chapters are ticked, and which boxes the author clicked. */
+export interface PlanTicks {
+  chosen: string[]
+  touched: string[]
+}
+
+/** The author clicks one box: it is ticked or not, and from now on the re-sort leaves it alone. */
+export function tickChapter<T extends PlanTicks>(ticks: T, id: string, on: boolean): T {
+  const rest = ticks.chosen.filter((x) => x !== id)
+  return {
+    ...ticks,
+    chosen: on ? [...rest, id] : rest,
+    touched: ticks.touched.includes(id) ? ticks.touched : [...ticks.touched, id]
+  }
+}
+
+/** "Reset the ticks": the defaults of the plan on screen, with nothing left that the author decided. */
+export const resetTicks = <T extends PlanTicks & { items: PlanItem[] }>(plan: T): T => ({
+  ...plan,
+  chosen: defaultTicks(plan.items),
+  touched: []
+})
+
 /**
  * Carry the author's ticks from the provisional plan onto the fresh one.
  *
@@ -90,15 +113,19 @@ export const defaultTicks = (items: PlanItem[]): string[] =>
  * every box that had been touched in the meantime: ticking all ten chapters and watching the run
  * start with three is how this was found.
  *
- * A chapter that was already on screen keeps whatever was decided about it, including *un*ticking
- * one the defaults want. A chapter the fresh plan brought in was never decided on, so it takes the
- * default.
+ * A box the author clicked keeps its state, including *un*ticking a chapter the defaults want. Every
+ * other box takes the default of the fresh plan: a chapter the provisional list called "Keep" and the
+ * check found out of date is ticked like any other update. Comparing with the provisional defaults
+ * cannot tell these apart — a box left on by an author who ticked "all ten" looks exactly like one
+ * that was on by default.
  */
-export function mergeTicks(seenItems: PlanItem[], chosen: string[], freshItems: PlanItem[]): string[] {
-  const seen = new Set(seenItems.map((i) => i.section.id))
-  const picked = new Set(chosen)
+export function mergeTicks(ticks: PlanTicks, freshItems: PlanItem[]): string[] {
+  const picked = new Set(ticks.chosen)
+  const touched = new Set(ticks.touched)
   const fresh = new Set(defaultTicks(freshItems))
-  return freshItems.map((i) => i.section.id).filter((id) => (seen.has(id) ? picked.has(id) : fresh.has(id)))
+  return freshItems
+    .map((i) => i.section.id)
+    .filter((id) => (touched.has(id) ? picked.has(id) : fresh.has(id)))
 }
 
 /**

@@ -34,7 +34,7 @@ import {
   type ResolvedPart,
   type StoredReportFull
 } from '../lib/report/model'
-import { defaultTicks, languagePlan, runSize } from '../lib/report/plan'
+import { languagePlan, resetTicks, runSize, tickChapter } from '../lib/report/plan'
 import { chapterState, openQuestions, stateCounts, stateSummary } from '../lib/report/chapterStatus'
 import { plainReason } from '../lib/report/findingText'
 import {
@@ -1293,12 +1293,8 @@ export default function ReportSections({
           notice={notice}
           checkSeconds={checkSeconds}
           onClose={() => setPlan(null)}
-          onChosen={(id, on) =>
-            setPlan((p) =>
-              p ? { ...p, chosen: on ? [...p.chosen, id] : p.chosen.filter((x) => x !== id) } : p
-            )
-          }
-          onReset={() => setPlan((p) => (p ? { ...p, chosen: defaultTicks(p.items) } : p))}
+          onChosen={(id, on) => setPlan((p) => (p ? tickChapter(p, id, on) : p))}
+          onReset={() => setPlan((p) => (p ? resetTicks(p) : p))}
           onRun={() => void runPlan()}
         />
       ) : null}
