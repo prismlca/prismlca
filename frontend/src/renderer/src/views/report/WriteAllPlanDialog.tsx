@@ -66,12 +66,13 @@ export default function WriteAllPlanDialog({
                 variants it takes tens of seconds (on a brand-new report the backend answers at once —
                 nothing is written, nothing to compare). Said out loud WITH a running clock, because a
                 static sentence over minutes reads as a hang (V121); the ticks stay usable
-                the whole time — mergeTicks carries them onto the fresh list — and only Run waits. */}
+                the whole time — mergeTicks carries the clicked ones onto the fresh list, the rest follow
+                the check — and only Run waits. */}
         {plan.checking ? (
           <div className="rsec-plan-check">
             <p className="settings-hint">
-              The list below is the last known state and will re-sort itself; your ticks are kept. Only Run
-              waits for the check.
+              The list below is the last known state and will re-sort itself; a box you click stays as you set
+              it. Only Run waits for the check.
             </p>
             {plan.progress ? (
               <div

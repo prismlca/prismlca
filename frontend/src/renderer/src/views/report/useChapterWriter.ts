@@ -122,6 +122,8 @@ export default function useChapterWriter({
   const [plan, setPlan] = useState<{
     items: PlanItem[]
     chosen: string[]
+    //: The boxes the author clicked — the only ones the re-sort after the check leaves as they are.
+    touched: string[]
     checking: boolean
     //: Real per-chapter progress of the staleness check — null while nothing is being counted.
     progress: { done: number; total: number } | null
@@ -129,6 +131,10 @@ export default function useChapterWriter({
     //: and the report share a language; otherwise the study step covers them anyway.
     foreign?: number
   } | null>(null)
+  //: Which `planAll` owns the open dialog. A check the author walked away from (cancel, then open
+  //: the dialog again) or whose report was switched away keeps running; its answers must not land
+  //: on the dialog that replaced it — they would re-sort its rows and reset its untouched boxes.
+  const planRun = useRef(0)
   //: Seconds the dialog's staleness check has been running — the clock that keeps a long check
   //: from reading as a hang. Reset each time a check starts.
   const [checkSeconds, setCheckSeconds] = useState(0)
@@ -162,6 +168,7 @@ export default function useChapterWriter({
     // The report now open brings its own drafts and their reasons back from the cache (V424a); the
     // previous report's stay in theirs.
     reloadDrafts()
+    planRun.current += 1
     setPlan(null)
   }, [reloadDrafts])
 
@@ -520,9 +527,12 @@ export default function useChapterWriter({
     // snapshot across the calls, so N small answers cost what one big one did. The first call
     // carries the snapshot build and is the long one; the bar says so instead of a silent stall.
     const written = (reportRef.current?.sections ?? []).filter((s) => (s.text ?? '').trim()).map((s) => s.id)
+    const run = ++planRun.current
+    const mine = (): boolean => planRun.current === run
     setPlan({
       items: provisional,
       chosen: defaultTicks(provisional),
+      touched: [],
       checking: true,
       progress: written.length ? { done: 0, total: written.length } : null
     })
@@ -536,6 +546,7 @@ export default function useChapterWriter({
           const r = await api<{ chapters: StaleChapter[] }>('POST', `${base}/staleness`, {
             section_ids: [id]
           })
+          if (!mine()) return
           for (const c of r.chapters) map[c.section_id] = c
           setPlan((p) => (p ? { ...p, progress: { done: index + 1, total: written.length } } : p))
         }
@@ -543,6 +554,7 @@ export default function useChapterWriter({
         setStaleFailure(null)
         known = map
       } catch (e) {
+        if (!mine()) return
         setStale({})
         // null, not {}: "nothing is out of date" and "could not be checked" are different answers.
         // And the same reason goes to the foot, which outlives this dialog: the author closes it, and
@@ -565,13 +577,12 @@ export default function useChapterWriter({
         foreign = 0
       }
     }
+    if (!mine()) return
     // Functional, so a dialog the author cancelled during the check stays cancelled — the plain set
     // reopened it half a minute later, now with Run enabled. And `mergeTicks`, so it does not also
-    // throw away the boxes ticked while the check was running.
+    // throw away the boxes clicked while the check was running.
     setPlan((p) =>
-      p
-        ? { items, chosen: mergeTicks(p.items, p.chosen, items), checking: false, progress: null, foreign }
-        : p
+      p ? { ...p, items, chosen: mergeTicks(p, items), checking: false, progress: null, foreign } : p
     )
   }, [planItems, loadStaleness, stale, base, reportRef, setStale, setStaleFailure, studyLang, reportLang])
 
