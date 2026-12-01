@@ -91,7 +91,7 @@ def _numbers_in_memory(database: str, report_id: str) -> dict | None:
     return report_snapshot.snapshot_get(report_wait.state_key(database, report_id))
 
 
-@router.post("/{database}/remove", summary="Take back a chapter the caller added, while it has no text")
+@router.post("/{database}/remove", summary="Take back a chapter the caller added that has never had text")
 def remove_chapter(request: Request, database: str, body: ChapterRequest) -> dict:
     client = calling_client()
     report_id = report_addressing.report_id(database, body.report)

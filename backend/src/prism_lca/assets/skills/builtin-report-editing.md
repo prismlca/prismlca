@@ -123,7 +123,9 @@ own idea of it.
   chapter changes. The answer lists chapters whose text still uses the old name: correct those
   sentences yourself.
 - **move** — `after` or `before` another chapter. The summary and the abbreviations stay in front.
-- **remove** — takes back a chapter you added (`added_by` in the list), while it has no text.
+- **remove** — takes back a chapter you added (`added_by` in the list) that has never had text.
+  A chapter that has had text goes with **delete**, even one you wrote yourself and took back
+  with revert: what had text goes only on the author's yes.
 - **delete** — any other chapter. It cannot be undone, so the author is asked in the PrismLCA
   window (call `canvas_view` action="show" first); a no is final — do not ask again. Delete only
   what the user asked you to delete, and never to make room for a rewritten chapter: edit the one
