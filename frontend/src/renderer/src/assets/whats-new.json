@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-01",
+    "title": "Choose a report's leading indicator",
+    "details": "Under Scope & indicators a report now has a Leading indicator, picked from the indicators you selected; short reports have it under Indicators. It is listed first, the summary figure compares the variants on it, and the AI writer is told which one it is. Changing it marks the chapters whose figures or numbers now show another indicator."
+  },
+  {
+    "date": "2026-12-01",
     "title": "Canvas boxes show their source",
     "details": "A locked box from BAFU is now tinted violet and one from My processes gold, while ecoinvent boxes stay grey, so the rarer sources stand out on the canvas without clicking them. The minimap shows the same colours, and the My processes chip in search and inspector takes the same gold."
   },

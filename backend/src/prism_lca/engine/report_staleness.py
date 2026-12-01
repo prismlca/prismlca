@@ -27,6 +27,7 @@ from typing import Any
 
 from prism_lca.engine import (
     report_claims,
+    report_lead,
     report_member_names,
     report_prompts,
     report_sentences,
@@ -546,13 +547,12 @@ def components(
             ranks[key] = rank
 
     selection = selection_of(report, data)
-    if any(p == "first_result" or p == "results.0" or p.startswith(("first_result.", "results.0.")) for p in cited_paths(text)):
-        # The method list is compared as a set, so reordering it is no selection change — except for a
-        # chapter that cites the FIRST indicator: `results.0` and `first_result` then mean another
-        # method, and its number printed under the old unit. Recorded only where cited, so
-        # a goal-and-scope chapter is not condemned for an order it never relied on.
-        methods = report.get("methods") or []
-        selection["lead_method"] = _method_label(methods[0]) if methods else ""
+    # The method list is compared as a set, so reordering it is no selection change — except for a
+    # chapter that reads the lead's views or points at a table numbered by indicator (`report_lead`).
+    # Recorded only where cited, so a goal-and-scope chapter is not condemned for an order it never relied on.
+    lead = report_lead.record(text, cited_paths(text), report)
+    if "lead_method" in lead:
+        selection["lead_method"] = lead["lead_method"]
     if (tornado := rtor.chapter_selection(text, cited_paths(text), report, _method_label)) is not None:
         selection["tornado"] = tornado  # only where the chapter cites the tornado, like the lead method
     return {
@@ -562,6 +562,7 @@ def components(
         "selection": selection,
         "leaders": leaders_of(text, bindings, data),
         **report_variant_ends.record(data),
+        **({"targets": lead["targets"]} if "targets" in lead else {}),
     }
 
 
@@ -715,6 +716,8 @@ def keep_stale(
             out["leaders"] = {**out["leaders"], **(finding.get("was") or {})}
         elif kind == report_variant_ends.KIND:
             out = report_variant_ends.kept(out, finding)
+        elif kind == report_lead.KIND:
+            out = report_lead.kept(out, stored, finding)
         elif kind == "sources" and isinstance(stored.get("sources"), dict):
             # A patch elsewhere in the chapter must not re-stamp the study text or the sibling the
             # finding is about — the same lesson as the bands and ranks above.
@@ -919,8 +922,9 @@ def _dead_reference(label: str, report: dict[str, Any], tables: set[str] | None)
 
 
 def captions_text(section: dict[str, Any]) -> str:
-    """A chapter's figure captions as one text, for pinning and recording them."""
-    return "\n\n".join(rd.captions_of(section))
+    """A chapter's figure captions as one text, for pinning and recording them — with a reference to each
+    captioned figure drawn from the lead's rows, which the caption describes (`report_lead.caption_refs`)."""
+    return "\n\n".join([*rd.captions_of(section), *report_lead.caption_refs(section)])
 
 
 def caption_state(section: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], Any]:
@@ -938,13 +942,6 @@ def caption_state(section: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], A
     cited = cited_binding_keys(captions_text(section))
     pins = {k: v for k, v in (section.get("bindings") or {}).items() if k in cited}
     return pins, _caption_baseline(section.get("based_on"), captions_text(section))
-
-
-def _cites_first_result(text: str) -> bool:
-    return any(
-        p == "first_result" or p == "results.0" or p.startswith(("first_result.", "results.0."))
-        for p in cited_paths(text)
-    )
 
 
 def _caption_baseline(record: Any, captions: str) -> Any:
@@ -965,8 +962,10 @@ def _caption_baseline(record: Any, captions: str) -> Any:
         "ranks": {k: v for k, v in (record.get("ranks") or {}).items() if k in keys},
     }
     selection = record.get("selection")
-    if isinstance(selection, dict) and "lead_method" in selection and not _cites_first_result(captions):
+    if isinstance(selection, dict) and "lead_method" in selection and not report_lead.cites_lead(cited_paths(captions)):
         out["selection"] = {k: v for k, v in selection.items() if k != "lead_method"}
+    if isinstance(record.get("targets"), dict):  # the text's references are the text's to answer for
+        out["targets"] = {k: v for k, v in record["targets"].items() if k in report_lead.keys_in(captions)}
     return out
 
 
@@ -990,10 +989,10 @@ def caption_migration(section: dict[str, Any]) -> dict[str, Any]:
     return {"caption_bindings": pins, "caption_based_on": record}
 
 
-#: What a caption can be judged for. The method families and the values hash are one fact about the
-#: chapter and are reported by the text's judgement; the selection is judged against the caption's own
-#: baseline (a caption alone may cite `first_result`), and only an identical message is merged.
-_CAPTION_KINDS = ("members", "bands", "ranks", "selection")
+#: What a caption can be judged for. The method families and the values hash are one fact about the chapter
+#: and are reported by the text's judgement; the selection and the indicator its figure shows are judged
+#: against the caption's own baseline (a caption alone may cite `first_result`); an identical message merges.
+_CAPTION_KINDS = ("members", "bands", "ranks", "selection", report_lead.KIND)
 
 
 def caption_verdicts(section: dict[str, Any], report: dict[str, Any], data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1225,6 +1224,7 @@ def _judge(  # noqa: C901 — the verdict per kind of finding is one decision ta
         # whole study by ten is not the milder of the two.
         if message and not families:
             found.append({"kind": "selection", "severity": "rewrite", "message": message})
+        found += report_lead.target_findings(stored, current.get("targets") or {})
 
         for path, now in current["bands"].items():
             before = (stored.get("bands") or {}).get(path)
