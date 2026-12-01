@@ -10,7 +10,7 @@ import { NO_MODEL, S, batchResult, cap, fgDb, runItem } from '../format'
 import { resolveCode } from '../resolve'
 import { scopedDatabaseList } from '../../modelScope'
 import { inspectedKey } from '../advice/hotspots'
-import { detailsBatch } from './detailsBatch'
+import { readBatch } from './detailsBatch'
 import { alreadyAsked, withPlaceHint, withSearchWarnings, type SearchScope } from '../advice/warnings'
 import { searchRegions } from '../searchRegions'
 import type { ToolCtx } from '../context'
@@ -572,34 +572,31 @@ export const readTools: Tool[] = [
             `&background_fallback=true${a.detail === 'review' ? '&detail=review' : ''}` +
             (a.summary ? '&summary=true' : '')
         )
-        // Remember that this dataset has been read, so the contribution list can say which of the
-        // datasets that carry the result never were. Recorded even for `summary=true`: the summary
-        // returns the activity header, comment included, which is where a dataset says what it was
-        // built for.
-        ctx.inspected?.add(inspectedKey(typeof full?.found_in === 'string' ? full.found_in : db, code))
         return trim(full)
+      }
+      // Remember that this dataset has been read, so the contribution list can say which of the
+      // datasets that carry the result never were. Recorded even for `summary=true`: the summary
+      // returns the activity header, comment included, which is where a dataset says what it was
+      // built for. Only what the answer carries counts — a batch may leave codes for the next call.
+      const opened = (r: any, code: string): void => {
+        ctx.inspected?.add(inspectedKey(typeof r?.found_in === 'string' ? r.found_in : db, code))
       }
 
       const codes: string[] = Array.isArray(a.codes)
         ? a.codes.map((c: unknown) => String(c)).filter(Boolean)
         : []
       if (codes.length) {
-        // Settled per code: one bad code must not take the other five answers with it.
-        const results = await Promise.all(
-          codes.map(async (code) => {
-            try {
-              return { code, ...(await one(code)) }
-            } catch (e) {
-              return { code, error: e instanceof Error ? e.message : String(e) }
-            }
-          })
-        )
         const spec = readTools.find((t) => t.spec.function.name === 'get_process_details')?.spec
-        return detailsBatch(results, a, Object.keys((spec?.function.parameters.properties as object) ?? {}))
+        const known = Object.keys((spec?.function.parameters.properties as object) ?? {})
+        const answer = await readBatch(codes, one, a, known, ctx.external === true)
+        for (const r of answer.delivered) opened(r, r.code)
+        return answer.text
       }
       const r = await resolveCode(ctx, db, a)
       if ('error' in r) return r.error
-      return S(await one(r.code))
+      const full = await one(r.code)
+      opened(full, r.code)
+      return S(full)
     }
   },
   {

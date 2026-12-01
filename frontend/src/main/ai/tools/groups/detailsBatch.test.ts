@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ToolCtx } from '../context'
 import { TOOL_BY_NAME } from '..'
 import { createToolSession, type ApiRaw } from '../../execute'
 import { inspectedKey } from '../advice/hotspots'
+import { EXTERNAL_ANSWER_CHARS, EXTERNAL_MAX_CODES } from './detailsBatch'
 
 const ctxWith = (
   api: (method: string, path: string) => Promise<unknown>,
@@ -119,6 +122,173 @@ describe('get_process_details batch (V470 b)', () => {
     expect(r.not_read).toBeUndefined()
     expect([r.total, r.read, r.failed]).toEqual([1, 1, 0])
     expect(oc.ok && oc.itemsFailed).toBeUndefined()
+  })
+})
+
+describe('get_process_details batch for an external agent', () => {
+  // A dataset per code whose size the code sets: "big" carries a 9,000-character comment, "small" 1,000,
+  // "huge" 40,000 — the size of one dataset with ninety exchanges; "n12345x3" a comment of 12,345.
+  const sizes: Record<string, number> = { big: 9_000, small: 1_000, huge: 40_000, near: 25_700 }
+  const api = async (_m: string, path: string): Promise<unknown> => {
+    const code = /code=([^&]+)/.exec(path)![1]
+    if (code.startsWith('gone')) throw new Error(`Activity '${code}' not found in 'bg-db'.`)
+    const kind = code.replace(/\d+$/, '')
+    const sized = /^n(\d+)x\d+$/.exec(code)
+    const chars = sized ? Number(sized[1]) : sizes[kind]
+    return { activity: { code, name: `${kind} dataset`, comment: 'x'.repeat(chars) }, exchanges: [] }
+  }
+  const run = async (
+    codes: string[],
+    external: boolean,
+    inspected = new Set<string>()
+  ): Promise<{ text: string; r: any }> => {
+    const ctx = { ...ctxWith(api, inspected), external }
+    const text = String(await TOOL_BY_NAME.get_process_details.run({ database: 'bg-db', codes }, ctx))
+    return { text, r: JSON.parse(text) }
+  }
+  const many = ['big1', 'big2', 'big3', 'big4', 'big5', 'big6', 'big7', 'big8']
+
+  it('carries whole datasets up to one answer and names the rest for the next call', async () => {
+    const { text, r } = await run(many, true)
+    expect(text.length).toBeLessThanOrEqual(EXTERNAL_ANSWER_CHARS)
+    // Two of 9,000 fit, a third would not; every code keeps its place under "results".
+    expect([r.total, r.read, r.failed, r.deferred]).toEqual([8, 2, 0, 6])
+    expect(r.results.map((x: any) => x.code)).toEqual(many)
+    expect(r.results[0].activity.comment).toHaveLength(9_000)
+    expect(r.results[2]).toEqual({ code: 'big3', deferred: true })
+    expect(r.next_codes).toEqual(many.slice(2))
+    expect(r.hint).toContain('This answer carries 2 of the 8 datasets whole. The other 6')
+    expect(r.hint).toContain('"codes" set to "next_codes"')
+    // Not asked with summary=true: the note says when it would fit more.
+    expect(r.hint).toContain('summary=true fits many more')
+    // In front: a reader that stops after the first dataset has already seen that some wait.
+    expect(text.indexOf('"next_codes"')).toBeLessThan(text.indexOf('"results"'))
+  })
+
+  it('reads on with next_codes until every code has come once', async () => {
+    const seen: string[] = []
+    let codes = many
+    for (let call = 0; call < 8 && codes.length; call++) {
+      const { r } = await run(codes, true)
+      seen.push(...r.results.filter((x: any) => !x.deferred).map((x: any) => x.code))
+      codes = r.next_codes ?? []
+    }
+    expect(seen).toEqual(many)
+  })
+
+  it('lets a smaller dataset take the room a larger one left, and one over budget comes on its own', async () => {
+    const { text, r } = await run(['huge1', 'small1', 'huge2', 'small2'], true)
+    expect(text.length).toBeLessThanOrEqual(EXTERNAL_ANSWER_CHARS)
+    expect(r.results.map((x: any) => x.deferred === true)).toEqual([true, false, true, false])
+    expect(r.next_codes).toEqual(['huge1', 'huge2'])
+    // Neither fits beside what waits: the smaller comes anyway — the one case over budget — so the next
+    // call gets further, and the last comes alone, as one code always did.
+    const second = await run(r.next_codes, true)
+    expect([second.r.read, second.r.next_codes]).toEqual([1, ['huge2']])
+    const third = await run(second.r.next_codes, true)
+    expect([third.r.read, third.r.deferred]).toEqual([1, undefined])
+  })
+
+  it('holds the budget when the first dataset fits alone but not beside the note on what waits', async () => {
+    // 25,700 characters fit one answer; with the stub, next_codes and the note for a second code they do not.
+    const { text, r } = await run(['near1', 'small1'], true)
+    expect(text.length).toBeLessThanOrEqual(EXTERNAL_ANSWER_CHARS)
+    expect(r.next_codes).toEqual(['near1'])
+    const next = await run(r.next_codes, true)
+    expect(next.text.length).toBeLessThanOrEqual(EXTERNAL_ANSWER_CHARS)
+    expect(next.r.read).toBe(1)
+  })
+
+  it('lets one nearly answer-long dataset come beside the list of what waits, and no more than that', async () => {
+    // Each fits alone, neither beside the note on the other: the smaller comes anyway rather than an
+    // answer that carries nothing — over budget by the list of what waits, and the next call fits.
+    const { text, r } = await run(['near1', 'near2'], true)
+    expect([r.read, r.next_codes]).toEqual([1, ['near2']])
+    const list = JSON.stringify({ deferred: 1, next_codes: r.next_codes, hint: r.hint, stub: r.results[1] })
+    expect(text.length).toBeLessThanOrEqual(EXTERNAL_ANSWER_CHARS + list.length)
+    const next = await run(r.next_codes, true)
+    expect(next.text.length).toBeLessThanOrEqual(EXTERNAL_ANSWER_CHARS)
+    // At the most codes one call takes, with codes as long as ecoinvent's, the list stays within 5,500.
+    const codes = Array.from({ length: EXTERNAL_MAX_CODES }, (_, i) => `near${String(i).padStart(28, '0')}`)
+    const most = await run(codes, true)
+    expect(most.r.read).toBe(1)
+    expect(most.text.length).toBeLessThanOrEqual(EXTERNAL_ANSWER_CHARS + 5_500)
+  })
+
+  it('never runs over the budget for datasets that fit one answer, and reads each code exactly once', async () => {
+    // Up to the most codes one call takes, sized 500–20,000 characters: room for every stub and note.
+    let seed = 7
+    const rand = (): number => (seed = (seed * 48271) % 2147483647) / 2147483647
+    for (let round = 0; round < 20; round++) {
+      const all = Array.from(
+        { length: 1 + Math.floor(rand() * EXTERNAL_MAX_CODES) },
+        (_, i) => `n${500 + Math.floor(rand() * 19_500)}x${i}`
+      )
+      const seen: string[] = []
+      let codes = all
+      for (let call = 0; call < 200 && codes.length; call++) {
+        const { text, r } = await run(codes, true)
+        expect(text.length).toBeLessThanOrEqual(EXTERNAL_ANSWER_CHARS)
+        expect(r.results.map((x: any) => x.code)).toEqual(codes)
+        seen.push(...r.results.filter((x: any) => !x.deferred).map((x: any) => x.code))
+        codes = r.next_codes ?? []
+      }
+      expect([...seen].sort()).toEqual([...all].sort())
+    }
+  })
+
+  it('takes at most fifty codes from an external agent, and refuses more before reading any', async () => {
+    const paths: string[] = []
+    const ctx = { ...ctxWith(async (m, p) => (paths.push(p), api(m, p))), external: true }
+    const codes = Array.from({ length: EXTERNAL_MAX_CODES + 1 }, (_, i) => `small${i}`)
+    await expect(TOOL_BY_NAME.get_process_details.run({ database: 'bg-db', codes }, ctx)).rejects.toThrow(
+      /51 codes in one call, and this tool takes at most 50 here/
+    )
+    expect(paths).toEqual([])
+    // The chat has no such limit.
+    const chat = JSON.parse(
+      String(await TOOL_BY_NAME.get_process_details.run({ database: 'bg-db', codes }, ctxWith(api)))
+    )
+    expect(chat.read).toBe(EXTERNAL_MAX_CODES + 1)
+  })
+
+  it('keeps every failure in the answer and counts both kinds of missing code apart', async () => {
+    const { text, r } = await run(['big1', 'gone1', 'big2', 'big3', 'big4'], true)
+    expect(text.length).toBeLessThanOrEqual(EXTERNAL_ANSWER_CHARS)
+    expect([r.total, r.read, r.failed, r.deferred]).toEqual([5, 2, 1, 2])
+    expect(r.not_read).toEqual(['gone1'])
+    expect(r.next_codes).toEqual(['big3', 'big4'])
+    expect(r.results[1].error).toContain('not found')
+    expect(r.hint).toContain('2 of 5 read — 1 could not be: gone1.')
+    expect(r.hint).toContain('The other 2 would have made it longer')
+  })
+
+  it('counts only the datasets the answer carried as opened', async () => {
+    const inspected = new Set<string>()
+    await run(['big1', 'big2', 'big3'], true, inspected)
+    expect([...inspected]).toEqual([inspectedKey('bg-db', 'big1'), inspectedKey('bg-db', 'big2')])
+  })
+
+  it('answers the chat whole: its own result budget fits a batch to the chat model', async () => {
+    const inspected = new Set<string>()
+    const { r } = await run(many, false, inspected)
+    expect([r.read, r.deferred, r.next_codes, r.hint]).toEqual([8, undefined, undefined, undefined])
+    expect(inspected.size).toBe(8)
+  })
+
+  it('leaves a batch that fits as it always was', async () => {
+    const { r } = await run(['big1', 'small1'], true)
+    expect([r.total, r.read, r.failed]).toEqual([2, 2, 0])
+    expect(Object.keys(r)).toEqual(['total', 'read', 'failed', 'results'])
+  })
+
+  it('holds an answer to the same size as report_read does', () => {
+    const py = readFileSync(
+      join(__dirname, '../../../../../../backend/src/prism_lca/engine/report_reading.py'),
+      'utf8'
+    )
+    const m = /^ANSWER_CHARS = ([\d_]+)$/m.exec(py)
+    expect(Number(m?.[1].replace(/_/g, ''))).toBe(EXTERNAL_ANSWER_CHARS)
   })
 })
 
