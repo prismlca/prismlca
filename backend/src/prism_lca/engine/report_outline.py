@@ -9,8 +9,10 @@ here, in sentences the agent can act on:
 * one chapter of each standard kind; only free written chapters repeat;
 * the summary and the abbreviations are front matter and stay in front, as in the app's chapter list;
 * a locked chapter is neither renamed nor taken out;
-* a chapter the agent added itself goes again without a question while it has no text (`remove`).
-  Every other removal is `delete`: reports keep no undo, so the app asks the author first — that
+* a chapter the agent added itself goes again without a question while it has never had text
+  (`remove`): no text now and no earlier wording, its own included — a chapter it wrote and took back
+  is emptied, not unwritten. Every other removal is `delete`: reports keep no undo, so the app asks
+  the author first — that
   question is the caller's to put (the app's MCP server), and the two are separate operations so
   that it can tell which one needs it before the chapter is touched.
 
@@ -303,17 +305,14 @@ def _added_by(section: dict[str, Any]) -> str | None:
     return None
 
 
-def _kept_wordings(section: dict[str, Any], but_by: str | None = None) -> int:
-    """How many earlier wordings the chapter keeps — without those `but_by` made itself, if named.
+def _kept_wordings(section: dict[str, Any]) -> int:
+    """How many earlier wordings the chapter keeps.
 
     They are what "Earlier wording" in the chapter editor puts back, and they go with the chapter: an
-    empty chapter that keeps somebody's wording is not empty in the sense that nothing is lost.
+    empty chapter that keeps a wording — whoever wrote it — is not empty in the sense that nothing is
+    lost.
     """
-    def own(entry: dict[str, Any]) -> bool:
-        maker = entry.get("by") if isinstance(entry.get("by"), dict) else {}
-        return but_by is not None and maker.get("by") == report_record.CLIENT and maker.get("name") == but_by
-
-    return sum(1 for entry in report_revisions.listed(section) if not own(entry))
+    return len(report_revisions.listed(section))
 
 
 def _left_pointing(report: dict[str, Any], section: dict[str, Any], data: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -356,8 +355,8 @@ def take_out(
 ) -> dict[str, Any]:
     """Take a chapter out of the report.
 
-    `own=True` is the agent's `remove`: only a chapter this client added, and only while it has no
-    text. `own=False` is `delete`, for any chapter that is not locked — the caller has asked the
+    `own=True` is the agent's `remove`: only a chapter this client added, and only while it has never
+    had text — none now and no earlier wording, its own included. `own=False` is `delete`, for any chapter that is not locked — the caller has asked the
     author, and `asked_about` is the version of the text the question named: a chapter whose text
     has changed since is kept, because nobody agreed to lose that text. The conditions are judged
     again on the stored chapter at the moment it goes.
@@ -394,10 +393,10 @@ def take_out(
                 'If the user wants it gone, use action="delete" — the author is asked in the PrismLCA window.',
                 "report_outline_not_yours",
             )
-        if _kept_wordings(stored, but_by=client):
+        if _kept_wordings(stored):
             raise _refused(
-                f"The chapter “{name}” is empty now, but it keeps an earlier wording somebody else wrote, which "
-                "the author can still put back — so it is not removed without the author.",
+                f"The chapter “{name}” is empty now, but it had text: it keeps an earlier wording, which the "
+                "author can still put back — so it is not removed without the author, even when you wrote it.",
                 'If it is to go, use action="delete" — the author is asked in the PrismLCA window.',
                 "report_outline_not_empty",
             )

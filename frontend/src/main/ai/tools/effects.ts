@@ -52,9 +52,9 @@ export const TOOL_EFFECTS: Record<string, Record<string, ToolEffect>> = {
   // joins the chapter's earlier wordings, and `revert` puts it back.
   report_edit: { edit: 'write', revert: 'write' },
   // MCP-only: a report's outline is not on the undo stack either. Adding, renaming and moving are
-  // taken back by the opposite call, a chapter the agent added goes again only while it is empty,
-  // and an explanation that is replaced comes back in the answer. A deleted chapter takes its text
-  // for good — the one operation here that asks the author in every approval mode.
+  // taken back by the opposite call, a chapter the agent added goes again only while it has never
+  // had text, and an explanation that is replaced comes back in the answer. A deleted chapter takes
+  // its text for good — the one operation here that asks the author in every approval mode.
   report_outline: {
     add: 'write',
     rename: 'write',

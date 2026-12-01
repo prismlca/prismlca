@@ -1,7 +1,7 @@
 """A report's outline changed by an agent outside the app (`engine/report_outline`).
 
 A chapter of a kind the report lacks, free written chapters with a title of their own, another
-heading, another place; a chapter the agent added goes again while it is empty, any other removal is
+heading, another place; a chapter the agent added goes again while it never had text, any other removal is
 the deletion the app asks the author about; and the abbreviation list explains what the document
 uses and nothing else. The first half needs no numbers; the second runs the real pipeline over a
 small study, because a heading, a place and an abbreviation are facts about the typeset document.
@@ -259,7 +259,8 @@ def test_an_emptied_chapter_that_keeps_somebody_elses_wording_is_not_removed_wit
     assert "1 earlier wording(s)" in _audit(client, token)[0]["summary"]
 
 
-def test_a_chapter_the_client_wrote_and_took_back_itself_is_still_its_own_to_remove(client, token, study):
+def test_a_chapter_the_client_wrote_and_took_back_goes_only_with_the_author(client, token, study):
+    """Revert empties a chapter written from empty; it does not unwrite it. What had text goes on a yes."""
     added = _call(client, token, "add", study, kind="prose", title="Outlook", after="contribution")["chapter"]
     text = "{{rank:contribution.groups.0}} stays the largest contribution."
     assert edit(client, token, study, added, text=text)["stored"] is True
@@ -267,10 +268,17 @@ def test_a_chapter_the_client_wrote_and_took_back_itself_is_still_its_own_to_rem
         f"/api/v1/report/external/{DB}/revert", json={"report": study["id"], "chapter": added["id"]}, headers=as_client(token)
     )
     assert r.status_code == 200 and stored(study, added)["text"] == ""
-    # The one earlier wording is the client's own: nothing of anybody else's goes with the chapter.
-    assert stored(study, added)["revisions"]
+    assert [e["text"] for e in stored(study, added)["revisions"]] == [text]
 
-    assert _call(client, token, "remove", study, chapter=added["id"])["removed"] is True
+    r = _call(client, token, "remove", study, chapter=added["id"], status=409)
+
+    assert r["code"] == "report_outline_not_empty" and 'action="delete"' in r["hint"]
+    assert added["id"] in [s["id"] for s in _sections(study)]
+    # The card names what goes: no text now, the client's own wording kept under "Earlier wording".
+    asked = _call(client, token, "describe", study, chapter=added["id"])
+    assert (asked["characters"], asked["earlier_wordings"], asked["added_by"]) == (0, 1, CLIENT)
+    out = _call(client, token, "delete", study, chapter=added["id"], text_version=asked["text_version"])
+    assert out["deleted"] is True and out["earlier_wordings_lost"] == 1
 
 
 def test_a_deletion_takes_any_chapter_that_is_not_locked_and_says_what_went(client, token, project):

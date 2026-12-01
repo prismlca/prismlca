@@ -34,7 +34,7 @@ export const REPORT_OUTLINE_DESCRIPTION =
   'action="add": `kind` — a kind the report lacks, or "prose" for a free written chapter, which takes a `title` of its own; a report carries one chapter of every other kind. It lands in reading order (a free chapter: behind the conclusions), or `after` the chapter you name. The answer says what comes next: write it with report_edit, or that it is generated. ' +
   'action="rename": `chapter` and `title` (an empty title brings back the standard heading). The chapter\'s text, placeholders and approval stay as they are. ' +
   'action="move": `chapter` and `after` or `before` another chapter. The summary and the abbreviations stay in front. ' +
-  'action="remove" takes back a chapter YOU added, while it has no text. ' +
+  'action="remove" takes back a chapter YOU added that has never had text. ' +
   'action="delete" is every other removal, and it cannot be undone — reports keep no undo. The author is asked in the PrismLCA window and it happens only on their yes: call canvas_view action="show" first. Delete only a chapter the user asked you to delete. ' +
   'action="abbreviations" lists the abbreviations the document uses, where each stands, and which have no explanation yet; action="explain_abbreviations" stores `expansions` for them, in the report\'s language — an entry for something the document does not use is dropped. ' +
   "A locked chapter is neither renamed nor taken out; it can still be moved. Chapter settings, figures and captions, additional instructions, the report's own settings, and creating or deleting reports stay the user's. " +
@@ -189,7 +189,7 @@ export const reportOutlineTool: Tool = {
             type: 'string',
             enum: [...ACTIONS],
             description:
-              'add | rename | move a chapter; remove one you added while it is empty; delete any other (the author is asked); abbreviations lists what the document uses; explain_abbreviations stores explanations.'
+              'add | rename | move a chapter; remove one you added that never had text; delete any other (the author is asked); abbreviations lists what the document uses; explain_abbreviations stores explanations.'
           },
           report: str('The report, by id or name. May be left out while the model has exactly one report.'),
           chapter: str('rename, move, remove, delete: the chapter, by id, kind or title.'),
