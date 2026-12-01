@@ -338,6 +338,32 @@ def _kept_open(
     return kept
 
 
+def _standing(
+    issues: list[dict[str, Any]], before: str, after: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The second reader's open points an edit leaves standing, and those that go with the wording.
+
+    A point is a doubt about one sentence, quoted from the chapter as printed. An edit elsewhere in the
+    chapter does not answer it and does not make it moot: the sentence stands as it stood, and so does
+    the author's open decision about it. Such a point stays with the chapter. A point whose sentence
+    the edit changed or removed described a wording that is gone, and leaves with it — the earlier
+    wording keeps it. `before` and `after` are the printed chapter around the edit.
+
+    Where the quote cannot be found in a sentence of the earlier print (the reader quoted across two
+    sentences, or the record cut a long quote), the point stands only if its quote does, word for word.
+    """
+    had = report_sentences.sentences(before)
+    have = set(report_sentences.sentences(after))
+    standing: list[dict[str, Any]] = []
+    gone: list[dict[str, Any]] = []
+    for issue in issues:
+        quote = str(issue.get("quote") or "").strip()
+        homes = [s for s in had if quote and quote in s]
+        stands = any(s in have for s in homes) if homes else bool(quote) and quote in after
+        (standing if stands else gone).append(issue)
+    return standing, gone
+
+
 def _changed_sentences(before: str, after: str) -> list[str]:
     """The printed sentences the edit made or changed, in reading order."""
     had = set(report_sentences.sentences(before))
@@ -481,6 +507,19 @@ def edit(
     answer["printed"] = _changed_sentences(printed_before, printed_after)
     if body.check_only:
         return {**answer, "stored": False, "would_store": True}
+    # The second reader's open points: those about a sentence the edit left alone stay with the
+    # chapter, the others leave with the wording they described — as all of them do under an edit by
+    # hand — and stay with the earlier wording. The agent is told about those, so that the author
+    # hears it from somebody.
+    standing, lapsed = _standing(
+        [
+            i
+            for i in (report_review.current_review(section) or {}).get("issues") or []
+            if i.get("status") == "open" and i.get("origin") != report_typed_numbers.ORIGIN
+        ],
+        printed_before,
+        printed_after,
+    )
 
     fresh = report_staleness.with_sources(
         report_staleness.components(text, bindings, report, data), section, report, data, lookups
@@ -505,10 +544,13 @@ def edit(
         "based_on": fresh if writing else _kept_open(fresh, section, open_findings, data),
         "lookups": lookups,
         "findings": hints,
-        # The points of the wording that is stored: the typed numbers kept for the author, or none —
-        # a reading of the earlier wording does not describe this one.
+        # The points of the wording that is stored: the reader's doubts about sentences this edit left
+        # as they were, and the typed numbers kept for the author. Kept without a reader's name: the
+        # points stand, but nobody has read the wording the chapter has now (`report_review.reading`).
         "ai_review": (
-            report_review.record({"issues": points}, None, text) if points else None
+            report_review.record({"issues": [*standing, *(points or [])]}, None, text)
+            if standing or points
+            else None
         ),
     }
     if writing:
@@ -519,14 +561,6 @@ def edit(
         # What the chapters summing this one up compare against: a first text and a changed claim
         # ask them to read again, a change of form does not.
         patch["written_sha"] = report_staleness.written_fingerprint({"text": text})
-    # A second reader's open points describe the wording that goes: with the edit they leave the
-    # chapter, as they do under an edit by hand, and stay with the earlier wording. The agent is told,
-    # so that the author hears it from somebody.
-    lapsed = [
-        i
-        for i in (report_review.current_review(section) or {}).get("issues") or []
-        if i.get("status") == "open" and i.get("origin") != report_typed_numbers.ORIGIN
-    ]
     ReportStore().update_section(database, report_id, section_id, patch)
     report_audit.note(
         audit,
@@ -550,7 +584,7 @@ def edit(
                     f"{len(lapsed)} open point{'s' if len(lapsed) != 1 else ''} of the app's second reader described the "
                     "wording before your edit and "
                     f"{'are' if len(lapsed) != 1 else 'is'} no longer shown with the chapter; the earlier wording keeps "
-                    'them ("Earlier wording" in the chapter editor). Tell the user.'
+                    f'{"them" if len(lapsed) != 1 else "it"} ("Earlier wording" in the chapter editor). Tell the user.'
                 )
             }
             if lapsed
