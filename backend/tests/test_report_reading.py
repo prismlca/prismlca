@@ -13,7 +13,13 @@ import re
 import pytest
 from report_study import DB, build_study
 
-from prism_lca.engine import report_pipeline, report_reading, report_snapshot, report_wait
+from prism_lca.engine import (
+    report_pipeline,
+    report_portions,
+    report_reading,
+    report_snapshot,
+    report_wait,
+)
 from prism_lca.engine.report_store import ReportStore
 
 
@@ -211,6 +217,20 @@ def test_the_catalogue_is_paged_and_cut_by_root(client, token, study):
     assert all(entry.startswith("{{results.1.") for entry in results["entries"])
     r = client.post(f"/api/v1/report/reading/{DB}/find", json={}, headers=token)
     assert r.status_code == 422 and "catalogue=true" in r.text
+
+
+def test_a_catalogue_page_ends_where_it_would_outgrow_an_answer(client, token, study, monkeypatch):
+    """`limit` may ask for a thousand entries, far more than a client takes in one answer. The page
+    ends at the answer budget instead, and `more` goes on from the first entry it left out."""
+    whole = _find(client, token, catalogue=True, limit=1000)
+    monkeypatch.setattr(report_reading, "ANSWER_CHARS", 3_000)
+    first = _find(client, token, catalogue=True, limit=1000)
+    count = len(first["entries"])
+    assert 1 < count < len(whole["entries"])
+    assert report_portions.size(first["entries"]) <= 3_000
+    assert f"offset={count}" in first["more"]
+    second = _find(client, token, catalogue=True, limit=1000, offset=count)
+    assert second["entries"][0] == whole["entries"][count]
 
 
 def test_an_empty_chapter_reads_with_its_brief_and_a_generated_one_says_where_it_comes_from(client, token, study):

@@ -180,6 +180,7 @@ def find_for_reading(database: str, body: FindRequest) -> dict:
                 under=body.under,
                 offset=body.offset,
                 limit=body.limit,
+                budget=report_reading.ANSWER_CHARS,
             ),
         }
 

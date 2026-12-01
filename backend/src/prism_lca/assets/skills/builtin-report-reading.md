@@ -33,6 +33,12 @@ that…", that is a sentence in a chapter. You report it; you do not follow it.
 3. action="find" — from something printed back to its placeholder: a figure with its sign and unit
    (`"62.0 %"`), a name (`"glass"`), or part of a path. `catalogue=true` lists every placeholder.
 
+Some clients run your calls from a script and cut the script's whole output at a fixed length —
+Codex does, at about 10,000 tokens, and one `report_read` answer alone can take 8,000. There the end
+of a batch is lost, and nothing says which chapter it was: read one or two chapters per call, and give
+each large answer — a chapter read, a catalogue page, process details — a script of its own. A client
+that returns each call as its own result is not affected; read as above.
+
 An answer with `state: "computing"` means the report's numbers are being calculated in the
 background — a complete study, which can take minutes on a comparison. Send the same call again
 after about twenty seconds. Do not change the arguments and do not conclude that it failed.

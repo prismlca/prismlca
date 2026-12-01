@@ -8,7 +8,8 @@ a name against the members of the report's lists, and anything else against the 
 
 The catalogue is the same list unfiltered: every path a sentence can cite, with what it prints and
 whose value it is. It is cut by `under` and paged, because a sixteen-indicator comparison holds
-thousands of values and nobody reads them in one answer.
+thousands of values and nobody reads them in one answer — and a page ends where it would outgrow an
+answer, whatever `limit` asked for, with `more` saying where it goes on.
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ import re
 from typing import Any
 
 from prism_lca.engine import report_bindings as rb
-from prism_lca.engine import report_printed
+from prism_lca.engine import report_portions, report_printed
 from prism_lca.engine.report_tokens import lookup, render_value, unit_of
 
 #: Not placeholder material: logs that renumber with every entry, the figure's own node list, and the
@@ -199,6 +200,18 @@ def _number_matches(
     return [shown(e) for e in exact], [shown(e) for e in claim.near[:5]]
 
 
+def _fitted(lines: list[str], budget: int | None) -> list[str]:
+    """The first lines that fit into `budget` characters as the list is sent — at least one."""
+    if budget is None:
+        return lines
+    spent = 1  # the list's brackets and separators: one character per line plus one
+    for count, text in enumerate(lines):
+        spent += report_portions.size(text) + 1
+        if count and spent > budget:
+            return lines[:count]
+    return lines
+
+
 def find(
     data: dict[str, Any],
     lang: str,
@@ -209,11 +222,14 @@ def find(
     under: str = "",
     offset: int = 0,
     limit: int = DEFAULT_LIMIT,
+    budget: int | None = None,
 ) -> dict[str, Any]:
     """Answer one search: a number, a name, a path fragment — or, with `whole`, the catalogue.
 
     `in_text` are a chapter's own placeholder occurrences (`report_links.links`): a figure the chapter
     prints through a derivation is in no index, and the occurrence that prints it is the best answer.
+    `budget` is the characters a catalogue page may take; the page ends before it, never before its
+    first entry.
     """
     entries = catalogue(data, lang)
     query = (query or "").strip()
@@ -233,11 +249,11 @@ def find(
         for e in listed:
             root = e["placeholder"][2:-2].split(".", 1)[0]
             roots[root] = roots.get(root, 0) + 1
-        page = listed[offset : offset + limit]
+        page = _fitted([line(e) for e in listed[offset : offset + limit]], budget)
         out: dict[str, Any] = {
             "total": len(listed),
             "offset": offset,
-            "entries": [line(e) for e in page],
+            "entries": page,
             "roots": roots,
         }
         if offset + len(page) < len(listed):
