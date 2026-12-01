@@ -39,6 +39,44 @@ describe('what the second reader made of a chapter', () => {
     expect(summary()).not.toMatch(/nothing to object to/)
   })
 
+  it('says where a doubt comes from when an agent changed the chapter around it', () => {
+    // Stored by an edit from outside: the reader's point about a sentence the edit left alone, kept
+    // without a reader's name, because nobody has read the wording the chapter has now.
+    const section = chapter([{ quote: 'A sentence.', status: 'open' }])
+    section.ai_review!.reviewer = null
+    render(
+      <ReviewDetails
+        section={section}
+        busy={false}
+        onKeep={async () => {}}
+        onReplace={async () => {}}
+        onFix={() => {}}
+      />
+    )
+    expect(screen.getByText(/still doubts a sentence/)).toBeTruthy()
+    expect(
+      screen.getByText(
+        'Raised before the chapter was changed from outside. This sentence is as it was; nobody has read the chapter since.'
+      )
+    ).toBeTruthy()
+    expect(screen.getByText('Keep as written')).toBeTruthy()
+    // No "Read by" line pretending somebody read it.
+    expect(document.querySelector('.rsec-review-log')).toBeNull()
+  })
+
+  it('leaves that note out under a reading', () => {
+    render(
+      <ReviewDetails
+        section={chapter([{ quote: 'A sentence.', status: 'open' }])}
+        busy={false}
+        onKeep={async () => {}}
+        onReplace={async () => {}}
+        onFix={() => {}}
+      />
+    )
+    expect(screen.queryByText(/changed from outside/)).toBeNull()
+  })
+
   it('says it when there was nothing', () => {
     render(
       <ReviewDetails

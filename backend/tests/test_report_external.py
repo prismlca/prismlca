@@ -19,6 +19,7 @@ from prism_lca.engine import (
     gate_journal,
     report_pipeline,
     report_record,
+    report_review,
     report_snapshot,
     report_wait,
 )
@@ -660,23 +661,92 @@ def test_a_comparison_that_no_longer_holds_stays_reported_through_an_edit_elsewh
     assert fixed["stored"] is True and _comparisons(rep, sec, FLIPPED) == []
 
 
-def test_a_readers_open_point_leaves_with_the_wording_and_the_agent_is_told(client, token, project, faked):
+def _read_by_the_app(client, token, issues: list[dict]) -> tuple[dict, dict]:
+    """A chapter the app's writer wrote and its second reader read, with these points left open."""
     rep, sec = _report(client, token, text=None)
-    review = {"rounds": 1, "issues": [{"quote": "carries", "problem": "doubt", "status": "open"}]}
     r = client.post(
         f"/api/v1/report/one/{DB}/{rep['id']}/sections/{sec['id']}/proposal",
-        json={"text": TEXT, "store": True, "model": "writer-x", "reviewed_by": "reader-y", "review": review},
+        json={
+            "text": TEXT, "store": True, "model": "writer-x", "reviewed_by": "reader-y",
+            "review": {"rounds": 1, "issues": [{**i, "status": "open"} for i in issues]},
+        },
         headers=token,
     )
     assert r.status_code == 200 and r.json()["stored"] is True, r.text
-    assert _read(client, token, rep, sec)["open_points"] == [{"quote": "carries", "problem": "doubt"}]
+    return rep, sec
+
+
+FIRST = {"quote": "carries", "problem": "doubt about the first sentence"}
+SECOND = {"quote": "follows with", "problem": "doubt about the second sentence"}
+
+
+def test_a_readers_point_on_a_sentence_the_edit_leaves_alone_stays_with_the_chapter(client, token, project, faked):
+    """An agent corrects one sentence; the author's open decision about another sentence used to
+    vanish from the page with it. The doubt was never about the wording that changed."""
+    rep, sec = _read_by_the_app(client, token, [FIRST])
     out = _edit(client, token, rep, sec, replacements=[{"old": "follows with", "new": "adds"}])
-    # As under an edit by hand, the point described the earlier wording — but nobody may miss that it went.
-    assert out["stored"] is True and "1 open point" in out["reader_points_lapsed"]
+    assert out["stored"] is True and "reader_points_lapsed" not in out
+    assert _read(client, token, rep, sec)["open_points"] == [FIRST]
+    # The point stands; a reading of the present wording it is not. Nobody of the app's has read what
+    # the chapter says now, and the record says so: no reader, the client's acceptance, release pending.
+    stored = _stored(rep, sec)
+    assert stored["ai_review"]["reviewer"] is None and stored["ai_review"]["verdict"] == "open_points"
+    assert report_review.reading(stored) is None
+    assert report_record.rule(stored) == report_record.CONTRACT_UNREAD and report_record.needs_release(stored)
+    # The author decides it as before: kept as written, with no model called.
+    r = client.post(
+        f"/api/v1/report/one/{DB}/{rep['id']}/sections/{sec['id']}/keep-point", json={"quote": "carries"}, headers=token
+    )
+    assert r.status_code == 200 and r.json()["ai_review"]["verdict"] == "accepted", r.text
     assert "open_points" not in _read(client, token, rep, sec)
-    # It is kept with the wording it was about, and comes back with it.
+
+
+def test_a_readers_point_on_the_sentence_the_edit_changes_leaves_with_it_and_the_agent_is_told(
+    client, token, project, faked
+):
+    rep, sec = _read_by_the_app(client, token, [FIRST, SECOND])
+    out = _edit(client, token, rep, sec, replacements=[{"old": "follows with", "new": "adds"}])
+    # The doubt about the second sentence described a wording that is gone — as under an edit by hand.
+    # Nobody may miss that it went; the doubt about the first sentence is still on the page.
+    assert out["stored"] is True and out["reader_points_lapsed"].startswith("1 open point of the app's second reader")
+    assert "the earlier wording keeps it" in out["reader_points_lapsed"]
+    assert _read(client, token, rep, sec)["open_points"] == [FIRST]
+    # Both are kept with the wording they were about, and come back with it.
     assert _revert(client, token, rep, sec)["reverted"] is True
-    assert _read(client, token, rep, sec)["open_points"] == [{"quote": "carries", "problem": "doubt"}]
+    assert _read(client, token, rep, sec)["open_points"] == [FIRST, SECOND]
+    assert report_review.reading(_stored(rep, sec))["reviewer"] == "reader-y"
+
+
+def test_a_rewrite_of_the_whole_chapter_keeps_the_point_only_where_the_sentence_is_kept(client, token, project, faked):
+    rep, sec = _read_by_the_app(client, token, [FIRST, SECOND])
+    first, _second = TEXT.split(". ", 1)
+    out = _edit(client, token, rep, sec, text=f"{first}. The lorry comes second with {{{{hotspots.1.share_text}}}}.")
+    assert out["stored"] is True and "1 open point" in out["reader_points_lapsed"]
+    assert _read(client, token, rep, sec)["open_points"] == [FIRST]
+    # A check that stores nothing takes no point away.
+    rep, sec = _read_by_the_app(client, token, [FIRST, SECOND])
+    tried = _edit(client, token, rep, sec, check_only=True, replacements=[{"old": "follows with", "new": "adds"}])
+    assert tried["would_store"] is True and "reader_points_lapsed" not in tried
+    assert _read(client, token, rep, sec)["open_points"] == [FIRST, SECOND]
+
+
+def test_which_points_stand_is_decided_by_the_sentence_and_by_the_quote_where_no_sentence_holds_it():
+    from prism_lca.engine.report_external import _standing
+
+    before = "Glass carries 40 % of the result. The lorry follows with 20 %. Both are packaging."
+    after = "Glass carries 40 % of the result. The lorry adds 20 %. Both are packaging."
+    glass, lorry = {"quote": "carries 40 %"}, {"quote": "The lorry follows with 20 %."}
+    assert _standing([glass, lorry], before, after) == ([glass], [lorry])
+    # The quoted words survive, the sentence around them does not: the doubt was about that sentence.
+    part = {"quote": "20 %"}
+    assert _standing([part], before, after) == ([], [part])
+    # A quote across two sentences has no sentence to stand in: it stands while it stands word for word.
+    across = {"quote": "of the result. The lorry"}
+    assert _standing([across], before, after) == ([across], [])
+    assert _standing([across], before, "Glass carries 40 %. The lorry adds 20 %.") == ([], [across])
+    # A record that cut a long quote, or a point without one, cannot be placed: it leaves.
+    cut, empty = {"quote": "Glass carries 40 % of the res…"}, {"quote": ""}
+    assert _standing([cut, empty], before, after) == ([], [cut, empty])
 
 
 def test_revert_brings_the_open_findings_of_the_earlier_wording_back(client, token, project, faked):

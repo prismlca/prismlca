@@ -109,6 +109,16 @@ export default function ReviewDetails({
           <p className="rsec-review-head">
             The second reader still doubts {open.length === 1 ? 'a sentence' : `${open.length} sentences`}
           </p>
+          {/* Points without a reader: an agent changed the chapter from outside, and these are the
+              doubts about the sentences it left as they were. Said, because "still doubts" beside a
+              chapter marked "Edited by …" otherwise reads as a reading of the new wording. */}
+          {!review.reviewer ? (
+            <p className="rsec-review-why">
+              Raised before the chapter was changed from outside.{' '}
+              {open.length === 1 ? 'This sentence is' : 'These sentences are'} as{' '}
+              {open.length === 1 ? 'it was' : 'they were'}; nobody has read the chapter since.
+            </p>
+          ) : null}
           {open.map((i) => (
             <div key={i.quote} className="rsec-review-point">
               <p>

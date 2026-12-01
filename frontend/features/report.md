@@ -39,7 +39,10 @@ report and opens it at a chapter; having a chapter written costs money and is no
   as soon as it is stored, without touching a chapter open in the editor; the row reads "Edited by ‹client›"
   (or "Written by ‹client›") beside its state "New", and the editor's foot says the same, with the time
   of the change on the computer's own clock. A chapter open in the editor, or being written, is refused
-  to the agent.
+  to the agent. An open point of the second reader stays on the row ("1 point") when the change left its
+  sentence as it was, and the editor says under "The second reader still doubts …" that it was raised
+  before the chapter was changed from outside; a point about a sentence the change touched goes with the
+  earlier wording.
 - `report_outline` adds, renames and moves chapters from outside, takes a chapter out again and fills the
   abbreviation list; the list shows each change as soon as it is stored. An empty chapter a client added
   reads "Added by ‹client›". A title being typed in the list stays as typed, and is stored when the field
