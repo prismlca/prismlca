@@ -601,13 +601,19 @@ class ReportStore(JsonFileStore):
             self._save(data)
         return report
 
-    def update(self, database: str, report_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+    def update(
+        self, database: str, report_id: str, patch: dict[str, Any],
+        before_save: Callable[[dict[str, Any]], None] | None = None,
+    ) -> dict[str, Any]:
         """Merge report-level fields. `sections` is handled by the section methods, not here.
 
         `None` **clears**: the key is removed from the report, so every reader's default applies again
         (`amount` falls back to 1.0, `subtitle` to nothing). It used to be skipped, which meant no field
         could ever be reset over the API — the request returned 200 and changed nothing. Fields the
         patch does not mention are left alone; the API sends only what the client set (`exclude_unset`).
+
+        `before_save` sees the stored report under the same lock, before the patch lands, and may amend it
+        in place — so a change the patch implies for the chapters is saved with it or not at all.
         """
         allowed = {
             "name", "subtitle", "lang", "template", "palette", "amount", "aggregate_by", "subjects",
@@ -665,6 +671,8 @@ class ReportStore(JsonFileStore):
                 if not patch:
                     # A patch that sets nothing must not pretend something changed.
                     return r
+                if before_save is not None:
+                    before_save(r)  # sees the report as stored, under this lock, before the patch lands
                 for key, value in patch.items():
                     if value is None:
                         r.pop(key, None)

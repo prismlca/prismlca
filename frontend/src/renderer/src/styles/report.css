@@ -926,3 +926,10 @@
   order: 2; flex: 0 1 auto; max-width: 100%; flex-wrap: wrap; overflow: visible; padding-left: 16px; gap: 6px; }
 .rsec-row:has(> .rsec-badges > .rsec-by) > .rsec-actions > .rsec-offers {
   display: flex; order: 3; flex: 0 1 auto; gap: 4px; margin-left: auto; }
+
+/* The leading-indicator field in a report's settings rail. The rail is narrower than a hover help hanging
+   off its icon, which ran out of the rail and was cut off: here the panel spans the field from its left
+   edge instead. */
+.lead-field { position: relative; }
+.lead-field .info-tip { position: static; }
+.lead-field .info-tip-panel { left: 0; right: 0; width: auto; max-width: none; }

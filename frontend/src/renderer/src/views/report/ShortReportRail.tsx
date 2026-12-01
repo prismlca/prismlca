@@ -1,5 +1,7 @@
 import { useMemo } from 'react'
 import IndicatorPicker, { methodKey, type PickerMethod } from '../../components/IndicatorPicker'
+import { SHORT_LEAD_TIP, withLead } from '../../lib/report/indicatorOrder'
+import LeadIndicatorField from './LeadIndicatorField'
 import { indicatorLabel, indicatorLabels } from '../../lib/methods'
 import TornadoOption from './TornadoOption'
 import { AccordionGroup, useSingleOpen } from '../../components/Accordion'
@@ -263,6 +265,12 @@ export default function ShortReportRail({
 
         <AccordionGroup title="Indicators" summary={`${picked.length} indicators`} {...grp('indicators')}>
           <IndicatorPicker methods={methods} picked={picked} onChange={onPicked} />
+          <LeadIndicatorField
+            methods={methods}
+            picked={picked}
+            onLead={(key) => onPicked(withLead(picked, key))}
+            tip={SHORT_LEAD_TIP}
+          />
           {!picked.length ? <p className="settings-hint">Pick at least one impact indicator.</p> : null}
         </AccordionGroup>
 

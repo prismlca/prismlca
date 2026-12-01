@@ -8,8 +8,13 @@ report and opens it at a chapter; having a chapter written costs money and is no
 ## Sub-features
 
 - Short report: title and language; subject (reference process, amount of the functional unit, scenarios
-  to compare with); indicators (a family chooser and tick boxes); breakdown and charts; contents (which
-  chapters); appearance (theme and palette).
+  to compare with); indicators (a family chooser and tick boxes, and from two indicators on a "Leading
+  indicator" choice); breakdown and charts; contents (which chapters); appearance (theme and palette).
+- "Leading indicator" (full reports: under "Scope & indicators"; short reports: under "Indicators") picks
+  among the chosen indicators the one the report leads with: it moves to the front of the list, so it is
+  printed first and the summary figure, the contribution analysis and the elementary flows are read
+  against it; its hover help (ⓘ) says so. Choosing another one marks the written chapters whose
+  referenced tables or figures now show another indicator.
 - "Generate" typesets it into a preview with page navigation and zoom; "Save PDF" writes the file.
 - Full reports: create, delete, update data, export sources, preview, render PDF — the chapters
   themselves are written by the AI writer.
@@ -75,6 +80,30 @@ node scripts/control-prism.mjs wait download "/\.pdf$/"
 The PDF lands in the session's download folder as "<model> — LCA report.pdf"; `pdftotext` shows its
 numbers (the result table reads "climate change / global warming potential (GWP100) kg CO2-Eq 2" for the
 recipe in model.md). Doubling "Amount (functional unit)" doubles them.
+
+The leading indicator of a short report, on the same model: tick two CML indicators, lead with the one
+ticked second, and the PDF lists it first:
+
+```sh
+node scripts/control-prism.mjs click "role=button:+ Add indicator >> visible"
+node scripts/control-prism.mjs select "role=combobox:Method family >> visible" "CML v4.8 2016"
+node scripts/control-prism.mjs click "role=checkbox:★ acidification kg SO2-Eq"
+node scripts/control-prism.mjs click "role=checkbox:★ climate change kg CO2-Eq"
+node scripts/control-prism.mjs click "role=button:Done"
+node scripts/control-prism.mjs wait value "role=combobox:Leading indicator >> visible" "/acidification/"
+node scripts/control-prism.mjs select "role=combobox:Leading indicator >> visible" "climate change"
+node scripts/control-prism.mjs hover "role=button:About Leading indicator >> visible"
+node scripts/control-prism.mjs wait visible "role=tooltip >> text~=Choosing another moves it to the front"
+node scripts/control-prism.mjs click "role=button:Generate"
+node scripts/control-prism.mjs wait enabled "role=button:Save PDF" --timeout 300000
+node scripts/control-prism.mjs click "role=button:Save PDF"
+node scripts/control-prism.mjs wait download "/\.pdf$/"
+```
+
+`pdftotext -layout` then shows climate change above acidification in the results table. The full
+report's field is the same control: a fresh full report already has five indicators, so open "Scope &
+indicators" and choose there. The Full reports tab stays in the page while the short one is shown, so
+`>> visible` picks the field of the tab in view.
 
 The earlier wordings of a chapter of a full report, typed by hand (nothing here asks a model):
 

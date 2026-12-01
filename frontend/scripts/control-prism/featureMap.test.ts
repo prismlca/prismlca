@@ -88,6 +88,8 @@ const NOT_LITERAL = new Set([
   '★ climate change / global warming potential (GWP100) kg CO2-Eq',
   'climate change / global warming potential (GWP100) kg CO2-Eq',
   'bottle 4.00',
+  '★ acidification kg SO2-Eq',
+  '★ climate change kg CO2-Eq',
   // data: the title of the chart the chat recipe stores
   'Footprint',
   // assembled: views/ActivityEditor.tsx, "+ Add {input|output} flow"
@@ -100,7 +102,9 @@ const NOT_LITERAL = new Set([
   // assembled: views/results/WhyDifferent(Dialog).tsx, from the subject and the indicator
   'What makes the difference — climate change / global warming potential (GWP100)',
   'All changes — heavy — climate change / global warming potential (GWP100)',
-  'heavy vs baseline — climate change / global warming potential (GWP100)'
+  'heavy vs baseline — climate change / global warming potential (GWP100)',
+  // assembled: components/InfoTip.tsx, "About {label}"
+  'About Leading indicator'
 ])
 
 /** What of a target is not in the renderer's source, as a list of reasons; empty when everything is. */

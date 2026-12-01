@@ -7,6 +7,8 @@ import ConfirmDialog, { type ConfirmSpec } from './ConfirmDialog'
 import { CoverOverlay } from './CoverSettings'
 import { AccordionGroup, useSingleOpen } from '../components/Accordion'
 import IndicatorPicker, { methodKey, type PickerMethod } from '../components/IndicatorPicker'
+import { FULL_LEAD_TIP, storedAfterPick, storedWithLead } from '../lib/report/indicatorOrder'
+import LeadIndicatorField from './report/LeadIndicatorField'
 import { indicatorLabels } from '../lib/methods'
 import { errMsg } from '../lib/errors'
 import Busy, { BusyClock } from '../components/Busy'
@@ -946,16 +948,18 @@ export default function ReportSections({
             const after = new Set(next)
             const added = next.filter((k) => !before.has(k))
             const removed = [...before].filter((k) => !after.has(k))
-            void mutate('POST', base, (r) => {
-              const fresh = (r?.methods ?? []).map((m) => methodKey(m)).filter((k) => !removed.includes(k))
-              const keys = [...fresh, ...added.filter((k) => !fresh.includes(k))]
-              return {
-                methods: keys
-                  .map((key) => methods.find((m) => methodKey(m.method) === key)?.method)
-                  .filter((m): m is string[] => Boolean(m))
-              }
-            })
+            void mutate('POST', base, (r) => ({
+              methods: storedAfterPick(r?.methods ?? [], added, removed, methods)
+            }))
           }}
+        />
+        <LeadIndicatorField
+          methods={methods}
+          picked={(report.methods ?? []).map((m) => methodKey(m))}
+          onLead={(key) =>
+            void mutate('POST', base, (r) => ({ methods: storedWithLead(r?.methods ?? [], key) }))
+          }
+          tip={FULL_LEAD_TIP}
         />
         {!(report.methods?.length ?? 0) ? (
           <p className="settings-hint">

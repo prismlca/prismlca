@@ -22,6 +22,7 @@ from prism_lca.engine import (
     report_audit,
     report_bundle_readme,
     report_edit,
+    report_lead,
     report_pipeline,
     report_release,
     report_short,
@@ -332,7 +333,9 @@ def update_report(request: Request, database: str, report_id: str, body: UpdateR
         # Normalise here so the store holds bare base64: an empty value means "remove the cover", and a
         # browser hands over a data URL, whose prefix would end up inside the PNG bytes.
         patch["cover_image"] = report_pipeline.image_b64(patch["cover_image"])
-    updated = _store().update(database, report_id, patch)
+    # A reorder of the indicators first completes every chapter's record against the order it leaves, in
+    # the same save: what a chapter relied on is unknowable once that order is gone (`report_lead`).
+    updated = _store().update(database, report_id, patch, before_save=lambda stored: report_lead.complete_records(stored, patch))
     # Whether this mutation can move the staleness verdicts — the backend owns that judgement; the
     # frontend used to keep its own list of field names and guess. The list is exactly what a
     # chapter's record is compared against (`report_staleness.selection_of`), `lang` included: a

@@ -24,6 +24,7 @@ from prism_lca.engine import (
     report_checks,
     report_claims,
     report_kinds,
+    report_lead,
     report_numbers,
     report_printed,
     report_sources,
@@ -581,6 +582,8 @@ def cautions(report: dict[str, Any], data: dict[str, Any]) -> list[str]:
             f"“{threshold}” and follows the report's setting."
         )
 
+    if lead := report_lead.caution(data):
+        out.append(lead)
     flips = data.get("trade_offs") or []
     if flips:
         listed = "; ".join(f"{f['method_label']} → {f['highest']}" for f in flips[:4])
@@ -764,8 +767,8 @@ def _offer_contribution(add: Callable[[str, str, str], None], section: dict[str,
     for view in views or [{}]:
         index = int(view.get("index", 0))
         suffix = "" if index == 0 else f"-{index}"
-        label = str(view.get("method_label") or "")
-        named = f" for {label}" if label and len(views) > 1 else ""
+        label = str(view.get("method_label") or "") or (report_lead.label(data) if not k else "")
+        named = f" for {label}" if label else ""
         add(f"t-{stem}{suffix}", "table", f"each group with its impact and share{named}")
         # All three shapes the renderer can draw — stacked, grouped, plain bars — carry this one
         # label, so it resolves to whichever was actually drawn.
@@ -788,7 +791,7 @@ def _offer_inventory(add: Callable[[str, str, str], None], section: dict[str, An
         # carries it. A study that moved it here prints the same table under the same label, so the
         # offer and the gate have to know it from this chapter too — otherwise the one report shape
         # that keeps its flows in the inventory could not point at them.
-        add("t-inventory", "table", "the elementary flows carrying the leading indicator")
+        add("t-inventory", "table", f"the elementary flows carrying {report_lead.named(data)}, the leading indicator")
 
 
 def _offer_datasets(add: Callable[[str, str, str], None], section: dict[str, Any], report: dict[str, Any], data: dict[str, Any]) -> None:
@@ -843,7 +846,7 @@ def _offer_appendix(add: Callable[[str, str, str], None], section: dict[str, Any
         # comment could not point at the definitions of the variants the whole comparison is about.
         add("t-scenarios", "table", "each scenario with what it changed")
     if (data.get("inventory") or {}).get("flows"):
-        add("t-inventory", "table", "the elementary flows carrying the leading indicator")
+        add("t-inventory", "table", f"the elementary flows carrying {report_lead.named(data)}, the leading indicator")
 
 
 def _offer_references(add: Callable[[str, str, str], None], section: dict[str, Any], report: dict[str, Any], data: dict[str, Any]) -> None:
@@ -878,7 +881,7 @@ def _offer_summary(add: Callable[[str, str, str], None], section: dict[str, Any]
     results = data.get("results") or []
     if len(data.get("subjects") or []) <= 1 or not results:
         return
-    add("f-summary", "figure", "every variant side by side for the leading indicator")
+    add("f-summary", "figure", f"every variant side by side for {report_lead.named(data)}, the leading indicator")
 
 
 
@@ -957,6 +960,8 @@ def renders_for(section: dict[str, Any], report: dict[str, Any], data: dict[str,
             "inventory.flows": "the elementary flows",
             "subjects": "the variants",
         }.get(source, "this chapter's own figure")
+        if source in report_lead.LEAD_SOURCES and spec.get("kind") not in ("heatmap", "radar"):
+            shows += f" for {report_lead.named(data)}, the leading indicator"
         if spec.get("kind") == "heatmap":
             shows = "variants × indicators as a heatmap"
         elif spec.get("kind") == "radar":

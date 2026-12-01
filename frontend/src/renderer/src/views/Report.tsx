@@ -334,7 +334,11 @@ export default function Report({
     }
   }, [acts, actsFresh, code, setCode, activeDb])
 
-  const chosen = useMemo(() => methods.filter((m) => picked.includes(methodKey(m.method))), [methods, picked])
+  // In the order picked, not the catalogue's: the first one is the short report's leading indicator.
+  const chosen = useMemo(() => {
+    const byKey = new Map(methods.map((m) => [methodKey(m.method), m]))
+    return picked.flatMap((key) => byKey.get(key) ?? [])
+  }, [methods, picked])
   // What an indicator is called in a figure — over the whole catalogue, so a chart axis says what the
   // table and the chapter heading beside it say (V203, lib/methods).
   const indLabels = useMemo(() => indicatorLabels(methods), [methods])
