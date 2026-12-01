@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, waitFor } from '@testing-library/react'
 import { ReactFlow, ReactFlowProvider, type Node } from '@xyflow/react'
 
+import { renderWithPrism } from '../test/render'
+import { resetQueryCache } from '../lib/server/useQuery'
 import CanvasMinimap from './CanvasMinimap'
 
 /**
@@ -24,6 +26,8 @@ const node = (id: string, x: number, data: Record<string, unknown>): Node => ({
 })
 
 const noop = (): void => {}
+
+beforeEach(() => resetQueryCache())
 
 const mount = (nodes: Node[]): HTMLElement => {
   const { container } = render(
@@ -53,6 +57,40 @@ describe('the canvas minimap', () => {
     ])
     // The user's own colour is the one fill that cannot come from a class — it is per node.
     expect(rects.map((r) => (r as SVGElement).style.fill)).toEqual(['', '', '', 'rgb(159, 89, 135)'])
+  })
+
+  it('tints the rect of a locked BAFU or library process in its source colour, as the card is', async () => {
+    const { container } = renderWithPrism(
+      <ReactFlowProvider>
+        <ReactFlow
+          nodes={[
+            node('bafu-2026-v1/x', 0, { label: 'bafu', readOnly: true }),
+            node('My processes/1', 300, { label: 'mine', readOnly: true }),
+            node('ecoinvent-3.12-cutoff/x', 600, { label: 'eco', readOnly: true })
+          ]}
+          edges={[]}
+        />
+        <CanvasMinimap />
+      </ReactFlowProvider>,
+      {
+        routes: {
+          'GET /api/v1/databases': [
+            { name: 'bafu-2026-v1', node_count: 1, read_only: true, kind: 'background' },
+            { name: 'My processes', node_count: 1, read_only: false, kind: 'library' },
+            { name: 'ecoinvent-3.12-cutoff', node_count: 1, read_only: true, kind: 'background' }
+          ]
+        }
+      }
+    )
+    const classes = (): (string | null)[] =>
+      [...container.querySelectorAll('.react-flow__minimap-node')].map((r) => r.getAttribute('class'))
+    await waitFor(() =>
+      expect(classes()).toEqual([
+        'react-flow__minimap-node mm-node ext src-bafu',
+        'react-flow__minimap-node mm-node ext src-lib',
+        'react-flow__minimap-node mm-node ext'
+      ])
+    )
   })
 
   it('reads the viewport from the store while sitting outside the canvas element', () => {

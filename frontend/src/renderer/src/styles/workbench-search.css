@@ -242,9 +242,9 @@
    cosine cannot tell "not in this database" from "named differently in it". */
 .chip.weak { background: transparent; color: var(--faint); font-weight: 400; box-shadow: inset 0 0 0 1px var(--surface-3); }
 /* A hit from the user's own library — same names as ecoinvent, different owner. */
-/* Whose dataset: ecoinvent navy, BAFU violet, My processes yellow — one colour per source, the same in
-   search hits, inspector and details. */
-.chip.lib { background: var(--yellow-soft); color: var(--yellow); }
+/* Whose dataset: ecoinvent navy, BAFU violet, My processes gold — one colour per source, the same in
+   search hits, inspector and details, and on a locked card on the canvas. */
+.chip.lib { background: var(--gold-soft); color: var(--gold); }
 /* Which background a hit comes from — shown only while more than one background is ticked. */
 .chip.bg { background: var(--navy-soft); color: var(--navy); }
 .chip.bg.bafu { background: var(--violet-soft); color: var(--violet); }

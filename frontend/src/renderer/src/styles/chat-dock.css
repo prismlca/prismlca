@@ -166,3 +166,8 @@
 /* Continue without a plan: under the stop note in the transcript. */
 .chat-continue { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; }
 .chat-continue-why { font-size: var(--fs-label); color: var(--faint); }
+
+/* The minimap's rect of a locked BAFU or library process (lib/minimap.ts): its card's source colour, and stronger
+   than the card's tint — a rect a few pixels wide at a fifth of the colour would vanish among the grey ones. */
+.react-flow__minimap-node.mm-node.ext.src-bafu { fill: color-mix(in srgb, var(--violet) 60%, var(--border-strong)); }
+.react-flow__minimap-node.mm-node.ext.src-lib { fill: color-mix(in srgb, var(--gold) 60%, var(--border-strong)); }

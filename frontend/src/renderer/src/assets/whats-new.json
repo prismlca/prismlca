@@ -1,5 +1,10 @@
 [
   {
+    "date": "2026-12-01",
+    "title": "Canvas boxes show their source",
+    "details": "A locked box from BAFU is now tinted violet and one from My processes gold, while ecoinvent boxes stay grey, so the rarer sources stand out on the canvas without clicking them. The minimap shows the same colours, and the My processes chip in search and inspector takes the same gold."
+  },
+  {
     "date": "2026-11-30",
     "title": "External agents can add, move and rename report chapters",
     "details": "An AI client connected over MCP can now add a chapter a report lacks, or a free written chapter with its own title, rename and move chapters, and fill the abbreviation list, with the new tool report_outline. Before it deletes a chapter, PrismLCA asks you in its window and says how much text would go. A chapter a client added is marked \"Added by\" until it is written. Same switch as for report text: Settings → AI → MCP."

@@ -13,7 +13,9 @@ boxes on the canvas.
   the flow picker, amounts with a formula toggle (fx), a comment per flow, remove.
 - Link a background dataset: search in the left panel, "Select" places it as a locked reference box,
   and dragging the hit onto the canvas places it where it is dropped; "Localize (edit)" in its context
-  menu makes an editable copy.
+  menu makes an editable copy. A locked box from BAFU is tinted violet and one from My processes gold
+  (the colours of their chips in search and inspector); ecoinvent stays grey, and so does a process of
+  another model. The minimap shows the same tints.
 - Link two boxes by dragging from one box's right handle to another's left handle (an "Add exchange"
   dialog asks for the amount); click an arrow to edit its amount. Dragging a box moves it.
 - Canvas tools: auto-layout, pan mode, tag highlight, colour brush, groups, expand/collapse upstream.
@@ -120,7 +122,8 @@ node scripts/control-prism.mjs wait hidden "css=.tagmenu"
   `"Dark mode"` are named buttons; `"role=button:Undo"` and `"role=button:Redo"` carry the step they
   would take back in their title ("Undo: Set amount … (Ctrl+Z)", or "Nothing to undo").
 - Boxes: `"css=.react-flow__node >> has-text=<name>"`; inside it, `.pnode` carries the class `sel` when
-  the box is selected and `external` when it is a locked background reference. Inside a box:
+  the box is selected and `external` when it is a locked background reference, plus `src-bafu` or
+  `src-lib` when it comes from BAFU or My processes (the minimap's rect carries the same). Inside a box:
   `"title=Assign tags"`, `"title=Colour-code this process"`, and the two link handles
   `"css=.react-flow__handle-left"` (in) and `"css=.react-flow__handle-right"` (out).
 - Inspector: `"role=tab:/Inputs/"`, `"role=tab:/Outputs/"` (the tab names carry a count), a flow's

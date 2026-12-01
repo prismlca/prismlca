@@ -130,11 +130,23 @@ export function clipName(name: string): string {
   return name.length > NAME_CLIP ? `${name.slice(0, NAME_CLIP).trimEnd()}…` : name
 }
 
+const isBafu = (name: string): boolean => /^bafu[-_ ]/i.test(name)
+
 /** The chip's classes for a background database: navy for ecoinvent, violet for BAFU
  *  — so two backgrounds side by side differ by colour before the label is read. Unknown
  *  families keep the plain background chip. */
 export function bgChipClass(name: string): string {
-  return /^bafu[-_ ]/i.test(name) ? 'chip bg bafu' : 'chip bg'
+  return isBafu(name) ? 'chip bg bafu' : 'chip bg'
+}
+
+/** The tint a locked card on the canvas, and its rectangle on the minimap, wears for its source — the
+ *  colour of that source's chip: violet for BAFU, gold for the own library. ecoinvent, where most
+ *  cards come from, keeps the plain grey, so the two rarer sources stand out; so does any other
+ *  background, and a model (this one or another) has no tint at all. Unknown kind: none. */
+export function sourceTint(database: string, kind: string | undefined): 'bafu' | 'lib' | null {
+  if (kind === 'library') return 'lib'
+  if (kind === 'background' && isBafu(database)) return 'bafu'
+  return null
 }
 
 /** The other background databases beside the one searched by default (only

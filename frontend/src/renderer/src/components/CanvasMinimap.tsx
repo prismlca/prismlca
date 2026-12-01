@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { MiniMap, useReactFlow, useStore, type XYPosition } from '@xyflow/react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { MiniMap, useReactFlow, useStore, type Node, type XYPosition } from '@xyflow/react'
 
 import {
   ENLARGE_INTENT_MS,
@@ -11,6 +11,7 @@ import {
   parseMinimapViewBox,
   type Size
 } from '../lib/minimap'
+import { useQuery } from '../lib/server/useQuery'
 
 /**
  * The whole model in miniature, with the on-screen part cut out of a dimming mask.
@@ -42,6 +43,14 @@ export default function CanvasMinimap({
    *  the store rather than by walking the DOM so this file needs no knowledge of the page's classes;
    *  it is the same element `screenToFlowPosition` measures against. */
   const stageEl = useStore((s) => s.domNode)
+  /** A locked BAFU or library process wears its source's tint here as on its card, so the class needs
+   *  the database kinds. Rebuilt only when the list itself changes: React Flow memoises the node layer
+   *  on this function's identity (see lib/minimap.ts). */
+  const { data: dbs } = useQuery('/api/v1/databases')
+  const nodeClass = useMemo(() => {
+    const kinds = new Map((dbs ?? []).map((x) => [x.name, x.kind]))
+    return (node: Node): string => minimapNodeClass(node, (db) => kinds.get(db))
+  }, [dbs])
 
   const wrapRef = useRef<HTMLDivElement | null>(null)
   const aimRef = useRef<HTMLDivElement | null>(null)
@@ -210,7 +219,7 @@ export default function CanvasMinimap({
         pannable={false}
         zoomable={false}
         nodeColor={minimapNodeColor}
-        nodeClassName={minimapNodeClass}
+        nodeClassName={nodeClass}
         nodeBorderRadius={2}
         nodeStrokeWidth={0}
         maskStrokeWidth={1.5}
