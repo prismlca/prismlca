@@ -233,7 +233,8 @@ def _inventory_blocks(data: dict[str, Any], lang: str) -> list[dict]:
 
 
 def _references_blocks(data: dict[str, Any], lang: str, title: str, report: dict[str, Any] | None = None) -> list[dict]:
-    """Sources the study demonstrably used: the background database, each impact method, the standards.
+    """Sources the study demonstrably used: the background database, each impact method, the Eurostat
+    tables its notes cite, the standards.
 
     Assembled from what the model actually references, so it cannot cite something unused. Where the
     renderer supplied it, an impact method carries the reference of the organisation that maintains it —
@@ -266,6 +267,8 @@ def _references_blocks(data: dict[str, Any], lang: str, title: str, report: dict
             (v for k, v in references.items() if k and (k in family or family in k)), None
         )
         add(family, str((info or {}).get("url") or ""))
+    for code in report_sources.eurostat_tables(data, report):
+        add(report_sources.eurostat_source(code), report_sources.eurostat_table_url(code))
     for standard in ISO_STANDARDS:
         add(standard)
     header = [t("table.source", lang), t("table.reference", lang)]
@@ -282,7 +285,7 @@ def _references_blocks(data: dict[str, Any], lang: str, title: str, report: dict
                 label="t-sources",
             )
         )
-    researched = report_sources.researched_sources(data, exclude={url for url, _ in cited})
+    researched = report_sources.researched_sources(data, exclude=report_sources.listed_sources(data, report))
     if researched:
         # The URL only. The question beside it was the one the BUILD asked, in the language the model
         # was thinking in — an English bibliography carried "Weißblech-Dose 0,25 l mit Deckel" three

@@ -625,7 +625,7 @@ def test_no_plural_hack_survives_in_any_report_language():
 def test_the_writer_is_told_what_the_other_chapters_cover():
     """M1. Seven of nine chapters are written blind, so the functional unit was defined five times in
     one document. The plan is what turns "define it again" into "point at chapter 2"."""
-    from prism_lca.engine.report_prompts import document_plan
+    from prism_lca.engine.report_plan import document_plan
 
     report = {
         "sections": [
@@ -653,7 +653,8 @@ def test_the_brief_carries_the_plan_and_the_register():
     )
     assert brief["document_plan"]["chapters"]
     assert "Technical prose, not an essay" in brief["invariants"]
-    assert "no rank to name" in brief["invariants"]
+    assert "name the difference and interpret it with caution" in brief["invariants"]
+    assert "told_elsewhere" in brief["invariants"]
     assert "document_plan" in brief["invariants"]
 
 

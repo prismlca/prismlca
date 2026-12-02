@@ -29,6 +29,7 @@ from prism_lca.engine import (
     report_claims,
     report_lead,
     report_member_names,
+    report_plan,
     report_prompts,
     report_sentences,
     report_typed_numbers,
@@ -635,14 +636,7 @@ def sources_of(
             fingerprint = _dataset_fingerprint(database, code)
             if fingerprint:
                 datasets[f"{database}:{code}"] = fingerprint
-    siblings: dict[str, str] = {}
-    if section.get("kind") in report_prompts._SUMMARISING:
-        for other in report.get("sections") or []:
-            if other.get("id") == section.get("id") or other.get("kind") not in report_prompts._WORTH_READING:
-                continue
-            text = str(other.get("text") or "").strip()
-            if text:
-                siblings[str(other.get("id"))] = written_fingerprint(other)
+    siblings = {str(o.get("id")): written_fingerprint(o) for o in report_plan.read_siblings(section, report)}
     return {"study": fields, "datasets": datasets, "siblings": siblings}
 
 

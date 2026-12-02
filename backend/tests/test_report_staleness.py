@@ -1006,7 +1006,7 @@ def test_a_band_finding_follows_the_same_rule_and_a_selection_finding_its_famili
 
 
 # ---- the texts a chapter drew on -------------------------------------------
-from prism_lca.engine import report_prompts as _rp  # noqa: E402
+from prism_lca.engine import report_plan  # noqa: E402
 
 
 def _with_study(**study):
@@ -1033,7 +1033,7 @@ def test_a_changed_system_boundary_is_a_finding_although_no_number_moved():
 
 
 def test_a_summary_notices_when_the_chapters_it_read_change():
-    summary_kind, read_kind = _rp._SUMMARISING[0], _rp._WORTH_READING[0]
+    summary_kind, read_kind = report_plan.SUMMARISING[0], report_plan.WORTH_READING[0]
     data = _data()
     sibling = {"id": "s-lcia", "kind": read_kind, "title": "Results", "text": "Packaging leads the balance."}
     summary = {"id": "s-sum", "kind": summary_kind, "text": "Packaging leads, as the results chapter shows.", "bindings": {}}
@@ -1088,7 +1088,7 @@ def test_a_correction_in_a_source_chapter_does_not_stale_the_summary_a_rewrite_d
     check" because every accepted correction in the impact chapter re-staled the summary and the
     conclusions. The fingerprint a summary records is the sibling's text as last WRITTEN
     (`written_sha`), which a correction leaves alone; a rewrite moves it and is still noticed."""
-    summary_kind, read_kind = _rp._SUMMARISING[0], _rp._WORTH_READING[0]
+    summary_kind, read_kind = report_plan.SUMMARISING[0], report_plan.WORTH_READING[0]
     data = _data()
     written = "Packaging leads the balance, and it dominates every category."
     sibling = {

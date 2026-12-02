@@ -1025,14 +1025,15 @@ export default function ReportSections({
                 <RadarPreview />
               </span>
             </label>
-            {/* The threshold below which the check advises against calling one variant better. A
-                convention, not a measurement — 5 % is defensible for climate change and energy and far too
-                tight for toxicity — so it belongs to the report rather than to the code. */}
+            {/* The threshold below which a difference is still named but read with caution, and no
+                variant is called better on its strength. A convention, not a measurement — 5 % is
+                defensible for climate change and energy and far too tight for toxicity — so it belongs to
+                the report rather than to the code. */}
             <label
               className="rsec-threshold"
-              title="Below this, the check advises against calling one variant better — a convention, not a measurement"
+              title="Below this, a difference is still named but read with caution — a convention, not a measurement"
             >
-              <span>Difference worth reporting</span>
+              <span>Clear difference from</span>
               <NumberInput
                 min={0.1}
                 max={100}

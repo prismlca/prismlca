@@ -26,6 +26,7 @@ from prism_lca.engine import (
     report_kinds,
     report_lead,
     report_numbers,
+    report_plan,
     report_printed,
     report_sources,
     report_tokens,
@@ -167,10 +168,17 @@ _INVARIANTS = (
     # on a wood-stain report: "End-of-life entirely residual waste takes first place on
     # each" and, three sentences later, "such spreads are not evidence of a difference" (V256). The
     # writer was following the rule; the rule had no way to say "there is no rank here".
-    "- **Where the spread is below this report's significance threshold, there is no rank to name.** "
-    "Say that the variants are comparable and that no preference follows — that IS the finding, and it "
-    "is a stronger sentence than a ranking you take back in the next one. The threshold is in the "
-    "cautions below where the report sets one.\n"
+    #
+    # The exception itself overshot: "comparable, no preference" turned a 4 % gap into "not
+    # distinguishable from the baseline", a denial of the figure printed beside it. The threshold is a
+    # convention for how much a difference can carry, not a line below which it vanishes — so below it
+    # the difference is named and read with caution, and only the preference falls away.
+    "- **Below this report's significance threshold, name the difference and interpret it with "
+    "caution.** Give its size and direction, and say that, given the uncertainties of the data, a "
+    "difference this small should be interpreted with caution and does not carry a preference on its "
+    "own. Do not deny it: \"indistinguishable\" or \"no difference\" is wrong beside a figure that "
+    "shows one — and so is a ranking you take back in the next sentence. Two identical results are "
+    "equal, and saying so is right. The threshold is in the cautions below where the report sets one.\n"
     "- **When you assert a rank — the largest, the dominant one, the main contributor — name the member "
     "with {{{{rank:contribution.groups.0}}}} and nothing else.** It prints that member's name, and index 0 "
     "is the leader — so it stands IN PLACE of the name, never beside it: „{{{{hotspots.0.name}}}}\" "
@@ -209,6 +217,15 @@ _INVARIANTS = (
     "name them and carry on. Where the reader really needs the definition, point at the chapter that "
     "holds it. A document that says the same thing in four chapters has told the reader nothing four "
     "times.\n"
+    # Framing facts were only half of it. A shampoo report told its phase shares in five chapters and
+    # its scenario spreads in six, because three chapter prompts each sent their writer after the
+    # breakdown and nothing said which chapter owns it. A home per finding, not a ban: a chapter that
+    # needs a finding for its own point still uses it, and where the home is missing the list is empty.
+    "- **`told_elsewhere` does the same for findings: it names the chapter that tells each one in "
+    "full** — with its figures, its datasets and its reasoning. In any other chapter, take a finding up "
+    "only as far as your own chapter's point needs it: a clause, the one figure your sentence rests on, "
+    "or a pointer to the chapter or table that holds it — not a paragraph that tells it again. It is a "
+    "division of labour, not a ban: where your chapter needs the finding to make its own point, use it.\n"
     "- Keep the three levels apart, in this order and never in one sentence: the **result** (what was "
     "computed), the **interpretation** (what it means, and how far the data carries it), and a "
     "**recommendation** (what someone should do). A recommendation only where the prompt asks for one.\n"
@@ -575,10 +592,12 @@ def cautions(report: dict[str, Any], data: dict[str, Any]) -> list[str]:
     threshold = rd.report_settings(report, normalise(report.get("lang")))["significance_text"]
     if len(subjects) > 1:
         out.append(
-            f"Differences below {threshold} are not evidence of a difference in this report — no "
-            "uncertainty analysis was carried out. Where two variants are that close, write that they "
-            "are comparable and name the spread instead of ranking them. Where a sentence names this "
-            "threshold, write {{report.significance_text}}: it prints "
+            f"Differences below {threshold} should be interpreted with caution in this report — no "
+            "uncertainty analysis was carried out. Where two variants are that close, give the "
+            "difference with its size and say that it does not carry a preference on its own; never "
+            "write that there is no difference where the figures show one (identical results are equal, "
+            "and may be called so). Where a sentence names this threshold, write "
+            "{{report.significance_text}}: it prints "
             f"“{threshold}” and follows the report's setting."
         )
 
@@ -617,90 +636,6 @@ def cautions(report: dict[str, Any], data: dict[str, Any]) -> list[str]:
             )
     return out
 
-
-
-#: Chapters whose job is to sum up the others, and which therefore get to read them. Derived from
-#: the ChapterKind registry (in registry order, which reproduces the historical tuples exactly), like
-#: the two tables below — three of the seven per-kind tables the registry replaced.
-_SUMMARISING = tuple(k.kind for k in report_kinds.KINDS if k.summarising)
-
-#: Chapters worth showing them: the results and their interpretation. Not the annex, the references or
-#: the glossary — a table of parameters adds length to the brief and nothing to a summary.
-_WORTH_READING = tuple(k.kind for k in report_kinds.KINDS if k.worth_reading)
-
-
-#: What each kind of chapter is for, in one clause — the document plan handed to every writer.
-#:
-#: Deliberately terse: the point is not to teach a writer what an inventory chapter is (its own prompt
-#: does that) but to tell it that one EXISTS, elsewhere, so it can point instead of repeat. The free
-#: `prose` chapter has no fixed job and therefore no entry (its `covers` is empty in the registry).
-_KIND_COVERS = {k.kind: k.covers for k in report_kinds.KINDS if k.covers}
-
-#: The framing facts the report fixes once, and where. Restated in every chapter, they are four fifths
-#: of the document's repetition.
-_SETTLED_IN = {
-    "functional unit": "goal_scope",
-    "system boundaries": "goal_scope",
-    "cut-off criteria": "goal_scope",
-    "allocation": "goal_scope",
-    "impact assessment method": "methods",
-    "background database": "goal_scope",
-}
-
-
-def document_plan(section: dict[str, Any], report: dict[str, Any], lang: str) -> dict[str, Any]:
-    """The chapters of this report and what each is for — for a writer that cannot read them.
-
-    Seven of nine chapters get no `written_siblings`: they are written blind, in parallel, and a writer
-    that does not know a Goal & Scope chapter exists has no choice but to define the functional unit
-    again. It did, five times over, in a wood-stain report (V256) — that is not
-    carelessness, it is the only move available.
-
-    So each writer is told what stands where. Not the text: the text is what `written_siblings` is for
-    and costs a place in the context window. A list of clauses is enough to turn "define it again" into
-    "point at chapter 2".
-    """
-    chapters: list[dict[str, str]] = []
-    for other in sorted(report.get("sections") or [], key=lambda x: x.get("order", 0)):
-        kind = str(other.get("kind") or "")
-        covers = _KIND_COVERS.get(kind)
-        if not covers:
-            continue
-        title = str(other.get("title") or "").strip() or kind_title(kind, lang)
-        entry = {"title": title, "covers": covers}
-        if other.get("id") == section.get("id"):
-            entry["this_one"] = "yes"
-        chapters.append(entry)
-    present = {str(o.get("kind") or "") for o in (report.get("sections") or [])}
-    settled = {
-        what: kind_title(where, lang)
-        for what, where in _SETTLED_IN.items()
-        if where in present and where != section.get("kind")
-    }
-    return {"chapters": chapters, "settled_elsewhere": settled}
-
-
-def written_siblings(section: dict[str, Any], report: dict[str, Any]) -> list[dict[str, str]]:
-    """The chapters an executive summary or conclusion should have read, in document order.
-
-    Handed over **as stored**, with their placeholders unresolved — `{{results.0.score}}`, not the number
-    it prints. That is the whole trick: a summary that copies a placeholder stays correct when the model
-    is recomputed, and it also survives the gate, which refuses a literal number that is not in the
-    metadata whitelist. Handing over the *rendered* text would produce a chapter full of frozen figures
-    that the check then rejects, one revision round at a time.
-
-    Empty until the other chapters exist, which is why "Write all chapters" writes these two last.
-    """
-    if section.get("kind") not in _SUMMARISING:
-        return []
-    out: list[dict[str, str]] = []
-    for other in sorted(report.get("sections", []), key=lambda x: x.get("order", 0)):
-        if other.get("id") == section.get("id") or other.get("kind") not in _WORTH_READING:
-            continue
-        text = str(other.get("text") or "").strip()
-        if text:
-            out.append({"title": other.get("title") or other.get("kind") or "", "text": text})
-    return out
 
 
 def _offer_lcia(add: Callable[[str, str, str], None], section: dict[str, Any], report: dict[str, Any], data: dict[str, Any]) -> None:
@@ -860,7 +795,7 @@ def _offer_references(add: Callable[[str, str, str], None], section: dict[str, A
     cited = report_sources.cited_sources(data, report)
     if cited:
         add("t-sources", "table", "the sources the study's notes and the chapters cite, and where each is cited")
-    if report_sources.researched_sources(data, exclude={url for url, _ in cited}):
+    if report_sources.researched_sources(data, exclude=report_sources.listed_sources(data, report)):
         add("t-web-research", "table", "the web sources the study's research consulted")
 
 
@@ -1332,8 +1267,8 @@ def build_brief(section: dict[str, Any], report: dict[str, Any], data: dict[str,
         "derivations": sorted(rd.DERIVATIONS),
         # What the rest of the document already says, for the two chapters that summarise it. Placeholders
         # intact — see written_siblings. Empty for every other kind, and empty until they are written.
-        "written": written_siblings(section, report),
-        "document_plan": document_plan(section, report, lang),
+        "written": report_plan.written_siblings(section, report),
+        "document_plan": report_plan.document_plan(section, report, lang),
         "printed_names": printed_names(report, data),
         "figure_sources": {k: [v[1], *v[2]] for k, v in FIGURE_SOURCES.items() if v[1]},
         "figure_kinds": list(FIGURE_KINDS),

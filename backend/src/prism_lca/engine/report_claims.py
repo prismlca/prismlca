@@ -103,7 +103,8 @@ _SHARE_IN_PROSE = re.compile(r"\d[\d.,]*\s*%|\b(?:a|one)[- ]?(?:third|quarter|ha
 #: shared with ``report_patch`` — the module that judges a sentence and the module that decides which
 #: sentence a finding quotes must not carry two copies that merely happen to agree.
 
-#: Below this relative difference a comparison is not evidence of a difference. Convention, not norm:
+#: Below this relative difference a comparison carries no preference on its own: the difference is still
+#: named, and read with caution. Convention, not norm:
 #: practice puts it near 5 % for climate change and energy and much higher for toxicity or land use, and
 #: without an uncertainty analysis every threshold is a judgement. Hence advisory, and configurable.
 DEFAULT_WEAK_DIFFERENCE_PERCENT = 5.0
@@ -1415,9 +1416,11 @@ def check_claims(
                                     "detail": (
                                         f"“{_clip(sentence)}” compares values that differ by "
                                         f"{spread:.2g} %, below the {weak_percent:.3g} % this report "
-                                        "treats as the limit of what its data can carry. Without an "
-                                        "uncertainty analysis that is not evidence of a difference — "
-                                        "say the two are comparable, or name the spread."
+                                        "treats as the limit of what its data can carry. The "
+                                        "difference may stand, but the sentence should say that it "
+                                        "is small and to be interpreted with caution given the "
+                                        "uncertainties of the data — not that one variant is "
+                                        "better. If it already does, leave it."
                                     ),
                                 }
                             )

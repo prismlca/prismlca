@@ -15,6 +15,9 @@ report and opens it at a chapter; having a chapter written costs money and is no
   printed first and the summary figure, the contribution analysis and the elementary flows are read
   against it; its hover help (ⓘ) says so. Choosing another one marks the written chapters whose
   referenced tables or figures now show another indicator.
+- "Clear difference from" (full reports, under "Scope & indicators" once a scenario is compared) is the
+  percentage below which a difference between variants is still named but read with caution, and no variant
+  is called better on its strength (5 % by default); the writer's brief and the check both use it.
 - "Generate" typesets it into a preview with page navigation and zoom; "Save PDF" writes the file.
 - Full reports: create, delete, update data, export sources, preview, render PDF — the chapters
   themselves are written by the AI writer.

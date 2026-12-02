@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-01",
+    "title": "Report chapters share out their findings",
+    "details": "The AI writer now gives each finding one home: phases and datasets in the contribution analysis, the spread across variants in the checks, the reasons in the Interpretation; the other chapters refer to them instead of retelling them. A difference below the report's threshold, now called Clear difference from, is named and read with caution instead of being called indistinguishable."
+  },
+  {
+    "date": "2026-12-01",
     "title": "Choose a report's leading indicator",
     "details": "Under Scope & indicators a report now has a Leading indicator, picked from the indicators you selected; short reports have it under Indicators. It is listed first, the summary figure compares the variants on it, and the AI writer is told which one it is. Changing it marks the chapters whose figures or numbers now show another indicator."
   },

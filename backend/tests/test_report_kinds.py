@@ -9,6 +9,7 @@ chain is checked for completeness.
 """
 
 from prism_lca.engine import report_kinds as rk
+from prism_lca.engine import report_plan
 from prism_lca.engine import report_prompts as rp
 from prism_lca.engine import report_render as rr
 from prism_lca.engine.report_i18n import LANGUAGES, t
@@ -39,8 +40,8 @@ def test_the_historical_orders_survived_the_derivation():
         "abbreviations",
     )
     assert PROSE_KINDS == ("prose", "summary", "conclusions", "introduction")
-    assert rp._SUMMARISING == ("summary", "conclusions")
-    assert rp._WORTH_READING == (
+    assert report_plan.SUMMARISING == ("summary", "conclusions")
+    assert report_plan.WORTH_READING == (
         "goal_scope", "methods", "lcia", "contribution", "interpretation_checks", "limitations", "prose",
     )
 
@@ -71,8 +72,8 @@ def test_render_offers_speak_only_of_known_kinds():
 
 
 def test_the_side_tables_name_only_known_kinds():
-    assert set(rp._KIND_COVERS) == ALL_KINDS - {"prose"}  # the free chapter has no fixed job
-    assert set(rp._SETTLED_IN.values()) <= ALL_KINDS
+    assert set(report_plan._KIND_COVERS) == ALL_KINDS - {"prose"}  # the free chapter has no fixed job
+    assert set(report_plan._SETTLED_IN.values()) <= ALL_KINDS
     for kinds in rp._SPECIALIST_FACTS.values():
         assert kinds <= ALL_KINDS
     assert set(rr._EMPTY_NOTES) <= ALL_KINDS

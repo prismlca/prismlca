@@ -67,6 +67,8 @@ export interface WriteBrief {
   document_plan?: {
     chapters?: Array<Record<string, string>>
     settled_elsewhere?: Record<string, string>
+    /** Which chapter tells each finding in full (phase shares, the scenario spread, data quality). */
+    told_elsewhere?: Record<string, string>
   }
   /**
    * The server's own selection of snapshot values for the writer (`report_prompts.brief_facts`).

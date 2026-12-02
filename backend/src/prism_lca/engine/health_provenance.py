@@ -29,7 +29,8 @@ _EUROSTAT_TABLE = re.compile(r"\b(?:" + "|".join(EUROSTAT_TABLES) + r")\b", re.I
 #: It names the page the figure is on as exactly as the link would, and models copy addresses out of
 #: search results that way. Domain labels, a top-level domain of letters, a slash and at least one
 #: character of path; not inside a word, an e-mail address or a longer address (the lookbehind).
-_PAGE_ADDRESS = re.compile(r"(?<![\w@./-])(?:[^\W_][\w-]*\.)+[^\W\d_]{2,}/[^\s,;)\]]+")
+#: Public because the bibliography lists what this check counts as a source (`report_sources`).
+PAGE_ADDRESS = re.compile(r"(?<![\w@./-])(?:[^\W_][\w-]*\.)+[^\W\d_]{2,}/[^\s,;)\]]+")
 
 
 def cites_a_source(text: str) -> bool:
@@ -40,7 +41,7 @@ def cites_a_source(text: str) -> bool:
     return (
         any(m in low for m in _SOURCE_MARKERS)
         or bool(_EUROSTAT_TABLE.search(text))
-        or bool(_PAGE_ADDRESS.search(text))
+        or bool(PAGE_ADDRESS.search(text))
     )
 
 
