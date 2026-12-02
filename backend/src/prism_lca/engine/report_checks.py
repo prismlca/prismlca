@@ -22,6 +22,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from prism_lca.engine import report_indicator_names as rn
 from prism_lca.engine import report_model as rm
 from prism_lca.engine.report_i18n import fmt_column, fmt_number, t
 from prism_lca.engine.report_tokens import share_text
@@ -205,7 +206,7 @@ def _sensitivity(data: dict[str, Any], lang: str) -> list[dict]:
         spread = row["spread_percent"]
         rows.append(
             [
-                row["method_label"],
+                rn.name(data, row["method_label"]),
                 row["unit"],
                 lo_text,
                 hi_text,
@@ -270,7 +271,7 @@ def _sensitivity(data: dict[str, Any], lang: str) -> list[dict]:
     turns = data.get("trade_offs") or []
     if turns:
         items = ", ".join(
-            t("checks.trade_off_item", lang, variant=str(x.get("highest") or ""), indicator=str(x.get("method_label") or ""))
+            t("checks.trade_off_item", lang, variant=str(x.get("highest") or ""), indicator=rn.name(data, str(x.get("method_label") or "")))
             for x in turns
         )
         blocks.append(rm.prose(rm.esc(t("checks.trade_offs", lang, items=items))))
@@ -290,12 +291,14 @@ def delta_rows_for(data: dict[str, Any], lang: str) -> list[list[str]]:
         return []
     rows: list[list[str]] = []
     for base_row in subjects[0]["results"]:
-        label = base_row.get("method_label") or ""
+        path = base_row.get("method_label") or ""
+        # Matched by path, printed by the name the rest of the document uses (report_indicator_names).
+        label = rn.name(data, path)
         unit = str(base_row.get("unit") or "")
         base = float(base_row.get("score") or 0.0)
         scores = [base]
         for s in subjects[1:]:
-            match = next((r for r in s["results"] if (r.get("method_label") or "") == label), None)
+            match = next((r for r in s["results"] if (r.get("method_label") or "") == path), None)
             scores.append(float(match.get("score") or 0.0) if match is not None else None)
         # One decimals rule per indicator, so the column reads like the results matrix above it.
         texts = fmt_column([v for v in scores if v is not None], lang)

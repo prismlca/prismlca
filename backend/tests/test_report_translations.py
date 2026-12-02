@@ -645,18 +645,20 @@ def test_the_endpoint_lists_the_foreign_review_findings_on_their_own(client, tok
     client.post(base, json={"lang": "de"}, headers=token)
     found = client.post(f"{base}/translations", json={}, headers=token).json()
     foreign = {c["text"] for c in found["foreign"]}
-    assert foreign == {"Datasets carrying 31 % of the result were not opened"}
+    # The finding, and the report's indicator name: the method catalogue is English as well.
+    assert foreign == {"Datasets carrying 31 % of the result were not opened", "t / gwp"}
+    assert found["names"] == 1
     # The lists the client hands to a model stay {key, text}.
     assert all(set(c) == {"key", "text"} for c in found["open"] + found["foreign"])
     # Once translated it is no longer foreign.
-    key = found["foreign"][0]["key"]
+    key = next(c["key"] for c in found["foreign"] if c["text"].startswith("Datasets"))
     client.post(
         f"{base}/translations/set",
         json={"resolved": {key: "Datensätze mit 31 % des Ergebnisses wurden nicht geöffnet"}},
         headers=token,
     )
     again = client.post(f"{base}/translations", json={}, headers=token).json()
-    assert again["foreign"] == []
+    assert [c["text"] for c in again["foreign"]] == ["t / gwp"]
 
 
 def test_the_foreign_findings_are_listed_without_building_the_snapshot(client, token, report, monkeypatch):
@@ -693,15 +695,16 @@ def test_the_foreign_findings_are_listed_without_building_the_snapshot(client, t
         return r.json()["foreign"]
 
     assert light() == full
-    assert {c["text"] for c in full} == {"Datasets carrying 31 % of the result were not opened"}
+    assert {c["text"] for c in full} == {"Datasets carrying 31 % of the result were not opened", "t / gwp"}
 
     # A stored translation takes it off the list here as well.
+    key = next(c["key"] for c in full if c["text"].startswith("Datasets"))
     client.post(
         f"{base}/translations/set",
-        json={"resolved": {full[0]["key"]: "Datensätze mit 31 % des Ergebnisses wurden nicht geöffnet"}},
+        json={"resolved": {key: "Datensätze mit 31 % des Ergebnisses wurden nicht geöffnet"}},
         headers=token,
     )
-    assert light() == []
+    assert [c["text"] for c in light()] == ["t / gwp"]
 
 
 def test_a_review_changed_after_the_snapshot_was_built_reaches_both_endpoints(client, token, report, monkeypatch):
@@ -717,8 +720,12 @@ def test_a_review_changed_after_the_snapshot_was_built_reaches_both_endpoints(cl
     }
     review: dict = {"open": []}
     monkeypatch.setattr(report_pipeline.ReviewLogStore, "for_report", lambda self, db, gen=None: review)
+    from prism_lca.engine.report_translations import source_key
+
     base = f"/api/v1/report/one/tr/{report['id']}"
     client.post(base, json={"lang": "de"}, headers=token)
+    # The indicator name is foreign in a German report too; translated, only the review is left to watch.
+    client.post(f"{base}/translations/set", json={"resolved": {source_key("t / gwp"): "t / THG"}}, headers=token)
 
     def full() -> list:
         return client.post(f"{base}/translations", json={}, headers=token).json()["foreign"]

@@ -755,7 +755,7 @@ export default function ReportSections({
 
   /** The study's language as far as this panel knows it: what may be said about it, and whether the
    *  run translates. One reading, used by the hint, the dialog and the foot. */
-  const lang = languagePlan(studyLang, report.lang ?? 'en', studyLangGuessed, plan?.foreign ?? 0)
+  const lang = languagePlan(studyLang, report.lang ?? 'en', studyLangGuessed, plan ?? {})
 
   /** What the dry run would cost if it were run now — the button says this, not the tick count. */
   const planRun = plan ? runSize(plan.items, plan.chosen, lang.translate) : null

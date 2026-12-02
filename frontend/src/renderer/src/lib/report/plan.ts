@@ -253,10 +253,11 @@ export function languagePlan(
   reportLang: string,
   /** True when `studyLang` is the app's reading of the prose rather than the author's declaration. */
   guessed: boolean,
-  /** Review findings still printed in another language than the report's (`POST …/translations/foreign`,
-   *  V425). Counted only while study and report share a language — otherwise the study step translates
-   *  them along with everything else. */
-  foreign = 0
+  /** What is still printed in another language than the report's although study and report share one
+   *  (`POST …/translations/foreign`): open review findings (V425) and indicator names, which come from the
+   *  English method catalogue. Counted only then — otherwise the study step translates them along with
+   *  everything else. */
+  open: { foreign?: number; names?: number } = {}
 ): { hint: string | null; runNote: string | null; translate: boolean; foot: string | null } {
   const target = langLabel(reportLang)
   // Silence was the other candidate for the unknown case, and it is the worse one: the run below now
@@ -278,18 +279,29 @@ export function languagePlan(
   if (studyLang === reportLang) {
     // V425: the reviewer writes English whatever the study speaks, so a German study in a German report
     // printed its open findings' English titles in chapter 8.3 — the translation step was off because the
-    // two languages matched. Those texts alone are translated then, and the step says so.
-    if (foreign > 0)
+    // two languages matched. The method catalogue is English too, and its indicator names stood in every
+    // caption. Those texts alone are translated then, and the step says so.
+    const foreign = open.foreign ?? 0
+    const names = open.names ?? 0
+    if (foreign + names > 0) {
+      const what = [
+        foreign ? (foreign === 1 ? 'one open review finding' : `${foreign} open review findings`) : '',
+        names ? (names === 1 ? 'one indicator name' : `${names} indicator names`) : ''
+      ]
+        .filter(Boolean)
+        .join(' and ')
+      const one = foreign + names === 1
       return {
         hint: null,
         runNote:
-          `${foreign === 1 ? 'One open review finding is' : `${foreign} open review findings are`} ` +
-          `written in another language than this ${target} report: ${foreign === 1 ? 'it is' : 'they are'} ` +
+          `${what.charAt(0).toUpperCase()}${what.slice(1)} ${one ? 'is' : 'are'} ` +
+          `written in another language than this ${target} report: ${one ? 'it is' : 'they are'} ` +
           `translated into ${target} first, once, before the first chapter. That is a call of its own and ` +
           `is counted in Run.`,
         translate: true,
         foot: null
       }
+    }
     return { hint: null, runNote: null, translate: false, foot: null }
   }
   // The card hedged a guessed language and the dialog did not, so the more assertive of the two

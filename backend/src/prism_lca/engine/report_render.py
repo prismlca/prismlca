@@ -24,6 +24,7 @@ from typing import Any
 from prism_lca import _log
 from prism_lca.engine import report_checks, report_prompts, report_sources, report_tornado
 from prism_lca.engine import report_data as rd
+from prism_lca.engine import report_indicator_names as rn
 from prism_lca.engine import report_model as rm
 from prism_lca.engine import report_translations as rtr
 from prism_lca.engine import report_typst as rt
@@ -179,7 +180,7 @@ def _figure_caption(spec: dict[str, Any], data: dict[str, Any], lang: str) -> st
         return t("caption.inventory", lang)
     if source in ("subjects", "hotspots"):
         # Both are read against the leading indicator, which is what the report's first result is.
-        indicator = str(((data.get("results") or [{}])[0]).get("method_label") or "")
+        indicator = rn.name(data, str(((data.get("results") or [{}])[0]).get("method_label") or ""))
         return t("caption.figure_summary", lang, indicator=indicator)
     return t("caption.figure_section", lang)
 
@@ -196,7 +197,9 @@ def _inventory_blocks(data: dict[str, Any], lang: str) -> list[dict]:
     flows = inventory.get("flows") or []
     if not flows:
         return []
-    indicator = " / ".join(inventory.get("method") or []) or ""
+    # The printed name, and the full path beside it: an annex is read on its own, to check a number.
+    path = " / ".join(inventory.get("method") or [])
+    indicator = path if rn.name(data, path) == path else f"{rn.name(data, path)} ({path})"
     impacts = fmt_column([float(f.get("impact") or 0.0) for f in flows], lang)
     rows = [
         [
@@ -312,28 +315,29 @@ def _methods_blocks(data: dict[str, Any], lang: str, title: str) -> list[dict]:
     written comment answers "why". Split that way on purpose: the choice is a judgement, the list is not.
     """
     references = {str(m.get("name") or ""): m for m in (data.get("method_references") or [])}
-    # Grouped by family, in the order the families first appear, and the family and its URL are printed
-    # once per group rather than on every row. Three indicators of one family used to carry three
-    # identical family names and three copies of the same link — a column of repetition that reads as
-    # three sources when it is one, and pushes the indicator names into two lines each to make room.
+    # Grouped by family, in the order the families first appear, and the family's URL is printed once per
+    # group rather than on every row — three copies of the same link read as three sources when it is one.
+    # The first column is the name the rest of the document prints (report_indicator_names), the second
+    # the method as the database calls it: this table is where a translated or shortened name is traced
+    # back to the method it stands for, so it carries both.
     grouped: dict[str, list[list[str]]] = {}
     for r in data.get("results") or []:
         label = r.get("method_label") or " / ".join(r.get("method") or [])
         if not label:
             continue
         family = (r.get("method") or [label])[0]
-        grouped.setdefault(family, []).append([label, r.get("unit") or ""])
+        grouped.setdefault(family, []).append([rn.name(data, label), label, r.get("unit") or ""])
     rows: list[list[str]] = []
     for family, entries in grouped.items():
         info = references.get(family) or next(
             (v for k, v in references.items() if k and (k in family or family in k)), None
         )
         url = str((info or {}).get("url") or "")
-        for i, (label, unit) in enumerate(entries):
-            rows.append([label, family if i == 0 else "", unit, url if i == 0 else ""])
+        for i, (name, label, unit) in enumerate(entries):
+            rows.append([name, label, unit, url if i == 0 else ""])
     header = [
         t("table.indicator", lang),
-        t("table.indicator_method", lang),
+        t("table.method", lang),
         t("table.unit", lang),
         t("table.reference", lang),
     ]
@@ -343,6 +347,11 @@ def _methods_blocks(data: dict[str, Any], lang: str, title: str) -> list[dict]:
         if rows
         else rm.note(t("empty.results", lang))
     )
+    # Dataset and flow names stay as the database spells them (report_i18n: identifiers are never
+    # translated). Said once, where the document explains its methods, so a reader of a German report
+    # does not take the English names in the tables for an oversight.
+    if rows and lang != "en":
+        blocks.append(rm.prose(rm.esc(t("methods.database_names", lang))))
     return blocks
 
 
@@ -1524,13 +1533,19 @@ def render_sources(
     # says what was translated. Everything downstream (blocks, briefs, bibliography, figures drawn
     # from `subjects`) sees the translated words, which is the point.
     stored_translations = report.get("translations") or {}
+    # One rule for what an indicator is called, for every heading, table row and caption below — and
+    # the report's own indicators' names go through the walk with the prose (engine/report_indicator_names).
+    labels = rn.labels(method_catalog, data)
+    data["translations"] = {"indicators": rn.printed(labels, data)}
     translation_candidates = rtr.candidates(data)
     applied = rtr.apply(data, stored_translations, lang)
     data["translations"] = {
         "candidates": translation_candidates,
         "applied": applied,
         "stored": len(stored_translations.get("map") or {}) if isinstance(stored_translations, dict) else 0,
+        "indicators": data["translations"]["indicators"],
     }
+    labels.update(data["translations"]["indicators"])
     # The chapter builders below (goal & scope, the LCIA lead-in, the cover title fallback) read the
     # raw `study` argument, not `data["study"]` — handing them the untranslated dict printed a
     # German critical-review line into an otherwise English report. One source of
@@ -1549,18 +1564,6 @@ def render_sources(
             for raw, row in zip(subjects, named, strict=True)
         ]
     values: dict[str, str] = {}
-    # One rule for what an indicator is called, for every heading, table row and caption below. The
-    # report's own methods are added to the catalogue rather than replacing it: a method that has since
-    # been uninstalled still has to be named, and its family is then judged by what the report carries.
-    labels = rt.indicator_labels(
-        [list(m) for m in (method_catalog or [])]
-        + [r.get("method") or [] for r in data.get("results") or []]
-        + [
-            r.get("method") or []
-            for subject in data.get("subjects") or []
-            for r in subject.get("results") or []
-        ]
-    )
     blocks, missing = blocks_for(
         report, study, lcia, contribution, data, figures, subjects, values, labels
     )

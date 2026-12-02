@@ -127,9 +127,10 @@ export default function useChapterWriter({
     checking: boolean
     //: Real per-chapter progress of the staleness check — null while nothing is being counted.
     progress: { done: number; total: number } | null
-    //: Open review findings in another language than the report's (V425) — asked only while the study
-    //: and the report share a language; otherwise the study step covers them anyway.
+    //: Open review findings (V425) and indicator names in another language than the report's — asked
+    //: only while the study and the report share a language; otherwise the study step covers them anyway.
     foreign?: number
+    names?: number
   } | null>(null)
   //: Which `planAll` owns the open dialog. A check the author walked away from (cancel, then open
   //: the dialog again) or whose report was switched away keeps running; its answers must not land
@@ -569,12 +570,18 @@ export default function useChapterWriter({
     // none, and building it here held the dialog for the whole calculation. A failure costs the step,
     // never the dialog.
     let foreign = 0
+    let names = 0
     if (studyLang != null && studyLang === reportLang) {
       try {
-        const found = await api<{ foreign?: unknown[] }>('POST', `${base}/translations/foreign`, {})
-        foreign = found.foreign?.length ?? 0
+        const found = await api<{ foreign?: unknown[]; names?: number }>(
+          'POST',
+          `${base}/translations/foreign`,
+          {}
+        )
+        names = found.names ?? 0
+        foreign = (found.foreign?.length ?? 0) - names
       } catch {
-        foreign = 0
+        foreign = names = 0
       }
     }
     if (!mine()) return
@@ -582,7 +589,7 @@ export default function useChapterWriter({
     // reopened it half a minute later, now with Run enabled. And `mergeTicks`, so it does not also
     // throw away the boxes clicked while the check was running.
     setPlan((p) =>
-      p ? { ...p, items, chosen: mergeTicks(p, items), checking: false, progress: null, foreign } : p
+      p ? { ...p, items, chosen: mergeTicks(p, items), checking: false, progress: null, foreign, names } : p
     )
   }, [planItems, loadStaleness, stale, base, reportRef, setStale, setStaleFailure, studyLang, reportLang])
 
@@ -600,7 +607,7 @@ export default function useChapterWriter({
    * get written.
    */
   const execute = useCallback(
-    async (current: { items: PlanItem[]; chosen: string[]; foreign?: number }) => {
+    async (current: { items: PlanItem[]; chosen: string[]; foreign?: number; names?: number }) => {
       const picked = current.items.filter((i) => current.chosen.includes(i.section.id))
       const todo = picked.filter((i) => i.action !== 'glossary')
       const glossary = picked.find((i) => i.action === 'glossary')?.section
@@ -625,7 +632,7 @@ export default function useChapterWriter({
       const { translation, total } = runSize(
         current.items,
         current.chosen,
-        languagePlan(studyLang, reportLang, studyLangGuessed, current.foreign ?? 0).translate
+        languagePlan(studyLang, reportLang, studyLangGuessed, current).translate
       )
       const translating = translation > 0
       const order = waves.flat().map((w) => w.id)

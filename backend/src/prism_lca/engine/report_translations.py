@@ -34,6 +34,7 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
+from prism_lca.engine.report_i18n import normalise
 from prism_lca.engine.tag_groups import same_dimension
 
 #: The study's prose fields. Dates, people and identifiers stay untouched.
@@ -101,6 +102,20 @@ def _sites(data: dict[str, Any]) -> Iterator[tuple[dict, str]]:
         yield entry, "description"
     yield from _variant_label_sites(data)
     yield from _breakdown_sites(data)
+    yield from _indicator_sites(data)
+
+
+def _indicator_sites(data: dict[str, Any]) -> Iterator[tuple[dict, str]]:
+    """The printed indicator names (`report_indicator_names`): path -> name, the name rewritten in place.
+
+    Not study prose, but the same defect: the method catalogue is English, so a German report printed
+    "acidification" under every table and chart while its sentences said "Versauerung". The path is the
+    map's key and the indicator's identity; only the value is ever substituted.
+    """
+    names = (data.get("translations") or {}).get("indicators")
+    if isinstance(names, dict):
+        for path in list(names):
+            yield names, path
 
 
 def _variant_label_sites(data: dict[str, Any]) -> Iterator[tuple[dict, str]]:
@@ -181,11 +196,13 @@ def candidates(data: dict[str, Any]) -> list[dict[str, str]]:
 
     A candidate that comes from the review's open findings carries ``"origin": "review"`` (V425): the
     reviewer writes English whatever the study's language, so those texts can need translating when the
-    study and the report share a language and nothing else does — see `foreign_review`.
+    study and the report share a language and nothing else does — see `foreign_review`. An indicator
+    name carries ``"origin": "indicator"`` for the same reason: the method catalogue is English.
     """
     review_entries = {id(entry) for entry in (data.get("review") or {}).get("open") or [] if isinstance(entry, dict)}
+    names = (data.get("translations") or {}).get("indicators")
     seen: dict[str, str] = {}
-    from_review: set[str] = set()
+    origin: dict[str, str] = {}
     for container, field in _sites(data):
         text = str(container.get(field) or "").strip()
         if len(text) < 2:
@@ -193,9 +210,11 @@ def candidates(data: dict[str, Any]) -> list[dict[str, str]]:
         key = source_key(text)
         seen.setdefault(key, text)
         if id(container) in review_entries:
-            from_review.add(key)
+            origin.setdefault(key, "review")
+        elif container is names:
+            origin.setdefault(key, "indicator")
     return [
-        {"key": key, "text": text, **({"origin": "review"} if key in from_review else {})}
+        {"key": key, "text": text, **({"origin": origin[key]} if key in origin else {})}
         for key, text in seen.items()
     ]
 
@@ -241,18 +260,31 @@ def stored_map(report: dict[str, Any]) -> dict[str, str]:
 
 
 def foreign_open(candidates: list[dict[str, Any]], report: dict[str, Any]) -> list[dict[str, str]]:
-    """The review findings among `candidates` the report would still print in another language (V425).
+    """The review findings and indicator names among `candidates` the report would still print in
+    another language (V425).
 
-    Still means: no stored answer, or one that is the source unchanged. Returned as ``{key, text}``, the
-    shape the client hands to a model.
+    Still means, for a review finding: no stored answer, or one that is the source unchanged. For an
+    indicator name only the first: a name returned unchanged was judged by the translator — "PM2.5", a
+    custom method already named in the report's language — and asking again on every run would buy a
+    translation step each time for nothing. An English report asks for none: the catalogue is English.
+    Returned as ``{key, text}``, the shape the client hands to a model.
     """
     mapping = stored_map(report)
     lang = report.get("lang", "en")
     return [
         {"key": c["key"], "text": c["text"]}
         for c in candidates
-        if (c["key"] not in mapping or mapping.get(c["key"]) == c["text"]) and foreign_review(c, lang)
+        if (
+            (c["key"] not in mapping or mapping.get(c["key"]) == c["text"]) and foreign_review(c, lang)
+        )
+        or (c.get("origin") == "indicator" and c["key"] not in mapping and normalise(lang) != "en")
     ]
+
+
+def open_names(candidates: list[dict[str, Any]], report: dict[str, Any]) -> int:
+    """How many of `foreign_open` are indicator names — the run note says what it translates."""
+    keys = {c["key"] for c in candidates if c.get("origin") == "indicator"}
+    return sum(1 for c in foreign_open(candidates, report) if c["key"] in keys)
 
 
 def apply(data: dict[str, Any], stored: dict[str, Any], lang: str) -> int:

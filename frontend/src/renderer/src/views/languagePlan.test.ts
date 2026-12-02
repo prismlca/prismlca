@@ -141,7 +141,7 @@ describe('what the run actually does with it', () => {
 
 describe('review findings in another language (V425)', () => {
   it('runs the translation step when study and report agree but the reviewer wrote English', () => {
-    const p = languagePlan('de', 'de', false, 3)
+    const p = languagePlan('de', 'de', false, { foreign: 3 })
     expect(p.translate).toBe(true)
     expect(p.runNote).toContain('3 open review findings')
     expect(p.hint).toBeNull()
@@ -149,7 +149,7 @@ describe('review findings in another language (V425)', () => {
   })
 
   it('stays silent without such findings', () => {
-    expect(languagePlan('de', 'de', false, 0)).toEqual({
+    expect(languagePlan('de', 'de', false, { foreign: 0 })).toEqual({
       hint: null,
       runNote: null,
       translate: false,
@@ -157,7 +157,19 @@ describe('review findings in another language (V425)', () => {
     })
   })
 
+  it('translates the indicator names the method catalogue spells in English, and says so', () => {
+    const p = languagePlan('de', 'de', false, { names: 2 })
+    expect(p.translate).toBe(true)
+    expect(p.runNote).toMatch(/^2 indicator names are written in another language/)
+    expect(languagePlan('de', 'de', false, { foreign: 1, names: 3 }).runNote).toMatch(
+      /^One open review finding and 3 indicator names are /
+    )
+    expect(languagePlan('de', 'de', false, { names: 1 }).runNote).toMatch(/^One indicator name is .* it is /)
+  })
+
   it('leaves the study step’s own sentence alone when the languages differ', () => {
-    expect(languagePlan('de', 'en', false, 2).runNote).toContain('The study is documented in Deutsch')
+    expect(languagePlan('de', 'en', false, { foreign: 2 }).runNote).toContain(
+      'The study is documented in Deutsch'
+    )
   })
 })

@@ -273,12 +273,14 @@ def short_method(label: str, labels: dict[str, str] | None = None) -> str:
     categories are indicators and no worse than what the document did before V203 for the rest.
 
     A shorter path is returned unchanged: shortening something that already fits only loses
-    information, and it would produce a legend that explains nothing.
+    information, and it would produce a legend that explains nothing. Unless `labels` names it — a
+    translated name (`report_indicator_names`) replaces a short path as much as a long one.
     """
     parts = [p.strip() for p in (label or "").split(" / ") if p.strip()]
-    if len(parts) < 3:
-        return label or ""
-    return (labels or {}).get(" / ".join(parts)) or parts[1]
+    known = (labels or {}).get(" / ".join(parts)) if parts else None
+    if known:
+        return known
+    return label or "" if len(parts) < 3 else parts[1]
 
 
 def _method_legend(

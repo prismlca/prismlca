@@ -16,6 +16,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from prism_lca.engine import report_indicator_names as rn
 from prism_lca.engine import report_model as rm
 from prism_lca.engine.report_i18n import fmt_number
 from prism_lca.engine.report_tokens import lookup
@@ -42,13 +43,15 @@ def _per_variant(subjects: list[dict], method_label: str, unit: str, lang: str) 
     }
 
 
-def _relative_matrix(subjects: list[dict], indicators: list[str], lang: str) -> dict[str, Any]:
+def _relative_matrix(data: dict[str, Any], indicators: list[str], lang: str) -> dict[str, Any]:
     """Variants × indicators, each indicator scaled to its largest absolute score — what the heatmap's
-    cells and the radar's axes carry (`normalised` in lib/charts/reportFigures.ts)."""
+    cells and the radar's axes carry (`normalised` in lib/charts/reportFigures.ts), headed by the names
+    the chart prints."""
+    subjects = data.get("subjects") or []
     maxes = [max([abs(_score(s, label)) for s in subjects] + [0.0]) or 1.0 for label in indicators]
     return {
         "unit": "% of the largest score per indicator",
-        "columns": ["variant", *indicators],
+        "columns": ["variant", *[rn.name(data, label) for label in indicators]],
         "rows": [
             [
                 str(s.get("label") or ""),
@@ -148,7 +151,7 @@ def _own_figure(
     if kind in ("heatmap", "radar"):
         if len(subjects) < 2 or not indicators or (kind == "radar" and len(indicators) <= 3):
             return None
-        return _relative_matrix(subjects, indicators, lang)
+        return _relative_matrix(data, indicators, lang)
     source = str(spec.get("source") or "")
     if source == "subjects":
         if not results or not subjects:
@@ -192,9 +195,9 @@ def drawn(report: dict[str, Any], data: dict[str, Any], lang: str = "en") -> dic
     wanted = (report.get("options") or {}).get("figures") or {}
     if len(subjects) > 1 and indicators:
         if wanted.get("heatmap"):
-            out["heatmap"] = _relative_matrix(subjects, indicators, lang)
+            out["heatmap"] = _relative_matrix(data, indicators, lang)
         if wanted.get("radar") and len(indicators) > 3:
-            out["radar"] = _relative_matrix(subjects, indicators, lang)
+            out["radar"] = _relative_matrix(data, indicators, lang)
 
     for block in (data.get("checks") or {}).get("tornado") or []:
         parameters = block.get("parameters") or []

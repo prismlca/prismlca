@@ -129,7 +129,7 @@ def test_a_chapter_reads_with_every_placeholder_worked_out(client, token, study)
     assert share["prints"] == "90.9 %" and share["pinned"] is True
     assert ref["kind"] == "reference"
     assert ref["target"] == {
-        "kind": "table", "shows": "each group with its impact and share for t / gwp",
+        "kind": "table", "shows": "each group with its impact and share for “t / gwp”",
         "chapter": "Contribution analysis",
     }
     assert total["kind"] == "derivation" and total["prints"] == "100.0 %"
