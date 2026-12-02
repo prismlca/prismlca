@@ -104,7 +104,7 @@ export default function ReportHeadGroup({
         <button
           className="btn sm"
           disabled={writing !== null || runActive}
-          title="Translate the study's own texts — process notes, scenario names, limitations, the functional unit — into the report language. Collected deterministically, translated by the writer model, stored on this report; the model texts themselves stay untouched."
+          title="Translate the study's own texts — process notes, scenario names, limitations, the functional unit — and the indicator names into the report language. Collected deterministically, translated by the writer model, stored on this report; the model texts themselves stay untouched."
           onClick={onTranslate}
         >
           {writing === 'translations' ? <Busy label="Translating" /> : 'Translate study texts'}

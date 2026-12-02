@@ -22,7 +22,7 @@ import re
 from typing import Any
 
 from prism_lca.engine import report_data as rd
-from prism_lca.engine import report_typst as rt
+from prism_lca.engine import report_indicator_names as rn
 
 #: Data read against the lead whatever a chapter's pins say: the first indicator's flat views.
 _LEAD_ROOTS = (
@@ -54,17 +54,9 @@ def label(data: dict[str, Any]) -> str:
 
 
 def named(data: dict[str, Any]) -> str:
-    """The lead as a writer should read it: the short name the document prints, then the full path.
-
-    The short name is decided over the report's own indicators, not the installed catalogue the renderer
-    sees; where the two could differ (a family whose middle segment names several indicators), the full
-    path that follows is the identity.
-    """
+    """The lead as a writer should read it: the name the document prints, then the full path."""
     lead = label(data)
-    if not lead:
-        return "the leading indicator"
-    short = rt.short_method(lead, rt.indicator_labels(r.get("method") or [] for r in data.get("results") or []))
-    return f"“{short}” ({lead})" if short and short != lead else f"“{lead}”"
+    return rn.named(data, lead) if lead else "the leading indicator"
 
 
 def caution(data: dict[str, Any]) -> str | None:

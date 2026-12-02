@@ -47,6 +47,9 @@ export interface ReportData {
   contributions?: ContributionView[]
   /** The lead indicator's breakdown per variant. Kept for a snapshot written before `contributions`. */
   contribution_subjects?: ContributionSubject[]
+  /** `indicators`: method path -> the name the document prints, in the report's language once translated
+   *  (engine/report_indicator_names) — what a chart axis has to say for the caption under it to match. */
+  translations?: { indicators?: Record<string, string> }
 }
 
 /** One variant's groups within a breakdown: the baseline, or a scenario. */
@@ -263,7 +266,10 @@ export async function figuresFromSnapshot(
     stacked?: boolean
   }
   const indicators = results.map((r) => r.method_label)
-  const shortLabels = results.map((r) => indicatorLabel(r.method, indLabels) || r.method_label)
+  const printed = snapshot.data?.translations?.indicators ?? {}
+  const shortLabels = results.map(
+    (r) => printed[r.method_label] || indicatorLabel(r.method, indLabels) || r.method_label
+  )
   if (subjects.length > 1 && indicators.length) {
     if (wanted.heatmap) {
       const svg = chartSvg(

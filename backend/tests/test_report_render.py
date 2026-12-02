@@ -446,7 +446,7 @@ def test_the_methods_chapter_lists_each_indicator_with_its_family_and_source():
     report = {"lang": "en", "sections": [{"id": "m", "kind": "methods", "order": 0}]}
     blocks, _ = blocks_for(report, {}, {"results": []}, None, data, {})
     table = next(b for b in blocks if b.get("type") == "table")
-    assert table["rows"][0][1] == "IPCC 2013"
+    assert table["rows"][0][:2] == ["climate change", "IPCC 2013 / climate change / GWP100"]
     assert "ipcc.ch" in table["rows"][0][3]
 
 
@@ -1059,8 +1059,9 @@ def test_the_functional_unit_reaches_the_document_without_its_own_full_stop():
 
 
 def test_the_methods_table_names_a_family_and_its_source_once():
-    """Three indicators of one family printed the family name three times and the same URL three
-    times — a column that reads as three sources when it is one."""
+    """Three indicators of one family printed the same URL three times — a column that reads as three
+    sources when it is one. Each row names the indicator as the document prints it and the method it
+    stands for in full, so a shortened or translated name can be traced back."""
     from prism_lca.engine.report_render import _methods_blocks
 
     data = {
@@ -1075,12 +1076,11 @@ def test_the_methods_table_names_a_family_and_its_source_once():
         ],
     }
     table = next(b for b in _methods_blocks(data, "en", "Methods") if b.get("type") == "table")
-    families = [r[1] for r in table["rows"]]
     urls = [r[3] for r in table["rows"]]
-    assert families == ["EF v3.1", "", "IPCC 2021"]
     assert urls == ["https://eplca.jrc.ec.europa.eu/", "", "https://www.ipcc.ch/"]
     # Every indicator still has its own row, with its own unit.
-    assert [r[0].split(" / ")[1] for r in table["rows"]] == ["climate change", "water use", "climate change"]
+    assert [r[0] for r in table["rows"]] == ["climate change", "water use", "climate change"]
+    assert [r[1] for r in table["rows"]] == [r["method_label"] for r in data["results"]]
     assert [r[2] for r in table["rows"]] == ["kg CO2-Eq", "m3", "kg CO2-Eq"]
 
 

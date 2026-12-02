@@ -1,5 +1,10 @@
 [
   {
+    "date": "2026-12-02",
+    "title": "Indicator names in the report's language",
+    "details": "Captions, tables, comparison charts and the methods chapter of a non-English report now call each indicator by its name in that language, such as Versauerung instead of acidification. The names are translated with the study texts, by Translate study texts or before Write all, and the methods table lists each name beside the method it stands for. Dataset and flow names stay as the database spells them."
+  },
+  {
     "date": "2026-12-01",
     "title": "Report chapters share out their findings",
     "details": "The AI writer now gives each finding one home: phases and datasets in the contribution analysis, the spread across variants in the checks, the reasons in the Interpretation; the other chapters refer to them instead of retelling them. A difference below the report's threshold, now called Clear difference from, is named and read with caution instead of being called indistinguishable."

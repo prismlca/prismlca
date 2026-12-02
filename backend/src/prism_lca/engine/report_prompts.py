@@ -32,7 +32,7 @@ from prism_lca.engine import (
     report_tokens,
 )
 from prism_lca.engine import report_data as rd
-from prism_lca.engine import report_typst as rt
+from prism_lca.engine import report_indicator_names as rn
 from prism_lca.engine.report_i18n import LANGUAGES, chapter_name, kind_title, normalise
 from prism_lca.engine.report_model import PROSE_KINDS
 from prism_lca.errors import PrismError
@@ -653,7 +653,7 @@ def _offer_lcia(add: Callable[[str, str, str], None], section: dict[str, Any], r
     # gate: it is a key, and a comment has nothing to say about a key.
     paths = [" / ".join(r.get("method") or []) or str((r or {}).get("method_label") or "") for r in results]
     if not any(s.get("kind") == "methods" for s in report.get("sections") or []) and any(
-        rt.short_method(path) != path for path in paths
+        rn.name(data, path) != path for path in paths
     ):
         add("t-method-legend", "table", "which short indicator name stands for which full method path")
     # One chart per indicator, and only where there is something to compare — the renderer draws none
@@ -666,8 +666,8 @@ def _offer_lcia(add: Callable[[str, str, str], None], section: dict[str, Any], r
         charts = str(section.get("per_indicator_charts") or "all")
         shown = [] if charts == "none" else (results[:1] if charts == "lead" else results)
         for i, result in enumerate(shown):
-            label = str((result or {}).get("method_label") or f"indicator {i + 1}")
-            add(f"f-lcia-{i}", "figure", f"{label} across the variants")
+            path = str((result or {}).get("method_label") or "")
+            add(f"f-lcia-{i}", "figure", f"{rn.named(data, path) if path else f'indicator {i + 1}'} across the variants")
         if figures.get("heatmap"):
             add("f-heatmap", "figure", "variants × indicators, each cell as a share of its column's largest")
         if figures.get("radar") and len(results) > 3:
@@ -703,7 +703,7 @@ def _offer_contribution(add: Callable[[str, str, str], None], section: dict[str,
         index = int(view.get("index", 0))
         suffix = "" if index == 0 else f"-{index}"
         label = str(view.get("method_label") or "") or (report_lead.label(data) if not k else "")
-        named = f" for {label}" if label else ""
+        named = f" for {rn.named(data, label)}" if label else ""
         add(f"t-{stem}{suffix}", "table", f"each group with its impact and share{named}")
         # All three shapes the renderer can draw — stacked, grouped, plain bars — carry this one
         # label, so it resolves to whichever was actually drawn.
@@ -761,7 +761,7 @@ def _offer_interpretation_checks(add: Callable[[str, str, str], None], section: 
     for i, row in enumerate(checks.get("tornado") or []):
         if row.get("parameters"):
             add(f"f-tornado-{i}", "figure",
-                f"the parameters that move {row.get('method_label')} most, each varied by {row.get('delta_text')} "
+                f"the parameters that move {rn.named(data, str(row.get('method_label') or ''))} most, each varied by {row.get('delta_text')} "
                 "on its own (parameter tornado)")
     # The per-variant change table prints under the same condition the sensitivity section uses to
     # print anything at all (`report_checks._sensitivity`): two variants, at least one under a scenario.
@@ -1218,6 +1218,10 @@ def printed_names(report: dict[str, Any], data: dict[str, Any]) -> dict[str, str
         return {}
     out: dict[str, str] = {}
     for candidate in ((data.get("translations") or {}).get("candidates") or []):
+        # Not the indicator names: a lookup answer carries them inside method tuples, which are
+        # identities a later lookup is made with, and "climate change" is a phrase any text may hold.
+        if candidate.get("origin") == "indicator":
+            continue
         source = str(candidate.get("text") or "").strip()
         target = str(mapping.get(candidate.get("key")) or "").strip()
         # Identity answers are stored on purpose (they mark a sentence as checked), and a pair that

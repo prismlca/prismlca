@@ -912,6 +912,8 @@ def translations(request: Request, database: str, report_id: str, body: RenderRe
         # the study's language: the reviewer writes English, so a German study in a German report still
         # needs these translated — and only these, which is why they are listed on their own.
         "foreign": rtr.foreign_open(candidates, report),
+        # How many of `foreign` are indicator names — the run note says what it is about to translate.
+        "names": rtr.open_names(candidates, report),
         "total": len(candidates),
         "stored": len(mapping),
         "language": lang,
@@ -930,13 +932,21 @@ def translations_foreign(request: Request, database: str, report_id: str) -> dic
     nothing written the full endpoint built the snapshot just to answer it — every indicator of every
     variant, minutes on a cold cache, behind a dialog that had nothing to check.
     """
-    from prism_lca.engine import lca
+    from prism_lca.engine import lca, method_lookup, report_lead
+    from prism_lca.engine import report_indicator_names as rn
     from prism_lca.engine import report_translations as rtr
     from prism_lca.engine.review_log import ReviewLogStore
 
     report = _store().get(database, report_id)
     review = ReviewLogStore().for_report(database, lca.model_generation())
-    return {"foreign": rtr.foreign_open(rtr.candidates({"review": review}), report)}
+    # The indicator names from the stored methods and the installed catalogue — the same two inputs
+    # the renderer names them from, so the keys match the snapshot's candidates without building it.
+    paths = [report_lead.method_label(m) for m in report.get("methods") or []]
+    data: dict = {"review": review, "results": [{"method_label": p, "method": p.split(" / ")} for p in paths]}
+    catalog = best_effort(lambda: method_lookup.methods_in_families(report.get("methods") or []))
+    data["translations"] = {"indicators": rn.printed(rn.labels(catalog or [], data), data)}
+    candidates = rtr.candidates(data)
+    return {"foreign": rtr.foreign_open(candidates, report), "names": rtr.open_names(candidates, report)}
 
 
 class TranslationsRequest(BaseModel):
