@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-02",
+    "title": "Report writing: sharper defaults and feedback",
+    "details": "A report now leads with a starred climate change indicator until you choose another, and otherwise with the first by name. The AI writer sees how every variant splits by phase and is told to look up what its facts lack. Translate study texts shows its progress and a Cancel at the foot, and when writing ends the Chapters group opens so its messages are in view."
+  },
+  {
+    "date": "2026-12-02",
     "title": "Indicator names in the report's language",
     "details": "Captions, tables, comparison charts and the methods chapter of a non-English report now call each indicator by its name in that language, such as Versauerung instead of acidification. The names are translated with the study texts, by Translate study texts or before Write all, and the methods table lists each name beside the method it stands for. Dataset and flow names stay as the database spells them."
   },

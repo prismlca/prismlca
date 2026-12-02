@@ -24,6 +24,12 @@ const OCCASIONS: Array<[string, string]> = [
       '- **explain_result (mode="flows")** when you are about to write that a category is "driven ' +
       'by" something. That is a claim about emissions, and this is where it is checked.'
   ],
+  [
+    'explain_result',
+    '- **explain_result (mode="difference", scenario=<the variant\'s scenario>)** when you write that a ' +
+      'variant scores higher or lower than the baseline. It splits the difference onto what that variant ' +
+      'changed, so the chapter can say why and not only by how much.'
+  ],
   ['compare_scenarios', '- **compare_scenarios** when you would otherwise say nothing about robustness.'],
   [
     'get_method_factors',
@@ -75,6 +81,12 @@ export function writerSystem(brief: WriteBrief, lookups: boolean, literature = f
       ? 'Look things up before you write. A chapter that explains why a process dominates is worth ' +
         'more than one that repeats the table, and the difference is usually one lookup:\n' +
         occasions(brief, literature) +
+        // A conclusions chapter wrote that whether the phases keep their order across the variants "was
+        // not checked" — with four lookups unused that could have answered it. Saying what a lookup is
+        // for did not reach a writer that never thought of the gap as something to fetch.
+        'If a sentence needs something the facts do not hold, that is what these calls are for: look it ' +
+        'up, or leave the sentence out. Do not write that something was not examined, or exists only ' +
+        'for the baseline, when one of these calls would answer it.\n' +
         'The allowance is ' +
         lookupBudget(brief) +
         ' calls for this chapter (you will be told when it is gone); it is a ceiling, not a target — ' +

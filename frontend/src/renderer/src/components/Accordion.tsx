@@ -20,9 +20,12 @@ export function AccordionGroup({
   summary,
   open,
   onToggle,
+  id,
   children
 }: {
   title: string
+  /** For a caller that brings the group into view (`scrollIntoView`). */
+  id?: string
   /** Shown only while closed — open, the group's own controls say it better than a summary can. */
   summary?: string
   open: boolean
@@ -30,7 +33,7 @@ export function AccordionGroup({
   children: React.ReactNode
 }): JSX.Element {
   return (
-    <section className={`acc-grp${open ? ' open' : ''}`}>
+    <section id={id} className={`acc-grp${open ? ' open' : ''}`}>
       <button className="acc-ghead" onClick={onToggle} aria-expanded={open}>
         <span className="car" aria-hidden="true">
           <ChevronIcon />

@@ -587,3 +587,14 @@ def test_two_chapters_under_one_id_are_refused(client, token, project):
     # Distinct ids, and ids left out, still go through.
     swapped = store.replace_sections("rtw", rep["id"], [{"id": "sec-a", "kind": "prose"}, {"kind": "lcia"}, {"kind": "lcia"}])
     assert len({s["id"] for s in swapped["sections"]}) == 3
+
+
+def test_a_new_report_has_no_chosen_lead_and_records_one(client, token, project):
+    """The app leads a new report with the default indicator until the author picks one by hand; the flag
+    is what tells a new report from one stored before it existed, whose lead is left as it stands."""
+    client.post("/api/v1/databases/foreground", json={"name": "rl"}, headers=token)
+    rep = client.post("/api/v1/report/create", json={"database": "rl", "name": "Lead"}, headers=token).json()
+    assert rep["lead_chosen"] is False
+    r = client.post(f"/api/v1/report/one/rl/{rep['id']}", json={"lead_chosen": True}, headers=token)
+    assert r.status_code == 200, r.text
+    assert client.get(f"/api/v1/report/one/rl/{rep['id']}", headers=token).json()["lead_chosen"] is True

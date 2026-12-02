@@ -665,8 +665,8 @@ def test_a_chapter_is_not_handed_facts_it_cannot_use():
 
     Conservative on purpose: the gate judges against the full `data`, so trimming the brief can never
     turn a true sentence into a refused one — it can only starve a writer, which is the failure worth
-    guarding against. Anything not named in `_SPECIALIST_FACTS` still goes to everyone."""
-    from prism_lca.engine.report_prompts import brief_facts
+    guarding against. Anything not named in `SPECIALIST_FACTS` still goes to everyone."""
+    from prism_lca.engine.report_brief_facts import brief_facts
 
     data = {
         "study": {"goal": "g"},

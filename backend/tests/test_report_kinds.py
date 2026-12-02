@@ -8,6 +8,7 @@ layering reasons) is compared against the registry, and every dispatch that repl
 chain is checked for completeness.
 """
 
+from prism_lca.engine import report_brief_facts as rbf
 from prism_lca.engine import report_kinds as rk
 from prism_lca.engine import report_plan
 from prism_lca.engine import report_prompts as rp
@@ -74,6 +75,6 @@ def test_render_offers_speak_only_of_known_kinds():
 def test_the_side_tables_name_only_known_kinds():
     assert set(report_plan._KIND_COVERS) == ALL_KINDS - {"prose"}  # the free chapter has no fixed job
     assert set(report_plan._SETTLED_IN.values()) <= ALL_KINDS
-    for kinds in rp._SPECIALIST_FACTS.values():
+    for kinds in rbf.SPECIALIST_FACTS.values():
         assert kinds <= ALL_KINDS
     assert set(rr._EMPTY_NOTES) <= ALL_KINDS

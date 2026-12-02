@@ -26,6 +26,7 @@ import re
 from typing import Any
 
 from prism_lca.engine import (
+    report_brief_facts,
     report_claims,
     report_lead,
     report_member_names,
@@ -618,8 +619,8 @@ def sources_of(
     }
     # The exchange notes, where the chapter is shown them: a reason rewritten under it is a source changed —
     # recorded when there are none too, so the first note added under the chapter counts as a change.
-    if section.get("kind") in report_prompts._SPECIALIST_FACTS["exchange_notes"]:
-        fields["exchange_notes"] = _sha(report_prompts.exchange_notes(data))
+    if section.get("kind") in report_brief_facts.SPECIALIST_FACTS["exchange_notes"]:
+        fields["exchange_notes"] = _sha(report_brief_facts.exchange_notes(data))
     datasets: dict[str, str] = {}
     for lookup in lookups or []:
         if not isinstance(lookup, dict) or lookup.get("name") != "get_process_details":

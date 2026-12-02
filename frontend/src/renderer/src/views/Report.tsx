@@ -26,6 +26,7 @@ import type { Theme } from './ThemeGallery'
 import { MaximizeIcon, MinusIcon, PlusIcon } from '../components/icons'
 import { methodKey } from '../components/IndicatorPicker'
 import { defaultReportMethods, indicatorLabels } from '../lib/methods'
+import { storedWithDefaultLead } from '../lib/report/indicatorOrder'
 import { bytesFromBase64, deliverBase64, deliverBytes } from '../lib/download'
 import { errMsg } from '../lib/errors'
 
@@ -537,7 +538,7 @@ export default function Report({
         lang: pre.lang,
         amount: 1,
         subjects: pre.subjects,
-        methods: pre.methods,
+        methods: storedWithDefaultLead(pre.methods, methods),
         ...(pre.aggregate_by ? { aggregate_by: pre.aggregate_by } : {})
       })
       await loadStored()

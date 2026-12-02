@@ -6,8 +6,9 @@ Both exist because a chat dies and a report does not: the researched sources fee
 """
 from __future__ import annotations
 
+from prism_lca.engine.report_brief_facts import brief_facts
 from prism_lca.engine.report_checks import limitations_blocks
-from prism_lca.engine.report_prompts import brief_facts, build_brief, placeholder_paths
+from prism_lca.engine.report_prompts import build_brief, placeholder_paths
 from prism_lca.engine.report_sources import research_text, researched_sources
 from prism_lca.engine.research_log import ResearchLogStore, clean_bom_check, clean_entry
 from prism_lca.engine.review_log import ReviewLogStore, tagged_findings

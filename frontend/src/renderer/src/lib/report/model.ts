@@ -108,6 +108,8 @@ export interface StoredReportFull {
     label?: string
   }[]
   methods?: string[][]
+  /** True once the leading indicator (the first of `methods`) was picked by hand (lib/report/indicatorOrder). */
+  lead_chosen?: boolean
   /** The author's answers to the writers' questions, by question id. */
   answers?: Record<string, { answer: string; question?: string; at: string }>
   /** Base64 PNG/JPEG for the title page; absent means the cover uses its no-image layout. */

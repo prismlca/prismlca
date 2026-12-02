@@ -14,7 +14,9 @@ report and opens it at a chapter; having a chapter written costs money and is no
   among the chosen indicators the one the report leads with: it moves to the front of the list, so it is
   printed first and the summary figure, the contribution analysis and the elementary flows are read
   against it; its hover help (ⓘ) says so. Choosing another one marks the written chapters whose
-  referenced tables or figures now show another indicator.
+  referenced tables or figures now show another indicator. Until one is chosen, a ★ indicator with
+  "climate" in its name leads when it is among the picks, otherwise the first by name; a new report starts
+  that way too.
 - "Clear difference from" (full reports, under "Scope & indicators" once a scenario is compared) is the
   percentage below which a difference between variants is still named but read with caution, and no variant
   is called better on its strength (5 % by default); the writer's brief and the check both use it.
@@ -22,7 +24,10 @@ report and opens it at a chapter; having a chapter written costs money and is no
   indicator names; "Write all" does it first on its own when they are still in English, and its dialog says
   so. A non-English report then names its indicators in that language in captions, tables, the comparison
   charts and the methods table, which lists each name beside its full method; dataset and flow names stay
-  as the database spells them, and the methods chapter says so in one sentence.
+  as the database spells them, and the methods chapter says so in one sentence. While it translates, the
+  foot of the rail shows a bar, the count of texts done and "Cancel".
+- When a chapter write or a "Write all" run ends while the full-report tab is showing, the "Chapters"
+  group opens and scrolls into view, so its badges and messages are in sight.
 - "Generate" typesets it into a preview with page navigation and zoom; "Save PDF" writes the file.
 - Full reports: create, delete, update data, export sources, preview, render PDF — the chapters
   themselves are written by the AI writer.

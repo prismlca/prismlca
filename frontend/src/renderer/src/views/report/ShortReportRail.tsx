@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import IndicatorPicker, { methodKey, type PickerMethod } from '../../components/IndicatorPicker'
-import { SHORT_LEAD_TIP, withLead } from '../../lib/report/indicatorOrder'
+import { SHORT_LEAD_TIP } from '../../lib/report/indicatorOrder'
+import useShortReportLead from './useShortReportLead'
 import LeadIndicatorField from './LeadIndicatorField'
 import { indicatorLabel, indicatorLabels } from '../../lib/methods'
 import TornadoOption from './TornadoOption'
@@ -178,6 +179,7 @@ export default function ShortReportRail({
   const variants = 1 + settings.compare.length
   const labelsOf = useMemo(() => indicatorLabels(methods), [methods])
   const canRun = !busy && Boolean(code) && picked.length > 0
+  const lead = useShortReportLead(picked, methods, onPicked)
   const toggleCompare = (scenario: string, on: boolean): void => {
     const rest = settings.compare.filter((x) => x.scenario !== scenario)
     update({ compare: on ? [...rest, { scenario }] : rest })
@@ -264,13 +266,8 @@ export default function ShortReportRail({
         </AccordionGroup>
 
         <AccordionGroup title="Indicators" summary={`${picked.length} indicators`} {...grp('indicators')}>
-          <IndicatorPicker methods={methods} picked={picked} onChange={onPicked} />
-          <LeadIndicatorField
-            methods={methods}
-            picked={picked}
-            onLead={(key) => onPicked(withLead(picked, key))}
-            tip={SHORT_LEAD_TIP}
-          />
+          <IndicatorPicker methods={methods} picked={picked} onChange={lead.pick} />
+          <LeadIndicatorField methods={methods} picked={picked} onLead={lead.choose} tip={SHORT_LEAD_TIP} />
           {!picked.length ? <p className="settings-hint">Pick at least one impact indicator.</p> : null}
         </AccordionGroup>
 

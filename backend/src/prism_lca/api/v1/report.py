@@ -69,6 +69,9 @@ class UpdateReportRequest(BaseModel):
     palette_colors: dict | None = None
     subjects: list[dict] | None = None
     methods: list[MethodRef] | None = None
+    #: True once the author picked the leading indicator (the first of `methods`) by hand; until then a
+    #: change to the picks puts the default one first (frontend `lib/report/indicatorOrder.ts`).
+    lead_chosen: bool | None = None
     amount: float | None = None
     options: dict | None = None
     #: Cover image as a data URL or bare base64 (PNG/JPEG). Empty string removes it.

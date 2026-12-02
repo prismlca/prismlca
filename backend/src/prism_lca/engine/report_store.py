@@ -570,6 +570,9 @@ class ReportStore(JsonFileStore):
             "client_logo": "",
             "subjects": subjects or [],
             "methods": methods or [],
+            # Nobody has picked the leading indicator yet, so the app keeps the default one first. A report
+            # stored before this field existed has none, and its lead is then left as it stands.
+            "lead_chosen": False,
             "options": {
                 # Drives the ISO 14044 note for a public comparative assertion. Three earlier
                 # placeholder flags (`state_absent`, `comparative`, `for_publication`) were never read by
@@ -618,6 +621,9 @@ class ReportStore(JsonFileStore):
         allowed = {
             "name", "subtitle", "lang", "template", "palette", "amount", "aggregate_by", "subjects",
             "methods", "options", "abbreviations",
+            # Whether the first of `methods` — the leading indicator — was picked by hand. Until it is,
+            # the app keeps the default one first when the picks change.
+            "lead_chosen",
             # Study-borne prose carried into the report language: {"lang": "...", "map": {key: text}}.
             # Written by the translations/set endpoint, which validates keys against the candidates.
             "translations",
