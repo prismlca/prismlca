@@ -3,6 +3,77 @@
 Every PrismLCA release, newest first. Sections are drafted by `npm run release` (in `frontend/`) from the
 What's-new entries since the previous release and finished by hand before the release is tagged.
 
+## 0.9.19 — 2026-12-03
+
+Changes since v0.9.18: https://github.com/prismlca/prismlca/compare/v0.9.18...v0.9.19
+
+### New
+
+- **Mistral as a direct provider.** Settings → AI → Provider offers Mistral with your own Mistral key: Mistral Large 4,
+  GLM 5.3, GLM 5.3 Flash, GLM 5.4 and DeepSeek V4.1 Flash, run by Mistral at its EU endpoint, with costs estimated from
+  list prices. The research tools search the web through Mistral's global endpoint, the only one with web search;
+  voice input is not offered under Mistral (#208).
+- **Mistral Vibe as an MCP client on Windows.** Settings → AI → MCP also connects Mistral Vibe: Configure… shows the
+  change to its configuration before writing it and keeps a backup. PrismLCA's tools then appear in Code sessions in
+  Vibe Desktop, the Vibe CLI and its VS Code extension (#206).
+- **External agents work on reports.** An AI client connected over MCP can read a model's reports (`report_read`),
+  change or write a chapter's text (`report_edit`), and add, rename, move and delete chapters (`report_outline`). Text
+  is stored only when every number and reference is linked to the report's data; the chapter is then marked "Edited
+  by" the client, and the report exports as a draft until you approve it. Before a chapter is deleted, PrismLCA asks
+  you in its window (#184, #186, #187).
+- **Choose a report's leading indicator.** Under Scope & indicators (short reports: Indicators) a report has a Leading
+  indicator: it is listed first, the summary figure compares the variants on it, and the AI writer is told which one
+  it is. Until you choose, a starred climate change indicator leads (#202, #205).
+- **Indicator names in the report's language.** Captions, tables, comparison charts and the methods chapter of a
+  non-English report call each indicator by its name in that language; the names are translated with the study texts
+  (#204).
+- **Report chapters share out their findings.** The AI writer gives each finding one home and lets the other chapters
+  refer to it instead of retelling it. A difference below the report's threshold, now called Clear difference from, is
+  named and read with caution (#203).
+- **Revise a report chapter in your own words.** "Revise…" in the chapter editor asks the writer for a targeted change,
+  such as "shorten the second paragraph". You see the estimated cost before the run and the changed sentences against
+  the old ones before anything is stored (#185).
+- **Earlier wordings of a report chapter.** A chapter keeps its last ten wordings. "Earlier wording" lists them with who
+  made each and when, compares one with the present text, and puts it back together with its figures. Web addresses
+  cited in a chapter appear in the sources table of the References chapter (#183).
+- **Canvas boxes show their source.** A locked box from BAFU is tinted violet and one from My processes gold, while
+  ecoinvent boxes stay grey; the minimap shows the same colours (#200).
+- **Charts in the assistant's answers.** When the assistant finishes a larger task with calculated results, its answer
+  closes with a chart of the main figures — bars for comparisons and contributions, or a pie for the shares of one
+  total. For a shorter question, ask for one; the icon in the chart's corner saves it as a PNG (#175).
+- **More room for web lookups, counted under OpenRouter.** Web lookups per reply and per research request default to 12
+  instead of 8, and a stored 8 moves up with them. Under OpenRouter the chat shows the "Web lookups by the provider"
+  row as well (#178).
+- **Release notes of every version you skipped.** When Settings → About finds a newer version, "What is new since …"
+  shows the notes of every version between yours and the new one, newest first, with their headings, bullets and links
+  (#177).
+
+### Changes and fixes
+
+- The assistant reviews a model it has built before it presents the results, and the health check says when such a
+  review is due (#189).
+- Report chapters read like a finished document by whoever carried out the study: no notes the writer left itself, and
+  caveats beside the statement they qualify (#207, #210).
+- Translate study texts shows its progress and a Cancel at the foot, and when writing ends the Chapters group opens so
+  its messages are in view (#205).
+- Bill-of-materials research takes up to twelve components per call, and every mass it counts reaches the research log,
+  the health check and the review (#173, #179); parts found again count as the newest call's in the research log
+  (#182).
+- A report chapter that is locked can no longer be deleted (#188), and an agent's own chapter that ever had text goes
+  only with the author's yes (#192).
+- Processes created while the Report or Results page is open show up there without a restart (#190).
+- Replacing a typed number in a chapter keeps the chapter the model's (#180); a variant named in words as the highest
+  or the lowest is marked once that place changes hands (#197); in an update report, a chapter the check finds out of
+  date is ticked unless you changed its box (#196).
+- Report chapters keep distinct ids, and a shared model with repeated ones still imports (#194). A model's second
+  report gets a name of its own (#191).
+- External agents: clearer answers when they edit reports (#191), a reader's open point stays with a chapter when an
+  agent's edit leaves its sentence alone (#193), reports and long batches of process details come in parts for clients
+  that call tools from scripts (#198, #199), a client that left without closing its session no longer stays listed as
+  connected (#195), and the MCP bridge no longer crashes when a client ends its session (#209).
+- The welcome tour names Mistral among the providers. Electron 44.12.1, and minor security fixes in the bundled
+  components (#211).
+
 ## 0.9.18 — 2026-11-27
 
 Changes since v0.9.17: https://github.com/prismlca/prismlca/compare/v0.9.17...v0.9.18
