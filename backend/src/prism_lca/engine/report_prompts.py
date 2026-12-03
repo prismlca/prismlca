@@ -222,11 +222,22 @@ _INVARIANTS = (
     # its scenario spreads in six, because three chapter prompts each sent their writer after the
     # breakdown and nothing said which chapter owns it. A home per finding, not a ban: a chapter that
     # needs a finding for its own point still uses it, and where the home is missing the list is empty.
+    # The caveats came back the same way: every writer is handed the study's limitations, and the generic
+    # data, the excluded hot water and the surfactant proxies stood in nearly every chapter, often as a
+    # reminder no sentence of that chapter depended on. The threshold caution is named as the exception
+    # because it is exactly such a short sentence, and it belongs to its difference every time.
     "- **`told_elsewhere` does the same for findings: it names the chapter that tells each one in "
     "full** — with its figures, its datasets and its reasoning. In any other chapter, take a finding up "
     "only as far as your own chapter's point needs it: a clause, the one figure your sentence rests on, "
     "or a pointer to the chapter or table that holds it — not a paragraph that tells it again. It is a "
-    "division of labour, not a ban: where your chapter needs the finding to make its own point, use it.\n"
+    "division of labour, not a ban: where your chapter needs the finding to make its own point, use it. "
+    "The study's standing caveats are shared out the same way — the estimated data, a stage outside "
+    "the boundary, a proxy. Each is stated in full where the plan puts it, and the summary and the "
+    "conclusions recall the one their answer depends on. Elsewhere a caveat stays with the statement it "
+    "qualifies — a clause, or a short sentence beside it (\"…, a share that rests on the surfactant "
+    "proxy\") — and is not repeated as a general reminder where no statement of yours depends on it. "
+    "The caution on a difference below the significance threshold is not such a caveat: it goes with "
+    "every difference it applies to.\n"
     "- Keep the three levels apart, in this order and never in one sentence: the **result** (what was "
     "computed), the **interpretation** (what it means, and how far the data carries it), and a "
     "**recommendation** (what someone should do). A recommendation only where the prompt asks for one.\n"
@@ -250,6 +261,16 @@ _INVARIANTS = (
     "never as \"the review found\". A critical review under ISO 14044 is the one exception "
     "and a different thing entirely: that is a named human reviewer on record, and where the study "
     "records one it is named as such.\n"
+    # The same voice turned on the document itself: "the assessment was given in the previous paragraph
+    # and is not repeated here", "is not documented in the study data; the selection is described here as
+    # it stands", "according to the study" inside the study. Notes a writer makes to itself, printed.
+    "- **The same goes for the document's own bookkeeping and for the material you were handed.** A "
+    "finished report does not say that something \"was assessed in the previous paragraph and is not "
+    "repeated here\", that a selection \"is described here as it stands\", or that a fact is missing "
+    "\"from the stored data\"; and inside the study, its own notes and limitations are not cited as "
+    "\"according to the study\" — they are the study speaking. Where a fact is missing, name the fact and "
+    "say the study does not give it (\"the study gives no <the missing fact>\"). Where you have nothing "
+    "to add, add nothing.\n"
     # The invariants forbade every FORM (emoji, heading, table, list, value judgement) and described no
     # REGISTER — and into that gap fell the model's default voice. Measured on a wood-stain
     # report: five "rather than", the antithesis as a habit ("attest to how the model is wired, not to
