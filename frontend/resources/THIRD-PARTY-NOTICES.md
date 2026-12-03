@@ -1,7 +1,7 @@
 # PrismLCA third-party notices
 
 PrismLCA version 0.9.18.
-Generated from git commit 43962112 by `backend/scripts/third_party_notices.py`.
+Generated from git commit 4ab548d8 by `backend/scripts/third_party_notices.py`.
 152 Python runtime packages, 267 npm packages.
 
 This file lists the third-party software, fonts, icons, data and models that ship with PrismLCA or that PrismLCA downloads, together with their licence and notice texts. PrismLCA itself is licensed under the GNU Affero General Public License, version 3 only (AGPL-3.0-only); see the LICENSE file. The file is generated; do not edit it by hand.
@@ -225,7 +225,7 @@ All components are under permissive licences, except the Intel oneAPI runtime li
 | cookie | 0.7.2 | MIT |  |
 | cookie-signature | 1.2.2 | MIT |  |
 | cors | 2.8.6 | MIT |  |
-| cross-spawn | 7.0.6 | MIT |  |
+| cross-spawn | 7.1.2 | MIT |  |
 | csstype | 3.2.3 | MIT |  |
 | d3 | 7.9.0 | ISC |  |
 | d3-array | 3.2.4 | ISC |  |
@@ -32996,7 +32996,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### cross-spawn 7.0.6 — MIT
+### cross-spawn 7.1.2 — MIT
 
 File: `LICENSE`
 
