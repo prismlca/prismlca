@@ -3,7 +3,7 @@
  * alone: what is on disk comes in through a probe, so every layout is testable on any host — a
  * Windows machine's folders included.
  *
- * Claude Code and Codex have one place each, which an environment variable can move. Claude Desktop
+ * Claude Code, Codex and Mistral Vibe have one place each, which an environment variable can move. Claude Desktop
  * on Windows has had three, depending on how it was installed and how recent it is, and reads only
  * one of them: an entry written to another is silently ignored.
  */
@@ -44,7 +44,38 @@ export function clientConfigPath(id: ClientId, probe: PathProbe): string {
       return p.join(fromEnv(probe, 'CODEX_HOME') ?? p.join(probe.home, '.codex'), 'config.toml')
     case 'claude-desktop':
       return p.join(claudeDesktopDir(probe), DESKTOP_FILE)
+    case 'mistral-vibe':
+      // Vibe Desktop, the CLI and the VS Code extension share VIBE_HOME; its default is `.vibe` in the
+      // home directory on every platform, the Windows user profile included.
+      return p.join(vibeHome(probe) ?? p.join(probe.home, '.vibe'), 'config.toml')
   }
+}
+
+/**
+ * Why the client's file cannot be named on this machine, when it cannot: then nothing is written, rather
+ * than an entry into a file the client never reads.
+ */
+export function clientConfigProblem(id: ClientId, probe: PathProbe): string | null {
+  const value = probe.env.VIBE_HOME?.trim()
+  if (id === 'mistral-vibe' && value && vibeHome(probe) === null)
+    return `VIBE_HOME is set to "${value}", which Vibe resolves against the folder or drive it starts in. Set it to a full path, or add the snippet to the file Vibe reads by hand.`
+  return null
+}
+
+/** A Windows path that names its drive or share: `\vibe` counts as absolute to Node, but its drive is
+ *  the current one of whichever program resolves it. */
+const WINDOWS_FULL_PATH = /^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)/
+
+/** VIBE_HOME as Vibe reads it: a full path, or one starting with `~`, which Vibe expands to the home
+ *  directory. Anything else is resolved against Vibe's working directory or drive, which we cannot know. */
+function vibeHome(probe: PathProbe): string | null {
+  const p = probe.platform === 'win32' ? win32 : posix
+  const value = probe.env.VIBE_HOME?.trim()
+  if (!value) return null
+  const tilde = /^~(?:[\\/](.*))?$/.exec(value)
+  if (tilde) return p.join(probe.home, tilde[1] ?? '')
+  if (probe.platform === 'win32') return WINDOWS_FULL_PATH.test(value) ? value : null
+  return p.isAbsolute(value) ? value : null
 }
 
 function claudeDesktopDir(probe: PathProbe): string {

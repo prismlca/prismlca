@@ -1,5 +1,10 @@
 [
   {
+    "date": "2026-12-03",
+    "title": "Mistral Vibe as an MCP client on Windows",
+    "details": "On Windows, Settings → AI → MCP now also connects Mistral Vibe: Configure… shows the change to %USERPROFILE%\\.vibe\\config.toml before writing it and keeps a backup. PrismLCA's tools then appear in Code sessions in Vibe Desktop, the Vibe CLI and its VS Code extension; Work sessions cannot reach programs on this computer."
+  },
+  {
     "date": "2026-12-02",
     "title": "Report writing: sharper defaults and feedback",
     "details": "A report now leads with a starred climate change indicator until you choose another, and otherwise with the first by name. The AI writer sees how every variant splits by phase and is told to look up what its facts lack. Translate study texts shows its progress and a Cancel at the foot, and when writing ends the Chapters group opens so its messages are in view."

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   appLaunchCommandFor,
+  clientsFor,
   claudeCodeAddCommand,
   claudeDesktopSnippet,
   codexSnippet,
@@ -9,6 +10,7 @@ import {
   mergeCodexToml,
   mergeJsonConfig,
   multilineStateAfter,
+  tomlString,
   tomlHasEntry
 } from './clientConfig'
 
@@ -215,5 +217,25 @@ describe('mergeCodexToml', () => {
 
   it('works on an empty file', () => {
     expect(mergeCodexToml(null, linux)).toBe(codexSnippet(linux))
+  })
+})
+
+describe('clientsFor', () => {
+  it('offers Mistral Vibe on Windows only, every other client everywhere', () => {
+    expect(clientsFor('win32').map((c) => c.id)).toEqual([
+      'claude-code',
+      'codex',
+      'claude-desktop',
+      'mistral-vibe'
+    ])
+    expect(clientsFor('linux').map((c) => c.id)).toEqual(['claude-code', 'codex', 'claude-desktop'])
+    expect(clientsFor('darwin').map((c) => c.id)).toEqual(['claude-code', 'codex', 'claude-desktop'])
+  })
+})
+
+describe('tomlString', () => {
+  it('escapes backslashes, quotes and control characters, so any value stays one valid basic string', () => {
+    expect(tomlString('C:\\Program Files\\x "y"')).toBe('"C:\\\\Program Files\\\\x \\"y\\""')
+    expect(tomlString('a\nb\tc\rd\u0001\u007f')).toBe('"a\\nb\\tc\\rd\\u0001\\u007f"')
   })
 })

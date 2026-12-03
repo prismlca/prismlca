@@ -105,6 +105,7 @@ function ClientRow({ c, onChanged }: { c: McpClientConfig; onChanged: () => void
           </button>
         </span>
       </div>
+      {c.note ? <p className="settings-hint">{c.note}</p> : null}
       {open === 'snippet' ? <CodeBlock text={c.snippet} label={`${c.label} snippet`} /> : null}
       {open === 'preview' && c.proposed ? (
         <>

@@ -62,6 +62,26 @@ describe('ExternalAgentsSettings', () => {
     expect(testConnection).toHaveBeenCalled()
   })
 
+  it('says under a client what its entry reaches, when the client brings a note', async () => {
+    const vibe = {
+      id: 'mistral-vibe',
+      label: 'Mistral Vibe',
+      configHint: '%USERPROFILE%\\.vibe\\config.toml',
+      note: 'Reaches Code sessions in Vibe Desktop.',
+      configPath: 'C:\\Users\\u\\.vibe\\config.toml',
+      exists: false,
+      configured: false,
+      snippet: '[[mcp_servers]]\nname = "prismlca"',
+      proposed: '[[mcp_servers]]\nname = "prismlca"\n'
+    }
+    renderWithPrism(<ExternalAgentsSettings />, {
+      overrides: { mcp: { status: async () => running, clients: async () => [...clients, vibe] } }
+    })
+    expect(await screen.findByText('Mistral Vibe')).toBeInTheDocument()
+    expect(screen.getByText('Reaches Code sessions in Vibe Desktop.')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Configure…' })).toHaveLength(3)
+  })
+
   it('hides the client list while the server is off', async () => {
     renderWithPrism(<ExternalAgentsSettings />, {
       overrides: {

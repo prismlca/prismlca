@@ -449,7 +449,7 @@ export interface McpStatus {
   sessions: McpSessionSnapshot[]
 }
 
-export type McpClientId = 'claude-code' | 'codex' | 'claude-desktop'
+export type McpClientId = 'claude-code' | 'codex' | 'claude-desktop' | 'mistral-vibe'
 
 /** One client's configuration as Settings shows it (main/ipc/mcp.ts + main/mcp/clientConfig.ts). */
 export interface McpClientConfig {
@@ -457,6 +457,8 @@ export interface McpClientConfig {
   label: string
   /** The file, as the user knows it. */
   configHint: string
+  /** One sentence under the client's name, when what the entry reaches needs saying. */
+  note?: string
   /** The resolved path on this machine. */
   configPath: string
   /** Does the file exist? (The client may still be installed; its folder may be missing too.) */
