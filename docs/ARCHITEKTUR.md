@@ -553,15 +553,19 @@ Format of each ADR: **Context · Decision · Alternatives · Consequences**.
   user is present and redo exists; it stays irreversible for MCP. `ask_user` puts a question card in
   the chat. Every write goes through the command bus — audited under the assistant's label, grouped
   per turn, undoable (ADR-004).
-- **Decision — providers**: Four transports behind one contract (`main/ai/providers/`): OpenRouter (the
+- **Decision — providers**: Five transports behind one contract (`main/ai/providers/`): OpenRouter (the
   default, many vendors), Anthropic directly (Messages API), Google directly (Interactions API — Google's
   default interface; its OpenAI-compatible endpoint has no Google Search, and `generateContent` is
-  legacy) and OpenAI directly (Responses API). All four are plain HTTP + SSE without a vendor SDK, so
+  legacy), Mistral directly (Chat Completions at its EU endpoint, which also serves the GLM and DeepSeek models
+  Mistral hosts; its web search exists only in the Conversations API at the global endpoint, which the
+  transport uses for a search without function tools — the research legs) and OpenAI directly (Responses API). All five are plain HTTP + SSE
+  without a vendor SDK, so
   streaming, stall detection, retries with backoff and exactly one usage record per request are shared
   (`providers/engine.ts`). Privacy flags are set wherever a provider has them: on OpenRouter
   `data_collection: deny` and zero data retention, with per-vendor exceptions the user can switch; on
   OpenAI and Google `store: false` on every request (neither has a per-request retention switch, and
-  Settings says so); Anthropic's API has no such flag at all. Anthropic's and Google's models need their
+  Settings says so); Mistral's conversations likewise, and its Chat Completions, like Anthropic's API, has
+  no such flag at all. Anthropic's and Google's models need their
   signed reasoning back with every tool round; it rides on the assistant message as opaque `replay` data.
   Anthropic binds that reasoning to the conversation, so it goes back only inside the current turn and
   every request asks the API to drop, not refuse, reasoning a compacted history invalidated. Anthropic

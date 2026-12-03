@@ -4,7 +4,7 @@ import openrouterLogo from '../../assets/logos/openrouter.svg'
 import { ProviderKeyBlock, type ProviderChoice } from './ProviderKeyBlock'
 import { ProviderAllowlist } from './ProviderAllowlist'
 
-/** AI → Provider: who answers — OpenRouter, or Anthropic, Google or OpenAI directly — that provider’s key,
+/** AI → Provider: who answers — OpenRouter, or Anthropic, Google, Mistral or OpenAI directly — that provider’s key,
  *  and for OpenRouter the allowlist of hosts it may route to. */
 export function AiProviderPanel(): JSX.Element {
   const provider = (useAppSettings().provider ?? 'openrouter') as ProviderChoice
@@ -27,6 +27,12 @@ export function AiProviderPanel(): JSX.Element {
               blurb: 'Direct — Claude models only'
             },
             { id: 'google', logo: LAB_LOGOS.google, name: 'Google', blurb: 'Direct — Gemini models only' },
+            {
+              id: 'mistral',
+              logo: LAB_LOGOS.mistralai,
+              name: 'Mistral',
+              blurb: 'Direct — Mistral, GLM and DeepSeek'
+            },
             { id: 'openai', logo: LAB_LOGOS.openai, name: 'OpenAI', blurb: 'Direct — OpenAI models only' }
           ] as const
         ).map((c) => (

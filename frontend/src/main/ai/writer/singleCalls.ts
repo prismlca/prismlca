@@ -1,5 +1,5 @@
 /** The single-shot, toolless report calls: the abbreviations. */
-import { providerDefaults } from '../models'
+import { providerDefaults } from '../roleDefaults'
 import { getActiveProvider } from '../providers/state'
 import type { ChatMessage } from '../providers/types'
 import type { CostSink } from '../subagent'

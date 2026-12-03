@@ -43,6 +43,8 @@ export interface AiModelInfo {
   /** The lowest level as the CHAT model, and the line that says why (main/ai/models.ts). */
   minChatEffort?: ReasoningEffort
   minChatEffortNote?: string
+  /** false = cannot search the web on its provider, so the research picker leaves it out (main/ai/models.ts). */
+  webSearch?: false
 }
 
 // The event union lives in shared/ipc.ts — one definition for main, preload and renderer. The old

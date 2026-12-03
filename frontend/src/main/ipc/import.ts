@@ -9,7 +9,7 @@
 import { ipcMain } from 'electron'
 
 import { BATCH, matchBatch, type MatchDecision, type MatchRow } from '../ai/importMatcher'
-import { providerDefaults } from '../ai/models'
+import { providerDefaults } from '../ai/roleDefaults'
 import { recordUsage } from '../ai/usage'
 import { getSettings } from '../settings'
 import type { AiIpcDeps } from './shared'

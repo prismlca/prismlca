@@ -14,6 +14,9 @@ no Save. "Reset" puts the page shown back to its defaults. It opens over whateve
 - Transport distances (a group): API provider (openrouteservice key and the geocoder), DAF, Limits,
   Usage & costs.
 - AI (a group): Provider, Models, Limits, Chat, MCP, Skills, Tools, Usage & costs.
+  Provider is one card each — OpenRouter, Anthropic, Google, Mistral, OpenAI — with that provider's key
+  below; Models then lists that provider's models only. Under Mistral the "Research model" picker offers
+  only Mistral Large 4 and GLM 5.3, the two its web search takes.
   MCP holds the switch "Let external agents drive PrismLCA (MCP server)" (off at first) and, independent
   of it, "External agents may write report text" (on at first): off, a connected client reads reports only.
   While the server is on, "Connect a client" lists Claude Code, Codex, Claude Desktop and, on Windows only,

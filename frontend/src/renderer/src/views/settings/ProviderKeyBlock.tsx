@@ -38,6 +38,19 @@ const KEY_COPY = {
     terms:
       'Use a key from a Google Cloud project with billing: under Google’s terms for paid use, your prompts are not used to improve its products.'
   },
+  mistral: {
+    label: 'Mistral API key',
+    placeholder: '32 letters and digits',
+    envVar: 'MISTRAL_API_KEY',
+    company: 'Mistral',
+    createAt: 'console.mistral.ai under API Keys',
+    devfile: '.secrets/mistral-key',
+    sends: 'your chats with the assistant, the model data it reads and the documents you attach',
+    flow: 'straight to Mistral’s EU endpoint, which also runs the GLM and DeepSeek models on Mistral’s own servers (only the research tools’ web searches go to its global endpoint)',
+    // Mistral's terms let it train on API data unless the organisation opts out, and never exempt preview models.
+    terms:
+      'Mistral may use API data to improve its models unless your organization opts out (admin.mistral.ai → Privacy); data sent to a preview model such as DeepSeek V4.1 Flash may be used even then.'
+  },
   openai: {
     label: 'OpenAI API key',
     placeholder: 'sk-…',

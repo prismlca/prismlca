@@ -37,7 +37,13 @@ export interface ProviderCaps {
 
 /** The providers in the order every list shows them: OpenRouter first — one key for many labs, the
  *  default — then the direct vendors alphabetically. */
-export const AI_PROVIDERS: readonly AiProviderId[] = ['openrouter', 'anthropic', 'google', 'openai']
+export const AI_PROVIDERS: readonly AiProviderId[] = [
+  'openrouter',
+  'anthropic',
+  'google',
+  'mistral',
+  'openai'
+]
 
 export const PROVIDER_CAPS: Record<AiProviderId, ProviderCaps> = {
   openrouter: {
@@ -93,6 +99,26 @@ export const PROVIDER_CAPS: Record<AiProviderId, ProviderCaps> = {
     backendKey: false,
     speechModel: 'Google (Gemini 3.5 Transcribe)',
     searchPrice: 'about $0.014 per search query, after 5,000 free a month'
+  },
+  mistral: {
+    name: 'Mistral',
+    routing: false,
+    // Mistral's web search is a built-in tool of its Conversations API with no per-request cap and no
+    // domain filter (an allow or block list exists only for a whole organisation, set by its admin).
+    webLookupsCap: false,
+    webDomainFilter: false,
+    // Chat Completions takes no web search at all; the research legs reach it through the Conversations
+    // API, which the transport switches to for a request without function tools (mistralSearch.ts).
+    searchBesideTools: false,
+    userModels: false,
+    pricing: 'list',
+    // The backend has no Mistral embeddings; the key goes where it is used and nowhere else.
+    backendKey: false,
+    // Mistral's one current transcription model, Voxtral Mini Transcribe 3, is a public preview, and
+    // Mistral may train on what a preview model receives with no way to opt out; its predecessor is
+    // deprecated. A recording is not sent there — nor to another provider's key.
+    speechModel: null,
+    searchPrice: 'about $0.03 per search'
   }
 }
 

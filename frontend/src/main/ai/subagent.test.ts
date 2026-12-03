@@ -8,9 +8,11 @@ import {
   normalizeDomain,
   normalizeDomains,
   parseFindings,
+  researchModelFor,
   researchWeb,
   splitAuthoritativeDomains
 } from './subagent'
+import { setActiveProvider } from './providers/state'
 import { chat } from './test/fakeStream'
 
 // Only the figure-check block at the end runs legs; every other test here is pure parsing.
@@ -543,5 +545,22 @@ describe('the figure check', () => {
       independent: false,
       cited_by_search: true
     })
+  })
+})
+
+describe('the model a research leg runs on', () => {
+  it('is the chosen one, or the provider default when none is chosen or the chosen one cannot search', () => {
+    setActiveProvider('mistral')
+    try {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      expect(researchModelFor(undefined)).toBe('mistral-large-4-0')
+      expect(researchModelFor('zai-glm-5-3')).toBe('zai-glm-5-3')
+      // Mistral's search refuses GLM 5.4 (code 3004): the leg goes to the default instead of failing.
+      expect(researchModelFor('zai-glm-5-4')).toBe('mistral-large-4-0')
+      setActiveProvider('openrouter')
+      expect(researchModelFor('z-ai/glm-5.3')).toBe('z-ai/glm-5.3')
+    } finally {
+      setActiveProvider('openrouter')
+    }
   })
 })

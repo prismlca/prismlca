@@ -38,15 +38,22 @@ export const DEFAULT_GOOGLE_MODEL_ID = 'gemini-3.8-flash'
  *  click away in the picker. Id verified against Anthropic's Models API on 2026-11-08. */
 export const DEFAULT_ANTHROPIC_MODEL_ID = 'claude-sonnet-5-5'
 
-/** The AI providers PrismLCA talks to: OpenRouter, and three vendors directly. One union for main and
+/** Chat default under the direct-Mistral provider: Z.ai's GLM 5.3, which Mistral hosts on its own
+ *  servers. The highest-rated model on Mistral's list (31.7 against Mistral Large 4's 26.1), generally
+ *  available there, so it falls under zero retention where an account has it. Large 4, GLM 5.4 and the
+ *  rest stay one click away in the picker. Id verified against Mistral's model docs on 2026-12-03. */
+export const DEFAULT_MISTRAL_MODEL_ID = 'zai-glm-5-3'
+
+/** The AI providers PrismLCA talks to: OpenRouter, and four vendors directly. One union for main and
  *  renderer, so a new provider is a compile error at every place that has to decide about it. */
-export type AiProviderId = 'openrouter' | 'anthropic' | 'google' | 'openai'
+export type AiProviderId = 'openrouter' | 'anthropic' | 'google' | 'mistral' | 'openai'
 
 /** The chat default per provider — the one place the constants above are told apart. */
 export function defaultChatModelFor(p: AiProviderId): string {
   if (p === 'anthropic') return DEFAULT_ANTHROPIC_MODEL_ID
   if (p === 'openai') return DEFAULT_OPENAI_MODEL_ID
   if (p === 'google') return DEFAULT_GOOGLE_MODEL_ID
+  if (p === 'mistral') return DEFAULT_MISTRAL_MODEL_ID
   return DEFAULT_MODEL_ID
 }
 
@@ -54,19 +61,22 @@ export function defaultChatModelFor(p: AiProviderId): string {
  * The review default per provider — the model that argues against the study (review_model) and reads
  * every drafted report chapter. The strong model of each list rather than its cheapest: in a series of
  * practice runs the review was the only check that found errors in the substance of a model. Not
- * measured as reviewers. Under Anthropic and OpenAI it is the chat default itself, so an untouched setup
- * reviews its own work; the review answer then calls it a self-review, and Settings says so.
+ * measured as reviewers. Under Anthropic, Mistral and OpenAI it is the chat default itself, so an untouched
+ * setup reviews its own work; the review answer then calls it a self-review, and Settings says so.
  */
 export function defaultReviewModelFor(p: AiProviderId): string {
   if (p === 'anthropic') return 'claude-sonnet-5-5'
   if (p === 'openai') return 'gpt-6.1-sol'
   if (p === 'google') return 'gemini-4-argon'
+  if (p === 'mistral') return 'zai-glm-5-3'
   return 'z-ai/glm-5.3'
 }
 
 /** A stored or IPC-supplied provider value, sanitised: anything unknown is OpenRouter. */
 export function asAiProvider(value: unknown): AiProviderId {
-  return value === 'anthropic' || value === 'openai' || value === 'google' ? value : 'openrouter'
+  return value === 'anthropic' || value === 'openai' || value === 'google' || value === 'mistral'
+    ? value
+    : 'openrouter'
 }
 
 /**
@@ -98,6 +108,10 @@ export const GOOGLE_PRICES_CHECKED = '2026-11-07'
 /** The same date for the hand-maintained Anthropic list prices (platform.claude.com/docs/en/about-claude/pricing),
  *  under the same rule: bump it in the same commit as any Anthropic price. */
 export const ANTHROPIC_PRICES_CHECKED = '2026-11-12'
+
+/** The same date for the hand-maintained Mistral list prices (docs.mistral.ai/inference/pricing, standard
+ *  tier) and its EU surcharge, under the same rule: bump it in the same commit as any Mistral price. */
+export const MISTRAL_PRICES_CHECKED = '2026-12-03'
 
 /**
  * The Artificial Analysis pull behind the `intelligence` column: the day it was fetched,

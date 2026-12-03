@@ -390,12 +390,12 @@ export const TOUR_CARDS: TourCard[] = [
     visual: (
       <div className="wt-doors">
         <div className="wt-doors-row">
-          <b>AI assistant, web search, report writer, import matching</b> → OpenRouter, Anthropic, Google or
-          OpenAI; a PDF for a model that cannot read PDFs is turned into text at Cloudflare
+          <b>AI assistant, web search, report writer, import matching</b> → OpenRouter, Anthropic, Google,
+          Mistral or OpenAI; a PDF for a model that cannot read PDFs is turned into text at Cloudflare
         </div>
         <div className="wt-doors-row">
           <b>Voice input</b> → your recording to the same provider’s speech model (Whisper, Gemini 3.5
-          Transcribe or gpt-transcribe; Anthropic has none, so no microphone there)
+          Transcribe or gpt-transcribe; none under Anthropic and Mistral, so no microphone there)
         </div>
         <div className="wt-doors-row">
           <b>Transport distances</b> → place names to OpenRouteService / Mapbox

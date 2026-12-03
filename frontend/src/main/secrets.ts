@@ -24,11 +24,11 @@ import { dirname, join } from 'node:path'
 /** The providers a key can be stored for. The file format was a map from the start, so each new
  *  provider was exactly what the original note promised: a new key, not a migration. All keys may
  *  be stored at once — switching the active provider in Settings must never forget another one. */
-export type Provider = 'openrouter' | 'anthropic' | 'openai' | 'google' | 'ors' | 'mapbox'
+export type Provider = 'openrouter' | 'anthropic' | 'openai' | 'google' | 'mistral' | 'ors' | 'mapbox'
 
-/** The four AI providers; the other two slots hold the transport-distance keys (openrouteservice
+/** The five AI providers; the other two slots hold the transport-distance keys (openrouteservice
  *  and Mapbox), which never reach the chat client or the backend — see main/distance. */
-export type AiProvider = 'openrouter' | 'anthropic' | 'openai' | 'google'
+export type AiProvider = 'openrouter' | 'anthropic' | 'openai' | 'google' | 'mistral'
 
 /** The environment variable that can pin each provider's key for one run. */
 const ENV_VAR: Record<Provider, string> = {
@@ -38,6 +38,8 @@ const ENV_VAR: Record<Provider, string> = {
   openai: 'OPENAI_API_KEY',
   // Google's own SDKs and docs read this name, so a developer who already has it set is covered.
   google: 'GEMINI_API_KEY',
+  // The name Mistral's SDKs and docs read.
+  mistral: 'MISTRAL_API_KEY',
   ors: 'ORS_API_KEY',
   mapbox: 'MAPBOX_API_KEY'
 }
