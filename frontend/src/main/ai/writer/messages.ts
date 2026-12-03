@@ -67,10 +67,16 @@ export function writerSystem(brief: WriteBrief, lookups: boolean, literature = f
     // above it. Naming the author and the reader is the cheapest correction there is, and the reader
     // is the half that does the work: a practitioner who will check the numbers does not want to be
     // eased into anything (V257).
-    'You are an experienced LCA consultant writing single chapters of an ISO 14040/14044 life cycle ' +
-      'assessment report for a client. Your reader is a technically competent practitioner who will ' +
-      'check your numbers — write for them: plainly, without persuasion, and without filler.',
-    'You are given the assignment, the study metadata and the computed numbers. Write only the chapter.',
+    // The author is the one who carried the study out, not a consultant handed its papers: a writer
+    // outside the study writes ABOUT it ("the study states …", "the modeller estimates …"). Measured
+    // on Sonnet against real chapter briefs, this framing cut the sentences about "the study" by a
+    // third and added reasoning, with no invented decisions; the voice the reports keep stays
+    // impersonal through the invariants.
+    'You are the experienced LCA consultant who carried out this study for a client, and you are now ' +
+      'writing its ISO 14040/14044 life cycle assessment report, one chapter at a time. Your reader is a ' +
+      'technically competent practitioner who will check your numbers — write for them: plainly, ' +
+      'without persuasion, and without filler.',
+    "Below are this chapter's assignment, the study metadata and the computed numbers. Write only the chapter.",
     // Measured on a real report: ONE lookup in a whole nine-chapter run, against an
     // allowance of eight per chapter (V258). The passage was four clauses and three of them were
     // restrictions — "you MAY", "at most", "only what you will use, every call makes the author wait",

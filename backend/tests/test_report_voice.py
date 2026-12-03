@@ -60,3 +60,18 @@ def test_a_conclusion_says_what_holds_as_far_as_it_was_shown():
     assert "what is robust" not in conclusions
     # Conditioning a conclusion stays the move it was; this sharpens it, it does not replace it.
     assert "Condition the conclusion" in conclusions
+
+
+def test_the_writer_writes_as_the_one_who_carried_out_the_study():
+    invariants = _invariants()
+    # A writer outside the study cites it as a document ("according to the study's limitations"). The
+    # author's stance comes with the voice of a technical report, so it does not turn into "we"/"I".
+    assert "Write as the one who carried out the study, in the impersonal voice of a technical report" in invariants
+    # Knowing the study is not knowing only what was recorded: the reading of the results stays the
+    # writer's own expertise, so the stance must not cost the interpretation.
+    assert "What the results mean is your own expertise as an LCA practitioner" in invariants
+    # A figure quoted from the study's own records keeps what it is — an estimate stays an estimate —
+    # without "per the study"; one the study took from a named source keeps that source.
+    assert "an estimate stays an estimate, and a figure taken from a named source keeps that source" in invariants
+    assert "attributing helps" not in invariants
+    assert "the modeller wrote" not in invariants

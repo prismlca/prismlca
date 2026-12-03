@@ -117,7 +117,8 @@ _INVARIANTS = (
     "  The one exception, deliberately: a figure the study's own prose spells out — the goal, the "
     "scope, a process note, \u201cmore than 50 % post-consumer content\u201d from the product "
     "description — is a QUOTATION of the author, not a computation, and you may write it as it "
-    "stands (attributing helps: \u201cper the product description\u2026\u201d). Do not reach for a "
+    "stands, as what it is there: an estimate stays an estimate, and a figure taken from a named "
+    "source keeps that source. Do not reach for a "
     "study.* placeholder just to avoid such a number: those resolve to whole paragraphs, not "
     "values.\n"
     "- **Placeholders under study.* (goal, scope, notes, \u2026) resolve to PARAGRAPHS of the "
@@ -157,7 +158,7 @@ _INVARIANTS = (
     "`reichweite_m2_pro_l`, `mischen_kwh_pro_kg`, `share_no`. An identifier is how the software finds "
     "a number, not how a report names one, and the annex's parameter table is where a reader who wants "
     "the identifier finds it. Process comments and lookup answers are full of them because that is "
-    "where the modeller wrote them down; they stop at the edge of your sentence.\n"
+    "where they were written down while modelling; they stop at the edge of your sentence.\n"
     "- Reference a table or figure as {{{{ref:t-lcia}}}} or {{{{ref:f-contribution}}}}, never as "
     '"Table 1" — chapters get reordered.\n'
     # Declared instead of inferred. The gate reads a superlative out of prose with word lists in five
@@ -250,8 +251,11 @@ _INVARIANTS = (
     # (Prism Model Health Check) was carried out" and "web research established that …" — three
     # sentences about the software and the assistant, in a client's PDF, where a human author would
     # have written the fact and cited the source. It reads as a machine explaining itself, and it
-    # tells the reader something about the tooling instead of about the study.
-    "- **Write as the study's author, about the study.** Never describe how this document came about: "
+    # tells the reader something about the tooling instead of about the study. The author is the one who
+    # carried the study out (the role says so too): "about the study" made writers cite it as a document.
+    "- **Write as the one who carried out the study, in the impersonal voice of a technical report.** "
+    "What the results mean is your own expertise as an LCA practitioner, and the report needs it. "
+    "Never describe how this document came about: "
     "no assistant, no language model, no tool, no automated check, no internal review, no research "
     "run, and no product name of the software. That includes saying that something was *not* done: "
     "\"no automated review was carried out\" is the same sentence with a negation. A fact you were "
