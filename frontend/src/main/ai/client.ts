@@ -9,10 +9,12 @@
  */
 import { resolve, type Provider } from '../secrets'
 import { aiWarn } from './aiLog'
-import { isDirectOnlyId, modelBelongsTo, providerDefaults } from './models'
+import { isDirectOnlyId, modelBelongsTo } from './models'
+import { providerDefaults } from './roleDefaults'
 import { anthropicTransport } from './providers/anthropic'
 import { runChatStream } from './providers/engine'
 import { googleTransport, transcribeGoogle } from './providers/google'
+import { mistralTransport } from './providers/mistral'
 import { openaiTransport, transcribeOpenAi } from './providers/openai'
 import { openrouterTransport, transcribeOpenRouter } from './providers/openrouter'
 import { fetchOpenRouterPricing } from './providers/openrouterListings'
@@ -59,14 +61,16 @@ const NO_KEY_MESSAGE: Record<ProviderId, string> = {
   openrouter: 'No OpenRouter API key found — add one under Settings → AI → Provider.',
   anthropic: 'No Anthropic API key found — add one under Settings → AI → Provider.',
   openai: 'No OpenAI API key found — add one under Settings → AI → Provider.',
-  google: 'No Google API key found — add one under Settings → AI → Provider.'
+  google: 'No Google API key found — add one under Settings → AI → Provider.',
+  mistral: 'No Mistral API key found — add one under Settings → AI → Provider.'
 }
 
 const TRANSPORTS: Record<ProviderId, ChatTransport<any>> = {
   openrouter: openrouterTransport,
   anthropic: anthropicTransport,
   openai: openaiTransport,
-  google: googleTransport
+  google: googleTransport,
+  mistral: mistralTransport
 }
 
 /**
@@ -137,11 +141,12 @@ export async function transcribeAudio(
   const p = getActiveProvider()
   const key = getApiKey(p)
   if (!key) throw new AiProviderError(NO_KEY_MESSAGE[p], 'no_key')
-  // Anthropic has no speech-to-text model; the composer hides the microphone under it (providerCaps.ts),
-  // so this only answers a stray call — never by sending the recording to another provider's key.
-  if (p === 'anthropic')
+  // Anthropic has no speech-to-text model, and Mistral's current one is a preview it may train on; the
+  // composer hides the microphone under both (providerCaps.ts), so this only answers a stray call — never
+  // by sending the recording to another provider's key.
+  if (p === 'anthropic' || p === 'mistral')
     throw new AiProviderError(
-      'Voice input is not available under Anthropic, which has no speech model.',
+      `Voice input is not available under ${p === 'anthropic' ? 'Anthropic, which has no speech model' : 'Mistral'}.`,
       'http'
     )
   if (p === 'openai') return transcribeOpenAi(opts, key)

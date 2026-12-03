@@ -15,7 +15,9 @@
 import type { ReasoningEffort } from '../../shared/aiDefaults'
 import { CitationBook, isProviderLink, urlKey, type Evidence } from './citationBook'
 import { AiProviderError, type ChatMessage, type Citation } from './providers/types'
-import { findModel, modelBelongsTo, providerDefaults } from './models'
+import { aiWarn } from './aiLog'
+import { findModel, modelBelongsTo } from './models'
+import { providerDefaults } from './roleDefaults'
 import { getActiveProvider } from './providers/state'
 import { collectText } from './stream'
 import { WEB_TEXT_RULE_LEG, evidenceNote } from './webContent'
@@ -143,9 +145,7 @@ async function runLeg(opts: ResearchOpts, signal: AbortSignal, clock: AbortContr
     { role: 'user', content: opts.question }
   ]
   let text = ''
-  // The provider default when Settings leaves the research model empty — resolved HERE, so the id
-  // the leg requests is the id its costs are booked under.
-  const legModel = opts.model ?? providerDefaults(getActiveProvider()).research
+  const legModel = researchModelFor(opts.model)
   const reasoningEffort = legEffort(legModel)
   for (let round = 0; round < MAX_RESEARCH_ROUNDS; round++) {
     if (signal.aborted) break
@@ -184,6 +184,22 @@ async function runLeg(opts: ResearchOpts, signal: AbortSignal, clock: AbortContr
   // ended it — otherwise a leg cut off mid-answer looks like one that finished with time to spare.
   if (clock.signal.aborted) opts.onTimeout?.()
   return text
+}
+
+/**
+ * The model a research leg runs on: the chosen one, or the active provider's research default when none is
+ * chosen or the chosen row cannot search there (`webSearch: false` — Mistral's search takes only two of its
+ * models). Resolved HERE, so the id the leg requests is the id its costs are booked under.
+ */
+export function researchModelFor(chosen: string | undefined): string {
+  const provider = getActiveProvider()
+  const fallback = providerDefaults(provider).research
+  if (!chosen) return fallback
+  if (modelBelongsTo(chosen, provider) && findModel(chosen, provider).webSearch === false) {
+    aiWarn(`${chosen} cannot search the web under ${provider} — the research runs on ${fallback}`)
+    return fallback
+  }
+  return chosen
 }
 
 /**

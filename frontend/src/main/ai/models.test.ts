@@ -4,20 +4,15 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_ANTHROPIC_MODEL_ID,
   DEFAULT_GOOGLE_MODEL_ID,
+  DEFAULT_MISTRAL_MODEL_ID,
   DEFAULT_OPENAI_MODEL_ID,
   defaultReviewModelFor
 } from '../../shared/aiDefaults'
 import { billedBy, labKey } from '../../shared/labKey'
 import { priceFor, priceOn } from './directModels'
 import { isSlow, MIN_STUDIES, RUN_TIMES, slowdown, type RunTimeMeasurement } from './measuredPace'
-import {
-  DEFAULT_MODEL_ID,
-  findModel,
-  getModels,
-  isDirectOnlyId,
-  modelBelongsTo,
-  providerDefaults
-} from './models'
+import { DEFAULT_MODEL_ID, findModel, getModels, isDirectOnlyId, modelBelongsTo } from './models'
+import { providerDefaults } from './roleDefaults'
 
 const AI_MODELS = getModels()
 
@@ -45,7 +40,16 @@ describe('lab logos', () => {
   })
 })
 
-describe.each(['anthropic', 'google', 'openai'] as const)(
+/** The labs a direct provider's rows are shown under: its own, and for Mistral also the labs whose open
+ *  models it hosts. */
+const LABS_OF = {
+  anthropic: ['anthropic'],
+  google: ['google'],
+  mistral: ['mistralai', 'z-ai', 'deepseek'],
+  openai: ['openai']
+} as const
+
+describe.each(['anthropic', 'google', 'mistral', 'openai'] as const)(
   'the direct-%s half of the catalogue',
   (provider) => {
     const rows = AI_MODELS.filter((m) => m.provider === provider)
@@ -56,7 +60,7 @@ describe.each(['anthropic', 'google', 'openai'] as const)(
         expect(m.id.includes('/'), m.id).toBe(false)
         // The cost table has no provider column: it tells the halves apart by the id alone.
         expect(billedBy(m.id), m.id).toBe(provider)
-        expect(labKey(m.id), m.id).toBe(provider)
+        expect(LABS_OF[provider] as readonly string[], m.id).toContain(labKey(m.id))
       }
     })
 
@@ -137,6 +141,11 @@ describe('provider-aware model resolution', () => {
     expect(findModel('anthropic/claude-sonnet-5.5', 'anthropic').id).toBe(DEFAULT_ANTHROPIC_MODEL_ID)
     expect(findModel('claude-opus-5-5', 'openrouter').id).toBe(DEFAULT_MODEL_ID)
     expect(findModel('claude-opus-5-5', 'anthropic').id).toBe('claude-opus-5-5')
+    // Mistral hosts Z.ai's GLM under ids of its own; OpenRouter's GLM row is not one of them.
+    expect(findModel('z-ai/glm-5.3', 'mistral').id).toBe(DEFAULT_MISTRAL_MODEL_ID)
+    expect(findModel('zai-glm-5-4', 'mistral').id).toBe('zai-glm-5-4')
+    expect(findModel('zai-glm-5-4', 'openrouter').id).toBe(DEFAULT_MODEL_ID)
+    expect(findModel('mistral-large-4-0', 'google').id).toBe(DEFAULT_GOOGLE_MODEL_ID)
   })
 
   it('knows which ids must never travel to OpenRouter', () => {
@@ -146,6 +155,9 @@ describe('provider-aware model resolution', () => {
     expect(isDirectOnlyId('claude-haiku-5-5')).toBe(true)
     expect(isDirectOnlyId('anthropic/claude-haiku-5.5')).toBe(false)
     expect(isDirectOnlyId('some/unknown-model')).toBe(false)
+    expect(isDirectOnlyId('zai-glm-5-3')).toBe(true)
+    expect(isDirectOnlyId('deepseek-v4-1-flash-1017')).toBe(true)
+    expect(isDirectOnlyId('z-ai/glm-5.3')).toBe(false)
   })
 
   it('answers membership the way Settings sanitizes stored choices', () => {
@@ -157,19 +169,31 @@ describe('provider-aware model resolution', () => {
 
   it('reviews with the strong model of each list, the one the settings page names as the default', () => {
     expect(
-      (['openrouter', 'anthropic', 'google', 'openai'] as const).map((p) => providerDefaults(p).review)
-    ).toEqual(['z-ai/glm-5.3', 'claude-sonnet-5-5', 'gemini-4-argon', 'gpt-6.1-sol'])
-    for (const p of ['openrouter', 'anthropic', 'google', 'openai'] as const)
+      (['openrouter', 'anthropic', 'google', 'mistral', 'openai'] as const).map(
+        (p) => providerDefaults(p).review
+      )
+    ).toEqual(['z-ai/glm-5.3', 'claude-sonnet-5-5', 'gemini-4-argon', 'zai-glm-5-3', 'gpt-6.1-sol'])
+    for (const p of ['openrouter', 'anthropic', 'google', 'mistral', 'openai'] as const)
       expect(providerDefaults(p).review).toBe(defaultReviewModelFor(p))
   })
 
   it('names only catalogue models in the per-provider defaults, chat defaults included', () => {
-    for (const p of ['openrouter', 'anthropic', 'google', 'openai'] as const) {
+    for (const p of ['openrouter', 'anthropic', 'google', 'mistral', 'openai'] as const) {
       const d = providerDefaults(p)
       for (const id of [d.chat, d.research, d.review, d.writerFallback, d.match]) {
         expect(findModel(id, p).id, `${p}: ${id}`).toBe(id)
       }
+      // The research default is a web search: a row the provider will not search with cannot be it.
+      expect(findModel(d.research, p).webSearch, `${p}: ${d.research}`).not.toBe(false)
     }
+  })
+
+  it('marks the Mistral rows its web search refuses, and only those', () => {
+    expect(
+      AI_MODELS.filter((m) => m.webSearch === false)
+        .map((m) => m.id)
+        .sort()
+    ).toEqual(['deepseek-v4-1-flash-1017', 'zai-glm-5-3-flash', 'zai-glm-5-4'])
   })
 })
 
@@ -240,6 +264,19 @@ describe('reasoning effort per row', () => {
     expect(direct.defaultEffort).toBe(dflt)
   })
 
+  // Every level of the vocabulary sent to every Mistral row on 2026-12-03: these are the ones it took.
+  it.each([
+    ['mistral-large-4-0', ['low', 'medium', 'high'], 'high'],
+    ['zai-glm-5-3', ['low', 'high', 'max'], undefined],
+    ['zai-glm-5-3-flash', ['low', 'high', 'max'], undefined],
+    ['deepseek-v4-1-flash-1017', ['none', 'low', 'high', 'xhigh', 'max'], 'none']
+  ] as const)('%s offers the levels Mistral took for it', (id, levels, dflt) => {
+    const row = findModel(id, 'mistral')
+    expect(row.id).toBe(id)
+    expect(row.reasoningEfforts).toEqual(levels)
+    expect(row.defaultEffort).toBe(dflt)
+  })
+
   // Measured on the direct Anthropic route only; every other row's legs keep the default, low.
   it('raises the research effort on the direct Claude Sonnet and Haiku rows alone', () => {
     expect(
@@ -276,7 +313,7 @@ describe('the pace word in a descriptor', () => {
   })
 
   it('rests every measurement on a catalogue row, a default chat model and enough paired studies', () => {
-    const defaultChats = (['openrouter', 'anthropic', 'google', 'openai'] as const).map(
+    const defaultChats = (['openrouter', 'anthropic', 'google', 'mistral', 'openai'] as const).map(
       (p) => providerDefaults(p).chat
     )
     for (const [id, t] of Object.entries(RUN_TIMES)) {

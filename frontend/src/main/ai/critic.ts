@@ -3,7 +3,7 @@
  * prepared dossier judged. How a pass is run — its clock, the restart, what survives a deadline — is
  * reviewRun.ts; what goes into the dossier is the tool's (tools/groups/review.ts).
  */
-import { providerDefaults } from './models'
+import { providerDefaults } from './roleDefaults'
 import { getActiveProvider } from './providers/state'
 import { runReview, type ReviewResult } from './reviewRun'
 import type { CostSink } from './subagent'

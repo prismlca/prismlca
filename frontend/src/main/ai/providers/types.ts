@@ -318,8 +318,8 @@ export interface StreamChatOpts {
    *  OpenRouter only; the OpenAI transport carries no such model and ignores it. */
   cacheTail?: boolean
   /** The conversation's routing key (routingSession.ts): OpenRouter's `session_id`, which keeps its
-   *  requests with one provider and so with that provider's prompt cache. The OpenAI transport has
-   *  only one provider and ignores it. */
+   *  requests with one provider and so with that provider's prompt cache. The direct transports have
+   *  nothing to route and ignore it. */
   sessionId?: string
   signal?: AbortSignal
   /** The caller's spend ceiling, apart from Stop: once it fires, a reply the provider paused (Anthropic's

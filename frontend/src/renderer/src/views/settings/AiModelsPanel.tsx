@@ -18,6 +18,7 @@ import {
   defaultChatModelFor,
   defaultReviewModelFor,
   GOOGLE_PRICES_CHECKED,
+  MISTRAL_PRICES_CHECKED,
   planToolOn,
   OPENAI_PRICES_CHECKED
 } from '../../../../shared/aiDefaults'
@@ -145,6 +146,8 @@ export function AiModelsPanel(): JSX.Element {
   const inCatalogue = (id: string): boolean => providerModels.some((m) => m.id === id)
   const foreign = (id: string): boolean => models.length > 0 && !!id && !inCatalogue(id)
   const shownValue = (id: string): string => (id && inCatalogue(id) ? id : '')
+  // A research leg is a web search; a model the provider will not search with is not offered for it.
+  const researchModels = providerModels.filter((m) => m.webSearch !== false)
   const defaultChatId = defaultChatModelFor(provider)
   const defaultReviewId = defaultReviewModelFor(provider)
   /** The model a review actually goes to, and whether that is the model building the study. */
@@ -306,10 +309,10 @@ export function AiModelsPanel(): JSX.Element {
             {PROVIDER_CAPS[provider].searchPrice}.
           </>
         }
-        value={shownValue(researchModel)}
+        value={researchModels.some((m) => m.id === researchModel) ? researchModel : ''}
         onPick={pickResearchModel}
         blank="Default (a cheap model with web search)"
-        models={providerModels}
+        models={researchModels}
       />
       <ModelRole
         name="Review model"
@@ -467,6 +470,12 @@ export function AiModelsPanel(): JSX.Element {
           <b>*</b> Kept by hand — OpenAI has no pricing API. As of <b>{priceDate(OPENAI_PRICES_CHECKED)}</b>;
           a prompt over 272,000 tokens costs twice the input and 1.5 times the output price. Its costs are
           estimates.
+        </p>
+      ) : provider === 'mistral' ? (
+        <p className="settings-hint">
+          <b>*</b> Kept by hand — Mistral has no pricing API. Standard-tier list prices as of{' '}
+          <b>{priceDate(MISTRAL_PRICES_CHECKED)}</b>; requests run at Mistral's EU endpoint, which costs 10 %
+          more, and a web search adds about $0.03 per lookup. Its costs are estimates and include both.
         </p>
       ) : provider === 'google' ? (
         <p className="settings-hint">

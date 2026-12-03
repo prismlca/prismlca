@@ -72,12 +72,8 @@
  * carries it under the column; `docs/DATENHERKUNFT.md` carries the source row.
  */
 import {
-  DEFAULT_ANTHROPIC_MODEL_ID,
   DEFAULT_MODEL_ID,
-  DEFAULT_GOOGLE_MODEL_ID,
-  DEFAULT_OPENAI_MODEL_ID,
   defaultChatModelFor,
-  defaultReviewModelFor,
   type AiProviderId,
   type ReasoningEffort
 } from '../../shared/aiDefaults'
@@ -185,6 +181,10 @@ export interface AiModel {
   /** The effort a research leg runs at on this row (subagent.ts); absent = `low`. Set only where a measurement
    *  showed the legs search too shallowly at low — the row says what was measured. */
   researchEffort?: ReasoningEffort
+  /** false = the provider will not run its web search for this model, so it cannot do research: the research
+   *  picker leaves it out, and a research leg asked to run on it runs on the provider's research default
+   *  (subagent.ts). Absent = it can. Set where the provider refuses it, the row says how that was found. */
+  webSearch?: false
 }
 
 /**
@@ -722,10 +722,8 @@ export function modelBelongsTo(id: string | undefined, p: ProviderKey): boolean 
 /** A catalogue id that belongs to a DIRECT provider and not to OpenRouter — a choice made under
  *  another provider, which must not travel to OpenRouter as-is. */
 export function isDirectOnlyId(id: string): boolean {
-  return (
-    (modelBelongsTo(id, 'anthropic') || modelBelongsTo(id, 'openai') || modelBelongsTo(id, 'google')) &&
-    !modelBelongsTo(id, 'openrouter')
-  )
+  const direct: ProviderKey[] = ['anthropic', 'google', 'mistral', 'openai']
+  return direct.some((p) => modelBelongsTo(id, p)) && !modelBelongsTo(id, 'openrouter')
 }
 
 /** The catalogue entry for this id UNDER THIS PROVIDER — an unknown id, or one belonging to the
@@ -735,65 +733,4 @@ export function findModel(id: string | undefined, provider: ProviderKey = 'openr
     getModels().find((m) => m.id === id && providerOf(m) === provider) ??
     getModels().find((m) => m.id === defaultIdFor(provider))!
   )
-}
-
-/**
- * The default model per JOB, per provider. On OpenRouter these are the ids that have carried the
- * sub-agents since GLM 5.3 replaced 5.2 (research/review) and the writer's cheap fallback; under
- * OpenAI the cheap tier (Luna) takes over the cheap roles — same "inexpensive, solid synthesis"
- * reasoning, one family. The reviewer is no cheap role: it comes from defaultReviewModelFor, which the
- * settings page reads too. The exported constants at the historic sites (RESEARCH_MODEL,
- * REVIEW_MODEL, FALLBACK_MODEL) are assigned FROM here, so the two can never drift. The context
- * summariser has no role here: it runs on the chat model (compactionSummary.ts, summariseDropped).
- */
-export function providerDefaults(p: ProviderKey): {
-  chat: string
-  research: string
-  review: string
-  writerFallback: string
-  /** The import matcher. GPT-6 Luna on both routes, measured on four real
-   *  import sets against GLM 5.3 Flash: 219 flows in 123 s instead of 20 min and
-   *  $0.03 instead of $0.23 at 173 against 177 placed; on the material inputs GLM returned "no usable
-   *  answer" 58 times, Luna none; Creosol and AOX, which GLM booked wrongly, Luna left open. */
-  match: string
-} {
-  if (p === 'openai')
-    return {
-      chat: DEFAULT_OPENAI_MODEL_ID,
-      research: 'gpt-6-luna',
-      review: defaultReviewModelFor('openai'),
-      writerFallback: 'gpt-6-luna',
-      match: 'gpt-6-luna'
-    }
-  // Under Google the cheap roles run on 3.8 Flash: it is the cheap tier and the only chat model a
-  // free-tier key reaches. Unmeasured as matcher (the OpenRouter/OpenAI choice was measured on four
-  // import sets); the first paid run says. Under Anthropic the cheap roles go to Haiku 5.5, as they go to
-  // Luna under OpenAI: the cheapest class, and Anthropic's strongest model at that price. Unmeasured as
-  // matcher. The reviewer is not a cheap role on any of them (defaultReviewModelFor).
-  if (p === 'anthropic')
-    return {
-      chat: DEFAULT_ANTHROPIC_MODEL_ID,
-      research: 'claude-haiku-5-5',
-      review: defaultReviewModelFor('anthropic'),
-      writerFallback: 'claude-haiku-5-5',
-      match: 'claude-haiku-5-5'
-    }
-  if (p === 'google')
-    return {
-      chat: DEFAULT_GOOGLE_MODEL_ID,
-      research: 'gemini-3.8-flash',
-      review: defaultReviewModelFor('google'),
-      writerFallback: 'gemini-3.8-flash',
-      match: 'gemini-3.8-flash'
-    }
-  return {
-    chat: DEFAULT_MODEL_ID,
-    // Research on the Flash sibling: same lab and price class, chosen on its agentic score under
-    // v4.3, 1M context — and the review on the NON-flash sibling, so the reviewer is at least a
-    // different model than the researcher.
-    research: 'z-ai/glm-5.3-flash',
-    review: defaultReviewModelFor('openrouter'),
-    writerFallback: 'deepseek/deepseek-v4.1-flash',
-    match: 'openai/gpt-6-luna'
-  }
 }

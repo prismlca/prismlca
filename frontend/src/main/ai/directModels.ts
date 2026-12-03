@@ -1,10 +1,10 @@
 /**
- * The models PrismLCA reaches at the vendor directly — Anthropic, Google and OpenAI — with the list
- * prices we keep by hand for them.
+ * The models PrismLCA reaches at the vendor directly — Anthropic, Google, Mistral and OpenAI — with the
+ * list prices we keep by hand for them.
  *
  * None of these vendors reports a cost per request or publishes prices over an API, so every row here
  * MUST carry `pricing` (models.test.ts enforces it), and the cost breaker, the ledger and the per-message
- * cost are computed from it by the transports (providers/anthropic.ts, openai.ts, google.ts). A stale
+ * cost are computed from it by the transports (providers/anthropic.ts, google.ts, mistral.ts, openai.ts). A stale
  * price is a silently mis-calibrated cost limit, which is why the prices sit together on one page with
  * the date they were checked (`OPENAI_PRICES_CHECKED` / `GOOGLE_PRICES_CHECKED` in shared/aiDefaults.ts,
  * printed by the settings table) and why a price change the vendor has ANNOUNCED is entered as a dated
@@ -69,6 +69,21 @@ export const ANTHROPIC_WEB_SEARCH_USD_PER_SEARCH = 0.01
 /** Writing a prompt prefix into Anthropic's cache costs this multiple of the input price (the
  *  five-minute cache, the only one PrismLCA asks for); a later read costs the row's `cachedInput`. */
 export const ANTHROPIC_CACHE_WRITE_FACTOR = 1.25
+
+/**
+ * Mistral's built-in web search bills per call on top of the tokens — $30 per 1,000 (mistral.ai/pricing,
+ * API tab, checked with MISTRAL_PRICES_CHECKED) — and what it reads comes back as `connector_tokens`,
+ * which the transport books as input.
+ */
+export const MISTRAL_WEB_SEARCH_USD_PER_CALL = 0.03
+
+/**
+ * Mistral's EU endpoint, where every request but a web search goes (providers/mistralWire.ts), bills tokens at
+ * 1.1 × the list prices of the catalogue rows (docs.mistral.ai/inference/regional-inference, checked with
+ * MISTRAL_PRICES_CHECKED). The rows keep the published list prices, so they can be checked against Mistral's
+ * page; the transport applies the factor.
+ */
+export const MISTRAL_EU_PRICE_FACTOR = 1.1
 
 /** Shown at the chat-model pickers beside GPT-6 Luna's effort floor (`minChatEffort`), on both its
  *  rows — here rather than in models.ts because that file imports this one, not the other way round. */
@@ -157,6 +172,104 @@ export const DIRECT_MODELS: AiModel[] = [
     explicitCache: true,
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
     researchEffort: 'high'
+  },
+
+  // --- Direct-Mistral catalogue (Settings → AI → provider 'Mistral') ------------------------------
+  //
+  // Verified on 2026-12-03 against Mistral's model pages, its reasoning guide and its pricing page
+  // (docs.mistral.ai). Served through Chat Completions (providers/mistral.ts) — the endpoint Mistral's
+  // zero retention covers; a research leg's web search goes through the Conversations API instead
+  // (mistralSearch.ts). Mistral serves Z.ai's GLM and DeepSeek's V4.1 Flash on its own servers, "without
+  // Mistral modifications", under ids of its own (`zai-glm-…`, `deepseek-…`).
+  //
+  // Prices: standard tier, as published — the EU endpoint the requests go to bills 10 % more, which the
+  // transport adds (MISTRAL_EU_PRICE_FACTOR); a research leg's web search runs at the global endpoint. The cached
+  // price is Mistral's own per row: 10 % of input as a rule, 20 % on GLM 5.3 Flash, about 2 % on DeepSeek.
+  // `intelligence`, `planTool` and `temperature` are the OpenRouter rows' — the same models, the same
+  // readings; GLM 5.4 is not in the last ratings pull. No row says "slow": that word needs our own runs,
+  // and the ones behind Large 4's OpenRouter row are not runs of this route.
+  //
+  // Effort levels as the API took them on 2026-12-03, every level of the vocabulary sent to every row:
+  // Large 4 low | medium | high (default high, as documented), GLM 5.3 and its Flash low | high | max (the
+  // rest answered 400 with the supported list), DeepSeek none | low | high | xhigh | max, and without a
+  // level it does not think at all (no reasoning tokens on three prompts, as with `none`). GLM 5.4 took
+  // all seven without complaint, so it is offered its family's ladder rather than levels it may only map.
+  //
+  // Web search (Conversations API, research legs only) took Large 4 and GLM 5.3; GLM 5.3 Flash, GLM 5.4 and
+  // DeepSeek answered "does not support builtin connectors" (2026-12-03) — hence `webSearch: false`.
+  {
+    id: 'mistral-large-4-0',
+    provider: 'mistral',
+    pricing: { input: 0.7, cachedInput: 0.07, output: 2.1 },
+    label: 'Mistral Large 4 (Mistral)',
+    descriptor: "Mistral's own · open weight · cheap",
+    temperature: null,
+    intelligence: 26.1,
+    vision: true,
+    planTool: true,
+    contextTokens: 1048576,
+    reasoningEfforts: ['low', 'medium', 'high'],
+    defaultEffort: 'high'
+  },
+  {
+    id: 'zai-glm-5-3',
+    provider: 'mistral',
+    pricing: { input: 1.4, cachedInput: 0.14, output: 4.4 },
+    label: 'GLM 5.3 (Z.AI, on Mistral)',
+    descriptor: 'highest-rated here · open weight (default)',
+    temperature: 1.0,
+    intelligence: 31.7,
+    vision: false,
+    planTool: true,
+    contextTokens: 1048576,
+    reasoningEfforts: ['low', 'high', 'max']
+  },
+  {
+    // Z.ai's newest, the first on its Loop Transformer architecture. Not in the last ratings pull.
+    id: 'zai-glm-5-4',
+    provider: 'mistral',
+    pricing: { input: 1.4, cachedInput: 0.14, output: 4.4 },
+    label: 'GLM 5.4 (Z.AI, on Mistral)',
+    descriptor: 'newest GLM · open weight',
+    temperature: null,
+    intelligence: null,
+    vision: true,
+    planTool: true,
+    contextTokens: 1048576,
+    reasoningEfforts: ['low', 'high', 'max'],
+    webSearch: false
+  },
+  {
+    id: 'zai-glm-5-3-flash',
+    provider: 'mistral',
+    pricing: { input: 0.15, cachedInput: 0.03, output: 0.5 },
+    label: 'GLM 5.3 Flash (Z.AI, on Mistral)',
+    descriptor: 'cheapest here · open weight',
+    temperature: null,
+    intelligence: 27.8,
+    vision: true,
+    planTool: true,
+    contextTokens: 1048576,
+    reasoningEfforts: ['low', 'high', 'max'],
+    webSearch: false
+  },
+  {
+    // A Public Preview at Mistral: outside zero retention, and Mistral may train on what a preview model
+    // receives, with no opt-out (help.mistral.ai, checked 2026-12-03). The descriptor says so where the
+    // model is chosen, and no role defaults to it.
+    id: 'deepseek-v4-1-flash-1017',
+    provider: 'mistral',
+    pricing: { input: 0.3, cachedInput: 0.007, output: 1.2 },
+    label: 'DeepSeek V4.1 Flash (on Mistral)',
+    descriptor: 'very cheap · open weight · preview: Mistral may train on it',
+    temperature: 1.0,
+    intelligence: null,
+    vision: true,
+    planTool: true,
+    contextTokens: 1048576,
+    reasoningEfforts: ['none', 'low', 'high', 'xhigh', 'max'],
+    defaultEffort: 'none',
+    webSearch: false
   },
 
   // --- Direct-OpenAI catalogue (Settings → AI → provider 'OpenAI') --------------------------------

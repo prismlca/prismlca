@@ -296,6 +296,19 @@ export function AiLimitsPanel(): JSX.Element {
             are kept for 30 days. If the per-request zero-retention guarantee matters to your data, use the
             OpenRouter provider.
           </>
+        ) : provider === 'mistral' ? (
+          <>
+            An OpenRouter routing rule — Mistral’s API has no per-request equivalent, so this switch has no
+            effect there and PrismLCA says so rather than pretending. What holds instead: Mistral runs all
+            models offered here on its own servers, GLM and DeepSeek included, and keeps inputs and outputs
+            for 30 days to detect abuse. It may use them to improve its models unless your organization opts
+            out in its admin settings; data sent to a preview model (DeepSeek V4.1 Flash) may be used even
+            then. Zero retention is granted by Mistral on request, per organization, and covers neither
+            preview models nor web search. PrismLCA sends the requests to Mistral’s EU endpoint, served from
+            data centers in the EU and EFTA countries; only the web searches of the research tools go to its
+            global endpoint, which commits to no location, because the EU endpoint offers no web search. If
+            the per-request zero-retention guarantee matters to your data, use the OpenRouter provider.
+          </>
         ) : provider === 'openai' ? (
           <>
             An OpenRouter routing rule — the OpenAI API has no per-request equivalent, so this switch has no

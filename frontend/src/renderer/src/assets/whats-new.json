@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-03",
+    "title": "Mistral as a direct provider",
+    "details": "Settings → AI → Provider now offers Mistral with your own Mistral key: Mistral Large 4, GLM 5.3, GLM 5.3 Flash, GLM 5.4 and DeepSeek V4.1 Flash, run by Mistral at its EU endpoint, with costs estimated from list prices. The research tools search the web with Mistral Large 4 or GLM 5.3 through Mistral's global endpoint, the only one with web search; voice input is not offered under Mistral."
+  },
+  {
+    "date": "2026-12-03",
     "title": "Mistral Vibe as an MCP client on Windows",
     "details": "On Windows, Settings → AI → MCP now also connects Mistral Vibe: Configure… shows the change to %USERPROFILE%\\.vibe\\config.toml before writing it and keeps a backup. PrismLCA's tools then appear in Code sessions in Vibe Desktop, the Vibe CLI and its VS Code extension; Work sessions cannot reach programs on this computer."
   },

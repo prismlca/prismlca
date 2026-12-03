@@ -34,7 +34,8 @@ export function AiChatPanel(): JSX.Element {
   }
   const eurostatEnabled = as.eurostatEnabled !== false
   // The hint names the service the recording actually goes to; it is the provider's, not a fixed one.
-  const caps = PROVIDER_CAPS[asAiProvider(as.provider)]
+  const providerId = asAiProvider(as.provider)
+  const caps = PROVIDER_CAPS[providerId]
 
   return (
     <>
@@ -56,9 +57,11 @@ export function AiChatPanel(): JSX.Element {
           </>
         ) : (
           <>
-            {caps.name} offers no speech-to-text model, so the chat shows no microphone under this provider —
-            your recording is never sent to another provider instead. The setting stays stored for when you
-            switch.
+            {providerId === 'mistral'
+              ? 'Mistral offers its current speech-to-text model only as a preview, and may use what a preview model receives to improve its models'
+              : `${caps.name} offers no speech-to-text model`}
+            , so the chat shows no microphone under this provider — your recording is never sent to another
+            provider instead. The setting stays stored for when you switch.
           </>
         )}
       </p>
@@ -99,8 +102,10 @@ export function AiChatPanel(): JSX.Element {
         {!caps.searchBesideTools ? (
           <>
             {' '}
-            Under {caps.name} the assistant reaches the web through its research helpers only: the API offers
-            its search alongside PrismLCA’s own tools only as a preview so far.
+            Under {caps.name} the assistant reaches the web through its research helpers only:{' '}
+            {providerId === 'mistral'
+              ? 'its API runs web search only in requests without PrismLCA’s tools, and only on Mistral Large 4 and GLM 5.3, so the helpers use one of those.'
+              : 'the API offers its search alongside PrismLCA’s own tools only as a preview so far.'}
           </>
         ) : null}{' '}
         This switch covers the chat only: a report chapter whose “Search the literature” box is ticked always

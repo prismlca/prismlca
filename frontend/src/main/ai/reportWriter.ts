@@ -19,7 +19,7 @@
  */
 import { streamChat } from './client'
 import { aiLog } from './aiLog'
-import { providerDefaults } from './models'
+import { providerDefaults } from './roleDefaults'
 import { getActiveProvider } from './providers/state'
 import { assistantToolTurn, type ChatMessage, type ProviderReplay } from './providers/types'
 import type { CostSink } from './subagent'
