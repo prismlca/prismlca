@@ -27,7 +27,7 @@ import { ensureSearchModel } from './searchModel'
 import { createSplash, type Splash } from './splash'
 import { guardWindow } from './windowGuard'
 import { adoptLegacyUserData } from './userDataMigration'
-import { appLaunchCommand, runProxyMain } from './mcp/proxyMain'
+import { appLaunchCommand, prepareBridgeProcess, runProxyMain } from './mcp/proxyMain'
 import { BRIDGE_IDLE_MS, BRIDGE_LAUNCH_FLAG, createIdleQuit, type IdleQuit } from './mcp/idleQuit'
 import { createKeepAwake } from './keepAwake'
 import { startupReader, waitForHealth, type BackendInfo } from './backendStartup'
@@ -705,8 +705,8 @@ if (process.argv.includes('--mcp-proxy')) {
   // The bridge never shows a window, and the client that spawns it may hand it no display at all
   // (Codex passes MCP servers a reduced environment). The headless platform that makes this work
   // has to be on the command line — see bridgeLaunchCommand; appending it here is too late for
-  // Chromium's platform choice. Only the GPU can still be switched off from here.
-  app.disableHardwareAcceleration()
+  // Chromium's platform choice. prepareBridgeProcess sets what can still be set from here, before `ready`.
+  prepareBridgeProcess()
   void runProxyMain().catch((e) => {
     process.stderr.write(`[prism-mcp-bridge] failed: ${e instanceof Error ? e.message : String(e)}\n`)
     app.exit(1)

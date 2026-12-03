@@ -48,6 +48,23 @@ export function bridgeLaunchCommand(): { command: string; args: string[] } {
   return { command: base.command, args: [...base.args, '--mcp-proxy', ...headless] }
 }
 
+/**
+ * The bridge's Chromium settings, before `ready`. It never draws anything, so no hardware
+ * acceleration — and no GPU process either: GPU work runs on a thread of this process.
+ *
+ * The second one is what lets the bridge end cleanly when its client signals the whole process tree.
+ * Claude Code does: SIGINT, then SIGTERM to every process 100 ms later — and a bridge that sat idle for
+ * a few minutes is often still closing by then. A GPU process killed at that point cannot be
+ * relaunched, and Chromium answers with "GPU process isn't usable. Goodbye.": a SIGTRAP core dump per
+ * closed session (on KDE also a crash handler left running for each). Measured on Linux: without a GPU
+ * process the bridge outlives the death of its remaining helpers (zygotes, network service) and exits
+ * cleanly on the signal.
+ */
+export function prepareBridgeProcess(): void {
+  app.disableHardwareAcceleration()
+  app.commandLine.appendSwitch('in-process-gpu')
+}
+
 /** Launch logs older than a day go; the newest few stay for a user who wants to send one along. */
 function sweepLaunchLogs(dir: string): void {
   try {
