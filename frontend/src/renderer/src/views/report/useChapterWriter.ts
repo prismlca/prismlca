@@ -4,10 +4,8 @@ import { errMsg } from '../../lib/errors'
 import {
   aiCancel,
   aiExpandAbbreviations,
-  aiTranslateStudyTexts,
   aiWriteAll,
   aiWriteSection,
-  onAiTranslateProgress,
   onAiWriteAllProgress,
   onAiWritePhase
 } from '../../lib/ai'
@@ -36,6 +34,7 @@ import {
 import { failureText, type StaleChapter } from '../../lib/report/staleness'
 import { answeredSince, openQuestions } from '../../lib/report/chapterStatus'
 import useHeldDrafts from './useHeldDrafts'
+import useStudyTranslation from './useStudyTranslation'
 import type { Draft } from '../../lib/report/draftCache'
 import { type WriteStage } from '../../lib/report/writeStatus'
 
@@ -337,86 +336,15 @@ export default function useChapterWriter({
   /** One chapter, written on its own: the per-row Write button. */
   const write = useCallback((section: ReportSection) => writeOne(section), [writeOne])
 
-  //: What the translate button last said — collection progress, then the counts.
-  const [translateNote, setTranslateNote] = useState<string | null>(null)
-
-  /**
-   * Carry the study's own prose into the report language (V123, released with "automatische
-   * Übersetzung durch AI"). Collecting is the backend's deterministic walk; the model only
-   * translates that fixed list, and the backend drops any key that was never a candidate — the
-   * same division of labour as the abbreviations. Texts already in the report language are stored
-   * as checked, so the next run has nothing open instead of re-asking forever.
-   */
-  const translateStudy = useCallback(
-    async (costRun?: string, scope: 'all' | 'foreign' = 'all') => {
-      setWriting('translations')
-      setError(null)
-      setTranslateNote('Collecting study texts (computes the report data if not cached)…')
-      try {
-        const found = await api<{
-          open: Array<{ key: string; text: string }>
-          unchanged: Array<{ key: string; text: string }>
-          total: number
-          stored: number
-          language: string
-          /** Open review findings in another language than the report's (V425). */
-          foreign?: Array<{ key: string; text: string }>
-        }>('POST', `${base}/translations`, {})
-        // The unchanged ones ride along on purpose: a stored answer that IS the source is either
-        // genuinely in the report language or a lazy model keeping a short scenario name — asking
-        // again is cheap, and it is the only way a stuck German label ever gets unstuck.
-        // With the study already in the report language only the reviewer's English goes (V425): the
-        // rest would come back as it went, paid for.
-        const candidates =
-          scope === 'foreign' ? (found.foreign ?? []) : [...found.open, ...(found.unchanged ?? [])]
-        if (!candidates.length) {
-          setTranslateNote(
-            found.total ? 'Every study text is already covered.' : 'No study texts to translate.'
-          )
-          return
-        }
-        setTranslateNote(`Translating ${candidates.length} study texts…`)
-        // This line used to stand unchanged for nine and a half minutes — half of a whole run, with
-        // nothing to say whether anything was happening (V171). The main process cuts the translation
-        // into batches now, and every batch that lands moves the count.
-        const offProgress = onAiTranslateProgress((p) =>
-          setTranslateNote(`Translating study texts — ${p.done} of ${p.total}…`)
-        )
-        const { resolved } = await aiTranslateStudyTexts(
-          candidates,
-          found.language,
-          writerModel(),
-          costRun
-        ).finally(offProgress)
-        const stored = await api<{
-          translated: number
-          identical: number
-          dropped: string[]
-          /** Candidates whose translation changed a figure — refused, with the reason. */
-          rejected?: Array<{ key: string; text: string; reason: string }>
-        }>('POST', `${base}/translations/set`, { resolved })
-        const rejected = stored.rejected ?? []
-        setTranslateNote(
-          `${stored.translated} translated, ${stored.identical} already in the report language` +
-            (stored.dropped.length ? `, ${stored.dropped.length} dropped` : '') +
-            // Said with the first reason: a translation that changes a number is refused, because a stored
-            // translation is a source the check quotes figures from.
-            (rejected.length
-              ? `, ${rejected.length} refused — ${rejected[0].reason} (“${rejected[0].text.slice(0, 60)}”)`
-              : '') +
-            '.'
-        )
-        await load()
-        onChanged?.()
-      } catch (e) {
-        setTranslateNote(null)
-        showAiError(e)
-      } finally {
-        setWriting(null)
-      }
-    },
-    [base, load, onChanged, showAiError, setError]
-  )
+  const { translateNote, translateProgress, translateStudy } = useStudyTranslation({
+    base,
+    load,
+    onChanged,
+    showAiError,
+    setError,
+    setWriting,
+    cancelled
+  })
 
   /**
    * Resolve the document's abbreviations. The candidates are extracted server-side from the rendered
@@ -826,6 +754,7 @@ export default function useChapterWriter({
     note,
     setNote,
     translateNote,
+    translateProgress,
     storeDraft,
     discardDraft,
     showAiError,

@@ -10,7 +10,12 @@ from __future__ import annotations
 import uuid
 
 from prism_lca.engine import model as model_engine
-from prism_lca.engine import report_prompts, report_staleness, report_translations
+from prism_lca.engine import (
+    report_brief_facts,
+    report_prompts,
+    report_staleness,
+    report_translations,
+)
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.guardrails import set_read_only
 
@@ -63,16 +68,16 @@ def test_the_model_context_carries_every_non_empty_exchange_note(client, token, 
 def test_only_the_chapters_about_data_choices_are_shown_them():
     data = _data([{"input": "market for electricity", "location": "DE", "note": PROXY}])
     for kind in ("inventory", "interpretation_checks", "prose"):
-        (note,) = report_prompts.brief_facts(data, kind)["exchange_notes"]
+        (note,) = report_brief_facts.brief_facts(data, kind)["exchange_notes"]
         assert note == {"process": "Bottle production", "input": "market for electricity", "location": "DE",
                         "note": PROXY}
     for kind in ("summary", "introduction", "goal_scope", "methods", "lcia", "conclusions"):
-        assert "exchange_notes" not in report_prompts.brief_facts(data, kind), kind
+        assert "exchange_notes" not in report_brief_facts.brief_facts(data, kind), kind
 
 
 def test_they_are_capped_per_note_and_in_number():
     data = _data([{"input": f"input {i}", "note": "x" * 1000} for i in range(60)])
-    notes = report_prompts.exchange_notes(data)
+    notes = report_brief_facts.exchange_notes(data)
     assert len(notes) == 40
     # Room for a proxy's substitute, original, reason and likely bias — measured at 355 characters.
     assert len(notes[0]["note"]) == 400 and notes[0]["note"].endswith("…")

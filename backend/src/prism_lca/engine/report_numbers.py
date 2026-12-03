@@ -145,7 +145,7 @@ def literal_number_findings(
     it where one does.
 
     `researched` and `noted` are the research findings and the exchange notes, for a chapter that is
-    shown them (`report_prompts._SPECIALIST_FACTS`): a figure quoted from either is a quotation.
+    shown them (`report_brief_facts.SPECIALIST_FACTS`): a figure quoted from either is a quotation.
     """
     without_placeholders, where = _without_placeholders(text or "")
     out: list[dict[str, Any]] = []

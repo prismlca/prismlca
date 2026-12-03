@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from prism_lca.engine import report_brief_facts as rbf
 from prism_lca.engine import report_numbers
 from prism_lca.engine import report_prompts as rp
 
@@ -1459,7 +1460,7 @@ def test_a_number_that_is_a_parameter_s_value_is_not_a_quotation():
     # brief — which is how a report came to print a U-value as an element mass (V182). So the brief
     # states each parameter's path, and the finding names the one it is talking about.
     assert "{{parameters.0.amount}}" in literals[0]["detail"]
-    assert rp.brief_facts(data)["parameters"][0]["path"] == "parameters.0"
+    assert rbf.brief_facts(data)["parameters"][0]["path"] == "parameters.0"
     assert not verdict["ok"]
     # The unit the writer chose is free: 0.042 kg and 42 g are the same quantity, equally stale.
     assert [f["kind"] for f in rp.check_proposal(

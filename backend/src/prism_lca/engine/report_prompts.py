@@ -20,6 +20,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from prism_lca.engine import report_brief_facts as rbf
 from prism_lca.engine import (
     report_checks,
     report_claims,
@@ -1034,171 +1035,6 @@ def reference_gap(label: str, report: dict[str, Any]) -> str:
     return "the chapter it points at is no longer in this report"
 
 
-def _cap(text: object, limit: int) -> str:
-    value = str(text or "")
-    return value if len(value) <= limit else value[: limit - 1] + "…"
-
-
-#: Fact blocks that only some chapters can use, and which chapters those are. Everything not named
-#: here goes to every chapter, which is the safe default: the gate judges a text against the full
-#: `data`, so trimming the *brief* can never turn a true sentence into a refused one — it can only
-#: leave a writer without material, and that is the failure this map has to stay conservative about.
-#:
-#: Measured on the LCIA chapter of a wood-stain report: the single largest block in its
-#: brief was `web_research` — 12.7k characters, a quarter of everything it was shown — the research
-#: log of the MODELLING run, which an impact-assessment chapter has no use for whatever. `review` sat
-#: beside it, and since M4.2 a chapter that so much as mentions the internal review is refused: it was
-#: handing every writer a trap along with the noise (V259).
-_SPECIALIST_FACTS: dict[str, frozenset[str]] = {
-    # Where the study's sourced findings are actually printed or cited in words — and where the literature
-    # is discussed: the introduction's background, the interpretation's comparison with published studies.
-    "web_research": frozenset({"references", "inventory", "limitations", "introduction", "prose"}),
-    # The internal review's open findings are limitations material and nothing else's.
-    "review": frozenset({"limitations"}),
-    # Why each input was chosen — a proxy, a sign, one of two equivalent datasets: the subject of the
-    # inventory, of the consistency check and of an interpretation that weighs what its hotspots rest on.
-    # Elsewhere they only lengthen the brief.
-    "exchange_notes": frozenset({"inventory", "interpretation_checks", "prose"}),
-}
-
-
-def exchange_notes(data: dict[str, Any]) -> list[dict[str, Any]]:
-    """The comments on the foreground's exchanges as a chapter is shown them: process by process, capped
-    per note and in number, because a large model with a reason on every input would crowd the brief."""
-    notes = [
-        {"process": p.get("name"), "input": n.get("input"), "location": n.get("location") or None,
-         "note": _cap(n.get("note"), 400)}
-        for p in data.get("foreground") or [] for n in (p.get("exchange_notes") or []) if n.get("note")
-    ]
-    return notes[:40]
-
-
-def brief_facts(data: dict[str, Any], kind: str = "") -> dict[str, Any]:
-    """The values a chapter writer is shown — the counterpart of the paths in `placeholder_paths`.
-
-    This selection used to live in the frontend (`reportWriter.ts`, `factsFor`) and had drifted from
-    the prompts: the inventory prompt told the writer to read the process notes and the parameter
-    comments, the LCIA prompt said trade-offs were "listed for you", the checks prompt said to quote
-    `checks` — and none of the three was in what the frontend handed over, while the gate judged the
-    text against the full snapshot. The writer could copy placeholder *paths* blind, but every
-    judgement ("the spread is narrow", "this rests on an estimate") was a guess. Built server-side
-    now, next to the prompts and the gate, so the three cannot drift apart again.
-
-    Capped, not complete: the full snapshot on a rich comparison is bigger than a chapter deserves,
-    and the tail of every list is noise for prose. The caps are per-field so no single long
-    description can crowd out the numbers.
-    """
-    facts: dict[str, Any] = {
-        "study": data.get("study") or {},
-        "activity": data.get("activity"),
-        "amount": data.get("amount"),
-        "results": data.get("results"),
-        "subjects": [
-            {"label": s.get("label"), "results": s.get("results")} for s in (data.get("subjects") or [])
-        ],
-        "contribution": (
-            {
-                "dimension": (data.get("contribution") or {}).get("dimension"),
-                "unit": (data.get("contribution") or {}).get("unit"),
-                # The tail of a contribution list is noise for prose; the head is what gets discussed.
-                "groups": ((data.get("contribution") or {}).get("groups") or [])[:10],
-            }
-            if data.get("contribution")
-            else None
-        ),
-        # One breakdown per indicator — which phase leads *each* indicator is the sentence the LCIA
-        # prompt asks for, and it cannot be said from the lead indicator's breakdown alone.
-        "contributions": [
-            {
-                "index": c.get("index"),
-                "method_label": c.get("method_label"),
-                "unit": c.get("unit"),
-                "groups": (c.get("groups") or [])[:8],
-            }
-            for c in (data.get("contributions") or [])[:12]
-        ],
-        # The evidence a real interpretation rests on: which dataset, which emission — with the
-        # leading hotspots' own dataset descriptions and attributed inputs.
-        "hotspots": (data.get("hotspots") or [])[:8],
-        "inventory": (
-            {
-                "method": (data.get("inventory") or {}).get("method"),
-                "unit": (data.get("inventory") or {}).get("unit"),
-                "flows": ((data.get("inventory") or {}).get("flows") or [])[:8],
-            }
-            if (data.get("inventory") or {}).get("flows")
-            else None
-        ),
-        # The three ISO 14044 §4.5 checks as numbers — whether a spread is wide is a judgement the
-        # writer can only make while looking at it.
-        "checks": data.get("checks"),
-        "trade_offs": data.get("trade_offs"),
-        # The model's own documentation: what the inventory chapter is told to read the pattern from.
-        "foreground": [
-            # The reference product beside the name because the inventory chapter now *writes* these
-            # processes rather than printing their notes under them: "what this process
-            # makes" is half of what a description has to say, and the writer could not see it.
-            {"name": p.get("name"), "product": p.get("product"),
-             "description": _cap(p.get("description"), 700)}
-            for p in (data.get("foreground") or [])[:20]
-        ],
-        "parameters": [
-            {
-                # Its own path, because the writer otherwise counts. `placeholder_paths` shows one
-                # example index per list ("the shape repeats"), and a report that wanted a U-value
-                # arrived at `parameters.16` by counting the entries of this list (V182) — right that
-                # time, and one insertion away from naming another parameter's figure. Stating it is
-                # a line of JSON; counting is the part that goes wrong.
-                "path": f"parameters.{index}",
-                "name": p.get("name"),
-                "amount": p.get("amount"),
-                "unit": p.get("unit"),
-                "formula": p.get("formula"),
-                "description": _cap(p.get("description") or p.get("comment"), 300),
-            }
-            for index, p in enumerate((data.get("parameters") or [])[:30])
-        ],
-        "scenarios": [
-            # Its own path, for the reason `parameters` above has one: the writer otherwise counts this
-            # list, and three chapters of a mould-remover report did — "o cenário
-            # {{scenarios.1.name}} quase não desloca nenhum indicador" was arrived at by counting
-            # (V194). The pin makes the count survive a deletion; stating the path keeps it from being
-            # off by one to begin with.
-            {"path": f"scenarios.{index}", "name": s.get("name"),
-             "description": _cap(s.get("description"), 300)}
-            for index, s in enumerate((data.get("scenarios") or [])[:15])
-        ],
-        "exchange_notes": exchange_notes(data),
-        "provenance": data.get("provenance"),
-        # Build provenance: what was researched (to say in words where a figure comes from) and what
-        # the internal review concluded (open findings are limitations material).
-        "web_research": [
-            {
-                "question": _cap(e.get("question"), 200),
-                "findings": [
-                    {
-                        "text": _cap(f.get("text"), 300),
-                        "sources": (f.get("sources") or [])[:3],
-                        # What a figure check found for it: a figure another page contradicts is no plain fact.
-                        **({"check": report_sources.figure_check_brief(f["check"])} if isinstance(f.get("check"), dict) else {}),
-                    }
-                    for f in (e.get("findings") or [])[:5]
-                ],
-            }
-            # A bill-of-materials check that found no new figure is an entry without findings: what
-            # the research could not settle, kept for the reviewer — no researched figure to word.
-            for e in [e for e in (data.get("web_research") or []) if e.get("findings")][-12:]
-        ],
-        "review": data.get("review") or None,
-    }
-    return {
-        k: v
-        for k, v in facts.items()
-        if v not in (None, [], {})
-        and (k not in _SPECIALIST_FACTS or not kind or kind in _SPECIALIST_FACTS[k])
-    }
-
-
 def printed_names(report: dict[str, Any], data: dict[str, Any]) -> dict[str, str]:
     """Stored text → the text the document prints, for every study string a translation moved.
 
@@ -1267,7 +1103,7 @@ def build_brief(section: dict[str, Any], report: dict[str, Any], data: dict[str,
         # prompts and the gate, is what keeps assignment, evidence and check congruent.
         # Every decimal figure as the document prints it: a writer copies what it is shown, and a raw
         # 0.548 came back as a typed "55" (V460). See `report_printed.as_printed`.
-        "facts": report_printed.as_printed(brief_facts(data, kind), lang),
+        "facts": report_printed.as_printed(rbf.brief_facts(data, kind), lang),
         "derivations": sorted(rd.DERIVATIONS),
         # What the rest of the document already says, for the two chapters that summarise it. Placeholders
         # intact — see written_siblings. Empty for every other kind, and empty until they are written.
@@ -1512,14 +1348,14 @@ def check_proposal(
     # Placeholders removed: the name check below must not read a path as prose.
     without_placeholders = rd.PLACEHOLDER.sub(" ", text or "")
     # The research findings and the exchange notes are quotable for the chapters that are shown them —
-    # the same set of chapters (`_SPECIALIST_FACTS`).
+    # the same set of chapters (`report_brief_facts.SPECIALIST_FACTS`).
     kind = str(section.get("kind") or "")
     findings += report_numbers.literal_number_findings(
         text or "",
         data,
-        researched=report_sources.research_text(data) if kind in _SPECIALIST_FACTS["web_research"] else "",
+        researched=report_sources.research_text(data) if kind in rbf.SPECIALIST_FACTS["web_research"] else "",
         noted=(
-            " ".join(n["note"] for n in exchange_notes(data)) if kind in _SPECIALIST_FACTS["exchange_notes"] else ""
+            " ".join(n["note"] for n in rbf.exchange_notes(data)) if kind in rbf.SPECIALIST_FACTS["exchange_notes"] else ""
         ),
         lang=lang,
     )

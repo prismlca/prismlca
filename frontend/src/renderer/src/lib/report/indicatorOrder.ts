@@ -40,12 +40,77 @@ export function storedAfterPick(
   return [...kept, ...fresh]
 }
 
+/** A catalogue entry as far as the default lead needs it: the path, and whether it carries the ★. */
+type Catalogued = { method: string[]; recommended?: boolean }
+
+/**
+ * The indicator a report leads with until someone picks one: a ★ (recommended) indicator with "climate"
+ * in its name — climate change is the comparison most readers come for — and otherwise the first by name.
+ * Among several of either, the first by name; the family does not take part, so "acidification" comes
+ * before "climate change" whichever families they are from. Undefined for an empty list.
+ */
+export function defaultLead(keys: string[], catalogue: Catalogued[]): string | undefined {
+  const byKey = new Map(catalogue.map((m) => [methodKey(m.method), m]))
+  const name = (key: string): string =>
+    (byKey.get(key)?.method ?? key.split(' / ')).slice(1).join(' / ').toLowerCase()
+  const climate = keys.filter((k) => byKey.get(k)?.recommended && name(k).includes('climate'))
+  const pool = climate.length ? climate : keys
+  return [...pool].sort((a, b) => name(a).localeCompare(name(b)) || a.localeCompare(b))[0]
+}
+
+/** `stored` with the default lead first — a new report's list, before anyone could choose. */
+export const storedWithDefaultLead = (stored: string[][], catalogue: Catalogued[]): string[][] =>
+  storedWithLead(stored, defaultLead(stored.map(methodKey), catalogue) ?? '')
+
+/**
+ * A full report's patch for a pick: the methods after it, led by the lead the author chose while it is
+ * still picked, and by the default otherwise. Removing the chosen lead hands the choice back. A report
+ * stored before `lead_chosen` existed has no such field; its lead may have been picked by hand, so it
+ * counts as chosen while it has indicators — new reports are created with `lead_chosen: false`.
+ */
+export function pickPatch(
+  r: { methods?: string[][]; lead_chosen?: boolean } | null | undefined,
+  added: string[],
+  removed: string[],
+  catalogue: Catalogued[]
+): { methods: string[][]; lead_chosen?: boolean } {
+  const methods = storedAfterPick(r?.methods ?? [], added, removed, catalogue)
+  const lead = r?.methods?.[0]
+  const chosen = r?.lead_chosen ?? Boolean(lead)
+  if (chosen && lead && !removed.includes(methodKey(lead))) return { methods }
+  return { methods: storedWithDefaultLead(methods, catalogue), lead_chosen: false }
+}
+
+/** A full report's patch for a lead picked by hand. */
+export const leadPatch = (
+  r: { methods?: string[][] } | null | undefined,
+  key: string
+): { methods: string[][]; lead_chosen: boolean } => ({
+  methods: storedWithLead(r?.methods ?? [], key),
+  lead_chosen: true
+})
+
+/** The short report's keys after a pick, by the same rule as `pickPatch`: the chosen lead stays first
+ *  while it is picked; otherwise the default leads and the choice is handed back. */
+export function keysAfterPick(
+  previous: string[],
+  next: string[],
+  chosen: boolean,
+  catalogue: Catalogued[]
+): { keys: string[]; chosen: boolean } {
+  const lead = previous[0]
+  if (chosen && lead && next.includes(lead)) return { keys: withLead(next, lead), chosen: true }
+  return { keys: withLead(next, defaultLead(next, catalogue) ?? ''), chosen: false }
+}
+
 /** What the lead decides, for the hover help — said as what a reader of the document will see. */
 export const FULL_LEAD_TIP =
   'Listed first in the results, and the one the summary, the contribution analysis and the elementary ' +
   'flows focus on; with variants, the summary figure compares them on it. The AI writer is told which one ' +
-  'it is. Choosing another moves it to the front, and the others keep their current order.'
+  'it is. Choosing another moves it to the front, and the others keep their current order. Until you ' +
+  'choose, a ★ indicator with climate in its name leads when you picked one, otherwise the first by name.'
 export const SHORT_LEAD_TIP =
   'Listed first in the results, and the one the contribution analysis, the system model’s shares and the ' +
   'elementary flows are read against. Choosing another moves it to the front, and the others keep their ' +
-  'current order.'
+  'current order. Until you choose, a ★ indicator with climate in its name leads when you picked one, ' +
+  'otherwise the first by name.'

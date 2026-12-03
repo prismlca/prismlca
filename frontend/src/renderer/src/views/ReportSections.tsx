@@ -7,11 +7,11 @@ import ConfirmDialog, { type ConfirmSpec } from './ConfirmDialog'
 import { CoverOverlay } from './CoverSettings'
 import { AccordionGroup, useSingleOpen } from '../components/Accordion'
 import IndicatorPicker, { methodKey, type PickerMethod } from '../components/IndicatorPicker'
-import { FULL_LEAD_TIP, storedAfterPick, storedWithLead } from '../lib/report/indicatorOrder'
+import { FULL_LEAD_TIP, leadPatch, pickPatch } from '../lib/report/indicatorOrder'
 import LeadIndicatorField from './report/LeadIndicatorField'
 import { indicatorLabels } from '../lib/methods'
 import { errMsg } from '../lib/errors'
-import Busy, { BusyClock } from '../components/Busy'
+import Busy from '../components/Busy'
 import { SparkleIcon } from '../components/icons'
 import WriteAllPlanDialog from './report/WriteAllPlanDialog'
 import QuestionsPanel from './report/QuestionsPanel'
@@ -25,6 +25,8 @@ import { StoredTornadoOption } from './report/TornadoOption'
 import ReportHeadGroup from './report/ReportHeadGroup'
 import ReportAppearanceGroup from './report/ReportAppearanceGroup'
 import ReportDefaultsGroup from './report/ReportDefaultsGroup'
+import RunStatus from './report/RunStatus'
+import useRevealChapters from './report/useRevealChapters'
 import useChapterWriter from './report/useChapterWriter'
 import { useReviewPoints } from './report/useReviewPoints'
 import {
@@ -37,17 +39,10 @@ import {
   type StoredReportFull
 } from '../lib/report/model'
 import { languagePlan, resetTicks, runSize, tickChapter } from '../lib/report/plan'
-import { chapterState, openQuestions, stateCounts, stateSummary } from '../lib/report/chapterStatus'
+import { chapterState, openQuestions, stateCounts } from '../lib/report/chapterStatus'
 import { plainReason } from '../lib/report/findingText'
-import {
-  CHECK_LABEL,
-  checkProgressText,
-  failureText,
-  stalenessNotice,
-  type CheckProgress,
-  type StaleChapter
-} from '../lib/report/staleness'
-import { stageBrief, writeConfirmSpec, writeStatus } from '../lib/report/writeStatus'
+import { failureText, stalenessNotice, type CheckProgress, type StaleChapter } from '../lib/report/staleness'
+import { writeConfirmSpec } from '../lib/report/writeStatus'
 import { reportBase } from '../lib/report/writeAllRuns'
 import { useApprovalPending } from './report/useApprovalPending'
 import { useOutsideEdits } from './report/useOutsideEdits'
@@ -548,6 +543,7 @@ export default function ReportSections({
     note,
     setNote,
     translateNote,
+    translateProgress,
     storeDraft,
     discardDraft,
     write,
@@ -564,6 +560,14 @@ export default function ReportSections({
   // A report deleted under a running write leaves the run posting chapters to a 404, so the page's Delete
   // waits for this.
   const busyWriting = writing !== null || writingAll !== null
+  const openChapters = useCallback(() => setOpenGrp('chapters'), [setOpenGrp])
+  useRevealChapters({
+    writingChapters: (writing !== null && writing !== 'translations') || writingAll !== null,
+    active,
+    base,
+    open: openChapters,
+    elementId: 'report-chapters'
+  })
   useEffect(() => {
     onWriting?.(busyWriting)
   }, [busyWriting, onWriting])
@@ -948,17 +952,13 @@ export default function ReportSections({
             const after = new Set(next)
             const added = next.filter((k) => !before.has(k))
             const removed = [...before].filter((k) => !after.has(k))
-            void mutate('POST', base, (r) => ({
-              methods: storedAfterPick(r?.methods ?? [], added, removed, methods)
-            }))
+            void mutate('POST', base, (r) => pickPatch(r, added, removed, methods))
           }}
         />
         <LeadIndicatorField
           methods={methods}
           picked={(report.methods ?? []).map((m) => methodKey(m))}
-          onLead={(key) =>
-            void mutate('POST', base, (r) => ({ methods: storedWithLead(r?.methods ?? [], key) }))
-          }
+          onLead={(key) => void mutate('POST', base, (r) => leadPatch(r, key))}
           tip={FULL_LEAD_TIP}
         />
         {!(report.methods?.length ?? 0) ? (
@@ -1073,6 +1073,7 @@ export default function ReportSections({
       />
 
       <AccordionGroup
+        id="report-chapters"
         title="Chapters"
         summary={`${written} of ${writableSecs.length} written`}
         {...grp('chapters')}
@@ -1150,102 +1151,23 @@ export default function ReportSections({
               {notice.lead} <b>{notice.detail}</b>
             </p>
           ) : null}
-          {/* The run's pulse, above the buttons it belongs to: a bar that fills per finished chapter
-            and shimmers while one is being written — the counter alone read as a hang between two
-            completions, which on a reasoning model is minutes apart. */}
-          {writingAll ? (
-            <div
-              className="rsec-progress working"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={writingAll.total}
-              aria-valuenow={writingAll.done}
-            >
-              <span
-                style={{
-                  width: `${Math.max(4, Math.round((writingAll.done / Math.max(1, writingAll.total)) * 100))}%`
-                }}
-              />
-            </div>
-          ) : checking && checkProgress && checkProgress.total > 0 ? (
-            // The check's study, counted solve by solve — the same bar as the run above, because it is
-            // the same kind of wait: long, and with a count the backend can give.
-            <div
-              className="rsec-progress working"
-              role="progressbar"
-              aria-label={CHECK_LABEL}
-              aria-valuemin={0}
-              aria-valuemax={checkProgress.total}
-              aria-valuenow={checkProgress.done}
-            >
-              <span
-                style={{
-                  width: `${Math.max(4, Math.round((Math.min(checkProgress.done, checkProgress.total) / checkProgress.total) * 100))}%`
-                }}
-              />
-            </div>
-          ) : null}
-          <span className="p">
-            {writingAll
-              ? // The run's own words, not the stored-state summary: "Every chapter written" under a
-                // running bar read as if the run were already over. Count plus
-                // the chapters still open, so the wait has names.
-                `Writing ${writingAll.done} of ${writingAll.total}` +
-                (() => {
-                  const open = writingAll.steps.filter((s) => !writingAll.finished.includes(s.id))
-                  if (!open.length) return ' — finishing up…'
-                  // With what each is doing, where a lane has said. A chapter deep in its lookups shows
-                  // its counter, which is the only number that says how much of the wait is left; one
-                  // that has not started yet shows its name alone, which is also the truth (V269).
-                  const shown = open.slice(0, 3).map((s) => {
-                    const what = stageBrief(lanes[s.id] ?? null)
-                    return what ? `${s.title} (${what})` : s.title
-                  })
-                  return ` · still open: ${shown.join(', ')}${open.length > 3 ? ` +${open.length - 3} more` : ''}`
-                })()
-              : writingOne && stage
-                ? // One chapter on its own: the same idea as the run's line, for the case that had none.
-                  // `stage` is the gate, not `writing` alone — storing a refused draft also holds that
-                  // marker, and it is neither a model call nor minutes long.
-                  writeStatus(chapterLabel(writingOne), stage, writeSeconds)
-                : (() => {
-                    const parts = [
-                      // What is left to do, in the order the author does it: write, update, answer, check,
-                      // read and approve. Everything a model settled on its own stays out of this line.
-                      stateSummary(counts),
-                      // The check that did not come through (V200): without it the line above would read as
-                      // a clean bill of health. Not while a fresh check is running: the next item says that.
-                      notice && !checking ? 'out of date: not checked' : '',
-                      // A language the panel could not read is a fact about the run *ahead* (V201).
-                      lang.foot ?? ''
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')
-                    // The check runs for minutes on a cold cache, and a still "checking…" read as a hang.
-                    // The animated dots were the first answer and too quiet in a line of foot text, then
-                    // a spinner and a seconds counter — which still could not say whether it was moving or
-                    // how long was left. The count from the backend says both; the clock stands in until the
-                    // build has reported. The check leads the line: it is what the bar right above it
-                    // measures, and behind the summary it read as one more item of it.
-                    return (
-                      <>
-                        {checking ? (
-                          <>
-                            {checkProgress && checkProgress.total > 0 ? (
-                              <span role="status" aria-live="polite">
-                                {checkProgressText(checkProgress)}
-                              </span>
-                            ) : (
-                              <BusyClock label={CHECK_LABEL} />
-                            )}
-                            {parts ? ' · ' : ''}
-                          </>
-                        ) : null}
-                        {parts}
-                      </>
-                    )
-                  })()}
-          </span>
+          <RunStatus
+            writingAll={writingAll}
+            lanes={lanes}
+            translating={
+              writing === 'translations' && !writingAll
+                ? { note: translateNote, progress: translateProgress }
+                : null
+            }
+            writingOne={writingOne}
+            stage={stage}
+            writeSeconds={writeSeconds}
+            checking={checking}
+            checkProgress={checkProgress}
+            counts={counts}
+            unchecked={Boolean(notice)}
+            foot={lang.foot}
+          />
           <div className="r">
             {/* One approval for the report, not one per chapter: you have read it and it goes out under
                 your name. A chapter that changes afterwards shows "New" until you approve again. */}
@@ -1278,10 +1200,10 @@ export default function ReportSections({
                   ? 'Update report'
                   : 'Rewrite report'}
             </button>
-            {writingAll ? (
-              // The run's only exit. The single-chapter Cancel hangs off `writing`, which the quiet lanes
-              // never set — a stalled stream in one of four lanes left every AI button disabled with
-              // nothing to click until an app restart. 'report:ai' pulls every lane at once.
+            {writingAll || writing === 'translations' ? (
+              // The run's only exit, and a translation's. The single-chapter Cancel hangs off `writing`,
+              // which the quiet lanes never set — a stalled stream in one of four lanes left every AI button
+              // disabled with nothing to click until an app restart. 'report:ai' pulls every lane at once.
               <button className="btn sm" onClick={cancelRun}>
                 Cancel
               </button>
