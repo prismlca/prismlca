@@ -1,8 +1,9 @@
 /**
  * The provider-neutral chat contract: message/tool shapes, the stream-event vocabulary, and the
  * error class every caller branches on. Everything here is what the agent loop, the report writers
- * and the sub-agents are written against — a transport (OpenRouter, Anthropic, Google, OpenAI) translates its own
- * wire format into these and nothing else, so the callers never learn which provider served them.
+ * and the sub-agents are written against — a transport (OpenRouter, Anthropic, Google, Mistral, OpenAI)
+ * translates its own wire format into these and nothing else, so the callers never learn which provider
+ * served them.
  */
 
 import type { AiProviderId, ReasoningEffort } from '../../../shared/aiDefaults'

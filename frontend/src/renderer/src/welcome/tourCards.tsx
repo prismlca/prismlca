@@ -24,6 +24,7 @@ import TourLink from './TourLink'
 import anthropicLogo from '../assets/logos/anthropic.svg'
 import githubLogo from '../assets/logos/github.svg'
 import googleLogo from '../assets/logos/google.svg'
+import mistralLogo from '../assets/logos/mistralai.svg'
 import openaiLogo from '../assets/logos/openai.svg'
 import openrouterLogo from '../assets/logos/openrouter.svg'
 
@@ -240,7 +241,7 @@ export const TOUR_CARDS: TourCard[] = [
     body: (
       <>
         <p>
-          The AI assistant runs on a key of your own — PrismLCA sells no tokens and adds no margin. Four
+          The AI assistant runs on a key of your own — PrismLCA sells no tokens and adds no margin. Five
           providers are implemented:
         </p>
         <p>
@@ -259,6 +260,12 @@ export const TOUR_CARDS: TourCard[] = [
           <b>Google</b> — the same for Gemini: a Google AI Studio key from a project with billing.
           <br />
           <TourLink href="aistudio.google.com/apikey" />
+        </p>
+        <p>
+          <b>Mistral</b> — the same for Mistral’s models, and for GLM and DeepSeek on Mistral’s own servers,
+          through its EU endpoint.
+          <br />
+          <TourLink href="console.mistral.ai/api-keys" />
         </p>
         <p>
           <b>OpenAI</b> — the same for GPT.
@@ -294,6 +301,13 @@ export const TOUR_CARDS: TourCard[] = [
           <div>
             <div className="wt-prov-name">Google</div>
             <div className="wt-prov-sub">Direct · Gemini models</div>
+          </div>
+        </div>
+        <div className="wt-prov">
+          <img src={mistralLogo} alt="" className="wt-prov-logo" />
+          <div>
+            <div className="wt-prov-name">Mistral</div>
+            <div className="wt-prov-sub">Direct · Mistral, GLM and DeepSeek</div>
           </div>
         </div>
         <div className="wt-prov">
