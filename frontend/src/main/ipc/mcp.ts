@@ -21,18 +21,9 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { McpHost } from '../mcp/server'
 import { bridgeDisplayEnv, bridgeLaunchCommand } from '../mcp/proxyMain'
 import { stderrTail } from '../mcp/stderrTail'
-import {
-  CLIENTS,
-  claudeCodeAddCommand,
-  claudeDesktopSnippet,
-  codexSnippet,
-  jsonHasEntry,
-  mergeCodexToml,
-  mergeJsonConfig,
-  tomlHasEntry,
-  type ClientId
-} from '../mcp/clientConfig'
-import { clientConfigPath, type PathProbe } from '../mcp/clientConfigPath'
+import { clientsFor, type ClientId } from '../mcp/clientConfig'
+import { clientConfigPath, clientConfigProblem, type PathProbe } from '../mcp/clientConfigPath'
+import { CLIENT_FORMATS } from '../mcp/clientFormats'
 import { getSettings, setSettings } from '../settings'
 import { computeDistances, distancesAvailable } from '../distance/service'
 import { TurnBudget } from '../distance/types'
@@ -87,48 +78,34 @@ function readIfExists(path: string): string | null {
   }
 }
 
-/** The three clients as Settings shows them: snippet, the proposed file, and whether it is done. */
+/** The clients as Settings shows them on this platform: snippet, the proposed file, and whether it is done. */
 function clientConfigs(): McpClientConfig[] {
-  const cmd = bridgeLaunchCommand()
-  return CLIENTS.map((spec): McpClientConfig => {
+  const bridge = bridgeLaunchCommand()
+  return clientsFor(process.platform).map((spec): McpClientConfig => {
     const configPath = clientConfigPath(spec.id, pathProbe)
     const current = readIfExists(configPath)
+    const format = CLIENT_FORMATS[spec.id]
+    // Codex hands MCP servers a reduced environment; on Linux the bridge then has no display and cannot
+    // start the app. Its table carries the session's display variables.
+    const cmd = spec.id === 'codex' ? { ...bridge, env: bridgeDisplayEnv() } : bridge
     const base = {
       id: spec.id,
       label: spec.label,
       configHint: spec.configHint,
+      ...(spec.note ? { note: spec.note } : {}),
       configPath,
-      exists: current !== null
+      exists: current !== null,
+      snippet: format.snippet(cmd)
     }
+    const problem = clientConfigProblem(spec.id, pathProbe)
+    if (problem) return { ...base, configured: false, proposedError: problem }
     try {
-      if (spec.id === 'codex') {
-        // Codex hands MCP servers a reduced environment; on Linux the bridge then has no display
-        // and cannot start the app. The table carries the session's display variables.
-        const codexCmd = { ...cmd, env: bridgeDisplayEnv() }
-        return {
-          ...base,
-          configured: tomlHasEntry(current, codexCmd),
-          snippet: codexSnippet(codexCmd),
-          proposed: mergeCodexToml(current, codexCmd)
-        }
-      }
-      return {
-        ...base,
-        configured: jsonHasEntry(current, cmd),
-        snippet: spec.id === 'claude-code' ? claudeCodeAddCommand(cmd) : claudeDesktopSnippet(cmd),
-        proposed: mergeJsonConfig(current, cmd)
-      }
+      return { ...base, configured: format.configured(current, cmd), proposed: format.merge(current, cmd) }
     } catch (e) {
       return {
         ...base,
         configured: false,
-        snippet:
-          spec.id === 'codex'
-            ? codexSnippet(cmd)
-            : spec.id === 'claude-code'
-              ? claudeCodeAddCommand(cmd)
-              : claudeDesktopSnippet(cmd),
-        proposedError: `The file could not be read as ${spec.id === 'codex' ? 'TOML' : 'JSON'}: ${e instanceof Error ? e.message : String(e)}`
+        proposedError: `The file could not be read as ${format.kind}: ${e instanceof Error ? e.message : String(e)}`
       }
     }
   })
@@ -274,7 +251,7 @@ export function registerMcpIpc(deps: AiIpcDeps, bridge: UiBridge): McpControl {
   )
   ipcMain.handle('mcp:clients', () => clientConfigs())
   ipcMain.handle('mcp:configureClient', (_e, id: string, seen: { path?: unknown; proposed?: unknown }) =>
-    CLIENTS.some((c) => c.id === id)
+    clientsFor(process.platform).some((c) => c.id === id)
       ? configureClient(id as ClientId, seen)
       : { ok: false, error: 'Unknown client.' }
   )

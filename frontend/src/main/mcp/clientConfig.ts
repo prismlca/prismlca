@@ -31,7 +31,7 @@ export function appLaunchCommandFor(env: {
   return { command: env.execPath, args: [] }
 }
 
-export type ClientId = 'claude-code' | 'codex' | 'claude-desktop'
+export type ClientId = 'claude-code' | 'codex' | 'claude-desktop' | 'mistral-vibe'
 
 import { parse as parseToml } from 'smol-toml'
 
@@ -40,13 +40,32 @@ export interface ClientSpec {
   label: string
   /** Where the change goes, as the user knows the file. */
   configHint: string
+  /** The platforms on which Settings offers the client; all of them when absent. */
+  platforms?: NodeJS.Platform[]
+  /** One sentence under the client's name, when what the entry reaches needs saying. */
+  note?: string
 }
 
 export const CLIENTS: ClientSpec[] = [
   { id: 'claude-code', label: 'Claude Code', configHint: '~/.claude.json (user scope)' },
   { id: 'codex', label: 'Codex (CLI and app)', configHint: '~/.codex/config.toml' },
-  { id: 'claude-desktop', label: 'Claude Desktop', configHint: 'claude_desktop_config.json' }
+  { id: 'claude-desktop', label: 'Claude Desktop', configHint: 'claude_desktop_config.json' },
+  {
+    id: 'mistral-vibe',
+    label: 'Mistral Vibe',
+    configHint: '%USERPROFILE%\\.vibe\\config.toml',
+    // Vibe Desktop runs on Windows and macOS, PrismLCA on Windows and Linux. The Vibe CLI exists on Linux
+    // too, but it hands a server only a minimal environment — the bridge would need the display
+    // variables Codex gets, and no Linux run of Vibe with the bridge has been made.
+    platforms: ['win32'],
+    note: 'Reaches Code sessions in Vibe Desktop, the Vibe CLI and its VS Code extension. Work sessions do not see it: their connectors run in Mistral’s cloud, which cannot reach this computer.'
+  }
 ]
+
+/** The clients Settings offers on this platform. */
+export function clientsFor(platform: NodeJS.Platform): ClientSpec[] {
+  return CLIENTS.filter((c) => !c.platforms || c.platforms.includes(platform))
+}
 
 export const SERVER_KEY = 'prismlca'
 
@@ -70,24 +89,43 @@ export function claudeDesktopSnippet(cmd: BridgeCommand): string {
   return JSON.stringify({ mcpServers: { [SERVER_KEY]: mcpServersEntry(cmd) } }, null, 2)
 }
 
-/** TOML basic string: backslashes and quotes escaped — a Windows path has plenty of the former. */
-export function tomlString(s: string): string {
-  return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+const TOML_ESCAPES: Record<string, string> = {
+  '\\': '\\\\',
+  '"': '\\"',
+  '\b': '\\b',
+  '\t': '\\t',
+  '\n': '\\n',
+  '\f': '\\f',
+  '\r': '\\r'
 }
 
-/** Codex: a `[mcp_servers.prismlca]` table. The timeouts are the ones a calculation needs: Codex's
- *  defaults are 10 s to start and 60 s per tool, and a cold app start or a Monte Carlo is longer. */
+/** TOML basic string: backslashes, quotes and control characters escaped — a Windows path has plenty of
+ *  backslashes, and a value carried over from the user's file may hold line breaks. */
+export function tomlString(s: string): string {
+  return `"${s.replace(
+    /[\\"\u0000-\u001f\u007f]/g,
+    (c) => TOML_ESCAPES[c] ?? `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`
+  )}"`
+}
+
+/** How long a client should wait for the bridge to start. Codex's and Vibe's own default is 10 s, and a
+ *  cold app start is longer. */
+export const BRIDGE_STARTUP_TIMEOUT_SEC = 30
+/** How long a client should wait for one tool call. The clients' default of 60 s is shorter than a Monte
+ *  Carlo; this is longer than the 15 minutes a question or approval card may wait on a person
+ *  (timeouts.ts), and than the bridge's own forward timeout (proxy.ts) — a layer that gives up earlier
+ *  turns a human answer into an error. */
+export const BRIDGE_TOOL_TIMEOUT_SEC = 1900
+
+/** Codex: a `[mcp_servers.prismlca]` table, with the timeouts a calculation needs. */
 export function codexSnippet(cmd: BridgeCommand): string {
   const env = Object.entries(cmd.env ?? {})
   return [
     `[mcp_servers.${SERVER_KEY}]`,
     `command = ${tomlString(cmd.command)}`,
     `args = [${cmd.args.map(tomlString).join(', ')}]`,
-    'startup_timeout_sec = 30',
-    // Longer than the 15 minutes a question or approval card may wait on a person (timeouts.ts), and than
-    // the bridge's own forward timeout (proxy.ts) — a layer that gives up earlier turns a human answer
-    // into an error.
-    'tool_timeout_sec = 1900',
+    `startup_timeout_sec = ${BRIDGE_STARTUP_TIMEOUT_SEC}`,
+    `tool_timeout_sec = ${BRIDGE_TOOL_TIMEOUT_SEC}`,
     ...(env.length
       ? [
           '',

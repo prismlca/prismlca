@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { posix, win32 } from 'node:path'
-import { clientConfigPath, type PathProbe } from './clientConfigPath'
+import { clientConfigPath, clientConfigProblem, type PathProbe } from './clientConfigPath'
 
 const HOME = 'C:\\Users\\u'
 const LOCAL = `${HOME}\\AppData\\Local`
@@ -176,5 +176,58 @@ describe('Claude Code and Codex', () => {
     const probe = machine('linux', '/home/u', {}, { CLAUDE_CONFIG_DIR: '  ', CODEX_HOME: 'relative/dir' })
     expect(clientConfigPath('claude-code', probe)).toBe('/home/u/.claude.json')
     expect(clientConfigPath('codex', probe)).toBe('/home/u/.codex/config.toml')
+  })
+})
+
+describe('Mistral Vibe', () => {
+  it('is in .vibe below the user profile on Windows, as on every platform', () => {
+    expect(clientConfigPath('mistral-vibe', windows())).toBe(`${HOME}\\.vibe\\config.toml`)
+    expect(clientConfigPath('mistral-vibe', machine('linux', '/home/u'))).toBe('/home/u/.vibe/config.toml')
+  })
+
+  it('moves with VIBE_HOME, absolute or from the home directory', () => {
+    expect(clientConfigPath('mistral-vibe', windows({}, { VIBE_HOME: 'D:\\cfg\\vibe' }))).toBe(
+      'D:\\cfg\\vibe\\config.toml'
+    )
+    expect(clientConfigPath('mistral-vibe', windows({}, { VIBE_HOME: '~\\vibe-home' }))).toBe(
+      `${HOME}\\vibe-home\\config.toml`
+    )
+    expect(clientConfigPath('mistral-vibe', windows({}, { VIBE_HOME: '~/vibe-home' }))).toBe(
+      `${HOME}\\vibe-home\\config.toml`
+    )
+    expect(clientConfigPath('mistral-vibe', windows({}, { VIBE_HOME: '~' }))).toBe(`${HOME}\\config.toml`)
+  })
+
+  it('names no file when VIBE_HOME is relative to a folder we cannot know, rather than a file Vibe never reads', () => {
+    expect(clientConfigProblem('mistral-vibe', windows({}, { VIBE_HOME: '.\\vibe' }))).toMatch(
+      /VIBE_HOME is set to "\.\\vibe"/
+    )
+    // Rooted without a drive: absolute to Node, but on whichever drive the resolving program runs.
+    expect(clientConfigProblem('mistral-vibe', windows({}, { VIBE_HOME: '\\vibe' }))).not.toBeNull()
+    expect(clientConfigProblem('mistral-vibe', windows({}, { VIBE_HOME: '/vibe' }))).not.toBeNull()
+    expect(clientConfigProblem('mistral-vibe', windows({}, { VIBE_HOME: 'C:vibe' }))).not.toBeNull()
+    expect(
+      clientConfigProblem('mistral-vibe', windows({}, { VIBE_HOME: '\\\\server\\share\\vibe' }))
+    ).toBeNull()
+    expect(clientConfigPath('mistral-vibe', windows({}, { VIBE_HOME: '\\\\server\\share\\vibe' }))).toBe(
+      '\\\\server\\share\\vibe\\config.toml'
+    )
+    expect(
+      clientConfigProblem('mistral-vibe', machine('linux', '/home/u', {}, { VIBE_HOME: '/opt/vibe' }))
+    ).toBeNull()
+    expect(clientConfigProblem('mistral-vibe', windows())).toBeNull()
+    expect(clientConfigProblem('mistral-vibe', windows({}, { VIBE_HOME: '  ' }))).toBeNull()
+    expect(clientConfigProblem('mistral-vibe', windows({}, { VIBE_HOME: '~\\v' }))).toBeNull()
+    expect(clientConfigProblem('mistral-vibe', windows({}, { VIBE_HOME: 'D:\\v' }))).toBeNull()
+    expect(clientConfigProblem('codex', windows({}, { VIBE_HOME: 'vibe' }))).toBeNull()
+  })
+
+  it('stays in the default place when VIBE_HOME is empty or relative to a directory we cannot know', () => {
+    expect(clientConfigPath('mistral-vibe', windows({}, { VIBE_HOME: '  ' }))).toBe(
+      `${HOME}\\.vibe\\config.toml`
+    )
+    expect(clientConfigPath('mistral-vibe', windows({}, { VIBE_HOME: 'vibe' }))).toBe(
+      `${HOME}\\.vibe\\config.toml`
+    )
   })
 })

@@ -16,6 +16,9 @@ no Save. "Reset" puts the page shown back to its defaults. It opens over whateve
 - AI (a group): Provider, Models, Limits, Chat, MCP, Skills, Tools, Usage & costs.
   MCP holds the switch "Let external agents drive PrismLCA (MCP server)" (off at first) and, independent
   of it, "External agents may write report text" (on at first): off, a connected client reads reports only.
+  While the server is on, "Connect a client" lists Claude Code, Codex, Claude Desktop and, on Windows only,
+  Mistral Vibe: each with "Show snippet" and "Configure…", which shows the client's file as it will be before
+  "Write to <client>’s configuration" writes it, with a backup beside it.
   A connected client shows in the external agents bar; its "Show" button opens the External agents panel,
   one row per session with its calls and the time of its last call. A session whose client has closed its
   connection ends after an hour without a call, and leaves the bar and the panel — unless its approval mode
