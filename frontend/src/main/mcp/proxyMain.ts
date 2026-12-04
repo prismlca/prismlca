@@ -10,13 +10,14 @@
  * Stdout belongs to the protocol. Nothing in this mode may print there — console.log is routed to
  * stderr before anything else runs.
  */
-import { app } from 'electron'
+import { app, shell } from 'electron'
 import { spawn } from 'node:child_process'
-import { closeSync, openSync, readFileSync, readdirSync, statSync, unlinkSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readFileSync, readdirSync, statSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 
 import { getSettings } from '../settings'
+import { KEY_ENV_VARS } from '../secrets'
 import { mcpToolDefs } from './catalog'
 import { pidAlive, proveEndpoint, readEndpoint } from './endpoint'
 import { BridgeError, ProxyCore, appSpawnOptions, createProxyServer, createShutdown } from './proxy'
@@ -25,6 +26,7 @@ import { displayForLaunch } from './displayEnv'
 import { linuxDisplayFs } from './displayProbe'
 import { BRIDGE_LAUNCH_FLAG } from './idleQuit'
 import { openBridgeStdin } from './bridgeStdin'
+import { startThroughShell } from './shellLaunch'
 
 /** How to start the app from the bridge: packaged = this very binary; dev = electron + the app dir. */
 export function appLaunchCommand(): { command: string; args: string[] } {
@@ -65,12 +67,15 @@ export function prepareBridgeProcess(): void {
   app.commandLine.appendSwitch('in-process-gpu')
 }
 
-/** Launch logs older than a day go; the newest few stay for a user who wants to send one along. */
-function sweepLaunchLogs(dir: string): void {
+/**
+ * Launch logs, and on Windows launch shortcuts and their markers, older than a day go; the newest few
+ * logs stay for a user who wants to send one along.
+ */
+function sweepLaunchFiles(dir: string): void {
   try {
     const cutoff = Date.now() - 24 * 3600_000
     for (const name of readdirSync(dir)) {
-      if (!/^mcp-launch-.*\.log$/.test(name)) continue
+      if (!/^mcp-launch-.*\.(log|lnk|started)$/.test(name)) continue
       const p = join(dir, name)
       if (statSync(p).mtimeMs < cutoff) unlinkSync(p)
     }
@@ -124,6 +129,27 @@ export async function runProxyMain(): Promise<void> {
       // The app learns it was started by a bridge, not by a person — it may then quit when nobody
       // claims it and the clients fall silent (mcp/idleQuit.ts).
       args.push(BRIDGE_LAUNCH_FLAG)
+      // On Windows explorer starts the app, outside the client's process job (shellLaunch.ts): a client
+      // that kills its job at the end of a session would otherwise take the app and its window along.
+      // Where that route cannot be taken or leads nowhere, the app is started directly below.
+      if (process.platform === 'win32') {
+        const dir = app.getPath('userData')
+        sweepLaunchFiles(dir)
+        const direct = await startThroughShell({ command, args }, dir, {
+          writeShortcut: (path, spec) => shell.writeShortcutLink(path, 'create', spec),
+          spawn,
+          exists: existsSync,
+          sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+          env: process.env,
+          appEnvVars: KEY_ENV_VARS,
+          stamp: `${process.pid}-${Date.now().toString(36)}`
+        })
+        if (direct === null) {
+          log('PrismLCA started through the Windows shell: it will not end with this session.')
+          return
+        }
+        log(`starting PrismLCA directly: ${direct}. A client that closes its process job will end it.`)
+      }
       let env: Record<string, string | undefined> = { ...process.env }
       // Inherited from a client that runs us as Node, this would turn the app into a Node process.
       delete env.ELECTRON_RUN_AS_NODE
@@ -154,7 +180,7 @@ export async function runProxyMain(): Promise<void> {
       // other's output — a fatal line of one would have killed the healthy child of the other.
       // Older launch logs are swept here, best effort.
       const logDir = app.getPath('userData')
-      sweepLaunchLogs(logDir)
+      sweepLaunchFiles(logDir)
       const logPath = join(logDir, `mcp-launch-${process.pid}-${Date.now().toString(36)}.log`)
       const fd = openSync(logPath, 'w')
       const child = spawn(command, args, appSpawnOptions(env, fd, logDir))

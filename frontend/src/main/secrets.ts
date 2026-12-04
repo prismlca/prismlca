@@ -44,6 +44,9 @@ const ENV_VAR: Record<Provider, string> = {
   mapbox: 'MAPBOX_API_KEY'
 }
 
+/** The variables above: a process started without its parent's environment loses these keys. */
+export const KEY_ENV_VARS: readonly string[] = Object.values(ENV_VAR)
+
 type Stored = { v: 1; keys: Partial<Record<Provider, string>> }
 
 const FILE = (): string => join(app.getPath('userData'), 'secrets.json')

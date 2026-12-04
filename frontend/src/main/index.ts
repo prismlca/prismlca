@@ -29,6 +29,7 @@ import { guardWindow } from './windowGuard'
 import { adoptLegacyUserData } from './userDataMigration'
 import { appLaunchCommand, prepareBridgeProcess, runProxyMain } from './mcp/proxyMain'
 import { BRIDGE_IDLE_MS, BRIDGE_LAUNCH_FLAG, createIdleQuit, type IdleQuit } from './mcp/idleQuit'
+import { markShellLaunch } from './mcp/shellLaunch'
 import { createKeepAwake } from './keepAwake'
 import { startupReader, waitForHealth, type BackendInfo } from './backendStartup'
 import { endProcess, exitedWithin, holdQuitForBackend } from './backendExit'
@@ -244,6 +245,8 @@ function apiRequestOnce(
  * when another bridge or a screenshot did.
  */
 type LaunchedBy = 'human' | 'bridge' | 'diagnostic'
+// Started by explorer on a bridge's behalf (Windows): the bridge waits for this sign (shellLaunch.ts).
+markShellLaunch(process.argv, app.getPath('userData'))
 const launchedBy: LaunchedBy =
   process.env.PRISM_SHOT || process.env.PRISM_SMOKE
     ? 'diagnostic'
