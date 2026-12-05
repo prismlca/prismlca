@@ -173,6 +173,8 @@ export default function ModelToolbar(p: ModelToolbarProps): JSX.Element {
           </div>
           <span className="spacer" />
         </>
+      ) : p.view === 'orchestration' ? (
+        <span className="spacer" />
       ) : p.view !== 'results' ? (
         <>
           {modelPicker}

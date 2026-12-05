@@ -606,6 +606,11 @@ export interface AppSettings {
   /** Per chat model id: the user's choice about the `plan` tool where it differs from the catalogue
    *  (`planTool` in main/ai/models.ts). Absent = the catalogue decides; see `planToolOn`. */
   planToolByModel: Record<string, boolean>
+  /** Settings → General → Experimental: the orchestration mode (portfolios of products built into models,
+   *  `views/orchestration/`). Off by default; switched off, its page and its menu entry are gone and every
+   *  model stays as it is. It opens no channel of its own: its classification runs through the AI provider,
+   *  on a click. */
+  orchestrationEnabled: boolean
 }
 
 /**

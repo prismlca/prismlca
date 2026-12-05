@@ -27,6 +27,9 @@ import prism_lca.api.v1 as api_v1
 
 #: Path parameters that carry a name a person chooses.
 NAME_PARAMS = ("database", "name")
+#: Routers that live outside ``api/v1`` and are mounted by ``api/v1/router.py``: a mode kept in a package of
+#: its own so it can be taken out whole (its fence: test_orchestration_fence.py).
+OTHER_ROUTERS = ("prism_lca.orchestration.router",)
 _PARAM = re.compile(r"\{([^}:]+)(?::[^}]+)?\}")
 _PLACEHOLDER = "X1"
 
@@ -34,8 +37,9 @@ _PLACEHOLDER = "X1"
 def _templates() -> list[tuple[str, str]]:
     """(method, template) of every route the API modules declare, prefix included, converters kept."""
     found = []
-    for info in pkgutil.iter_modules(api_v1.__path__):
-        router = getattr(importlib.import_module(f"{api_v1.__name__}.{info.name}"), "router", None)
+    modules = [f"{api_v1.__name__}.{info.name}" for info in pkgutil.iter_modules(api_v1.__path__)]
+    for module in [*modules, *OTHER_ROUTERS]:
+        router = getattr(importlib.import_module(module), "router", None)
         if isinstance(router, APIRouter):
             found += [(method, "/api/v1" + route.path) for route in router.routes if isinstance(route, APIRoute)
                       for method in route.methods]

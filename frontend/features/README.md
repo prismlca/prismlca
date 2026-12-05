@@ -161,6 +161,8 @@ Every page has the same four sections:
   how an external agent reads a report and opens it at a chapter.
 - [settings.md](settings.md) — the Settings sheet.
 - [background.md](background.md) — the setup screen, the import wizard and the Background data sheet.
+- [orchestration.md](orchestration.md) — the Orchestration page (experimental, behind a switch): portfolios,
+  product lists, the tree, classification, profile and rules.
 
 Not mapped yet: writing, updating and approving full reports (AI). A change there gets its page in the same
 pull request.

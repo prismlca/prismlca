@@ -13,6 +13,7 @@ const throughput = vi.fn()
 const provider = vi.fn()
 const spellcheck = vi.fn()
 const allowlist = vi.fn()
+const orchestration = vi.fn()
 
 vi.mock('./ai/providers/openrouter', () => ({
   setZeroDataRetention: (...a: unknown[]) => zdr(...a),
@@ -21,6 +22,7 @@ vi.mock('./ai/providers/openrouter', () => ({
 }))
 vi.mock('./ai/providers/state', () => ({ setActiveProvider: (...a: unknown[]) => provider(...a) }))
 vi.mock('./spellcheck', () => ({ applySpellcheckLanguages: (...a: unknown[]) => spellcheck(...a) }))
+vi.mock('./orchestration/runs', () => ({ orchestrationSwitched: (...a: unknown[]) => orchestration(...a) }))
 
 const { applySettings } = await import('./settingsMirror')
 
@@ -36,7 +38,8 @@ describe('applySettings', () => {
       spellcheckLanguages: ['de-DE'],
       providerAllowlistOn: true,
       providerAllowlistAdded: ['groq'],
-      providerAllowlistRemoved: ['novita']
+      providerAllowlistRemoved: ['novita'],
+      orchestrationEnabled: false
     } as never)
     // The vendor exceptions ride with the switch: mirrored in the same call, so main can never
     // hold the master flag from one settings write and the exceptions from another.
@@ -44,6 +47,7 @@ describe('applySettings', () => {
     expect(throughput).toHaveBeenCalledWith(42)
     expect(provider).toHaveBeenCalledWith('openai')
     expect(spellcheck).toHaveBeenCalledWith(['de-DE'])
+    expect(orchestration).toHaveBeenCalledWith(false)
     // The list main sends is the default with the user's difference applied.
     const sent = allowlist.mock.calls[0][0] as string[]
     expect(sent).toContain('groq')

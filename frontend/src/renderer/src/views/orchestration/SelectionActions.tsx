@@ -1,0 +1,115 @@
+/**
+ * What can be done with the checked products: place them in a node, give them a family, confirm what
+ * was proposed, mark them unclassifiable, or send them back for the next run. Whatever a person decides
+ * here, neither an import nor a run overrides it.
+ */
+import { useEffect, useMemo, useState } from 'react'
+
+import { orch, type TreeNode } from './api'
+
+interface Props {
+  count: number
+  nodes: TreeNode[]
+  portfolioId: string
+  onMove: (nodeId: string | null) => void
+  onDecide: (family: string | null, state: 'confirmed' | 'unclassifiable' | 'pending') => void
+  onConfirm: () => void
+  onClear: () => void
+}
+
+/** Every node with its path, for the move list ("Personal care › Hair care › Shampoo"). */
+export function nodePaths(nodes: TreeNode[]): { id: string; path: string }[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const pathOf = (n: TreeNode): string => {
+    const parts: string[] = []
+    for (let cur: TreeNode | undefined = n; cur && parts.length < 12; cur = byId.get(cur.parent_id ?? ''))
+      parts.unshift(cur.name)
+    return parts.join(' › ')
+  }
+  return nodes.map((n) => ({ id: n.id, path: pathOf(n) })).sort((a, b) => a.path.localeCompare(b.path))
+}
+
+export default function SelectionActions(p: Props): JSX.Element {
+  const [family, setFamily] = useState('')
+  const [families, setFamilies] = useState<string[]>([])
+  const paths = useMemo(() => nodePaths(p.nodes), [p.nodes])
+
+  useEffect(() => {
+    let live = true
+    orch
+      .families(p.portfolioId)
+      .then((r) => live && setFamilies(r.families.map((f) => f.name)))
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [p.portfolioId])
+
+  return (
+    <div className="orch-selection" role="toolbar" aria-label="Selected products">
+      <b>{p.count} selected</b>
+      <select
+        className="orch-select"
+        aria-label="Move to node"
+        value=""
+        onChange={(e) => {
+          if (e.target.value) p.onMove(e.target.value === '-' ? null : e.target.value)
+        }}
+      >
+        <option value="">Move to…</option>
+        {paths.map((n) => (
+          <option key={n.id} value={n.id}>
+            {n.path}
+          </option>
+        ))}
+        <option value="-">Without a place</option>
+      </select>
+      <span className="orch-family-set">
+        <input
+          className="orch-input"
+          aria-label="Family"
+          placeholder="Family"
+          list="orch-families"
+          value={family}
+          maxLength={60}
+          onChange={(e) => setFamily(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && family.trim()) p.onDecide(family.trim(), 'confirmed')
+          }}
+        />
+        <datalist id="orch-families">
+          {families.map((f) => (
+            <option key={f} value={f} />
+          ))}
+        </datalist>
+        <button
+          className="btn sm"
+          disabled={!family.trim()}
+          onClick={() => p.onDecide(family.trim(), 'confirmed')}
+        >
+          Set family
+        </button>
+      </span>
+      <button
+        className="btn sm"
+        onClick={p.onConfirm}
+        title="Accept the proposed family of the selected products"
+      >
+        Confirm
+      </button>
+      <button className="btn sm" onClick={() => p.onDecide(null, 'unclassifiable')}>
+        Unclassifiable
+      </button>
+      <button
+        className="btn sm"
+        onClick={() => p.onDecide(null, 'pending')}
+        title="Clear the family; the next run proposes one again"
+      >
+        Back to pending
+      </button>
+      <button className="link-btn" onClick={p.onClear}>
+        Clear selection
+      </button>
+    </div>
+  )
+}

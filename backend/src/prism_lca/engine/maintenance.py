@@ -20,6 +20,7 @@ from prism_lca.engine import backup_archive, skills_store, workspace_pickles
 from prism_lca.engine.bootstrap import get_bd, get_bi
 from prism_lca.engine.guardrails import is_read_only
 from prism_lca.engine.model import _db_or_404
+from prism_lca.engine.project_backup import writers_held
 from prism_lca.errors import PrismError
 
 # NB: never `import bw2io`/`bw2data` at module top level — that imports bw2data eagerly, before
@@ -68,7 +69,8 @@ def backup_project(dir_backup: str | None = None) -> dict:
     """Snapshot the active project to a tar.gz (bw2io). Use before risky bulk operations."""
     bd = get_bd()
     project = bd.projects.current
-    path = get_bi().backup_project_directory(project, dir_backup=dir_backup)
+    with writers_held():
+        path = get_bi().backup_project_directory(project, dir_backup=dir_backup)
     return {"project": project, "path": str(path)}
 
 

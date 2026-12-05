@@ -6,7 +6,9 @@ no Save. "Reset" puts the page shown back to its defaults. It opens over whateve
 ## Sub-features
 
 - General: rounding (significant digits) for the canvas arrows, Flow Properties, Inputs / Outputs,
-  Parameters and Results; the start page's news switch; keeping the computer awake during long tasks.
+  Parameters and Results; the start page's news switch; keeping the computer awake during long tasks;
+  under "Experimental", the "Orchestration mode" switch (off at first; [orchestration.md](orchestration.md))
+  and, while the workspace has some, "Remove…" for the orchestration data.
 - Language: spell-checking dictionaries (bundled, nothing is downloaded).
 - Modelling: free-text units, what the canvas arrows show (amount, product), the preferred background
   database when a chat has several.

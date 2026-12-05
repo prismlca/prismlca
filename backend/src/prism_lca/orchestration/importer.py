@@ -1,0 +1,345 @@
+"""Importing a product list: the upload, the preview of what would change, and taking it over.
+
+Identity is the point. Every product gets its own UUID the first time its key appears, and every later
+import finds it again by (source, key) — never by row number, never by name. What the preview calls a
+change is a change of the normalised fields (``normalize.content_hash``); a list that was only re-saved,
+re-sorted or had its columns moved shows every product unchanged.
+
+A product absent from a full snapshot is marked "no longer delivered", never deleted: its model, once it
+has one, is the user's. A row whose key is missing or repeated is not imported and is listed with its row
+number, so the person can fix the file — a repeated key never overwrites the product it names.
+
+Uploads land in ``sources/pending/`` under their hash; the import moves the file to ``sources/``, where it
+stays as the original of that snapshot. Uploads nobody imported are swept after a day.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from prism_lca.engine._store import now_iso
+from prism_lca.errors import PrismError
+from prism_lca.orchestration import mapping as mapping_mod
+from prism_lca.orchestration import store, tree
+from prism_lca.orchestration.connectors.file import FileConnector
+from prism_lca.orchestration.normalize import content_hash, diff, external_key, normalize
+from prism_lca.orchestration.portfolios import check_portfolio
+
+#: How many entries of each list a preview or a snapshot's stats carry; the counts are always complete.
+LIST_LIMIT = 200
+PENDING_TTL_S = 24 * 3600
+_UPLOAD_ID = re.compile(r"^[0-9a-f]{64}$")
+
+
+def sources_dir(folder: Path | None = None) -> Path:
+    return (folder or store.data_dir()) / "sources"
+
+
+# -- uploads ----------------------------------------------------------------------------------------
+def save_upload(filename: str, content: bytes) -> dict:
+    """Read the file once (so a broken one is refused here), keep it under its hash, describe it."""
+    connector = FileConnector(filename, content)
+    pending = sources_dir() / "pending"
+    pending.mkdir(parents=True, exist_ok=True)
+    cutoff = time.time() - PENDING_TTL_S
+    for old in pending.iterdir():
+        try:
+            if old.stat().st_mtime < cutoff:
+                old.unlink()
+        except OSError:
+            continue
+    ext = ".xlsx" if connector.kind == "xlsx" else ".csv"
+    target = pending / f"{connector.sha256}{ext}"
+    if not target.exists():
+        target.write_bytes(content)
+    (pending / f"{connector.sha256}.json").write_text(json.dumps({"file": filename}), encoding="utf-8")
+    return {"upload_id": connector.sha256, "file": filename, "kind": connector.kind}
+
+
+def open_upload(upload_id: str, sheet: str | None = None, base: Path | None = None) -> FileConnector:
+    if not _UPLOAD_ID.match(upload_id or ""):
+        raise PrismError("That upload is not known.", code="upload_missing", status_code=404)
+    for folder in (sources_dir(base) / "pending", sources_dir(base)):
+        for ext in (".xlsx", ".csv"):
+            path = folder / f"{upload_id}{ext}"
+            if path.exists():
+                meta = folder / f"{upload_id}.json"
+                name = path.name
+                if meta.exists():
+                    name = json.loads(meta.read_text(encoding="utf-8")).get("file") or name
+                return FileConnector(name, path.read_bytes(), sheet)
+    raise PrismError(
+        "That upload is no longer here.",
+        code="upload_missing",
+        status_code=404,
+        hint="Choose the file again: uploads nobody imported are removed after a day.",
+    )
+
+
+def _keep_original(connector: FileConnector, base: Path) -> None:
+    ext = ".xlsx" if connector.kind == "xlsx" else ".csv"
+    pending, kept = sources_dir(base) / "pending", sources_dir(base)
+    target = kept / f"{connector.sha256}{ext}"
+    for suffix in (ext, ".json"):
+        src = pending / f"{connector.sha256}{suffix}"
+        dst = kept / f"{connector.sha256}{suffix}"
+        if src.exists() and not dst.exists():
+            src.replace(dst)
+    if not target.exists():  # pragma: no cover — the upload was read from somewhere, and kept there
+        raise PrismError("The uploaded file vanished before it was imported.", code="upload_missing")
+
+
+# -- the plan both preview and import compute ---------------------------------------------------------
+@dataclass
+class Row:
+    position: int
+    key: str
+    fields: dict
+    provenance: dict
+    raw: dict
+    hash: str
+
+
+@dataclass
+class Plan:
+    rows: int = 0
+    new: list[Row] = field(default_factory=list)
+    changed: list[tuple[str, Row, list[dict]]] = field(default_factory=list)
+    unchanged: list[tuple[str, Row]] = field(default_factory=list)
+    reappeared: set[str] = field(default_factory=set)
+    missing: list[tuple[str, str, str | None]] = field(default_factory=list)
+    invalid: list[dict] = field(default_factory=list)
+    warnings: list[dict] = field(default_factory=list)
+
+
+def _existing(conn: sqlite3.Connection | None, source_id: str | None) -> dict[str, sqlite3.Row]:
+    if conn is None or source_id is None:
+        return {}
+    return {
+        r["external_key"]: r
+        for r in conn.execute(
+            "SELECT p.id, p.external_key, p.delivery, r.content_hash, r.normalized FROM product p "
+            "LEFT JOIN product_revision r ON r.id = p.current_revision_id WHERE p.source_id = ?",
+            (source_id,),
+        )
+    }
+
+
+def plan(conn: sqlite3.Connection | None, source_id: str | None, connector: FileConnector, mapping: dict) -> Plan:
+    out = Plan()
+    columns, key_fields = mapping["columns"], mapping["key"]
+    by_key: dict[str, list[Row]] = {}
+    cursor: str | None = None
+    while True:
+        page = connector.read(cursor)
+        for record in page.records:
+            out.rows += 1
+            norm = normalize(record.values, record.unevaluated, columns)
+            key = external_key(norm.fields, key_fields)
+            reasons = []
+            if key is None:
+                reasons.append("the key (" + ", ".join(key_fields) + ") is empty")
+            if not norm.fields.get("name"):
+                reasons.append("no product name")
+            if reasons:
+                out.invalid.append({"row": record.position, "key": key, "reasons": reasons})
+                continue
+            row = Row(record.position, key, norm.fields, norm.provenance, dict(record.values),
+                      content_hash(norm.fields))
+            by_key.setdefault(key, []).append(row)
+            for fname, message in norm.warnings:
+                out.warnings.append({"row": record.position, "key": key, "field": fname, "message": message})
+        if page.next_cursor is None:
+            break
+        cursor = page.next_cursor
+
+    existing = _existing(conn, source_id)
+    for key, rows in by_key.items():
+        if len(rows) > 1:
+            where = ", ".join(str(r.position) for r in rows)
+            for r in rows:
+                out.invalid.append({"row": r.position, "key": key, "reasons": [f"the key '{key}' is in rows {where}"]})
+            continue
+        row = rows[0]
+        old = existing.get(key)
+        if old is None:
+            out.new.append(row)
+            continue
+        if old["delivery"] == "missing":
+            out.reappeared.add(old["id"])
+        if old["content_hash"] == row.hash:
+            out.unchanged.append((old["id"], row))
+        else:
+            before = json.loads(old["normalized"]) if old["normalized"] else {}
+            out.changed.append((old["id"], row, diff(before, row.fields)))
+    if connector.full_snapshot:
+        for key, old in existing.items():
+            if key not in by_key and old["delivery"] == "present":
+                name = json.loads(old["normalized"]).get("name") if old["normalized"] else None
+                out.missing.append((old["id"], key, name))
+    out.invalid.sort(key=lambda i: i["row"])
+    return out
+
+
+def stats(p: Plan) -> dict:
+    return {
+        "rows": p.rows,
+        "new": len(p.new),
+        "changed": len(p.changed),
+        "unchanged": len(p.unchanged),
+        "reappeared": len(p.reappeared),
+        "missing": len(p.missing),
+        "invalid": len(p.invalid),
+        "warnings": len(p.warnings),
+    }
+
+
+def describe(p: Plan, mapping: dict) -> dict:
+    """What the preview shows: complete counts, and the first entries of every list."""
+    return {
+        "stats": stats(p),
+        "key": mapping["key"],
+        "new": [{"row": r.position, "key": r.key, "name": r.fields.get("name")} for r in p.new[:LIST_LIMIT]],
+        "changed": [
+            {"product_id": pid, "row": r.position, "key": r.key, "name": r.fields.get("name"), "changes": changes,
+             "reappeared": pid in p.reappeared}
+            for pid, r, changes in p.changed[:LIST_LIMIT]
+        ],
+        "reappeared": [
+            {"product_id": pid, "key": r.key, "name": r.fields.get("name")}
+            for pid, r in p.unchanged
+            if pid in p.reappeared
+        ][:LIST_LIMIT],
+        "missing": [{"product_id": pid, "key": k, "name": n} for pid, k, n in p.missing[:LIST_LIMIT]],
+        "invalid": p.invalid[:LIST_LIMIT],
+        "warnings": p.warnings[:LIST_LIMIT],
+    }
+
+
+# -- preview and import ------------------------------------------------------------------------------
+def _source(conn: sqlite3.Connection | None, portfolio_id: str, source_id: str | None) -> sqlite3.Row | None:
+    if source_id is None:
+        return None
+    row = None if conn is None else conn.execute(
+        "SELECT * FROM source WHERE id = ? AND portfolio_id = ?", (source_id, portfolio_id)
+    ).fetchone()
+    if row is None:
+        raise PrismError("That source is not part of this portfolio.", code="source_missing", status_code=404)
+    return row
+
+
+def inspect(portfolio_id: str, upload_id: str, sheet: str | None, source_id: str | None) -> dict:
+    """The columns of an upload with examples and facts, and the proposed mapping — from the source's
+    previous mapping where there is one."""
+    connector = open_upload(upload_id, sheet)
+    with store.reading() as conn:
+        check_portfolio(conn, portfolio_id)
+        source = _source(conn, portfolio_id, source_id)
+    previous = json.loads(source["mapping"]) if source is not None else None
+    sample = connector.detect_schema()
+    records = connector.read(page_size=10**9).records
+    suggestion = mapping_mod.suggest(sample, records, previous)
+    return {
+        "upload_id": upload_id,
+        "file": connector.filename,
+        "kind": connector.kind,
+        "sheets": sample.sheets,
+        "sheet": sample.sheet,
+        "records": sample.records,
+        "columns": [
+            {"key": c.key, "position": c.position, "examples": c.examples,
+             **mapping_mod.column_facts(records, c.key)}
+            for c in sample.columns
+        ],
+        "suggestion": suggestion,
+    }
+
+
+def preview(portfolio_id: str, upload_id: str, source_id: str | None, raw_mapping: dict) -> dict:
+    clean = mapping_mod.validate(raw_mapping)
+    connector = open_upload(upload_id, clean["sheet"])
+    with store.reading() as conn:
+        check_portfolio(conn, portfolio_id)
+        _source(conn, portfolio_id, source_id)
+        result = plan(conn, source_id, connector, clean)
+    return describe(result, clean)
+
+
+def commit(portfolio_id: str, upload_id: str, source_id: str | None, label: str | None, raw_mapping: dict) -> dict:
+    """Take the upload over: one snapshot, new products, new revisions, delivery marks, tree places."""
+    clean = mapping_mod.validate(raw_mapping)
+    now = now_iso()
+    # One workspace for the upload, the rows and the original; a portfolio's deletion sweeps originals
+    # under the same lock, so it never takes this one's file between the commit and the move.
+    with store.pinned() as base, store.writing(base) as conn:
+        connector = open_upload(upload_id, clean["sheet"], base)
+        check_portfolio(conn, portfolio_id)
+        source = _source(conn, portfolio_id, source_id)
+        if source is None:
+            source_id = str(uuid.uuid4())
+            conn.execute(
+                "INSERT INTO source (id, portfolio_id, adapter, label, mapping, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (source_id, portfolio_id, connector.adapter, (label or connector.filename).strip()[:200],
+                 json.dumps(clean, ensure_ascii=False), now),
+            )
+        else:
+            conn.execute("UPDATE source SET mapping = ? WHERE id = ?", (json.dumps(clean, ensure_ascii=False), source_id))
+        result = plan(conn, source_id, connector, clean)
+        snapshot_id = str(uuid.uuid4())
+        summary = {**stats(result), "invalid_rows": result.invalid[:LIST_LIMIT], "warning_rows": result.warnings[:LIST_LIMIT]}
+        conn.execute(
+            "INSERT INTO source_snapshot (id, source_id, taken_at, origin, stats) VALUES (?, ?, ?, ?, ?)",
+            (snapshot_id, source_id, now, json.dumps(connector.identity(), ensure_ascii=False),
+             json.dumps(summary, ensure_ascii=False)),
+        )
+
+        def revise(product_id: str, row: Row) -> None:
+            revision_id = str(uuid.uuid4())
+            conn.execute(
+                "INSERT INTO product_revision (id, product_id, snapshot_id, content_hash, raw, normalized, provenance, "
+                "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (revision_id, product_id, snapshot_id, row.hash, json.dumps(row.raw, ensure_ascii=False),
+                 json.dumps(row.fields, ensure_ascii=False), json.dumps(row.provenance, ensure_ascii=False), now),
+            )
+            conn.execute(
+                "UPDATE product SET current_revision_id = ?, delivery = 'present' WHERE id = ?", (revision_id, product_id)
+            )
+
+        for row in result.new:
+            product_id = str(uuid.uuid4())
+            node = tree.path(conn, portfolio_id, row.fields.get("category_hints") or [])
+            conn.execute(
+                "INSERT INTO product (id, portfolio_id, source_id, external_key, node_id, node_origin) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (product_id, portfolio_id, source_id, row.key, node, "import" if node else None),
+            )
+            revise(product_id, row)
+        for product_id, row, changes in result.changed:
+            revise(product_id, row)
+            if any(c["field"] == "category_hints" for c in changes):
+                _replace(conn, portfolio_id, product_id, row.fields.get("category_hints") or [])
+        for product_id in result.reappeared:
+            conn.execute("UPDATE product SET delivery = 'present' WHERE id = ?", (product_id,))
+        for product_id, _key, _name in result.missing:
+            conn.execute("UPDATE product SET delivery = 'missing' WHERE id = ?", (product_id,))
+        tree.prune_empty(conn, portfolio_id)
+        _keep_original(connector, base)
+    return {"source_id": source_id, "snapshot_id": snapshot_id, "stats": stats(result)}
+
+
+def _replace(conn: sqlite3.Connection, portfolio_id: str, product_id: str, levels: list[str]) -> None:
+    """A product whose category changed moves with it — unless a person placed it."""
+    row = conn.execute("SELECT node_origin, family_key FROM product WHERE id = ?", (product_id,)).fetchone()
+    if row["node_origin"] == "user":
+        return
+    family = row["family_key"] if row["node_origin"] == "classify" else None
+    node = tree.placement(conn, portfolio_id, levels, family)
+    conn.execute(
+        "UPDATE product SET node_id = ?, node_origin = ? WHERE id = ?",
+        (node, row["node_origin"] or ("import" if node else None), product_id),
+    )

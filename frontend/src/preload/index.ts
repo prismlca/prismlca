@@ -25,6 +25,13 @@ import type {
 import type { NewsFeed } from '../shared/news'
 import type { UpdateState } from '../shared/updates'
 import type { BuildInfo } from '../shared/buildInfo'
+import type {
+  ClassifyEstimate,
+  ClassifyProgress,
+  ClassifyResult,
+  MappingAdvice,
+  MappingColumnSample
+} from '../shared/orchestration'
 
 export type { WritePhaseEvent }
 
@@ -169,6 +176,22 @@ const api = {
       fn(p)
     ipcRenderer.on('import:match-progress', listener)
     return () => ipcRenderer.removeListener('import:match-progress', listener)
+  },
+  /** The orchestration mode (main/orchestration/service.ts): each call answers with an error while
+   *  the mode is switched off. */
+  orchestration: {
+    estimateClassify: (portfolioId: string) =>
+      ipcRenderer.invoke('orchestration:classify:estimate', portfolioId) as Promise<ClassifyEstimate>,
+    classify: (portfolioId: string) =>
+      ipcRenderer.invoke('orchestration:classify', portfolioId) as Promise<ClassifyResult>,
+    stopClassify: () => ipcRenderer.invoke('orchestration:classify:stop') as Promise<void>,
+    onClassifyProgress: (fn: (p: ClassifyProgress) => void) => {
+      const listener = (_e: unknown, p: ClassifyProgress): void => fn(p)
+      ipcRenderer.on('orchestration:classify-progress', listener)
+      return () => ipcRenderer.removeListener('orchestration:classify-progress', listener)
+    },
+    suggestMapping: (portfolioId: string, columns: MappingColumnSample[]) =>
+      ipcRenderer.invoke('orchestration:suggest-mapping', portfolioId, columns) as Promise<MappingAdvice>
   },
   openExternal: (url: string) => ipcRenderer.invoke('prism:openExternal', url) as Promise<void>,
 
