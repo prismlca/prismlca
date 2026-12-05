@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
+from prism_lca.api import edit_lane
 from prism_lca.api.v1.deps import require_token
 from prism_lca.engine import commands, lca, model_folders, model_names, model_scope
 from prism_lca.repository.base import DatabaseInfo
@@ -86,7 +87,8 @@ async def list_databases(request: Request) -> list[DatabaseInfo]:
     response_model=DatabaseInfo,
     summary="Create a writable foreground database",
 )
-async def create_foreground(request: Request, body: CreateForegroundRequest) -> DatabaseInfo:
+@edit_lane.route
+def create_foreground(request: Request, body: CreateForegroundRequest) -> DatabaseInfo:
     model_scope.assert_no_new_model("create a model")
     model_names.assert_allowed(body.name)
     # Check and mutation as one step: a project switch cannot land in between.
@@ -103,7 +105,8 @@ async def create_foreground(request: Request, body: CreateForegroundRequest) -> 
     response_model=DatabaseInfo,
     summary="Duplicate a foreground model into a new writable database",
 )
-async def duplicate_foreground(request: Request, body: DuplicateForegroundRequest) -> DatabaseInfo:
+@edit_lane.route
+def duplicate_foreground(request: Request, body: DuplicateForegroundRequest) -> DatabaseInfo:
     model_scope.assert_no_new_model("copy a model")
     model_names.assert_allowed(body.name)
     with commands.project_guard():
@@ -162,7 +165,8 @@ def rename_foreground(request: Request, body: RenameForegroundRequest) -> Databa
 
 
 @router.post("/foreground/delete", summary="Delete a foreground model and its processes")
-async def delete_foreground(request: Request, body: DeleteForegroundRequest) -> dict:
+@edit_lane.route
+def delete_foreground(request: Request, body: DeleteForegroundRequest) -> dict:
     model_scope.assert_no_new_model("delete a model")
     with commands.project_guard():
         result = request.app.state.repository.delete_foreground_database(body.database)

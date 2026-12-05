@@ -240,6 +240,18 @@ class ViewStore(JsonFileStore):
     def revision(self, database: str) -> int:
         return type(self)._revisions.get((str(self._path()), database), 0)
 
+    def read(self, database: str) -> tuple[dict, int]:
+        """The entry with the revision it belongs to, read as one. Read apart, an `edit` landing between the two
+        (a tag group merged in the edit lane) would pair the old entry with the new revision, and a write made
+        from that copy would pass the check in `put` and put the old entry back."""
+        with self._lock:
+            return self.get(database), self.revision(database)
+
+    def put_and_read(self, database: str, view: dict, revision: int | None = None) -> tuple[dict, int]:
+        """`put`, answered with the revision the stored entry belongs to — under one lock, like `read`."""
+        with self._lock:
+            return self.put(database, view, revision), self.revision(database)
+
     def put(self, database: str, view: dict, revision: int | None = None) -> dict:
         """Replace the sections the client sent; leave every other key of the entry alone.
 

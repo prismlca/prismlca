@@ -38,8 +38,8 @@ class ViewRequest(BaseModel):
 @router.get("/{database}", summary="A model's stored view state (canvas, colours, results setup)")
 async def get_view(request: Request, database: str) -> dict:
     del request  # the store reads the active project itself
-    store = ViewStore()
-    return {"schema": SCHEMA, "database": database, "view": store.get(database), "rev": store.revision(database)}
+    view, rev = ViewStore().read(database)
+    return {"schema": SCHEMA, "database": database, "view": view, "rev": rev}
 
 
 @router.put("/{database}", summary="Store a model's view state (sections not sent are left alone)")
@@ -51,6 +51,5 @@ async def put_view(request: Request, database: str, payload: ViewRequest) -> dic
     if database not in get_bd().databases:
         raise PrismError(f"Database '{database}' does not exist.", code="database_not_found",
                          status_code=404)
-    store = ViewStore()
-    entry = store.put(database, payload.view, payload.rev)
-    return {"schema": SCHEMA, "database": database, "view": entry, "rev": store.revision(database)}
+    entry, rev = ViewStore().put_and_read(database, payload.view, payload.rev)
+    return {"schema": SCHEMA, "database": database, "view": entry, "rev": rev}

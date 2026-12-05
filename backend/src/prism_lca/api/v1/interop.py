@@ -3,14 +3,13 @@ from __future__ import annotations
 
 import base64
 import binascii
-from collections.abc import Iterator
-from contextlib import contextmanager
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from prism_lca.api import edit_lane
 from prism_lca.api.v1.deps import require_token
 from prism_lca.engine import commands, interop, lca, locations, model_names, model_scope
 from prism_lca.errors import PrismError
@@ -71,21 +70,6 @@ def export_model(database: str) -> Response:
     )
 
 
-@contextmanager
-def _in_starting_workspace(request: Request) -> Iterator[None]:
-    """An import writes into the workspace that was active when it began; the writes check it under the
-    project lock (``commands.assert_expected_project``). A request that names its own workspace keeps it."""
-    if commands.CURRENT_PROJECT.get() is not None:
-        yield
-        return
-    info = request.app.state.repository.current_project()
-    token = commands.CURRENT_PROJECT.set(info.name if info is not None else None)
-    try:
-        yield
-    finally:
-        commands.CURRENT_PROJECT.reset(token)
-
-
 @router.post("/model", summary="Import a foreground model from XLSX (atomic; rejects unlinked)")
 async def import_model(
     request: Request,
@@ -94,15 +78,20 @@ async def import_model(
     file: UploadFile = File(...),
 ) -> dict:
     content = await file.read()
-    with _in_starting_workspace(request):
+    with edit_lane.in_starting_workspace():
         # In the threadpool: a large sheet takes a while to read, and the event loop serves every other
         # request meanwhile.
         parsed = await run_in_threadpool(interop.read_model_workbook, content)
-        cmd = commands.ImportModelCommand(target_database, parsed["activities"], parsed["exchanges"])
-        with locations.recording() as rewritten:
-            result = request.app.state.command_bus.execute(cmd, source=source)
-        locations.note_rewrites(request.app.state.command_bus, rewritten, target_database)
-        return result
+        return await edit_lane.run(_import_into, request, target_database, parsed, source)
+
+
+def _import_into(request: Request, target_database: str, parsed: dict, source: str) -> dict:
+    """The write, in the edit lane. One call, because the locations the command rewrites are recorded per thread."""
+    cmd = commands.ImportModelCommand(target_database, parsed["activities"], parsed["exchanges"])
+    with locations.recording() as rewritten:
+        result = request.app.state.command_bus.execute(cmd, source=source)
+    locations.note_rewrites(request.app.state.command_bus, rewritten, target_database)
+    return result
 
 
 class ImportAsModelRequest(BaseModel):
@@ -125,7 +114,7 @@ async def import_as_model(request: Request, payload: ImportAsModelRequest) -> di
     name = model_names.clean((payload.name or "").strip())
     if not name:
         raise PrismError("Give the new model a name.", code="name_required")
-    with _in_starting_workspace(request):
+    with edit_lane.in_starting_workspace():
         return await _import_as_model(request, name, payload.content)
 
 
@@ -146,6 +135,11 @@ async def _import_as_model(request: Request, name: str, encoded: str) -> dict:
     if not parsed["activities"]:
         raise PrismError("The spreadsheet holds no processes.", code="sheet_empty",
                          hint="PrismLCA reads the sheets 'activities' and 'exchanges'.")
+    return await edit_lane.run(_create_and_fill, request, name, parsed)
+
+
+def _create_and_fill(request: Request, name: str, parsed: dict) -> dict:
+    """Create the model and fill it, in the edit lane — removed again if the rows do not import."""
     bus = request.app.state.command_bus
     repo = request.app.state.repository
     # One guard around create, import and any rollback (an RLock — the bus takes it again inside): a

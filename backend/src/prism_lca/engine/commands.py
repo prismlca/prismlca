@@ -34,6 +34,7 @@ from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.guardrails import assert_writable, set_read_only
 from prism_lca.engine.library import LIBRARY_DB, ensure_library, is_library
 from prism_lca.engine.locations import location_note, safe_location
+from prism_lca.engine.off_loop_lock import OffLoopLock
 from prism_lca.engine.tag_groups import TagGroupStore
 from prism_lca.engine.tags import TagStore
 from prism_lca.errors import PrismError
@@ -61,7 +62,11 @@ CURRENT_PROJECT: ContextVar[str | None] = ContextVar("prism_current_project", de
 #: It is also the lock for bw2data's registries (``databases.json``, ``methods.json``), which have no lock of
 #: their own: commands write them under it, and how the writers outside the bus take part — a short step
 #: holds it, a long one settles afterwards — is ``engine/registry_writes.py``.
-PROJECT_LOCK = threading.RLock()
+#:
+#: Never waited for on the API's event loop: whoever holds it may hold it for seconds (a parameter change
+#: recalculates the model under it), and the loop answers every other request. The routes that take it run in
+#: the edit lane (``api/edit_lane.py``) or in the thread pool; ``OffLoopLock`` notes a route that does not.
+PROJECT_LOCK = OffLoopLock("project lock")
 
 
 @contextmanager
@@ -3198,8 +3203,9 @@ class CommandBus:
     def __init__(self) -> None:
         self._undo: list[Command] = []
         self._redo: list[Command] = []
-        # Handlers may run in the threadpool; guard the stacks against interleaving.
-        self._lock = threading.Lock()
+        # Handlers may run in the threadpool; guard the stacks against interleaving. Held across a whole command,
+        # so never waited for on the event loop either (see PROJECT_LOCK).
+        self._lock = OffLoopLock("command bus", threading.Lock())
 
     def _record(
         self,
