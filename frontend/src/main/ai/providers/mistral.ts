@@ -12,6 +12,12 @@
  *    part). Only the length of the thinking travels on (StreamEvent 'reasoning'). It is not sent back with a
  *    tool round: Mistral takes a round without it (measured on Large 4, GLM 5.4 and DeepSeek, 2026-12-03),
  *    and reasoning goes back only where a measurement showed it pays (openrouter.ts, REPLAYED_FORMATS).
+ *    Measured here on 2026-12-05, although Mistral's and Z.ai's docs advise sending it back: the same
+ *    modelling task, four runs per side, thinking of the turn's earlier rounds sent back or not. GLM 5.3:
+ *    +11 % cost per run and a round more; its cache serves the thinking sent back. Large 4: +18 % cost and
+ *    two rounds fewer; its cache stops where the previous request ended, so each round's thinking is billed
+ *    once at the full input price. Every run finished, and the results did not differ beyond the datasets chosen. A
+ *    longer, harder task may show the quality gain the vendors describe; this one did not.
  *  - **Tool calls**: Large 4 sends each call whole in one chunk, the hosted GLM and DeepSeek models stream
  *    the arguments in pieces under the call's `index`, with an empty `name` after the first piece. Both are
  *    assembled here; a new call id under an index already taken starts a new call rather than gluing two.

@@ -54,7 +54,7 @@ export function removeInstall(install: Install): void {
  *  main/secrets.ts reads (ENV_VAR), Google's under both spellings. An import path would let the backend load
  *  another checkout's code; only the worktree shim sets one (backend.ts). */
 const NOT_PASSED_ON =
-  /^(PRISM_|BRIGHTWAY|ELECTRON_RENDERER_URL|OPENROUTER|ANTHROPIC|OPENAI|GOOGLE|GEMINI|ORS_|MAPBOX|PYTHONPATH$)/
+  /^(PRISM_|BRIGHTWAY|ELECTRON_RENDERER_URL|OPENROUTER|ANTHROPIC|OPENAI|GOOGLE|GEMINI|MISTRAL|ORS_|MAPBOX|PYTHONPATH$)/
 
 /** The calling environment without anything that would configure the app or its backend. */
 export function cleanEnv(): Record<string, string> {
