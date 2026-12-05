@@ -1,8 +1,8 @@
 """Writes into bw2data's registries from outside the command bus.
 
-bw2data keeps a workspace's registries (``databases.json``, ``methods.json``) as one in-memory dict each and
-writes the whole dict out on every change, with no lock of its own. Commands write them under
-``commands.PROJECT_LOCK``. Everything else that makes bw2data write them takes one of two ways:
+bw2data keeps a workspace's registries (``databases.json``, ``methods.json``, ``geomapping.pickle``) as one
+in-memory dict each and writes the whole dict out on every change, with no lock of its own. Commands write
+them under ``commands.PROJECT_LOCK``. Everything else that makes bw2data write them takes one of two ways:
 
 - :func:`held` — a short step takes the lock for its whole length. That is a calculation's input preparation
   (building an LCA, switching its method, Monte Carlo): bw2calc processes every changed database there,
@@ -11,7 +11,8 @@ writes the whole dict out on every change, with no lock of its own. Commands wri
 - :func:`settled` — a long step (seconds to minutes: a parameter recalculation, the library and background
   imports) runs without the lock, because every edit waits for that lock (in the edit lane, ``api/edit_lane.py``)
   and would stand still for the whole step. Its writes are
-  atomic (``engine/temp_dir.py``), but one of them may still put an older snapshot on disk after a newer one;
+  atomic (``engine/temp_dir.py``; on Windows only while nothing reads, see below), but one of them may still put
+  an older snapshot on disk after a newer one;
   so when the step ends, the registries are written once more under the lock, from memory, where every change
   is. A stale file outlives the step only if the process dies inside it — or if the workspace is switched
   before the settle, so a job that claims its workspace settles before it lets go of it.
@@ -24,6 +25,16 @@ writes the whole dict out on every change, with no lock of its own. Commands wri
   a short step under :func:`held`, because processing ends by clearing the mark as well.
 
 Lock order where both are held: ``lca._LCA_LOCK`` → ``PROJECT_LOCK``.
+
+Windows: a registry write is atomic only while nobody else has the file open. ``os.replace`` is refused there
+while another handle holds the target (Python opens files without delete sharing), and bw2data's ``fatomic``
+then copies over the target — truncated first, then written — or the write fails. With long writers outside
+the lock, nothing in the process may therefore read a registry while it can be written. bw2data 4.7 read
+``databases.json`` again before every write of it (for the revision log), so nearly every save did; 4.8 skips
+that read in a workspace without a revision log, as PrismLCA creates them, and ``tests/test_registry_writes.py``
+keeps it so. We accept what remains rather than holding the lock over long writers: a workspace restored from
+a Brightway backup that keeps a revision log still reads first, and another program (a virus scanner) may hold
+the file for a moment; both stay with bw2data's ``fatomic``.
 
 Brightway workaround: bw2data is not written for threads — its registries have no lock, and processing a
 database clears its "changed" mark without looking whether an edit came in meanwhile. Once bw2data
@@ -44,7 +55,8 @@ def held():
 
 def settle(project: str | None) -> None:
     """Write the registries of ``project`` once more from memory, under the lock — the end of a long writer.
-    Without signals: the content is what the writer's own writes already announced, and the rewrite costs
+    The location registry with them: records and methods with a new location write it as well. Without
+    signals: the content is what the writer's own writes already announced, and the rewrite costs
     milliseconds instead of a revision diff of the whole registry."""
     from prism_lca.engine.bootstrap import get_bd
 
@@ -54,6 +66,7 @@ def settle(project: str | None) -> None:
         if bd.projects.current == project:
             bd.databases.flush(signal=False)
             bd.methods.flush(signal=False)
+            bd.geomapping.flush(signal=False)
 
 
 @contextmanager
