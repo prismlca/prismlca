@@ -71,18 +71,19 @@ def _purge_orphan_groups() -> None:
 
 
 def recalc_all(model_change: bool = True) -> None:
+    from prism_lca.engine import lca, registry_writes
+
     _PP, ActivityParameter, Group, parameters = _P()
-    _purge_orphan_groups()
-    parameters.recalculate()
-    for g in Group.select():
-        try:
-            ActivityParameter.recalculate_exchanges(g.name)
-        except Exception as exc:  # noqa: BLE001 - a group without formulas is fine
-            _log.swallowed(exc, "recalc_all")
+    with registry_writes.settled():  # bw2data marks every recalculated model changed in its registry
+        _purge_orphan_groups()
+        parameters.recalculate()
+        for g in Group.select():
+            try:
+                ActivityParameter.recalculate_exchanges(g.name)
+            except Exception as exc:  # noqa: BLE001 - a group without formulas is fine
+                _log.swallowed(exc, "recalc_all")
     # Exchange amounts changed → drop cached factorisations so scores aren't stale.
     # `model_change=False` is the reversible windows' path (see apply_values).
-    from prism_lca.engine import lca
-
     lca.invalidate_lca_cache(model_change=model_change)
 
 
@@ -104,32 +105,33 @@ def recalc_database(database: str, model_change: bool = True, strict: bool = Fal
     ``strict=True`` lets a failure of the exchange pass through instead of swallowing it — for the
     crash restore, which may only clear its marker over exchanges that were really recomputed.
     """
+    from prism_lca.engine import lca, registry_writes
+
     ProjectParameter, ActivityParameter, Group, _parameters = _P()
     DatabaseParameter, _ = _DB()
-    _purge_orphan_groups()
-    if ProjectParameter.expired():
-        ProjectParameter.recalculate()
-    # The model's own group is forced stale: `apply_values` saves amounts row by row without expiring
-    # it, and a group still marked fresh would skip the formula chain.
-    if DatabaseParameter.select().where(DatabaseParameter.database == database).exists():
-        Group.get_or_create(name=database)[0].expire()
-        DatabaseParameter.recalculate(database)
-    for g in model_groups(database):
-        # A stale group is evaluated first and OUTSIDE the guard: a formula that names something the
-        # model does not have raises here, and the callers turn that into their answer — the sheet
-        # import lists it under `formulas_unresolved`, `set_param` refuses the edit. Swallowing it
-        # would report success over a frozen amount. Only the exchange pass below may fail quietly,
-        # for a group that carries no formulas at all.
-        if ActivityParameter.expired(g):
-            ActivityParameter.recalculate(g)
-        try:
-            ActivityParameter.recalculate_exchanges(g)
-        except Exception as exc:  # noqa: BLE001 - a group without formulas is fine
-            if strict:
-                raise
-            _log.swallowed(exc, "recalc_database")
-    from prism_lca.engine import lca
-
+    with registry_writes.settled():  # bw2data marks the model changed in its registry, as recalc_all
+        _purge_orphan_groups()
+        if ProjectParameter.expired():
+            ProjectParameter.recalculate()
+        # The model's own group is forced stale: `apply_values` saves amounts row by row without expiring
+        # it, and a group still marked fresh would skip the formula chain.
+        if DatabaseParameter.select().where(DatabaseParameter.database == database).exists():
+            Group.get_or_create(name=database)[0].expire()
+            DatabaseParameter.recalculate(database)
+        for g in model_groups(database):
+            # A stale group is evaluated first and OUTSIDE the guard: a formula that names something the
+            # model does not have raises here, and the callers turn that into their answer — the sheet
+            # import lists it under `formulas_unresolved`, `set_param` refuses the edit. Swallowing it
+            # would report success over a frozen amount. Only the exchange pass below may fail quietly,
+            # for a group that carries no formulas at all.
+            if ActivityParameter.expired(g):
+                ActivityParameter.recalculate(g)
+            try:
+                ActivityParameter.recalculate_exchanges(g)
+            except Exception as exc:  # noqa: BLE001 - a group without formulas is fine
+                if strict:
+                    raise
+                _log.swallowed(exc, "recalc_database")
     lca.invalidate_lca_cache(model_change=model_change)
 
 

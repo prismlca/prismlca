@@ -30,6 +30,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from prism_lca import _log
+from prism_lca.engine import registry_writes
 from prism_lca.engine.backgrounds import bafu
 from prism_lca.engine.backgrounds.common import (
     BIOSPHERE_DB,
@@ -107,6 +108,18 @@ def _source_flow(node, source: dict | None) -> SourceFlow | None:
     )
 
 
+def _process(name: str) -> None:
+    """Process a re-mapped database under both locks a calculation's preparation holds
+    (engine/registry_writes.py): bw2data clears the database's "changed" mark when processing ends, and a
+    change landing while it read would be cleared with it — an edit of a model (project lock) or a library
+    import writing the library (LCA lock). Only this step: the re-mapping itself runs outside them."""
+    from prism_lca.engine import lca
+
+    with lca._LCA_LOCK, registry_writes.held():
+        make_stored_locations_safe()  # processing evaluates locations with a round bracket; this is a model
+        get_bd().Database(name).process()
+
+
 def _lognormal_loc(exchange_data: dict, amount: float) -> None:
     if exchange_data.get("uncertainty type") == 2 and amount != 0:
         exchange_data["loc"] = math.log(abs(amount))
@@ -171,8 +184,7 @@ def remap_database(
         pending.append((row, data, src.key))
     if not pending:
         if reprocess:
-            make_stored_locations_safe()  # processing evaluates locations with a round bracket; this is a model
-            bd.Database(name).process()
+            _process(name)
         return {"database": name, "exchanges_checked": len(rows), "moved": 0, "new_flows": 0}
 
     # BAFU writes the CAS number on some rows of a substance and not on others; the import
@@ -232,8 +244,7 @@ def remap_database(
             moved += 1
             rungs[rung] += 1
     if moved or reprocess:
-        make_stored_locations_safe()  # see above
-        bd.Database(name).process()
+        _process(name)
     return {
         "database": name,
         "exchanges_checked": len(rows),

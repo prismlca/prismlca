@@ -43,14 +43,17 @@ def retire_search_indices() -> int:
     Returns how many databases had the flag set. Idempotent: a project touched once costs a metadata
     read on the next start and nothing else.
     """
+    from prism_lca.engine import registry_writes
+
     bd = get_bd()
     changed = 0
-    for name in list(bd.databases):
-        if bd.databases[name].get("searchable") is not False:
-            bd.databases[name]["searchable"] = False
-            changed += 1
-    if changed:
-        bd.databases.flush()
+    with registry_writes.held():  # it writes bw2data's registry, like a command
+        for name in list(bd.databases):
+            if bd.databases[name].get("searchable") is not False:
+                bd.databases[name]["searchable"] = False
+                changed += 1
+        if changed:
+            bd.databases.flush()
     index_dir = Path(bd.projects.dir) / "search"
     if index_dir.exists():
         shutil.rmtree(index_dir, ignore_errors=True)

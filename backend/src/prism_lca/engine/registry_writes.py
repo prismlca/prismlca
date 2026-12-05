@@ -1,0 +1,68 @@
+"""Writes into bw2data's registries from outside the command bus.
+
+bw2data keeps a workspace's registries (``databases.json``, ``methods.json``) as one in-memory dict each and
+writes the whole dict out on every change, with no lock of its own. Commands write them under
+``commands.PROJECT_LOCK``. Everything else that makes bw2data write them takes one of two ways:
+
+- :func:`held` — a short step takes the lock for its whole length. That is a calculation's input preparation
+  (building an LCA, switching its method, Monte Carlo): bw2calc processes every changed database there,
+  records it in the registry and then clears the database's "changed" mark. An edit landing in between would
+  be cleared with it, and the next calculation would use arrays that do not contain it.
+- :func:`settled` — a long step (seconds to minutes: a parameter recalculation, the library and background
+  imports) runs without the lock, because an edit route waits for that lock on the event loop. Its writes are
+  atomic (``engine/temp_dir.py``), but one of them may still put an older snapshot on disk after a newer one;
+  so when the step ends, the registries are written once more under the lock, from memory, where every change
+  is. A stale file outlives the step only if the process dies inside it — or if the workspace is switched
+  before the settle, so a job that claims its workspace settles before it lets go of it.
+
+  Settling repairs the file, not the "changed" mark that a calculation's preparation clears. A long step
+  that marks a database changed row by row and leaves its processing to the next calculation — the library
+  import — therefore also holds ``lca._LCA_LOCK``, as a parameter write does: no calculation prepares in the
+  middle of it. The background imports process what they wrote themselves (``Database.write``, the sync);
+  where that is a database an edit can change — the sync re-maps models and the library — the processing is
+  a short step under :func:`held`, because processing ends by clearing the mark as well.
+
+Lock order where both are held: ``lca._LCA_LOCK`` → ``PROJECT_LOCK``.
+
+Brightway workaround: bw2data is not written for threads — its registries have no lock, and processing a
+database clears its "changed" mark without looking whether an edit came in meanwhile. Once bw2data
+serializes both itself (or keeps the registries in SQLite), this module and its call sites can go.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+
+def held():
+    """``PROJECT_LOCK``, for a short step that makes bw2data write a registry. Taken after ``_LCA_LOCK``."""
+    from prism_lca.engine.commands import PROJECT_LOCK
+
+    return PROJECT_LOCK
+
+
+def settle(project: str | None) -> None:
+    """Write the registries of ``project`` once more from memory, under the lock — the end of a long writer.
+    Without signals: the content is what the writer's own writes already announced, and the rewrite costs
+    milliseconds instead of a revision diff of the whole registry."""
+    from prism_lca.engine.bootstrap import get_bd
+
+    with held():
+        bd = get_bd()
+        # After a switch the registries in memory are another workspace's: nothing of this one to settle.
+        if bd.projects.current == project:
+            bd.databases.flush(signal=False)
+            bd.methods.flush(signal=False)
+
+
+@contextmanager
+def settled(project: str | None = None) -> Iterator[None]:
+    """Run a long registry writer without the lock, then :func:`settle` — also after a failure. ``project``:
+    the workspace it writes, by default the active one."""
+    from prism_lca.engine.bootstrap import get_bd
+
+    project = project if project is not None else get_bd().projects.current
+    try:
+        yield
+    finally:
+        settle(project)

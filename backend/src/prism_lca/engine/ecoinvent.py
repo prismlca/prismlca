@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from prism_lca import _log
-from prism_lca.engine import geography_names, left_workspace
+from prism_lca.engine import geography_names, left_workspace, registry_writes
 from prism_lca.engine.backgrounds import common as backgrounds
 from prism_lca.engine.backgrounds import ecoinvent_release
 from prism_lca.engine.backgrounds import sync as background_sync
@@ -140,6 +140,32 @@ def _failed(exc: Exception) -> None:
         progress=None,
         cancellable=False,
     )
+
+
+def _enter(project: str) -> None:
+    """Make the job's workspace current in its thread — only when it is not already. bw2data's ``set_current``
+    reloads every registry from disk even for the current workspace, so a command writing in another thread at
+    that moment would lose its change in memory (a "changed" mark), and the settle at the end would then write
+    that loss over the file. Brightway workaround: see engine/registry_writes.py."""
+    bd = get_bd()
+    if bd.projects.current != project:
+        bd.projects.set_current(project)
+
+
+def _before_a_failed_end(project: str) -> None:
+    """What a job that failed or was cancelled does before it ends — it may have written half of what it
+    meant to (a method overwritten, then the next one refused). The cached calculations are retired, as on
+    success, and the workspace's registries settled (engine/registry_writes.py). Before the end, never after:
+    the end frees the workspace for a switch (:func:`assert_no_import_running`), and once switched away, its
+    registries are no longer in memory to settle from. A settle that fails here is logged — the job still has
+    to end; the successful path lets it fail."""
+    from prism_lca.engine.lca import invalidate_lca_cache
+
+    invalidate_lca_cache()
+    try:
+        registry_writes.settle(project)
+    except Exception as exc:  # noqa: BLE001 - the job must not stay "running" over it
+        _log.swallowed(exc, "settle")
 
 
 def cancel_import() -> ImportStatus:
@@ -477,7 +503,7 @@ def _run_import(
 ) -> None:
     try:
         bd = get_bd()
-        bd.projects.set_current(project)
+        _enter(project)
 
         # One database per provider: a second ecoinvent under another name is not
         # a second background, it is a mistake waiting to double-count.
@@ -595,6 +621,9 @@ def _run_import(
         from prism_lca.engine.lca import invalidate_lca_cache
 
         invalidate_lca_cache()
+        # Minutes of registry writes outside the lock an edit waits for: settled before the job ends (see
+        # _before_a_failed_end). A failing settle fails the job, like any other last write.
+        registry_writes.settle(project)
         _update(
             state=JobState.done,
             step="finished",
@@ -608,6 +637,7 @@ def _run_import(
     except Exception as exc:  # noqa: BLE001 - surface any engine error to the client
         from prism_lca.engine.ecoinvent_inventory import ImportCancelled
 
+        _before_a_failed_end(project)
         if isinstance(exc, ImportCancelled):
             _update(
                 state=JobState.cancelled,
@@ -640,7 +670,7 @@ def _run_bafu_import(
     from prism_lca.engine.backgrounds import bafu
 
     try:
-        get_bd().projects.set_current(project)
+        _enter(project)
         result = bafu.run_import(
             ecospold1_dir,
             database,
@@ -651,6 +681,7 @@ def _run_bafu_import(
         from prism_lca.engine.lca import invalidate_lca_cache
 
         invalidate_lca_cache()  # see the ecoinvent path
+        registry_writes.settle(project)  # see _run_import
         _update(state=JobState.done, step="finished", database=result["database"], progress=1.0)
         if on_done is not None:
             # New, uncharacterised flows must be findable: appended to the biosphere index rather
@@ -658,6 +689,7 @@ def _run_bafu_import(
             on_done(result["database"], {"biosphere_added": result.get("biosphere_added") or []})
     except Exception as exc:  # noqa: BLE001 - surface any engine error to the client
         _log.swallowed(exc, "_run_bafu_import")
+        _before_a_failed_end(project)
         _failed(exc)
 
 
@@ -715,11 +747,14 @@ def start_bafu_import(
 
 def _run_lcia_import(xlsx: Path, project: str) -> None:
     try:
-        get_bd().projects.set_current(project)
+        _enter(project)
         _update(step="lcia", detail="Linking and writing LCIA methods…")
-        _update(state=JobState.done, step="finished", detail=_import_lcia(xlsx))
+        detail = _import_lcia(xlsx)
+        registry_writes.settle(project)  # see _run_import
+        _update(state=JobState.done, step="finished", detail=detail)
     except Exception as exc:  # noqa: BLE001 - surface any engine error to the client
         _log.swallowed(exc, "_run_lcia_import")
+        _before_a_failed_end(project)
         _failed(exc)
 
 
