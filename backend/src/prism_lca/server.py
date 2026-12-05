@@ -169,6 +169,11 @@ def main() -> None:
         )
         raise SystemExit(3)
     atexit.register(instance_lock.release)
+    # Temporary files beside the workspaces, so bw2data's replace of its registry stays atomic — the
+    # lock above makes the folder ours alone (engine/temp_dir.py).
+    from prism_lca.engine import temp_dir
+
+    temp_dir.use_beside(home.path)
 
     # The data format comes next, still before anything opens a database: a directory written by a
     # newer PrismLCA is left alone, and the shell shows the sentence.

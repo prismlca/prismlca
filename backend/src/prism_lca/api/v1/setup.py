@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from prism_lca.api.v1.deps import require_token
-from prism_lca.engine import background_reset, ecoinvent
+from prism_lca.engine import background_reset, commands, ecoinvent
 from prism_lca.errors import PrismError
 
 logger = logging.getLogger(__name__)
@@ -212,7 +212,9 @@ async def background_overview() -> dict:
 async def remove_background(request: Request, name: str) -> dict:
     """Removes the database and its search index; refuses while a model still points into it.
     The biosphere and the methods stay."""
-    return background_reset.remove_background(name, request.app.state.search.drop_index)
+    # Outside the command bus, it writes bw2data's registry: one writer at a time (see commands.PROJECT_LOCK).
+    with commands.project_guard():
+        return background_reset.remove_background(name, request.app.state.search.drop_index)
 
 
 @router.post("/background/reset-code", summary="Issue the code a reset requires")
@@ -223,4 +225,5 @@ async def reset_code() -> dict:
 @router.post("/background/reset", summary="Delete this project's background data")
 async def reset_background(request: Request, body: ResetRequest) -> dict:
     """Destructive and deliberate: needs the code from ``/background/reset-code``."""
-    return background_reset.reset_background(body.code, request.app.state.search.drop_index)
+    with commands.project_guard():  # see remove_background
+        return background_reset.reset_background(body.code, request.app.state.search.drop_index)

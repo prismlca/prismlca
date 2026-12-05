@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from prism_lca import _log
 from prism_lca.api.v1.deps import require_token
-from prism_lca.engine import lca, library, locations
+from prism_lca.engine import lca, library, locations, registry_writes
 from prism_lca.engine.dataimport import session
 from prism_lca.engine.dataimport.detect import FORMAT_LABELS, detect
 from prism_lca.engine.dataimport.session import Unmatched
@@ -276,14 +276,22 @@ def decide(body: DecideRequest) -> dict[str, Any]:
 
 @router.post("/commit", summary="Write the import into the project's library")
 def commit(request: Request, body: CommitRequest) -> dict[str, Any]:
-    with locations.recording() as rewritten:
-        result = session.commit(body.label.strip(), unmatched=body.unmatched)
-    locations.note_rewrites(request.app.state.command_bus, rewritten, result.get("database"))
-    # A library write is a technosphere change like any other, only it does not go through the
-    # command bus: a foreground model that draws on a replaced dataset would otherwise answer its
-    # next calculation from the factorisation built before the import — the fast reuse path checks
-    # generation, database names and demand ids, not the inventory behind them.
-    lca.invalidate_lca_cache(model_change=True)
+    # No calculation prepares while the library is written, as with a parameter write (api/v1/params.py): the
+    # writes mark the library changed row by row, and a preparation in between processes it and clears the
+    # mark over arrays without the rows still to come. Brightway workaround: see engine/registry_writes.py.
+    # The project lock an edit waits for stays free — seconds to minutes of writes; settled at the end instead.
+    with lca._LCA_LOCK:
+        try:
+            with registry_writes.settled(), locations.recording() as rewritten:
+                result = session.commit(body.label.strip(), unmatched=body.unmatched)
+            locations.note_rewrites(request.app.state.command_bus, rewritten, result.get("database"))
+        finally:
+            # A library write is a technosphere change like any other, only it does not go through the
+            # command bus: a foreground model that draws on a replaced dataset would otherwise answer its
+            # next calculation from the factorisation built before the import — the fast reuse path checks
+            # generation, database names and demand ids, not the inventory behind them. Also after a
+            # failure: a commit that stopped halfway has replaced datasets all the same.
+            lca.invalidate_lca_cache(model_change=True)
     # The datasets just imported are exactly the ones somebody will look for next, so the index is
     # carried along rather than left stale behind a button. Only the newcomers are embedded — a
     # rebuild would re-embed the whole library for someone else's delivery. If the library has no
@@ -328,9 +336,13 @@ def delete_batch(request: Request, body: DeleteRequest) -> dict[str, Any]:
     The library is permanent, so "undo that import" cannot be "delete the database it landed in".
     What identifies an import is the batch id every one of its datasets carries.
     """
-    result = library.delete_batch(body.batch.strip(), force=body.force)
-    # Same as /commit: the library changed under whatever model draws on it.
-    lca.invalidate_lca_cache(model_change=True)
+    with lca._LCA_LOCK:  # see /commit
+        try:
+            with registry_writes.settled():
+                result = library.delete_batch(body.batch.strip(), force=body.force)
+        finally:
+            # Same as /commit: the library changed under whatever model draws on it.
+            lca.invalidate_lca_cache(model_change=True)
     # The deleted datasets have to leave the index too — a hit that no longer resolves reads as
     # corruption. Only those, though: dropping the whole index would cost the user everything that
     # stayed, re-embedded from scratch, for somebody else's deletion.

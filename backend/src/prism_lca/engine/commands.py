@@ -57,6 +57,10 @@ CURRENT_PROJECT: ContextVar[str | None] = ContextVar("prism_current_project", de
 #: (test_scenario_formula_overrides, test_params_threadpool). Lock order, where both are taken:
 #: ``lca._LCA_LOCK`` → ``PROJECT_LOCK`` → the bus's own lock. Commands never take the LCA lock, so
 #: holding this one across a command is milliseconds.
+#:
+#: It is also the lock for bw2data's registries (``databases.json``, ``methods.json``), which have no lock of
+#: their own: commands write them under it, and how the writers outside the bus take part — a short step
+#: holds it, a long one settles afterwards — is ``engine/registry_writes.py``.
 PROJECT_LOCK = threading.RLock()
 
 

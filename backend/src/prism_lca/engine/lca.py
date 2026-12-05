@@ -12,6 +12,7 @@ import threading
 from collections import OrderedDict
 
 from prism_lca import _log
+from prism_lca.engine import registry_writes
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.calc_errors import explaining_an_empty_system
 from prism_lca.engine.locations import make_stored_locations_safe
@@ -132,7 +133,8 @@ def get_lca(demand: dict, method: tuple):
             if entry["gen"] == _CACHE_GEN and all(nid in lca.dicts.activity for nid in demand):
                 _LCA_CACHE.move_to_end(key)
                 if entry["method"] != m:
-                    lca.switch_method(m)  # rebuild characterisation only; keep the factorisation
+                    with registry_writes.held():
+                        lca.switch_method(m)  # rebuild characterisation only; keep the factorisation
                     entry["method"] = m
                 lca.lcia(demand=demand)
                 return lca
@@ -141,8 +143,9 @@ def get_lca(demand: dict, method: tuple):
         # Don't pop the (possibly still hot) entry here: build the replacement first — the
         # assignment below overwrites it only once the rebuild has actually succeeded.
     # Building an LCA processes every changed database, and processing evaluates locations with a round bracket.
-    make_stored_locations_safe()
-    lca = _LCA()(demand, method=m)
+    with registry_writes.held():
+        make_stored_locations_safe()
+        lca = _LCA()(demand, method=m)
     with explaining_an_empty_system():
         lca.lci()   # build + factorise the technosphere (the expensive part)
         lca.lcia()  # build the characterisation matrix + first score
@@ -764,9 +767,11 @@ def compare_stacked(
             # is diagonal, so its column sums are the CFs). Node inventory is method-independent.
             cf_by_method = []
             for m, _orig in resolved:
-                lca.switch_method(m)
+                with registry_writes.held():  # per method, so an edit can come between two of them
+                    lca.switch_method(m)
                 cf_by_method.append(np.asarray(lca.characterization_matrix.sum(axis=0)).ravel())
-            lca.switch_method(resolved[0][0])  # restore so get_lca's cached method stays accurate
+            with registry_writes.held():
+                lca.switch_method(resolved[0][0])  # restore so get_lca's cached method stays accurate
 
             prod_cache: dict[int, float] = {}
 
