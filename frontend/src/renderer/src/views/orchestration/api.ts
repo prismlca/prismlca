@@ -1,0 +1,292 @@
+/** The orchestration page's calls to the backend (`/api/v1/orchestration`), typed. */
+import { api } from '../../lib/api'
+import type { MappingColumnSpec } from '../../../../shared/orchestration'
+
+export type Classification = 'pending' | 'proposed' | 'confirmed' | 'unclassifiable'
+export const CLASSIFICATIONS: Classification[] = ['pending', 'proposed', 'confirmed', 'unclassifiable']
+
+export interface SourceInfo {
+  id: string
+  label: string
+  adapter: string
+  products: number
+  last_import: {
+    taken_at: string
+    origin: { file?: string; sheet?: string | null }
+    stats: Record<string, number>
+  } | null
+}
+
+export interface Portfolio {
+  id: string
+  name: string
+  created_at: string
+  products: number
+  missing: number
+  classification: Record<Classification, number>
+  sources: SourceInfo[]
+}
+
+export interface Quantity {
+  value: number
+  unit: string
+}
+
+export interface ProductRow {
+  id: string
+  key: string
+  name: string | null
+  brand: string | null
+  category: string[]
+  mass_net: Quantity | null
+  volume: Quantity | null
+  family: string | null
+  classification: Classification
+  classification_note: string | null
+  near_duplicate_of: string | null
+  delivery: 'present' | 'missing'
+  node_id: string | null
+  node_origin: 'import' | 'classify' | 'user' | null
+  revisions: number
+  revised_at: string | null
+  source: string
+}
+
+export interface FieldChange {
+  field: string
+  before: unknown
+  after: unknown
+}
+
+export interface ProductDetail extends ProductRow {
+  fields: Record<string, unknown>
+  provenance: Record<
+    string,
+    {
+      column?: string
+      columns?: string[]
+      missing?: boolean
+      problem?: string
+      from?: string
+      converted?: string
+    }
+  >
+  raw: Record<string, unknown>
+  history: { rev: number; id: string; taken_at: string; file?: string; changes: FieldChange[] }[]
+  duplicate: { id: string; key: string; name: string | null } | null
+}
+
+export interface TreeNode {
+  id: string
+  parent_id: string | null
+  name: string
+  family_key: string | null
+  products: number
+  own: boolean
+}
+
+export interface ColumnInfo {
+  key: string
+  position: string
+  examples: string[]
+  filled: number
+  unique: boolean
+  gtin: boolean
+  kind: string | null
+}
+
+export interface Mapping {
+  sheet: string | null
+  columns: Record<string, MappingColumnSpec>
+  key: string[]
+}
+
+export interface Inspection {
+  upload_id: string
+  file: string
+  kind: 'xlsx' | 'csv'
+  sheets: string[]
+  sheet: string | null
+  records: number
+  columns: ColumnInfo[]
+  suggestion: Mapping & { why: Record<string, string> }
+}
+
+export interface ImportStats {
+  rows: number
+  new: number
+  changed: number
+  unchanged: number
+  reappeared: number
+  missing: number
+  invalid: number
+  warnings: number
+}
+
+export interface Preview {
+  stats: ImportStats
+  key: string[]
+  new: { row: number; key: string; name: string | null }[]
+  changed: {
+    product_id: string
+    row: number
+    key: string
+    name: string | null
+    changes: FieldChange[]
+    reappeared: boolean
+  }[]
+  reappeared: { product_id: string; key: string; name: string | null }[]
+  missing: { product_id: string; key: string; name: string | null }[]
+  invalid: { row: number; key: string | null; reasons: string[] }[]
+  warnings: { row: number; key: string | null; field: string; message: string }[]
+}
+
+export interface Revision {
+  rev: number
+  created_at: string
+  created_by: string
+}
+
+export interface ProfileBody {
+  purpose: string
+  background: { database: string }
+  methods: string[][]
+  method_family: string
+  functional_unit: { primary: string; secondary: string }
+  boundary: string
+  stages: string[]
+  electricity: string
+  transport_defaults: { distribution_km: number; mode: string }
+  country_of_sale: string
+  allowed_sources: string[]
+  web_research: boolean
+  roles: Record<'classify' | 'pilot' | 'follower' | 'review', string>
+  concurrency: number
+  budget_usd: number
+  cost_cap_per_product_usd: { pilot: number; follower: number }
+  done: { methods_computed: string; health_errors: number; review: 'required' | 'optional' }
+  [key: string]: unknown
+}
+
+export interface ProfileState {
+  rev: number
+  body: ProfileBody
+  history: Revision[]
+  warnings: string[]
+}
+
+export interface RulesState {
+  rev: number
+  skills: { id: string; name: string; sha256: string; state: 'same' | 'changed' | 'gone' }[]
+  rules: { id: string; text: string }[]
+  history: Revision[]
+}
+
+const BASE = '/api/v1/orchestration'
+const P = (id: string): string => `${BASE}/portfolios/${encodeURIComponent(id)}`
+
+export const orch = {
+  portfolios: () => api<{ exists: boolean; portfolios: Portfolio[] }>('GET', `${BASE}/portfolios`),
+  createPortfolio: (name: string) =>
+    api<{ id: string; name: string }>('POST', `${BASE}/portfolios`, { name }),
+  renamePortfolio: (id: string, name: string) => api('POST', P(id), { name }),
+  deletePortfolio: (id: string) => api('POST', `${P(id)}/delete`),
+
+  upload: (id: string, file: string, dataB64: string) =>
+    api<{ upload_id: string }>('POST', `${P(id)}/uploads`, { file, data_b64: dataB64 }),
+  inspect: (id: string, uploadId: string, sheet: string | null, sourceId: string | null) =>
+    api<Inspection>('POST', `${P(id)}/inspect`, { upload_id: uploadId, sheet, source_id: sourceId }),
+  preview: (id: string, uploadId: string, sourceId: string | null, mapping: Mapping) =>
+    api<Preview>('POST', `${P(id)}/preview`, { upload_id: uploadId, source_id: sourceId, mapping }),
+  commit: (id: string, uploadId: string, sourceId: string | null, label: string | null, mapping: Mapping) =>
+    api<{ source_id: string; stats: ImportStats }>('POST', `${P(id)}/import`, {
+      upload_id: uploadId,
+      source_id: sourceId,
+      label,
+      mapping
+    }),
+
+  products: (
+    id: string,
+    q: {
+      node?: string | null
+      q?: string
+      classification?: Classification | null
+      delivery?: 'present' | 'missing' | null
+      sort?: 'name' | 'key' | 'family' | 'classification'
+      offset?: number
+      limit?: number
+    }
+  ) => {
+    const params = new URLSearchParams()
+    for (const [k, v] of Object.entries(q))
+      if (v !== undefined && v !== null && v !== '') params.set(k, String(v))
+    return api<{ total: number; offset: number; products: ProductRow[] }>(
+      'GET',
+      `${P(id)}/products?${params}`
+    )
+  },
+  product: (id: string, productId: string) =>
+    api<ProductDetail>('GET', `${P(id)}/products/${encodeURIComponent(productId)}`),
+  move: (id: string, productIds: string[], nodeId: string | null) =>
+    api<{ moved: number }>('POST', `${P(id)}/products/move`, { product_ids: productIds, node_id: nodeId }),
+  tree: (id: string) => api<{ nodes: TreeNode[]; unplaced: number }>('GET', `${P(id)}/tree`),
+  editTree: (
+    id: string,
+    body: {
+      action: 'create' | 'rename' | 'remove'
+      node_id?: string
+      parent_id?: string | null
+      name?: string
+    }
+  ) => api<{ id: string }>('POST', `${P(id)}/tree`, body),
+
+  confirm: (id: string, productIds: string[] | null) =>
+    api<{ confirmed: number }>('POST', `${P(id)}/classify/confirm`, { product_ids: productIds }),
+  decide: (
+    id: string,
+    productIds: string[],
+    family: string | null,
+    state: 'confirmed' | 'unclassifiable' | 'pending'
+  ) => api('POST', `${P(id)}/classify/decide`, { product_ids: productIds, family, state }),
+  families: (id: string) =>
+    api<{ families: { name: string; products: number }[] }>('GET', `${P(id)}/families`),
+
+  profile: (id: string) => api<ProfileState>('GET', `${P(id)}/profile`),
+  writeProfile: (id: string, body: ProfileBody) =>
+    api<{ rev: number; created: boolean }>('POST', `${P(id)}/profile`, { body }),
+  rules: (id: string) => api<RulesState>('GET', `${P(id)}/rules`),
+  writeRules: (id: string, skills: string[], rules: { id?: string; text: string }[], refresh = false) =>
+    api<{ rev: number; created: boolean }>('POST', `${P(id)}/rules`, { skills, rules, refresh }),
+
+  dataState: () => api<{ exists: boolean }>('GET', `${BASE}/data`),
+  removeData: () => api<{ removed: boolean }>('POST', `${BASE}/data/remove`)
+}
+
+/** A quantity as the table shows it: "0.25 l", "1.2 kg". */
+export function quantityText(q: Quantity | null | undefined): string {
+  if (!q) return ''
+  return `${Number(q.value.toPrecision(6))} ${q.unit}`
+}
+
+/** A file read as base64 without its data-URL prefix, the way the upload route takes it. */
+/** A stored timestamp (UTC, ISO) as this computer's local date, or date and time: `2026-12-05 21:04`. */
+export function localTime(iso: string, withTime = true): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso.slice(0, withTime ? 16 : 10).replace('T', ' ')
+  const two = (n: number): string => String(n).padStart(2, '0')
+  const day = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
+  return withTime ? `${day} ${two(d.getHours())}:${two(d.getMinutes())}` : day
+}
+
+export function readBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const url = String(reader.result ?? '')
+      resolve(url.slice(url.indexOf(',') + 1))
+    }
+    reader.onerror = () => reject(reader.error ?? new Error('The file could not be read.'))
+    reader.readAsDataURL(file)
+  })
+}

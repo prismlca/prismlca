@@ -99,7 +99,9 @@ function legacy(): AppSettings {
     chatApproval: 'irreversible',
     reasoningEffort: {},
     chatEffortNotice: '',
-    planToolByModel: {}
+    planToolByModel: {},
+    // Newer than the move to a file; off until main answers.
+    orchestrationEnabled: false
   }
 }
 

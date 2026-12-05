@@ -197,7 +197,9 @@ export const DEFAULTS: AppSettings = {
   // Nothing to say: only the schema-6 migration writes a sentence here, and the chat clears it once shown.
   chatEffortNotice: '',
   // Nothing chosen: every model gets the plan tool as its catalogue row says.
-  planToolByModel: {}
+  planToolByModel: {},
+  // Off: the orchestration mode is experimental, its page and menu entry appear only once switched on.
+  orchestrationEnabled: false
 }
 
 /** The five roles that name a model. Listed once — the retirement migration below walks the same
@@ -362,6 +364,8 @@ export function getSettings(): AppSettings {
   out.planToolByModel = sanitisePlanToolOverrides(stored.planToolByModel)
   // A list the overlay copied wholesale — every entry checked, deduped, ordered and capped here.
   out.recentModels = sanitiseRecentModels(stored.recentModels)
+  // Only a literal true shows the experimental orchestration mode.
+  out.orchestrationEnabled = out.orchestrationEnabled === true
   return out
 }
 

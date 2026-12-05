@@ -59,9 +59,10 @@ import TagManager from './components/TagManager'
 import ModelInfo from './components/ModelInfo'
 import Overview from './views/Overview'
 import Report from './views/Report'
+import Orchestration from './views/orchestration/Orchestration'
 import { mutationRunner, writeFromDialog } from './lib/mutation'
 import Overlay from './components/Overlay'
-import AppSidebar, { type ViewKey } from './workbench/AppSidebar'
+import AppSidebar, { WORKSPACE_VIEWS, type ViewKey } from './workbench/AppSidebar'
 import ModelToolbar from './workbench/ModelToolbar'
 import { ExportBundleSheet } from './views/BundleDialogs'
 import SetupGate, { type BackgroundSource } from './workbench/SetupGate'
@@ -454,7 +455,7 @@ export default function Workbench(): JSX.Element {
   // the staleness answer, which otherwise recomputed for 24–31 s on every return. Reset per model.
   // Without a model (backgrounds imported, nothing built yet) only the workspace's own pages make sense.
   useEffect(() => {
-    if (!activeDb && view !== 'overview' && view !== 'lcia') setView('overview')
+    if (!activeDb && !WORKSPACE_VIEWS.includes(view)) setView('overview')
   }, [activeDb, view])
   const [seenReport, setSeenReport] = useState(false)
   useEffect(() => {
@@ -1654,6 +1655,8 @@ export default function Workbench(): JSX.Element {
           <Scenarios activeDb={activeDb} rev={modelRev} onChanged={() => void reloadHistory()} />
         ) : view === 'lcia' ? (
           <Lcia methods={methods} tab={lciaTab} />
+        ) : view === 'orchestration' ? (
+          <Orchestration project={project} />
         ) : null}
         {/* Report is outside the chain too, and for a stronger reason than the results views: a write
             run it forgets is a run the user pays for twice (see seenReport). */}

@@ -1,0 +1,104 @@
+/**
+ * The products of the current filter, a page at a time. A row opens the product; the checkboxes collect
+ * products for the actions above the table (move, family, confirm).
+ */
+import type { Classification, ProductRow } from './api'
+import { quantityText } from './api'
+
+export const STATE_LABEL: Record<Classification, string> = {
+  pending: 'No family yet',
+  proposed: 'Proposed',
+  confirmed: 'Confirmed',
+  unclassifiable: 'Unclassifiable'
+}
+
+interface Props {
+  rows: ProductRow[]
+  total: number
+  selected: Set<string>
+  openId: string | null
+  loading: boolean
+  onToggle: (id: string) => void
+  onToggleAll: (on: boolean) => void
+  onOpen: (id: string) => void
+  onMore: () => void
+}
+
+export default function ProductTable(p: Props): JSX.Element {
+  const allOn = p.rows.length > 0 && p.rows.every((r) => p.selected.has(r.id))
+  return (
+    <div className="orch-table-wrap">
+      <table className="orch-table" aria-label="Products">
+        <thead>
+          <tr>
+            <th className="orch-check">
+              <input
+                type="checkbox"
+                aria-label="Select all shown products"
+                checked={allOn}
+                onChange={(e) => p.onToggleAll(e.target.checked)}
+              />
+            </th>
+            <th>Product</th>
+            <th>Brand</th>
+            <th>Key</th>
+            <th>Size</th>
+            <th>Family</th>
+            <th>State</th>
+          </tr>
+        </thead>
+        <tbody>
+          {p.rows.map((r) => (
+            <tr
+              key={r.id}
+              className={`${p.openId === r.id ? 'on' : ''}${r.delivery === 'missing' ? ' missing' : ''}`}
+              onClick={() => p.onOpen(r.id)}
+            >
+              <td className="orch-check" onClick={(e) => e.stopPropagation()}>
+                <input
+                  type="checkbox"
+                  aria-label={`Select ${r.name ?? r.key}`}
+                  checked={p.selected.has(r.id)}
+                  onChange={() => p.onToggle(r.id)}
+                />
+              </td>
+              <td className="orch-name" title={r.name ?? ''}>
+                {r.name ?? <i>no name</i>}
+                {r.delivery === 'missing' ? (
+                  <span className="orch-chip warn" title="Not in the latest delivery of its list">
+                    missing
+                  </span>
+                ) : null}
+              </td>
+              <td>{r.brand ?? ''}</td>
+              <td className="orch-key">{r.key}</td>
+              <td className="orch-num">{quantityText(r.volume ?? r.mass_net)}</td>
+              <td>
+                {r.family ?? ''}
+                {r.near_duplicate_of ? (
+                  <span className="orch-chip" title="A variant of another product in this list">
+                    variant
+                  </span>
+                ) : null}
+              </td>
+              <td>
+                <span className={`orch-state ${r.classification}`}>{STATE_LABEL[r.classification]}</span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {p.rows.length === 0 && !p.loading ? <p className="empty">No products here.</p> : null}
+      {p.rows.length < p.total ? (
+        <div className="orch-more">
+          <span>
+            {p.rows.length} of {p.total} shown
+          </span>
+          <button className="btn sm" disabled={p.loading} onClick={p.onMore}>
+            Show more
+          </button>
+        </div>
+      ) : null}
+    </div>
+  )
+}

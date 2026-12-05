@@ -18,12 +18,25 @@ import {
   FlaskIcon,
   HomeIcon,
   ModelIcon,
+  PackageIcon,
   ReportIcon,
   SidebarIcon,
   SlidersIcon
 } from '../components/icons'
+import { useAppSettings } from '../lib/appSettings'
 
-export type ViewKey = 'overview' | 'model' | 'parameters' | 'scenarios' | 'lcia' | 'results' | 'report'
+export type ViewKey =
+  | 'overview'
+  | 'model'
+  | 'parameters'
+  | 'scenarios'
+  | 'lcia'
+  | 'results'
+  | 'report'
+  | 'orchestration'
+
+/** Pages of the workspace rather than of a model: they open without one. */
+export const WORKSPACE_VIEWS: ViewKey[] = ['overview', 'lcia', 'orchestration']
 
 /** The rail, in order. Exported because the welcome tour shows the real thing on its "rail is the
  *  workflow" card — a second, hand-drawn copy would drift away from this one the first time a page
@@ -68,6 +81,9 @@ export default function AppSidebar({
   snap,
   onToggleCollapsed
 }: AppSidebarProps): JSX.Element {
+  // The experimental orchestration page has its own row below the study pages, shown only while its
+  // switch is on (Settings → General → Experimental).
+  const orchestration = useAppSettings().orchestrationEnabled === true
   // The green highlight behind the nav is one element that slides between rows instead of
   // seven backgrounds blinking on and off. Measured rather than computed so it survives a
   // font or zoom change; the very first placement skips the animation so nothing glides in
@@ -104,7 +120,7 @@ export default function AppSidebar({
     const snapped = !!snap && foldSeen.current !== collapsed
     foldSeen.current = collapsed
     placeNavPill(!snapped)
-  }, [view, collapsed, snap, placeNavPill])
+  }, [view, collapsed, snap, placeNavPill, orchestration])
 
   return (
     <aside className={`side${collapsed ? ' side-collapsed' : ''}${snap ? ' side-snap' : ''}`}>
@@ -147,7 +163,7 @@ export default function AppSidebar({
           }
         />
         {STUDY_NAV.map((it) => {
-          const open = it.view && (activeDb || it.view === 'overview' || it.view === 'lcia') ? it.view : null
+          const open = it.view && (activeDb || WORKSPACE_VIEWS.includes(it.view)) ? it.view : null
           return (
             <button
               type="button"
@@ -173,6 +189,26 @@ export default function AppSidebar({
             </button>
           )
         })}
+        {orchestration ? (
+          <>
+            <span className="nav-sep" aria-hidden />
+            <button
+              type="button"
+              className={`navitem${view === 'orchestration' ? ' on' : ''}`}
+              title={collapsed ? 'Orchestration' : undefined}
+              aria-current={view === 'orchestration' ? 'page' : undefined}
+              onClick={() => onNavigate('orchestration')}
+            >
+              <span className="ic">
+                <PackageIcon />
+              </span>
+              <span className="navitem-label">Orchestration</span>
+              <span className="navitem-mark" aria-hidden="true">
+                ›
+              </span>
+            </button>
+          </>
+        ) : null}
       </nav>
       {/* Folded, everything under the navigation becomes one button back to the full rail; the
           project card is not rendered at all, so its dropdown cannot be reached by Tab from a strip

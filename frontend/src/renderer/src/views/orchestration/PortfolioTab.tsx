@@ -1,0 +1,250 @@
+/**
+ * A portfolio's products: where the list came from and the import of its next delivery, the tree, the
+ * product table with its filters and actions, and the open product.
+ */
+import { useCallback, useEffect, useState } from 'react'
+
+import { ImportIcon } from '../../components/icons'
+import {
+  CLASSIFICATIONS,
+  localTime,
+  orch,
+  type Classification,
+  type Portfolio,
+  type ProductRow,
+  type TreeNode
+} from './api'
+import ClassifyBar from './ClassifyBar'
+import ImportSheet from './ImportSheet'
+import ProductDetail from './ProductDetail'
+import ProductTable, { STATE_LABEL } from './ProductTable'
+import ProductTree, { type NodeFilter } from './ProductTree'
+import SelectionActions from './SelectionActions'
+
+const PAGE = 200
+
+interface Props {
+  portfolio: Portfolio
+  /** Counts or sources changed: the page reloads the portfolio list. */
+  onChanged: () => void
+}
+
+export default function PortfolioTab({ portfolio, onChanged }: Props): JSX.Element {
+  const [tree, setTree] = useState<{ nodes: TreeNode[]; unplaced: number }>({ nodes: [], unplaced: 0 })
+  const [node, setNode] = useState<NodeFilter>('all')
+  const [q, setQ] = useState('')
+  const [state, setState] = useState<Classification | ''>('')
+  const [missingOnly, setMissingOnly] = useState(false)
+  const [rows, setRows] = useState<ProductRow[]>([])
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [rev, setRev] = useState(0)
+  const [importFor, setImportFor] = useState<{ sourceId: string | null } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const fail = (e: unknown): void => setError(e instanceof Error ? e.message : String(e))
+
+  const load = useCallback(
+    async (offset = 0): Promise<void> => {
+      setLoading(true)
+      try {
+        const res = await orch.products(portfolio.id, {
+          node: node === 'all' ? null : node,
+          q: q.trim(),
+          classification: state || null,
+          delivery: missingOnly ? 'missing' : null,
+          offset,
+          limit: PAGE
+        })
+        setRows((cur) => (offset ? [...cur, ...res.products] : res.products))
+        setTotal(res.total)
+      } catch (e) {
+        fail(e)
+      } finally {
+        setLoading(false)
+      }
+    },
+    [portfolio.id, node, q, state, missingOnly]
+  )
+
+  const loadTree = useCallback(async (): Promise<void> => {
+    try {
+      setTree(await orch.tree(portfolio.id))
+    } catch (e) {
+      fail(e)
+    }
+  }, [portfolio.id])
+
+  // Typing in the search box waits a moment before it asks.
+  useEffect(() => {
+    const t = setTimeout(() => void load(0), q ? 250 : 0)
+    return () => clearTimeout(t)
+  }, [load, q])
+  useEffect(() => {
+    void loadTree()
+  }, [loadTree])
+
+  /** Something changed products: reload all three views of them. */
+  const refresh = async (): Promise<void> => {
+    await Promise.all([load(0), loadTree()])
+    setRev((r) => r + 1)
+    onChanged()
+  }
+
+  const act = (fn: () => Promise<unknown>): void => {
+    void fn()
+      .then(() => {
+        setSelected(new Set())
+        return refresh()
+      })
+      .catch(fail)
+  }
+
+  const source = portfolio.sources[0] ?? null
+  const last = source?.last_import
+
+  return (
+    <div className="orch-products">
+      <div className="orch-source">
+        {source ? (
+          <span>
+            <b>{source.label}</b> · {source.products} products
+            {last ? ` · imported ${localTime(last.taken_at, false)}` : ''}
+            {portfolio.missing ? ` · ${portfolio.missing} missing from the latest delivery` : ''}
+          </span>
+        ) : (
+          <span className="muted">No product list yet.</span>
+        )}
+        <span className="spacer" />
+        <button
+          className={`btn sm ico-label${source ? '' : ' primary'}`}
+          onClick={() => setImportFor({ sourceId: source?.id ?? null })}
+          title={
+            source ? 'Import the next delivery of this list and see what changed' : 'Import a product list'
+          }
+        >
+          <ImportIcon /> {source ? 'Import update' : 'Import product list'}
+        </button>
+      </div>
+      {error ? (
+        <div className="wb-error" onClick={() => setError(null)}>
+          {error}
+        </div>
+      ) : null}
+      {portfolio.products ? (
+        <ClassifyBar
+          portfolioId={portfolio.id}
+          counts={portfolio.classification}
+          onConfirmAll={() => act(() => orch.confirm(portfolio.id, null))}
+          onFinished={() => void refresh()}
+        />
+      ) : null}
+
+      <div className="orch-body">
+        <ProductTree
+          nodes={tree.nodes}
+          unplaced={tree.unplaced}
+          total={portfolio.products}
+          selected={node}
+          onSelect={setNode}
+          onCreate={async (parentId, name) =>
+            act(() => orch.editTree(portfolio.id, { action: 'create', parent_id: parentId, name }))
+          }
+          onRename={async (nodeId, name) =>
+            act(() => orch.editTree(portfolio.id, { action: 'rename', node_id: nodeId, name }))
+          }
+          onRemove={async (nodeId) => {
+            setNode('all')
+            act(() => orch.editTree(portfolio.id, { action: 'remove', node_id: nodeId }))
+          }}
+        />
+        <div className="orch-list">
+          <div className="orch-filters">
+            <input
+              className="orch-input"
+              type="search"
+              aria-label="Search products"
+              placeholder="Search name, brand or key"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+            <select
+              className="orch-select"
+              aria-label="Classification state"
+              value={state}
+              onChange={(e) => setState(e.target.value as Classification | '')}
+            >
+              <option value="">Every state</option>
+              {CLASSIFICATIONS.map((c) => (
+                <option key={c} value={c}>
+                  {STATE_LABEL[c]}
+                </option>
+              ))}
+            </select>
+            <label className="orch-toggle">
+              <input
+                type="checkbox"
+                checked={missingOnly}
+                onChange={(e) => setMissingOnly(e.target.checked)}
+              />
+              Missing only
+            </label>
+          </div>
+          {selected.size ? (
+            <SelectionActions
+              count={selected.size}
+              nodes={tree.nodes}
+              portfolioId={portfolio.id}
+              onMove={(nodeId) => act(() => orch.move(portfolio.id, [...selected], nodeId))}
+              onDecide={(family, decision) =>
+                act(() => orch.decide(portfolio.id, [...selected], family, decision))
+              }
+              onConfirm={() => act(() => orch.confirm(portfolio.id, [...selected]))}
+              onClear={() => setSelected(new Set())}
+            />
+          ) : null}
+          <ProductTable
+            rows={rows}
+            total={total}
+            selected={selected}
+            openId={openId}
+            loading={loading}
+            onToggle={(id) =>
+              setSelected((cur) => {
+                const next = new Set(cur)
+                if (!next.delete(id)) next.add(id)
+                return next
+              })
+            }
+            onToggleAll={(on) => setSelected(on ? new Set(rows.map((r) => r.id)) : new Set())}
+            onOpen={setOpenId}
+            onMore={() => void load(rows.length)}
+          />
+        </div>
+        {openId ? (
+          <ProductDetail
+            portfolioId={portfolio.id}
+            productId={openId}
+            rev={rev}
+            onClose={() => setOpenId(null)}
+            onOpen={setOpenId}
+          />
+        ) : null}
+      </div>
+
+      {importFor ? (
+        <ImportSheet
+          portfolioId={portfolio.id}
+          sourceId={importFor.sourceId}
+          onClose={() => setImportFor(null)}
+          onImported={() => {
+            setImportFor(null)
+            void refresh()
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}

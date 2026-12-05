@@ -1,0 +1,203 @@
+"""Classification states, profile and rule revisions, and removing the orchestration data — which must
+leave every model and every other workspace file as it was."""
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+from test_orchestration_import import API, ROWS, H, portfolio, products, run_import, xlsx
+
+
+def test_classification_proposals_land_only_on_pending_products(client, project):
+    pid = portfolio(client)
+    run_import(client, pid, xlsx(ROWS))
+    pending = client.get(f"{API}/portfolios/{pid}/classify/pending", headers=H).json()
+    assert pending["total"] == 3 and pending["families"] == []
+    items = {i["key"]: i for i in pending["items"]}
+    assert items["A-1"]["size"] == "0.25 l" and items["A-1"]["category"] == "Personal care > Hair care"
+
+    # A person decides one product first; the late model answer must not overwrite it.
+    client.post(f"{API}/portfolios/{pid}/classify/decide",
+                json={"product_ids": [items["A-3"]["product_id"]], "family": "Liquid soap", "state": "confirmed"},
+                headers=H)
+    decisions = [
+        {"product_id": items["A-1"]["product_id"], "family": "Shampoo", "note": "hair wash"},
+        {"product_id": items["A-2"]["product_id"], "family": "shampoo", "duplicate_of": items["A-1"]["product_id"]},
+        {"product_id": items["A-3"]["product_id"], "family": "Soap bar"},
+    ]
+    r = client.post(f"{API}/portfolios/{pid}/classify/apply", json={"decisions": decisions}, headers=H)
+    assert r.json() == {"applied": 2, "skipped": 1}
+    by_key = {p["key"]: p for p in products(client, pid)}
+    assert by_key["A-1"]["family"] == "Shampoo" and by_key["A-1"]["classification"] == "proposed"
+    assert by_key["A-2"]["family"] == "Shampoo"  # the existing spelling wins
+    assert by_key["A-2"]["near_duplicate_of"] == by_key["A-1"]["id"]
+    assert by_key["A-3"]["family"] == "Liquid soap" and by_key["A-3"]["classification"] == "confirmed"
+
+    # The family is a leaf below the category.
+    nodes = {n["id"]: n for n in client.get(f"{API}/portfolios/{pid}/tree", headers=H).json()["nodes"]}
+    shampoo = nodes[by_key["A-1"]["node_id"]]
+    assert shampoo["name"] == "Shampoo" and shampoo["family_key"] == "Shampoo"
+    assert nodes[shampoo["parent_id"]]["name"] == "Hair care"
+
+    r = client.post(f"{API}/portfolios/{pid}/classify/confirm", json={"product_ids": None}, headers=H)
+    assert r.json() == {"confirmed": 2}
+    fams = client.get(f"{API}/portfolios/{pid}/families", headers=H).json()["families"]
+    assert fams == [{"name": "Shampoo", "products": 2}, {"name": "Liquid soap", "products": 1}]
+
+
+def test_unclassifiable_and_back_to_pending(client, project):
+    pid = portfolio(client)
+    run_import(client, pid, xlsx(ROWS))
+    first = client.get(f"{API}/portfolios/{pid}/classify/pending", headers=H).json()["items"][0]
+    client.post(f"{API}/portfolios/{pid}/classify/apply",
+                json={"decisions": [{"product_id": first["product_id"], "family": None, "note": "no data"}]},
+                headers=H)
+    p = [x for x in products(client, pid) if x["id"] == first["product_id"]][0]
+    assert p["classification"] == "unclassifiable" and p["classification_note"] == "no data"
+    client.post(f"{API}/portfolios/{pid}/classify/decide",
+                json={"product_ids": [first["product_id"]], "state": "pending"}, headers=H)
+    pending = client.get(f"{API}/portfolios/{pid}/classify/pending", headers=H).json()
+    assert pending["total"] == 3
+
+
+def test_profile_revisions_are_immutable_and_validated(client, project):
+    pid = portfolio(client)
+    cur = client.get(f"{API}/portfolios/{pid}/profile", headers=H).json()
+    assert cur["rev"] == 0 and cur["body"]["concurrency"] == 1
+    body = dict(cur["body"], purpose="Screening footprints", future_key={"kept": True})
+    body["background"] = {"database": ""}
+    r = client.post(f"{API}/portfolios/{pid}/profile", json={"body": body}, headers=H)
+    assert r.json() == {"rev": 1, "created": True}
+    # Same body again: no new revision.
+    assert client.post(f"{API}/portfolios/{pid}/profile", json={"body": body}, headers=H).json()["created"] is False
+    cur = client.get(f"{API}/portfolios/{pid}/profile", headers=H).json()
+    assert cur["body"]["future_key"] == {"kept": True}
+    bad = dict(body, concurrency=12)
+    r = client.post(f"{API}/portfolios/{pid}/profile", json={"body": bad}, headers=H)
+    assert r.status_code == 400 and "Concurrency" in r.json()["error"]["message"]
+    bad = dict(body, background={"database": "not-here"})
+    assert client.post(f"{API}/portfolios/{pid}/profile", json={"body": bad}, headers=H).status_code == 400
+
+
+def test_rules_freeze_the_skill_text(client, project):
+    pid = portfolio(client)
+    skill = client.post("/api/v1/ai/skills", json={"name": "House rules", "content": "Use PP for caps."},
+                        headers=H).json()
+    r = client.post(f"{API}/portfolios/{pid}/rules",
+                    json={"skills": [skill["id"]], "rules": [{"text": "Electricity: DE mix"}, "  "]}, headers=H)
+    assert r.json() == {"rev": 1, "created": True}
+    cur = client.get(f"{API}/portfolios/{pid}/rules", headers=H).json()
+    assert cur["skills"][0]["state"] == "same"
+    assert cur["rules"] == [{"id": "R1", "text": "Electricity: DE mix"}]
+    client.post(f"/api/v1/ai/skills/{skill['id']}", json={"content": "Use HDPE for caps."}, headers=H)
+    assert client.get(f"{API}/portfolios/{pid}/rules", headers=H).json()["skills"][0]["state"] == "changed"
+    # Another edit on the page keeps the frozen text; only an explicit refresh takes the new one.
+    rules = [{"id": "R1", "text": "Electricity: DE mix"}, {"text": "Transport: 300 km"}]
+    client.post(f"{API}/portfolios/{pid}/rules", json={"skills": [skill["id"]], "rules": rules}, headers=H)
+    assert client.get(f"{API}/portfolios/{pid}/rules", headers=H).json()["skills"][0]["state"] == "changed"
+    client.post(f"{API}/portfolios/{pid}/rules",
+                json={"skills": [skill["id"]], "rules": rules, "refresh": True}, headers=H)
+    assert client.get(f"{API}/portfolios/{pid}/rules", headers=H).json()["skills"][0]["state"] == "same"
+    # A skill deleted in Settings stays frozen in the rules, and the page can still be edited.
+    client.post(f"/api/v1/ai/skills/{skill['id']}/delete", headers=H)
+    r = client.post(f"{API}/portfolios/{pid}/rules",
+                    json={"skills": [skill["id"]], "rules": rules[:1]}, headers=H)
+    assert r.status_code == 200, r.text
+    cur = client.get(f"{API}/portfolios/{pid}/rules", headers=H).json()
+    assert cur["skills"][0]["state"] == "gone" and cur["skills"][0]["name"] == "House rules"
+    # A rule keeps its id when another goes.
+    client.post(f"{API}/portfolios/{pid}/rules",
+                json={"skills": [], "rules": [{"id": "R1", "text": "a"}, {"text": "b"}]}, headers=H)
+    client.post(f"{API}/portfolios/{pid}/rules", json={"skills": [], "rules": [{"id": "R2", "text": "b"},
+                                                                                {"text": "c"}]}, headers=H)
+    assert client.get(f"{API}/portfolios/{pid}/rules", headers=H).json()["rules"] == [
+        {"id": "R2", "text": "b"}, {"id": "R3", "text": "c"}]
+    assert client.post(f"{API}/portfolios/{pid}/rules", json={"skills": ["nope"]}, headers=H).status_code == 404
+
+
+def _workspace_files(root: Path) -> dict[str, str]:
+    return {
+        str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(root.rglob("*"))
+        if p.is_file() and "orchestration" not in p.relative_to(root).parts
+    }
+
+
+def test_remove_orchestration_data_touches_nothing_else(client, project):
+    from prism_lca.engine.bootstrap import get_bd
+
+    r = client.post("/api/v1/databases/foreground", json={"name": "Model A"}, headers=H)
+    assert r.status_code == 200, r.text
+    client.post("/api/v1/ai/skills", json={"name": "Keep me", "content": "x"}, headers=H)
+    pid = portfolio(client)
+    run_import(client, pid, xlsx(ROWS))
+    root = Path(get_bd().projects.dir)
+    meta = root / "prism_meta" / "orchestration"
+    assert (meta / "orchestration.db").exists() and any((meta / "sources").iterdir())
+    before = _workspace_files(root)
+    databases_before = sorted(get_bd().databases)
+
+    assert client.post(f"{API}/data/remove", headers=H).json() == {"removed": True}
+    assert not meta.exists()
+    assert _workspace_files(root) == before
+    assert sorted(get_bd().databases) == databases_before
+    assert client.get(f"{API}/portfolios", headers=H).json() == {"exists": False, "portfolios": []}
+    # Reading did not bring the folder back.
+    assert not meta.exists()
+    assert client.post(f"{API}/data/remove", headers=H).json() == {"removed": False}
+
+
+def test_delete_portfolio_keeps_the_others(client, project):
+    from prism_lca.orchestration import store
+
+    keep, drop = portfolio(client, "Keep"), portfolio(client, "Drop")
+    kept_file, dropped_file = xlsx(ROWS), xlsx(ROWS[:1])
+    run_import(client, keep, kept_file)
+    run_import(client, drop, dropped_file, name="other.xlsx")
+    assert client.post(f"{API}/portfolios/{drop}/delete", headers=H).json() == {"deleted": True}
+    names = [p["name"] for p in client.get(f"{API}/portfolios", headers=H).json()["portfolios"]]
+    assert names == ["Keep"]
+    assert len(products(client, keep)) == 3
+    assert client.get(f"{API}/portfolios/{drop}/products", headers=H).status_code == 404
+    # The deleted portfolio's original goes, the other's stays.
+    originals = {p.stem for p in (store.data_dir() / "sources").iterdir() if p.is_file()}
+    assert hashlib.sha256(kept_file).hexdigest() in originals
+    assert hashlib.sha256(dropped_file).hexdigest() not in originals
+
+
+def test_a_backup_waits_for_orchestration_writes(client, project):
+    """The archive is taken with no connection open on the orchestration file, so it never catches the
+    file in the middle of a write; a write that arrives meanwhile waits for the archive."""
+    import threading
+
+    from prism_lca.engine import project_backup
+    from prism_lca.orchestration import portfolios, store
+
+    portfolio(client, "First")
+    done = threading.Event()
+    with project_backup.writers_held():
+        writer = threading.Thread(target=lambda: (portfolios.create("Second"), done.set()))
+        writer.start()
+        assert not done.wait(0.3)
+        assert not (store.data_dir() / f"{store.DB_NAME}-wal").exists()
+    writer.join(5)
+    assert done.is_set()
+
+
+def test_portfolio_names_are_unique(client, project):
+    portfolio(client, "Same")
+    r = client.post(f"{API}/portfolios", json={"name": "same"}, headers=H)
+    assert r.status_code == 409
+
+
+def test_newer_file_is_refused(client, project):
+    import sqlite3
+
+    from prism_lca.orchestration import schema, store
+
+    portfolio(client)
+    conn = sqlite3.connect(store.data_dir() / store.DB_NAME)
+    conn.execute(f"PRAGMA user_version = {schema.VERSION + 1}")
+    conn.close()
+    r = client.get(f"{API}/portfolios", headers=H)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "orchestration_newer"

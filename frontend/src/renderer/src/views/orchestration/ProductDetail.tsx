@@ -1,0 +1,150 @@
+/**
+ * One product: its fields with the column each came from, its family and why, and every delivery that
+ * changed it.
+ */
+import { useEffect, useState } from 'react'
+
+import { PRODUCT_FIELDS } from '../../../../shared/orchestration'
+import { localTime, orch, quantityText, type ProductDetail as Detail, type Quantity } from './api'
+import { STATE_LABEL } from './ProductTable'
+
+const LABEL = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.label]))
+
+function fieldLabel(key: string): string {
+  if (key === 'category_hints') return 'Category'
+  if (key.startsWith('extra.')) return key.slice(6)
+  return LABEL.get(key) ?? key
+}
+
+function show(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—'
+  if (Array.isArray(value)) return value.join(' › ')
+  if (typeof value === 'object' && 'value' in (value as object)) return quantityText(value as Quantity)
+  return String(value)
+}
+
+interface Props {
+  portfolioId: string
+  productId: string
+  /** Bumped by the page when products change, so an open product shows its new state. */
+  rev: number
+  onClose: () => void
+  onOpen: (id: string) => void
+}
+
+export default function ProductDetail({ portfolioId, productId, rev, onClose, onOpen }: Props): JSX.Element {
+  const [p, setP] = useState<Detail | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let live = true
+    setError(null)
+    orch
+      .product(portfolioId, productId)
+      .then((d) => live && setP(d))
+      .catch((e: unknown) => live && setError(e instanceof Error ? e.message : String(e)))
+    return () => {
+      live = false
+    }
+  }, [portfolioId, productId, rev])
+
+  if (error)
+    return (
+      <aside className="orch-detail">
+        <p className="empty">{error}</p>
+      </aside>
+    )
+  if (!p)
+    return (
+      <aside className="orch-detail">
+        <p className="empty">Loading…</p>
+      </aside>
+    )
+
+  const fields = Object.entries(p.fields).flatMap(([k, v]) =>
+    k === 'extra' && v && typeof v === 'object'
+      ? Object.entries(v as Record<string, unknown>).map(([label, x]) => [`extra.${label}`, x] as const)
+      : [[k, v] as const]
+  )
+  const missing = Object.entries(p.provenance).filter(([, prov]) => prov.missing)
+
+  return (
+    <aside className="orch-detail" aria-label="Product">
+      <div className="orch-detail-head">
+        <div className="rp-title">{p.name ?? p.key}</div>
+        <button className="sheet-x" aria-label="Close product" onClick={onClose}>
+          ✕
+        </button>
+      </div>
+      <div className="orch-detail-sub">
+        {p.key} · from {p.source}
+        {p.delivery === 'missing' ? ' · not in the latest delivery' : ''}
+      </div>
+
+      <div className="subj-subhead">Family</div>
+      <p className="orch-detail-family">
+        <span className={`orch-state ${p.classification}`}>{STATE_LABEL[p.classification]}</span>{' '}
+        {p.family ?? ''}
+      </p>
+      {p.classification_note ? <p className="hint-sm">{p.classification_note}</p> : null}
+      {p.duplicate ? (
+        <p className="hint-sm">
+          A variant of{' '}
+          <button className="link-btn" onClick={() => onOpen(p.duplicate!.id)}>
+            {p.duplicate.name ?? p.duplicate.key}
+          </button>
+        </p>
+      ) : null}
+
+      <div className="subj-subhead">Data</div>
+      <table className="orch-kv">
+        <tbody>
+          {fields.map(([k, v]) => {
+            const prov = p.provenance[k]
+            const from = prov?.column ?? prov?.columns?.join(', ')
+            return (
+              <tr key={k}>
+                <th>{fieldLabel(k)}</th>
+                <td>
+                  {show(v)}
+                  {prov?.converted ? <span className="orch-from">{prov.converted}</span> : null}
+                  {from ? <span className="orch-from">column {from}</span> : null}
+                </td>
+              </tr>
+            )
+          })}
+          {missing.map(([k, prov]) => (
+            <tr key={`missing-${k}`} className="missing">
+              <th>{fieldLabel(k)}</th>
+              <td>
+                {prov.problem ?? 'empty'}
+                {prov.from ? <span className="orch-from">read “{prov.from}”</span> : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div className="subj-subhead">Deliveries</div>
+      <ul className="orch-history">
+        {p.history.map((h) => (
+          <li key={h.id}>
+            <div>
+              <b>Revision {h.rev}</b> · {localTime(h.taken_at, false)}
+              {h.file ? ` · ${h.file}` : ''}
+            </div>
+            {h.rev === 1 ? (
+              <div className="hint-sm">First delivery.</div>
+            ) : (
+              h.changes.map((c) => (
+                <div key={c.field} className="hint-sm">
+                  {fieldLabel(c.field)}: {show(c.before)} → {show(c.after)}
+                </div>
+              ))
+            )}
+          </li>
+        ))}
+      </ul>
+    </aside>
+  )
+}

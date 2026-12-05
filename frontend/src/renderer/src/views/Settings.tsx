@@ -43,6 +43,7 @@ import { ToolsPanel } from './settings/ToolsPanel'
 import { CostsPanel } from './settings/CostsPanel'
 import { AboutPanel } from './settings/AboutPanel'
 import { KeepAwakeFields } from './settings/KeepAwakeFields'
+import { ExperimentalFields } from './orchestration/ExperimentalFields'
 import { NumberInput } from '../components/NumberInput'
 
 /** Somewhere on a page to land on, beyond the page itself. */
@@ -320,6 +321,7 @@ export default function Settings({
                 ))}
                 <StartPageFields />
                 <KeepAwakeFields />
+                <ExperimentalFields />
               </>
             ) : cat === 'language' ? (
               <SpellcheckFields />
@@ -419,8 +421,10 @@ export default function Settings({
                 className="btn sm"
                 onClick={() => {
                   setDraft(DEFAULT_SETTINGS)
-                  // The news and keep-awake switches sit on the General page, so its Reset covers them.
-                  if (cat === 'display') setAS({ newsAutoLoad: false, keepAwake: true })
+                  // The news, keep-awake and orchestration switches sit on the General page, so its Reset
+                  // covers them (switching orchestration off keeps its data).
+                  if (cat === 'display')
+                    setAS({ newsAutoLoad: false, keepAwake: true, orchestrationEnabled: false })
                 }}
               >
                 Reset

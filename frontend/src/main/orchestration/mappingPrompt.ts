@@ -1,0 +1,122 @@
+/**
+ * The column mapping proposed by a model, on request — for lists whose headers the backend's own
+ * proposal cannot read (another language, house abbreviations). The backend reads the data first and
+ * only matches English field names; this is the step after that, never instead of it, and its answer
+ * is a proposal like the other: it lands in the mapping table and a person confirms it.
+ *
+ * The answer is cleaned here to what the mapping can hold — known fields, units of the right kind, one
+ * column per field — so a confused reply shows up as columns left open, not as an import error.
+ */
+import { collectText, type CostSample } from '../ai/stream'
+import {
+  EXTRA_FIELD,
+  IGNORE_FIELD,
+  MASS_UNITS,
+  MAX_CATEGORY_LEVELS,
+  PRODUCT_FIELDS,
+  VOLUME_UNITS,
+  type MappingAdvice,
+  type MappingColumnSample,
+  type MappingColumnSpec
+} from '../../shared/orchestration'
+import { parseJsonReply } from './classifyPrompt'
+
+const FIELD_LINES = PRODUCT_FIELDS.map((f) => {
+  const unit =
+    f.kind === 'mass'
+      ? ` (unit: one of ${MASS_UNITS.join(', ')}, when the header or the values say it)`
+      : f.kind === 'volume'
+        ? ` (unit: one of ${VOLUME_UNITS.join(', ')}, when the header or the values say it)`
+        : f.kind === 'category'
+          ? ` (level: 1 for the top level, 2 for the one below, …; several columns may be categories)`
+          : ''
+  return `- ${f.id}: ${f.label}${unit}`
+})
+
+export const SYSTEM_MAPPING = [
+  'You map the columns of a product list to the product fields of an LCA tool. You get each column',
+  'header with a few of its values. Headers may be in any language or abbreviated; read the values too.',
+  '',
+  'Fields:',
+  ...FIELD_LINES,
+  `- ${EXTRA_FIELD}: a column worth keeping that fits no field (a price group, a season)`,
+  `- ${IGNORE_FIELD}: a column the products do not need (an internal flag, an empty column)`,
+  '',
+  'Map each field to at most one column, except category. When you are not sure what a column holds,',
+  `use ${EXTRA_FIELD}: a wrong field is worse than an extra one.`,
+  'Also name the key: the field or fields that identify a product across deliveries — the article',
+  'number or the GTIN when the list has one, otherwise name, brand and a size field together.',
+  '',
+  'Reply as JSON only:',
+  '{"columns":{"<header>":{"field":"<field>","unit":"<unit>","level":<n>}},"key":["<field>"]}'
+].join('\n')
+
+export function mappingMessage(columns: MappingColumnSample[]): string {
+  return JSON.stringify(
+    { columns: columns.map((c) => ({ header: c.key, values: c.examples.slice(0, 5) })) },
+    null,
+    1
+  )
+}
+
+const KNOWN = new Map<string, (typeof PRODUCT_FIELDS)[number]>(PRODUCT_FIELDS.map((f) => [f.id, f]))
+const UNITS: Record<string, readonly string[]> = { mass: MASS_UNITS, volume: VOLUME_UNITS }
+
+/** The reply as a mapping the table can show: unknown headers and fields dropped, a field claimed by a
+ *  second column demoted to an extra field, units only where they fit, key parts only if mapped. */
+export function adviceFrom(reply: string, columns: MappingColumnSample[]): MappingAdvice {
+  const parsed = parseJsonReply<{ columns?: Record<string, unknown>; key?: unknown }>(reply)
+  if (!parsed || typeof parsed.columns !== 'object' || !parsed.columns) {
+    return { columns: {}, key: [], error: 'The model did not answer with a mapping.' }
+  }
+  const headers = new Set(columns.map((c) => c.key))
+  const out: Record<string, MappingColumnSpec> = {}
+  const taken = new Set<string>()
+  for (const [header, raw] of Object.entries(parsed.columns)) {
+    if (!headers.has(header) || !raw || typeof raw !== 'object') continue
+    const spec = raw as { field?: unknown; unit?: unknown; level?: unknown }
+    const field = typeof spec.field === 'string' ? spec.field : ''
+    if (field === EXTRA_FIELD || field === IGNORE_FIELD) {
+      out[header] = { field }
+      continue
+    }
+    const known = KNOWN.get(field)
+    if (!known) continue
+    if (known.kind === 'category') {
+      const level = Number(spec.level)
+      out[header] = {
+        field,
+        level: Number.isInteger(level) && level >= 1 && level <= MAX_CATEGORY_LEVELS ? level : 1
+      }
+      continue
+    }
+    if (taken.has(field)) {
+      out[header] = { field: EXTRA_FIELD }
+      continue
+    }
+    taken.add(field)
+    const unit = typeof spec.unit === 'string' ? spec.unit.trim().toLowerCase() : ''
+    const units = UNITS[known.kind]
+    out[header] = units && units.includes(unit) ? { field, unit } : { field }
+  }
+  const key = Array.isArray(parsed.key)
+    ? parsed.key.filter((k): k is string => typeof k === 'string' && taken.has(k))
+    : []
+  return { columns: out, key }
+}
+
+export async function adviseMapping(
+  columns: MappingColumnSample[],
+  opts: { model: string; signal?: AbortSignal; onCost?: (model: string, sample: CostSample) => void }
+): Promise<MappingAdvice> {
+  const reply = await collectText({
+    model: opts.model,
+    signal: opts.signal,
+    onCost: opts.onCost,
+    messages: [
+      { role: 'system', content: SYSTEM_MAPPING },
+      { role: 'user', content: mappingMessage(columns) }
+    ]
+  })
+  return adviceFrom(reply, columns)
+}
