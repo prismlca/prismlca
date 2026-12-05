@@ -123,10 +123,14 @@ def _measure(content: bytes) -> None:
             total += _scan_part(zf, part, min(limit, MAX_TOTAL_ELEMENTS - total))
 
 
-def open_untrusted(content: bytes):  # noqa: ANN201 - openpyxl's read-only Workbook
-    """A read-only workbook from a file, after its parts were measured. The caller closes it."""
+def open_untrusted(content: bytes, *, formulas: bool = False):  # noqa: ANN201 - openpyxl's read-only Workbook
+    """A read-only workbook from a file, after its parts were measured. The caller closes it.
+
+    Cells read as the values the application stored. ``formulas=True`` reads a formula cell's formula
+    instead — the only way to tell a formula nobody evaluated (stored value empty) from an empty cell.
+    """
     _measure(content)
-    return load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    return load_workbook(io.BytesIO(content), read_only=True, data_only=not formulas)
 
 
 def header(ws) -> tuple | None:  # noqa: ANN001 - openpyxl read-only worksheet

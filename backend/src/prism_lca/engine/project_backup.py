@@ -15,6 +15,8 @@ backup would silently be missing everything PrismLCA knows and nothing would say
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from pathlib import Path
 
 from prism_lca.engine.bootstrap import get_bd
@@ -26,6 +28,26 @@ WARNING = (
     "(ecoinvent). It is licensed data: keep the file for yourself, and do not pass it on. To share a "
     "model, export it as a .prism bundle instead, which carries references rather than data."
 )
+
+
+#: Stores in the workspace whose writers do not run under the calculation lock the backup routes take
+#: (an SQLite file of their own) hand in a context manager that holds those writers back. An archive is
+#: taken inside all of them, so it never catches such a file halfway through a write.
+_HOLDS: list[Callable[[], AbstractContextManager]] = []
+
+
+def hold_while_archiving(hold: Callable[[], AbstractContextManager]) -> None:
+    if hold not in _HOLDS:
+        _HOLDS.append(hold)
+
+
+@contextmanager
+def writers_held() -> Iterator[None]:
+    """Every registered store quiet until the block ends (see ``_HOLDS``)."""
+    with ExitStack() as stack:
+        for hold in list(_HOLDS):
+            stack.enter_context(hold())
+        yield
 
 
 def estimate() -> dict:
@@ -64,7 +86,8 @@ def write(target_dir: str | None = None) -> dict:
     if not dest.is_dir():
         raise PrismError(f"'{dest}' is not a directory.", code="backup_target_missing",
                          hint="Choose an existing folder to write the archive into.")
-    out = backup_project_directory(project, dir_backup=str(dest))
+    with writers_held():
+        out = backup_project_directory(project, dir_backup=str(dest))
     path = Path(str(out))
     return {
         "project": project,

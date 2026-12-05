@@ -1,0 +1,125 @@
+# Orchestration
+
+The Orchestration page (experimental, behind a switch): portfolios of a workspace — a product list imported
+from Excel or CSV, its tree of categories and product families, the classification of its products, and the
+profile and fixed rules its products will be modelled by. Nothing on this page writes a model.
+
+## Sub-features
+
+- The switch: Settings → General → Experimental, "Orchestration mode" (off at first). On, the navigation
+  gets an "Orchestration" row below the study pages; it opens without a model. Off, the row goes, a page
+  that was open says it is switched off, and a classification run stops before its next request.
+  "Remove…" next to "Orchestration data of this workspace" (shown while there is some) deletes
+  `prism_meta/orchestration/` after a confirmation, nothing else. The General page's Reset switches the
+  mode off and keeps the data.
+- Portfolios: "Create a portfolio" on the empty page, later "Portfolio" (plus); the "Portfolio" dropdown,
+  "Rename portfolio", "Delete portfolio" (with a confirmation). Names are unique per workspace.
+- Products tab: the source line ("Import product list", later "Import update"); the classification bar
+  (counts per state, "Propose families for N · model · about $x", Stop while it runs, "Confirm all
+  proposals"); the "Product tree" ("All products", categories, families in italics, "Without a place";
+  "New node", "Rename node" or a double-click, "Remove node" for empty nodes); the "Products" table with
+  "Search products", "Classification state" and "Missing only"; ticking rows shows the "Selected
+  products" bar ("Move to node", "Family" + "Set family", "Confirm", "Unclassifiable", "Back to
+  pending"); a row opens the "Product" panel (data with the column each value came from, family and
+  why, deliveries).
+- The import sheet ("Import product list"): file → mapping table ("Field for <column>", "Unit for
+  <column>", "Category level for <column>"; the reason of each proposal next to the column name),
+  "Identify a product by", "Suggest with AI" (one paid request) → "Show changes" (new, changed with each
+  change, back again, missing, cannot be imported, warnings) → "Import".
+- Profile tab: every field applies when it is left and makes a new revision ("Revision N" and its local time
+  at the top). Rows with several controls are named groups ("Allowed sources", "Indicators", "Distribution"):
+  `"role=group:Allowed sources >> role=checkbox:web research"`.
+- Rules tab: the user's own skills as tick boxes (frozen when ticked; "Take the new text" after an edit in
+  Settings), and rules of the portfolio ("Rule R1", "Remove rule R1", "Rule" with the plus).
+
+## How to get there
+
+Switch the mode on (Settings → General → Experimental), then the "Orchestration" row in the navigation.
+The row is there with or without a model; the page needs a workspace, so it comes after the setup sheet.
+
+## Driving it with control-prism
+
+Switch the mode on and create a portfolio:
+
+```sh
+node scripts/control-prism.mjs click "role=button:Settings"
+node scripts/control-prism.mjs click "role=checkbox:Orchestration mode"
+node scripts/control-prism.mjs press Escape
+node scripts/control-prism.mjs click "css=.navitem >> has-text=Orchestration"
+node scripts/control-prism.mjs click "role=button:Create a portfolio"
+node scripts/control-prism.mjs type "Portfolio name" Drugstore --enter
+node scripts/control-prism.mjs wait visible "role=tab:Products"
+```
+
+Importing goes through the platform's file picker, which a proof does not fake. Prepare a list through the
+backend instead (preparation, like the seed — not the proof of the import sheet), then reload the page by
+leaving it and coming back:
+
+```sh
+node scripts/control-prism.mjs read '(async () => { const api = (m, p, b) => window.prism.api(m, p, b).then((r) => { if (r.status >= 400) throw new Error(JSON.stringify(r.body)); return r.body }); const B = "/api/v1/orchestration"; const pf = (await api("GET", B + "/portfolios")).portfolios[0].id; const csv = "Article number;Product name;Brand;Volume;Category\nA-1;Shampoo Repair;Balea;300 ml;Hair care > Shampoo\nA-2;Shampoo Repair;Balea;500 ml;Hair care > Shampoo\nA-3;Liquid soap Sensitive;Isana;500 ml;Body care > Soap\n"; const up = await api("POST", B + "/portfolios/" + pf + "/uploads", { file: "range.csv", data_b64: btoa(csv) }); const s = (await api("POST", B + "/portfolios/" + pf + "/inspect", { upload_id: up.upload_id })).suggestion; return (await api("POST", B + "/portfolios/" + pf + "/import", { upload_id: up.upload_id, label: "Range", mapping: { sheet: s.sheet, columns: s.columns, key: s.key } })).stats })()' --timeout 30000
+node scripts/control-prism.mjs click "css=.navitem >> has-text=Overview"
+node scripts/control-prism.mjs click "css=.navitem >> has-text=Orchestration"
+node scripts/control-prism.mjs wait text "css=.orch-source" "3 products"
+```
+
+Give two products a family by hand, open one, and filter:
+
+```sh
+node scripts/control-prism.mjs click "role=checkbox:/^Select Shampoo Repair$/ >> nth=0"
+node scripts/control-prism.mjs click "role=checkbox:/^Select Shampoo Repair$/ >> nth=1"
+node scripts/control-prism.mjs type "Family" Shampoo
+node scripts/control-prism.mjs click "role=button:Set family"
+node scripts/control-prism.mjs wait text "Product tree" "Shampoo"
+node scripts/control-prism.mjs select "Classification state" "Confirmed"
+node scripts/control-prism.mjs wait count "css=.orch-table tbody tr" 2
+node scripts/control-prism.mjs click "css=.orch-table tbody tr >> nth=0"
+node scripts/control-prism.mjs wait text "Product" "column Volume"
+```
+
+Rename a node and add a rule:
+
+```sh
+node scripts/control-prism.mjs click "css=.orch-tree-row >> has-text=Hair care"
+node scripts/control-prism.mjs click "Rename node"
+node scripts/control-prism.mjs type "Node name" "Hair" --enter
+node scripts/control-prism.mjs wait text "Product tree" "Hair"
+node scripts/control-prism.mjs click "role=tab:Rules"
+node scripts/control-prism.mjs click "role=button:Rule"
+node scripts/control-prism.mjs type "role=textbox:/^Rule 1$/" "Electricity: German consumption mix" --commit
+node scripts/control-prism.mjs wait visible "role=textbox:/^Rule R1$/"
+```
+
+Switch it off, see the models untouched, and remove the data:
+
+```sh
+node scripts/control-prism.mjs click "role=button:Settings"
+node scripts/control-prism.mjs click "role=checkbox:Orchestration mode"
+node scripts/control-prism.mjs press Escape
+node scripts/control-prism.mjs wait text "css=.orch-view" "switched off"
+node scripts/control-prism.mjs wait count "css=.navitem >> has-text=Orchestration" 0
+node scripts/control-prism.mjs click "role=button:Settings"
+node scripts/control-prism.mjs click "role=button:Remove…"
+node scripts/control-prism.mjs click "role=button:Remove orchestration data"
+node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
+```
+
+- Rows are named by the product ("Select Shampoo Repair"), rules by their number ("Rule R1"; "Rule 1" until
+  the rule is stored): names assembled from data, matched as patterns. Two products of one name need `nth=`.
+- The family field offers the portfolio's families as you type (a datalist).
+- The classification bar's button names the count, the model and the estimate, so it is matched by its
+  start: `"role=button:/^Propose families/"`. Clicking it costs money.
+
+## Gotchas
+
+- The import sheet's first step is the platform's file picker: manual. Its later steps are covered by
+  `views/orchestration/ImportSheet.dom.test.tsx`; driven by hand, choose a file and the rest is clickable.
+- A list imported through the backend (above) is not seen by an open page until it reloads: leave the page
+  and come back.
+- The source line counts the rows of the latest delivery ("3 products · 1 missing from the latest delivery"),
+  not every product the portfolio has kept.
+- The profile's dropdowns are labelled by their row, not by an aria-label: `"role=combobox:System boundary"`.
+- "Propose families" and "Suggest with AI" send requests to the provider; without a key they end in the
+  provider's error. Not for a proof unless the person running it asked.
+- The estimate on the button asks OpenRouter for the model's price when an OpenRouter key is present;
+  without one it names the model only.
+- The page keeps the open portfolio while the app runs; after a restart it opens the first.

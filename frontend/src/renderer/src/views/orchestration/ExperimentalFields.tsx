@@ -1,0 +1,77 @@
+/**
+ * The orchestration mode's switch on the General settings page, and the way to remove its data. Off by
+ * default. Switching it off hides the page and stops its model calls; the portfolios stay where they
+ * are until you remove them here, and removing them deletes the mode's own folder in the workspace and
+ * nothing else — no model, no background database, no setting.
+ */
+import { useEffect, useState } from 'react'
+
+import { setAS, useAppSettings } from '../../lib/appSettings'
+import ConfirmDialog, { type ConfirmSpec } from '../ConfirmDialog'
+import { orch } from './api'
+
+export function ExperimentalFields(): JSX.Element {
+  const on = useAppSettings().orchestrationEnabled === true
+  const [exists, setExists] = useState(false)
+  const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+
+  useEffect(() => {
+    void orch
+      .dataState()
+      .then((r) => setExists(r.exists))
+      .catch(() => setExists(false))
+  }, [on])
+
+  const askRemove = (): void =>
+    setConfirm({
+      title: 'Remove the orchestration data?',
+      message:
+        'Every portfolio of this workspace is deleted: the imported lists, their products, tree, families, ' +
+        'profiles and rules. Models, background databases and settings are not touched.',
+      confirmLabel: 'Remove orchestration data',
+      danger: true,
+      onConfirm: () => {
+        void orch
+          .removeData()
+          .then((r) => {
+            setExists(false)
+            setNote(
+              r.removed
+                ? 'The orchestration data of this workspace was removed.'
+                : 'There was nothing to remove.'
+            )
+          })
+          .catch((e: unknown) => setNote(e instanceof Error ? e.message : String(e)))
+      }
+    })
+
+  return (
+    <>
+      <h4>Experimental</h4>
+      <label className="settings-field">
+        <span>Orchestration mode</span>
+        <input
+          type="checkbox"
+          style={{ width: 'auto' }}
+          checked={on}
+          onChange={(e) => setAS({ orchestrationEnabled: e.target.checked })}
+        />
+      </label>
+      <p className="settings-hint">
+        Adds an Orchestration page for whole product ranges: import a product list, sort it into a tree and
+        into product families. Unfinished and may change; it never changes a model.
+      </p>
+      {exists ? (
+        <div className="settings-field">
+          <span>Orchestration data of this workspace</span>
+          <button className="btn sm" onClick={askRemove}>
+            Remove…
+          </button>
+        </div>
+      ) : null}
+      {note ? <p className="settings-hint">{note}</p> : null}
+      {confirm ? <ConfirmDialog spec={confirm} onClose={() => setConfirm(null)} /> : null}
+    </>
+  )
+}

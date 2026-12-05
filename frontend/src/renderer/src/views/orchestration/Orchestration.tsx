@@ -1,0 +1,233 @@
+/**
+ * The orchestration page: a workspace's portfolios — product lists brought in from a file, sorted into
+ * a tree and into product families — with the profile and the fixed rules a portfolio will be modelled
+ * by. Experimental, behind its switch (Settings → General); nothing here writes a model.
+ */
+import { useCallback, useEffect, useState } from 'react'
+
+import { useAppSettings } from '../../lib/appSettings'
+import { AddIcon, PencilIcon, TrashIcon } from '../../components/icons'
+import ConfirmDialog, { type ConfirmSpec } from '../ConfirmDialog'
+import { orch, type Portfolio } from './api'
+import PortfolioTab from './PortfolioTab'
+import ProfileTab from './ProfileTab'
+import RulesTab from './RulesTab'
+
+type Tab = 'products' | 'profile' | 'rules'
+
+/** The portfolio last open, kept while the app runs so another page and back lands on it again. */
+let lastOpen: string | null = null
+
+export default function Orchestration({ project }: { project: string }): JSX.Element {
+  const enabled = useAppSettings().orchestrationEnabled === true
+  const [portfolios, setPortfolios] = useState<Portfolio[] | null>(null)
+  const [openId, setOpenId] = useState<string | null>(lastOpen)
+  const [tab, setTab] = useState<Tab>('products')
+  const [error, setError] = useState<string | null>(null)
+  const [naming, setNaming] = useState<{ id: string | null; name: string } | null>(null)
+  const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)
+
+  const reload = useCallback(async (): Promise<void> => {
+    try {
+      const res = await orch.portfolios()
+      setPortfolios(res.portfolios)
+      setOpenId((cur) => {
+        const next = res.portfolios.some((p) => p.id === cur) ? cur : (res.portfolios[0]?.id ?? null)
+        lastOpen = next
+        return next
+      })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!enabled) return
+    setPortfolios(null)
+    void reload()
+  }, [enabled, project, reload])
+
+  const open = portfolios?.find((p) => p.id === openId) ?? null
+
+  const saveName = async (): Promise<void> => {
+    if (!naming) return
+    const name = naming.name.trim()
+    if (!name) {
+      setNaming(null)
+      return
+    }
+    try {
+      if (naming.id) await orch.renamePortfolio(naming.id, name)
+      else {
+        const made = await orch.createPortfolio(name)
+        lastOpen = made.id
+        setOpenId(made.id)
+      }
+      setNaming(null)
+      setError(null)
+      await reload()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const askDelete = (p: Portfolio): void =>
+    setConfirm({
+      title: `Delete the portfolio “${p.name}”?`,
+      message:
+        `Its ${p.products} products, their tree, families, profile and rules are deleted, along with the ` +
+        'files imported into it. No model is touched.',
+      confirmLabel: 'Delete portfolio',
+      danger: true,
+      onConfirm: () => {
+        void orch
+          .deletePortfolio(p.id)
+          .then(reload)
+          .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      }
+    })
+
+  if (!enabled) {
+    return (
+      <div className="view orch-view">
+        <div className="view-head">
+          <h2>Orchestration</h2>
+        </div>
+        <p className="empty">
+          The orchestration mode is switched off. Switch it on under Settings → General → Experimental.
+        </p>
+      </div>
+    )
+  }
+
+  const nameField = naming ? (
+    <span className="orch-name-edit">
+      <input
+        className="orch-input"
+        autoFocus
+        aria-label="Portfolio name"
+        placeholder="Portfolio name"
+        value={naming.name}
+        maxLength={200}
+        onChange={(e) => setNaming({ ...naming, name: e.target.value })}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') void saveName()
+          if (e.key === 'Escape') setNaming(null)
+        }}
+      />
+      <button className="btn sm primary" onClick={() => void saveName()}>
+        {naming.id ? 'Rename' : 'Create'}
+      </button>
+      <button className="btn sm" onClick={() => setNaming(null)}>
+        Cancel
+      </button>
+    </span>
+  ) : null
+
+  return (
+    <div className="view orch-view">
+      <div className="view-head">
+        <h2>
+          Orchestration <span className="orch-exp">Experimental</span>
+        </h2>
+        <div className="srow">
+          {portfolios && portfolios.length > 0 && !naming ? (
+            <>
+              <select
+                className="orch-select"
+                aria-label="Portfolio"
+                value={openId ?? ''}
+                onChange={(e) => {
+                  lastOpen = e.target.value
+                  setOpenId(e.target.value)
+                }}
+              >
+                {portfolios.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              {open ? (
+                <>
+                  <button
+                    className="act-icon"
+                    aria-label="Rename portfolio"
+                    title="Rename portfolio"
+                    onClick={() => setNaming({ id: open.id, name: open.name })}
+                  >
+                    <PencilIcon />
+                  </button>
+                  <button
+                    className="act-icon danger"
+                    aria-label="Delete portfolio"
+                    title="Delete portfolio"
+                    onClick={() => askDelete(open)}
+                  >
+                    <TrashIcon />
+                  </button>
+                </>
+              ) : null}
+            </>
+          ) : null}
+          {nameField ?? (
+            <button className="btn ico-label" onClick={() => setNaming({ id: null, name: '' })}>
+              <AddIcon /> Portfolio
+            </button>
+          )}
+        </div>
+      </div>
+      {error ? (
+        <div className="wb-error" onClick={() => setError(null)}>
+          {error}
+        </div>
+      ) : null}
+
+      {portfolios === null ? (
+        <p className="empty">Loading…</p>
+      ) : !open ? (
+        <div className="orch-blank">
+          <h3>Model a whole product range</h3>
+          <p>
+            A portfolio holds a product list from a spreadsheet: every product with its data, sorted into a
+            tree and into product families that are modelled alike. Importing the list again shows what
+            changed since. Nothing here changes a model.
+          </p>
+          <button className="btn primary ico-label" onClick={() => setNaming({ id: null, name: '' })}>
+            <AddIcon /> Create a portfolio
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="rtabs rail-tabs orch-tabs" role="tablist">
+            {(
+              [
+                ['products', 'Products'],
+                ['profile', 'Profile'],
+                ['rules', 'Rules']
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                role="tab"
+                className={`rtab${tab === key ? ' on' : ''}`}
+                aria-selected={tab === key}
+                onClick={() => setTab(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {tab === 'products' ? (
+            <PortfolioTab key={open.id} portfolio={open} onChanged={() => void reload()} />
+          ) : tab === 'profile' ? (
+            <ProfileTab key={open.id} portfolioId={open.id} />
+          ) : (
+            <RulesTab key={open.id} portfolioId={open.id} />
+          )}
+        </>
+      )}
+      {confirm ? <ConfirmDialog spec={confirm} onClose={() => setConfirm(null)} /> : null}
+    </div>
+  )
+}

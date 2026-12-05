@@ -33,6 +33,7 @@ from prism_lca.api.v1 import (
     system,
     views,
 )
+from prism_lca.orchestration import router as orchestration
 
 api_router = APIRouter()
 api_router.include_router(system.router)
@@ -69,3 +70,6 @@ api_router.include_router(views.router)
 api_router.include_router(bundle.router)
 api_router.include_router(dataimport.router)
 api_router.include_router(distances.router)
+# The orchestration mode's own routes (portfolios, product lists). The one place outside the package that
+# imports it; the app's switch decides whether anyone calls them.
+api_router.include_router(orchestration.router)

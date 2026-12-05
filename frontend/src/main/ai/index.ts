@@ -19,6 +19,7 @@ import { registerKeyIpc } from '../ipc/keys'
 import { registerReportIpc } from '../ipc/report'
 import { registerSettingsIpc } from '../ipc/settings'
 import type { AiIpcDeps, RunControllers } from '../ipc/shared'
+import { classifyRunning, registerOrchestrationIpc } from '../orchestration/service'
 import { activeWork } from './activeWork'
 
 interface MainDeps {
@@ -57,6 +58,8 @@ export function registerAi(deps: MainDeps): {
   registerKeyIpc(ipcDeps)
   registerInfoIpc(ipcDeps)
   registerImportIpc(ipcDeps)
+  // The orchestration mode's model calls; each answers with an error while the mode is switched off.
+  registerOrchestrationIpc(ipcDeps)
   // The MCP server for external agents shares the bridge: its sessions ask the user through the
   // same cards as the chat. Started later by main/index.ts, once the backend is ready.
   const mcp = registerMcpIpc(ipcDeps, bridge)
@@ -64,7 +67,8 @@ export function registerAi(deps: MainDeps): {
     activeWork(
       controllers.keys(),
       bridge.pendingAsks.list().map((ask) => ask.chatId),
-      importMatchRunning()
+      importMatchRunning(),
+      classifyRunning()
     )
   return { mcp, chat, work }
 }
