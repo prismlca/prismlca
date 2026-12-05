@@ -9,7 +9,8 @@ navigation sits on every page but is described here.
 - Models panel: "Find a model…" filters by name (and opens the folders that hold a match); folders
   ("Unsorted" holds the rest) fold open and shut,
   "Folder" creates one, each folder can be renamed and deleted (only an empty one asks first). A model
-  moves into another folder by dragging its row onto that folder.
+  moves into another folder by dragging its row onto that folder. A folder lays out its first 60 models;
+  the next ones appear as its list is scrolled towards the end, and a new search starts again at the top.
 - A model row opens the model; its buttons are Model info, Duplicate model, Export model (a save
   dialog) and Delete model (with a confirmation that says it cannot be undone).
 - "Model" in the panel and in the toolbar opens the New model dialog: name, "Duplicate from", folder,
@@ -124,6 +125,8 @@ node scripts/control-prism.mjs wait app-ready --timeout 120000
 - **A filled Goal or Scope field is no longer found by its label:** once it holds text, the label's
   name includes that text. Target them as `"css=.modal-backdrop textarea >> nth=0"` (Goal) and
   `nth=1` (Scope).
+- **A model far down a long folder is not on the page yet:** past the first 60 rows a row exists only
+  once the list has been scrolled near it. Find it with "Find a model…" rather than waiting for its row.
 - **A search hides every folder without a match,** a new empty one included: clear "Find a model…"
   before looking for a folder.
 - **The tour has no way out but Finish:** no close button, no Escape (on purpose). Ten cards — click

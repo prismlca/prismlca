@@ -132,7 +132,9 @@ def recalc_database(database: str, model_change: bool = True, strict: bool = Fal
                 if strict:
                     raise
                 _log.swallowed(exc, "recalc_database")
-    lca.invalidate_lca_cache(model_change=model_change)
+    # Only this model's exchanges were recomputed (the project group is re-evaluated, but only this model's
+    # groups write amounts), so only its jobs and model-state readers are told.
+    lca.invalidate_lca_cache(model_change=model_change, databases=[database])
 
 
 def model_groups(database: str) -> list[str]:

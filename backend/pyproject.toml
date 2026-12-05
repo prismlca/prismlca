@@ -12,11 +12,11 @@ dependencies = [
     "platformdirs>=4.2",
     # Brightway 2.5 engine (see docs/ARCHITEKTUR.md ADR-001). Reached only through the lazy
     # accessors in engine/bootstrap.py (ADR-002); pinned to the same line as the ecoinvent-bw MCP server.
-    "bw2data>=4.0,<5",
+    "bw2data>=4.8,<5",
     "bw2calc>=2.0,<3",
     "bw2io>=0.9,<1",
     "bw2analyzer>=0.11,<1",
-    "bw_processing>=1.0",
+    "bw_processing>=1.6,<2",
     "matrix_utils>=0.5",
     "stats_arrays>=0.6",
     # Search: local CPU embeddings — fastembed (ONNX) + sentence-transformers (bge-m3, PyTorch,

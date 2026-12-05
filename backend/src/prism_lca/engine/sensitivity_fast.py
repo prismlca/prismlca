@@ -108,7 +108,8 @@ class _Entries:
         for i, (stored, (row, col, flip)) in enumerate(zip(self.data, self.ids, strict=True)):
             fields = {**stored, "amount": amounts[i]} if i in amounts else dict(stored)
             records.append({**as_uncertainty_dict(fields), "row": row, "col": col, "flip": flip})
-        amount, indices, _distributions, flip, rescale = resolve_dict_iterator(records)
+        # bw_processing 1.6 appends the reference-product flags, which mark entries and change no value.
+        amount, indices, _distributions, flip, rescale, *_reference = resolve_dict_iterator(records)
         try:
             rows = np.array([self.rows_of[int(x)] for x in indices["row"]], dtype=np.int64)
             cols = np.array([self.cols_of[int(x)] for x in indices["col"]], dtype=np.int64)

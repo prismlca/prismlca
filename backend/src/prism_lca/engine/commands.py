@@ -336,16 +336,6 @@ def _one_transaction() -> Iterator[None]:
         yield
 
 
-def _revision_log_kept() -> bool:
-    """Whether bw2data keeps a revision log for this project (``is_sourced``) — ours never do.
-
-    Every row saved with its signal on is diffed against its old state for that log (DeepDiff), and
-    bw2data asks whether there is a log only afterwards. On an ecoinvent exchange the diff costs about
-    20 ms, most of the time a copy takes; a copy therefore saves its rows with the signal off unless the
-    log exists."""
-    return bool(get_bd().projects.dataset.is_sourced)
-
-
 def _copy_exchanges(src, new, uids: dict[str, str] | None = None) -> list[tuple[str | None, str]]:
     """Copy every exchange of ``src`` onto ``new`` COMPLETELY — amount/type plus formula,
     uncertainty, pedigree, comment, properties (via exchange_extra_fields). Production edges
@@ -364,7 +354,6 @@ def _copy_exchanges(src, new, uids: dict[str, str] | None = None) -> list[tuple[
     from bw2data.backends import ExchangeDataset
     from bw2data.backends.utils import dict_as_exchangedataset
 
-    signal = _revision_log_kept()
     with _one_transaction():
         has_formula = False
         pairs: list[tuple[str | None, str]] = []
@@ -389,7 +378,7 @@ def _copy_exchanges(src, new, uids: dict[str, str] | None = None) -> list[tuple[
                 # What registering the formula below keeps of the amount it replaces — bw2data's
                 # add_exchanges_to_group writes it in a second save of this row unless it is there already.
                 data["original_amount"] = data["amount"]
-            ExchangeDataset(**dict_as_exchangedataset(data)).save(signal=signal)
+            ExchangeDataset(**dict_as_exchangedataset(data)).save()
             pairs.append((ex.get("prism_uid"), data["prism_uid"]))
             has_formula = has_formula or bool(data.get("formula"))
         get_bd().databases.set_dirty(new.key[0])
@@ -852,7 +841,6 @@ class CopyToForegroundCommand(Command):
         # Re-pointed in place rather than swapped as `_relink` does: the exchange row stays, and with it a
         # copied formula's entry in the copy's parameter group, which a new row would not have. Through the
         # rows, for the reason `_copy_exchanges` gives.
-        signal = _revision_log_kept()
         with _one_transaction():
             rows = ExchangeDataset.select().where(
                 (ExchangeDataset.output_database == new.key[0])
@@ -867,7 +855,7 @@ class CopyToForegroundCommand(Command):
                 data = row.data
                 data["input"] = tuple(twin.key)
                 row.data, row.input_database, row.input_code = data, twin.key[0], twin.key[1]
-                row.save(signal=signal)
+                row.save()
                 moved += 1
             if moved:
                 get_bd().databases.set_dirty(new.key[0])
@@ -3309,10 +3297,10 @@ class CommandBus:
             # Stamp the assistant turn before anything can fail: the stack and the log must
             # agree on it, so it is read exactly once and written to both.
             command.turn = CURRENT_TURN.get()
-            try:
+            # Invalidated where the command wrote, read off the registry: a job on another model keeps its
+            # numbers, and every model-state reader still sees a change.
+            with lca.invalidating_what_changes():
                 result = command.execute()
-            finally:
-                lca.invalidate_lca_cache()
             # A command that found nothing to do says so (`unchanged`): no undo step for it — undoing a
             # no-op would undo the change BEFORE it — and no audit line, which would read as a change.
             if isinstance(result, dict) and result.get("unchanged"):
@@ -3458,14 +3446,13 @@ class CommandBus:
             model_scope.fence_undo(self._undo[at])
             command = self._undo.pop(at)
             try:
-                command.undo()
+                with lca.invalidating_what_changes():  # see execute()
+                    command.undo()
             except Exception:
                 # A failed undo took nothing back, so it must not take the step off the stack either:
                 # the history silently lost a line every time. It stays where it was, visibly.
                 self._undo.insert(at, command)
                 raise
-            finally:
-                lca.invalidate_lca_cache()
             self._redo.append(command)
             # The same attribution as the change it takes back: an undo *is* a change to that model,
             # and a reviewer asking why a number moved needs to find it in that model's list.
@@ -3496,12 +3483,11 @@ class CommandBus:
             model_scope.fence_command(self._redo[at])
             command = self._redo.pop(at)
             try:
-                command.execute()
+                with lca.invalidating_what_changes():  # see execute()
+                    command.execute()
             except Exception:
                 self._redo.insert(at, command)  # see undo()
                 raise
-            finally:
-                lca.invalidate_lca_cache()
             self._undo.append(command)
             self._record(source, "redo", f"Redo: {command.summary()}", **self._attribution(command))
             return {"redone": command.summary()}

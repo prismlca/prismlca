@@ -44,8 +44,7 @@ const CEILINGS: Record<string, number> = {
   // Raised by 6: every outcome of a lane returns what its brief was built on (snapshot, wording), which only the
   // lane knows — a text kept as a draft is checked against both when it is stored later.
   'main/ai/reportWriter.ts': 839, // after the conversation (writer/dialogue.ts), the messages (writer/messages.ts), the continuation (writer/answers.ts), the lookup context (writer/lookupCtx.ts) and the brief (writer/brief.ts) moved out
-  'renderer/src/views/Results.tsx': 1068, // 1043
-  'renderer/src/views/Overview.tsx': 889 // 864
+  'renderer/src/views/Results.tsx': 1068 // 1043
 }
 
 const EXEMPT: Record<string, string> = {

@@ -116,7 +116,7 @@ def _process(name: str) -> None:
     from prism_lca.engine import lca
 
     with lca._LCA_LOCK, registry_writes.held():
-        make_stored_locations_safe()  # processing evaluates locations with a round bracket; this is a model
+        make_stored_locations_safe(databases=[name])  # processing evaluates locations with a round bracket; this is a model
         get_bd().Database(name).process()
 
 

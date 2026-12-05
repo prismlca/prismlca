@@ -268,9 +268,9 @@ class BrightwayRepository(LcaRepository):
         # A cached LCA keeps the project's processed ZIP files open, and Windows refuses to rename or delete
         # a folder with an open file in it: without this, a workspace calculated in this session could not
         # be removed.
-        from prism_lca.engine import lca, workspace_removal
+        from prism_lca.engine import lca_cache, workspace_removal
 
-        lca.release_cached(name)
+        lca_cache.release_cached(name)
         # The same goes for the workspace's SQLite files. Every switch closes what other threads opened in
         # the workspace it leaves — the server's event loop runs the `async` routes, its worker threads the
         # rest (engine/left_workspace.py). A read that was in the middle of a query at that moment kept its
@@ -537,5 +537,6 @@ class BrightwayRepository(LcaRepository):
         from prism_lca.engine.attachments import prune_unreferenced
 
         prune_unreferenced()
-        invalidate_lca_cache()
+        # Only this model: no other draws on it (`_refuse_while_used_elsewhere` above).
+        invalidate_lca_cache(databases=[name])
         return {"deleted": name}

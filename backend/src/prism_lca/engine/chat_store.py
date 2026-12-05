@@ -1,9 +1,9 @@
 """Per-model AI chat history.
 
 Each foreground model (database) has its own set of chats — mirrors the canvas: the chat lives
-on the model's canvas. Stored as one JSON file in the active project's ``prism_meta`` dir, keyed by
-database name. A message is ``{role, content, ts}`` plus — on assistant turns that used tools — a
-``tools`` list of traces, so a reloaded chat can still show HOW an answer came about.
+on the model's canvas. Stored in the active project's ``prism_meta`` dir, one file per chat with an index
+keyed by database name (``engine/chat_files.py``). A message is ``{role, content, ts}`` plus — on assistant
+turns that used tools — a ``tools`` list of traces, so a reloaded chat can still show HOW an answer came about.
 
 Traces are capped here as well as in the caller (``TRACE_PREVIEW_CHARS`` in the agent): tool results
 reach 30k characters each, and a 40-round run would otherwise add megabytes to a file that lives in
@@ -22,7 +22,7 @@ import uuid
 import weakref
 from pathlib import Path
 
-from prism_lca.engine import chat_transcripts
+from prism_lca.engine import chat_files, chat_transcripts
 from prism_lca.engine._store import JsonFileStore, now_iso, prism_meta_dir
 
 # Keep in step with TRACE_PREVIEW_CHARS / TRACE_ARGS_CHARS in frontend/src/main/ai/agent.ts.
@@ -300,6 +300,67 @@ def provisional_title(text: object, limit: int = PROVISIONAL_TITLE_CHARS) -> str
     return head.rstrip(" ,;:.-") + "…"
 
 
+def stored_message(m: dict, keep_ts: bool) -> dict:
+    """One turn as a chat file keeps it: stamped now, or — ``keep_ts`` — with the time it carries."""
+    # Content may be empty: a turn that only called tools, or was stopped before
+    # it said anything, is still a turn — main stores one for every run so that its
+    # trace, cost and stop reason survive, and its turn_id finds the transcript.
+    content = m.get("content")
+    ts = m.get("ts") if keep_ts and isinstance(m.get("ts"), str) and m["ts"] else now_iso()
+    entry = {"role": m["role"], "content": content if isinstance(content, str) else "", "ts": ts}
+    # The turn id is the key the transcript file is found under, and the
+    # outcome why the turn stopped. Two places, one field: declared on ChatMessage
+    # in api/v1/ai.py as well.
+    turn_id = m.get("turn_id")
+    if isinstance(turn_id, str) and turn_id.strip():
+        entry["turn_id"] = turn_id.strip()[:_ID_CHARS]
+    if m.get("outcome") in RUN_OUTCOMES:
+        entry["outcome"] = m["outcome"]
+    # Why a failed turn failed: the window shows it once, a reload loses it, and
+    # afterwards nobody could say why the run ended. Declared on ChatMessage too.
+    error = m.get("error")
+    if isinstance(error, str) and error.strip():
+        entry["error"] = error.strip()[:_ERROR_CHARS]
+    traces = _cap_traces(m.get("tools"))
+    if traces:
+        entry["tools"] = traces
+    attached = _cap_attachments(m.get("attachments"))
+    if attached:
+        entry["attachments"] = attached
+    # What the turn cost, as OpenRouter billed it. Kept with the message rather than
+    # only in the monthly total: the cost limit is a PER-RUN limit, so "what did that
+    # answer cost" is the question the user actually has, and after a reload the
+    # monthly figure in Settings cannot answer it.
+    cost = m.get("cost")
+    if isinstance(cost, (int, float)) and cost > 0:
+        entry["cost"] = float(cost)
+    # The research agents' share of it, for the same reason: after a reload the
+    # summary line could otherwise only give the sum.
+    research = m.get("research_cost")
+    if isinstance(research, (int, float)) and not isinstance(research, bool) and research > 0:
+        entry["research_cost"] = float(research)
+    # Which endpoint served the turn. Kept for the same reason as the cost: it is
+    # the answer to "why was this run four times slower than the last one", and
+    # routing picks per request, so nothing else can reconstruct it afterwards.
+    # The API accepted this field before this line existed and it was dropped
+    # here in silence — the UI showed the name until the next reload.
+    provider = m.get("provider")
+    if isinstance(provider, str) and provider.strip():
+        entry["provider"] = provider.strip()[:100]
+    # What the turn consumed, so the chat header can add it up over the whole
+    # conversation. The monthly ledger in Settings is per model and cannot tell
+    # two chats apart, so nothing else can answer it after a reload. Written here
+    # AND declared on the API model: the provider field above was accepted by the
+    # API and dropped in silence right here, and the name showed until the next
+    # reload. Two places, one field — miss either and the bug is invisible.
+    for key in ("prompt_tokens", "cached_tokens", "completion_tokens", "context_tokens"):
+        value = m.get(key)
+        # `bool` is an `int` in Python and would store `True` as 1.
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            entry[key] = value
+    return entry
+
+
 class SetAsideChats:
     """A model's chats with their tool transcripts, read before the model was deleted by a step that
     can still be taken back (``engine/model_aside.py``).
@@ -322,43 +383,86 @@ _SET_ASIDE: weakref.WeakSet[SetAsideChats] = weakref.WeakSet()
 _SET_ASIDE_LOCK = threading.Lock()
 
 
+def repair_restored(directory: Path) -> None:
+    """Rebuild the index lines of a chat store unpacked from a backup from its chat files, before it becomes a
+    workspace's (chat_files.reconcile with ``every``). A backup copies a live folder file by file, so a chat
+    written meanwhile can be archived older than its line, or its line without the file."""
+    if chat_files.has_index(directory):
+        index = chat_files.read_index(directory)
+        if chat_files.reconcile(index, plan_progress, directory, every=True):
+            chat_files.write_index(index, directory)
+
+
 class ChatStore(JsonFileStore):
-    FILENAME = "ai_chats.json"
-    # Corrupt file → start fresh: chats are a convenience log, not the model. The lock lives in the
-    # base now — mutations are read-modify-write on a single JSON file, and the renderer (user
-    # message) and the Electron main (assistant message) may append concurrently.
-    ON_ERROR = "empty"
+    # Not one JSON file any more (engine/chat_files.py); the base still supplies the class-wide lock. Every
+    # mutation is a read-modify-write of a chat file and the index, and the renderer (user message) and the
+    # Electron main (assistant message) may append concurrently.
 
     @staticmethod
-    def _summary(chat: dict) -> dict:
-        return {
-            "id": chat["id"],
-            "title": chat.get("title") or "New chat",
-            "created": chat.get("created"),
-            "updated": chat.get("updated"),
-            "message_count": len(chat.get("messages", [])),
-            "plan": plan_progress(chat.get("plan")),
-            "run": ({k: v for k, v in chat["run"].items() if k in ("state", "outcome")}
-                    if isinstance(chat.get("run"), dict) else None),
-        }
+    def _summary(entry: dict) -> dict:
+        """What a chat list shows: the index line without the attachment ids it keeps for the pruner."""
+        return {k: v for k, v in entry.items() if k != "attachments"}
+
+    def _load(self) -> dict[str, list[dict]]:
+        """The index: model name → index lines. The first read of a workspace that still has the single old
+        file carries it over (chat_files.migrate); the first read in a process brings lines a crash left behind
+        their chat files up to date (chat_files.reconcile). Both work on the directory resolved here, once."""
+        directory = chat_files.chats_dir()
+        if not chat_files.has_index(directory) and chat_files.legacy_path(directory).exists():
+            with self._lock:
+                if not chat_files.has_index(directory):
+                    index = chat_files.migrate(plan_progress, directory)
+                    chat_files.mark_reconciled(directory)
+                    return index
+        if chat_files.needs_reconcile(directory):
+            with self._lock:
+                index = chat_files.read_index(directory)
+                if chat_files.needs_reconcile(directory):
+                    if chat_files.reconcile(index, plan_progress, directory):
+                        chat_files.write_index(index, directory)
+                    chat_files.mark_reconciled(directory)
+                return index
+        return chat_files.read_index(directory)
+
+    def _save(self, index: dict[str, list[dict]]) -> None:
+        chat_files.write_index(index)
+
+    def _entry(self, chat: dict) -> dict:
+        return chat_files.entry(chat, plan_progress)
+
+    def _change(self, database: str, chat_id: str, change):
+        """Read one chat, let ``change`` mutate it, write it and its index line back; return what ``change``
+        returned. KeyError when the model has no such chat."""
+        with self._lock:
+            index = self._load()
+            entries = index.get(database, [])
+            at = next((i for i, e in enumerate(entries) if e["id"] == chat_id), None)
+            chat = chat_files.read_chat(chat_id) if at is not None else None
+            if chat is None:
+                raise KeyError(chat_id)
+            result = change(chat)
+            chat_files.write_chat(chat)
+            entries[at] = self._entry(chat)
+            self._save(index)
+            return result
+
+    def _has(self, database: str, chat_id: str) -> bool:
+        return any(e["id"] == chat_id for e in self._load().get(database, []))
 
     def list_chats(self, database: str) -> list[dict]:
-        chats = self._load().get(database, [])
-        return [self._summary(c) for c in chats]
+        return [self._summary(e) for e in self._load().get(database, [])]
 
     def get_chat(self, database: str, chat_id: str) -> dict | None:
-        for c in self._load().get(database, []):
-            if c["id"] == chat_id:
-                return c
-        return None
+        return chat_files.read_chat(chat_id) if self._has(database, chat_id) else None
 
     def create_chat(self, database: str, title: str | None = None) -> dict:
         with self._lock:
-            data = self._load()
             chat = {"id": uuid.uuid4().hex[:12], "title": title, "created": now_iso(),
                     "updated": now_iso(), "messages": []}
-            data.setdefault(database, []).insert(0, chat)  # newest first
-            self._save(data)
+            chat_files.write_chat(chat)  # the file first: a kill before the index leaves only an unnamed file
+            index = self._load()
+            index.setdefault(database, []).insert(0, self._entry(chat))  # newest first
+            self._save(index)
             return chat
 
     def append_messages(
@@ -366,136 +470,75 @@ class ChatStore(JsonFileStore):
     ) -> dict:
         """Append turns, stamped now — or, with ``keep_ts`` (a bundle import restoring a conversation),
         with the time each one carries, so an imported chat does not read as if it happened today."""
-        with self._lock:
-            data = self._load()
-            for c in data.get(database, []):
-                if c["id"] == chat_id:
-                    for m in messages:
-                        # Content may be empty: a turn that only called tools, or was stopped before
-                        # it said anything, is still a turn — main stores one for every run so that its
-                        # trace, cost and stop reason survive, and its turn_id finds the transcript.
-                        content = m.get("content")
-                        ts = m.get("ts") if keep_ts and isinstance(m.get("ts"), str) and m["ts"] else now_iso()
-                        entry = {"role": m["role"], "content": content if isinstance(content, str) else "", "ts": ts}
-                        # The turn id is the key the transcript file is found under, and the
-                        # outcome why the turn stopped. Two places, one field: declared on ChatMessage
-                        # in api/v1/ai.py as well.
-                        turn_id = m.get("turn_id")
-                        if isinstance(turn_id, str) and turn_id.strip():
-                            entry["turn_id"] = turn_id.strip()[:_ID_CHARS]
-                        if m.get("outcome") in RUN_OUTCOMES:
-                            entry["outcome"] = m["outcome"]
-                        # Why a failed turn failed: the window shows it once, a reload loses it, and
-                        # afterwards nobody could say why the run ended. Declared on ChatMessage too.
-                        error = m.get("error")
-                        if isinstance(error, str) and error.strip():
-                            entry["error"] = error.strip()[:_ERROR_CHARS]
-                        traces = _cap_traces(m.get("tools"))
-                        if traces:
-                            entry["tools"] = traces
-                        attached = _cap_attachments(m.get("attachments"))
-                        if attached:
-                            entry["attachments"] = attached
-                        # What the turn cost, as OpenRouter billed it. Kept with the message rather than
-                        # only in the monthly total: the cost limit is a PER-RUN limit, so "what did that
-                        # answer cost" is the question the user actually has, and after a reload the
-                        # monthly figure in Settings cannot answer it.
-                        cost = m.get("cost")
-                        if isinstance(cost, (int, float)) and cost > 0:
-                            entry["cost"] = float(cost)
-                        # The research agents' share of it, for the same reason: after a reload the
-                        # summary line could otherwise only give the sum.
-                        research = m.get("research_cost")
-                        if isinstance(research, (int, float)) and not isinstance(research, bool) and research > 0:
-                            entry["research_cost"] = float(research)
-                        # Which endpoint served the turn. Kept for the same reason as the cost: it is
-                        # the answer to "why was this run four times slower than the last one", and
-                        # routing picks per request, so nothing else can reconstruct it afterwards.
-                        # The API accepted this field before this line existed and it was dropped
-                        # here in silence — the UI showed the name until the next reload.
-                        provider = m.get("provider")
-                        if isinstance(provider, str) and provider.strip():
-                            entry["provider"] = provider.strip()[:100]
-                        # What the turn consumed, so the chat header can add it up over the whole
-                        # conversation. The monthly ledger in Settings is per model and cannot tell
-                        # two chats apart, so nothing else can answer it after a reload. Written here
-                        # AND declared on the API model: the provider field above was accepted by the
-                        # API and dropped in silence right here, and the name showed until the next
-                        # reload. Two places, one field — miss either and the bug is invisible.
-                        for key in ("prompt_tokens", "cached_tokens", "completion_tokens", "context_tokens"):
-                            value = m.get(key)
-                            # `bool` is an `int` in Python and would store `True` as 1.
-                            if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-                                entry[key] = value
-                        c["messages"].append(entry)
-                        # Until the assistant names the chat (set_chat_title), the first words of the
-                        # first user message stand in — a list of "New chat" said nothing. A title once set is
-                        # never touched here.
-                        if not c.get("title") and entry["role"] == "user":
-                            provisional = provisional_title(entry["content"])
-                            if provisional:
-                                c["title"] = provisional
-                    c["updated"] = (c["messages"][-1]["ts"] if keep_ts and c.get("messages") else None) or now_iso()
-                    self._save(data)
-                    return c
-        raise KeyError(chat_id)
+        def change(c: dict) -> dict:
+            for m in messages:
+                entry = stored_message(m, keep_ts)
+                c["messages"].append(entry)
+                # Until the assistant names the chat (set_chat_title), the first words of the
+                # first user message stand in — a list of "New chat" said nothing. A title once set is
+                # never touched here.
+                if not c.get("title") and entry["role"] == "user":
+                    provisional = provisional_title(entry["content"])
+                    if provisional:
+                        c["title"] = provisional
+            c["updated"] = (c["messages"][-1]["ts"] if keep_ts and c.get("messages") else None) or now_iso()
+            return c
+
+        return self._change(database, chat_id, change)
 
     def rename_chat(self, database: str, chat_id: str, title: str) -> None:
-        with self._lock:
-            data = self._load()
-            for c in data.get(database, []):
-                if c["id"] == chat_id:
-                    c["title"] = title
-                    self._save(data)
-                    return
-        raise KeyError(chat_id)
+        def change(c: dict) -> None:
+            c["title"] = title
+
+        self._change(database, chat_id, change)
 
     def set_plan(self, database: str, chat_id: str, plan: object) -> dict | None:
         """Store the accepted plan revision (capped); None removes the field. Returns what was stored."""
-        with self._lock:
-            data = self._load()
-            for c in data.get(database, []):
-                if c["id"] == chat_id:
-                    capped = cap_plan(plan)
-                    if capped is None:
-                        c.pop("plan", None)
-                    else:
-                        c["plan"] = capped
-                    self._save(data)
-                    return capped
-        raise KeyError(chat_id)
+        def change(c: dict) -> dict | None:
+            capped = cap_plan(plan)
+            if capped is None:
+                c.pop("plan", None)
+            else:
+                c["plan"] = capped
+            return capped
+
+        return self._change(database, chat_id, change)
 
     def set_run(self, database: str, chat_id: str, run: object) -> dict:
         """Store the run state as main reports it. Last write wins — which run may write is main's call
         (it holds the runId of the current one and drops a superseded run's writes)."""
-        with self._lock:
-            data = self._load()
-            for c in data.get(database, []):
-                if c["id"] == chat_id:
-                    c["run"] = cap_run(run)
-                    self._save(data)
-                    return c["run"]
-        raise KeyError(chat_id)
+        def change(c: dict) -> dict:
+            c["run"] = cap_run(run)
+            return c["run"]
+
+        return self._change(database, chat_id, change)
 
     def mark_interrupted(self) -> list[dict]:
         """At app start: every chat of every model still marked ``running`` was killed with the app.
 
         Nothing can be running before main has started, so whatever says so is a leftover — and it
-        would otherwise lock the chat's input and Continue forever.
+        would otherwise lock the chat's input and Continue forever. The index line carries the run state, so
+        only the chats it names as running are opened.
         """
         with self._lock:
-            data = self._load()
+            index = self._load()
             hit: list[dict] = []
-            for database, chats in data.items():
-                for c in chats or []:
-                    run = c.get("run")
+            for database, entries in index.items():
+                for at, e in enumerate(entries):
+                    if not (isinstance(e.get("run"), dict) and e["run"].get("state") == "running"):
+                        continue
+                    chat = chat_files.read_chat(e["id"])
+                    run = chat.get("run") if chat else None
                     if isinstance(run, dict) and run.get("state") == "running":
                         run["state"] = "interrupted"
                         run["outcome"] = "interrupted"
                         run["endedAt"] = now_iso()
-                        hit.append({"database": database, "id": c["id"]})
+                        chat_files.write_chat(chat)
+                        hit.append({"database": database, "id": e["id"]})
+                    if chat is not None:
+                        entries[at] = self._entry(chat)
             if hit:
-                self._save(data)
+                self._save(index)
             return hit
 
     def save_transcript(self, database: str, chat_id: str, turn_id: str, history_after: list,
@@ -504,24 +547,26 @@ class ChatStore(JsonFileStore):
         """Write the chat's transcript file. Under the chat lock, so a delete cannot slip between the
         "does the chat exist" check and the write and leave an orphan file behind."""
         with self._lock:
-            if self.get_chat(database, chat_id) is None:
+            if not self._has(database, chat_id):
                 raise KeyError(chat_id)
             return chat_transcripts.save(chat_id, turn_id, history_after, messages, inspected, scored)
 
     def delete_chat(self, database: str, chat_id: str) -> None:
         with self._lock:
-            data = self._load()
-            chats = data.get(database, [])
-            data[database] = [c for c in chats if c["id"] != chat_id]
-            self._save(data)
+            index = self._load()
+            entries = index.get(database, [])
+            index[database] = [e for e in entries if e["id"] != chat_id]
+            self._save(index)  # the index first: a kill after it leaves only an unnamed file
             # Only if it was this model's chat — ids are unique, but a stale call with the wrong model
-            # must not take another chat's transcript.
-            if len(data[database]) != len(chats):
+            # must not take another chat's file or transcript.
+            if len(index[database]) != len(entries):
+                chat_files.delete_chat(chat_id)
                 chat_transcripts.delete(chat_id)
 
     def attachment_ids(self) -> set[str]:
         """Every attachment id any stored message of any model still names — what keeps a file alive.
-        Chats set aside in this workspace count as stored: a redo puts them back."""
+        Chats set aside in this workspace count as stored: a redo puts them back. Stored chats are read off
+        their index lines, which keep the ids their messages name."""
         here = prism_meta_dir()
         # Set-aside first, store second, both under the lock a set-aside is registered with: an undo
         # registers before it deletes and a redo writes back before it lets go, so a moving chat is
@@ -529,8 +574,8 @@ class ChatStore(JsonFileStore):
         with _SET_ASIDE_LOCK:
             aside = [a.chats for a in _SET_ASIDE if a.where == here]
             stored = list(self._load().values())
-        ids: set[str] = set()
-        for chats in [*stored, *aside]:
+        ids: set[str] = {str(i) for entries in stored for e in entries for i in e.get("attachments") or []}
+        for chats in aside:
             for chat in chats or []:
                 for message in chat.get("messages", []):
                     for a in message.get("attachments") or []:
@@ -540,23 +585,25 @@ class ChatStore(JsonFileStore):
 
     def rename_database(self, old: str, new: str) -> None:
         with self._lock:
-            data = self._load()
-            if old in data:
-                data[new] = data.pop(old)
-                self._save(data)
+            index = self._load()
+            if old in index:
+                index[new] = index.pop(old)  # the chat files are keyed by chat id and stay where they are
+                self._save(index)
 
     def remove_database(self, database: str) -> None:
         with self._lock:
-            data = self._load()
-            if database in data:
-                gone = data.pop(database)
-                self._save(data)
+            index = self._load()
+            if database in index:
+                gone = [e["id"] for e in index.pop(database) or []]
+                self._save(index)
+                for chat_id in gone:
+                    chat_files.delete_chat(chat_id)
                 # A rename needs nothing (transcripts are keyed by chat id); a removal takes them along.
-                chat_transcripts.delete_many([c["id"] for c in gone or [] if isinstance(c, dict) and c.get("id")])
+                chat_transcripts.delete_many(gone)
 
     def snapshot_database(self, database: str) -> SetAsideChats:
         """The model's chats and their transcripts as stored; their attachments stay cited meanwhile."""
-        chats = [c for c in self._load().get(database) or [] if isinstance(c, dict)]
+        chats = [c for c in (chat_files.read_chat(e["id"]) for e in self._load().get(database) or []) if c]
         transcripts: dict[str, bytes] = {}
         for chat in chats:
             raw = chat_transcripts.read_raw(str(chat.get("id") or ""))
@@ -569,15 +616,18 @@ class ChatStore(JsonFileStore):
 
     def restore_database(self, database: str, aside: SetAsideChats) -> None:
         """Make the set-aside chats the model's chats again, each with its transcript."""
-        with self._lock:
-            data = self._load()
-            replaced = data.pop(database, None) or []
-            if aside.chats:
-                data[database] = aside.chats
-            self._save(data)
         back = {c.get("id") for c in aside.chats}
-        chat_transcripts.delete_many(
-            [c["id"] for c in replaced if isinstance(c, dict) and c.get("id") and c["id"] not in back]
-        )
+        with self._lock:
+            for chat in aside.chats:
+                chat_files.write_chat(chat)
+            index = self._load()
+            replaced = [e["id"] for e in index.pop(database, None) or []]
+            if aside.chats:
+                index[database] = [self._entry(c) for c in aside.chats]
+            self._save(index)
+            gone = [chat_id for chat_id in replaced if chat_id not in back]
+            for chat_id in gone:
+                chat_files.delete_chat(chat_id)
+        chat_transcripts.delete_many(gone)
         for chat_id, raw in aside.transcripts.items():
             chat_transcripts.write_raw(chat_id, raw)

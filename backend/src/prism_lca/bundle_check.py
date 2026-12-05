@@ -263,7 +263,7 @@ def _write_probe_system(bd) -> None:
 def _calculation_failures() -> list[str]:
     """One LCA of a two-process system in a project of its own, which is deleted afterwards, and the
     project that was current before made current again."""
-    from prism_lca.engine import lca
+    from prism_lca.engine import lca, lca_cache
     from prism_lca.engine.bootstrap import get_bd
 
     bd = get_bd()
@@ -276,7 +276,7 @@ def _calculation_failures() -> list[str]:
     finally:
         bd.projects.set_current(before)
         # The cached LCA keeps the project's processed ZIP files open; Windows would refuse to delete them.
-        lca.release_cached(name)
+        lca_cache.release_cached(name)
         bd.projects.delete_project(name, delete_dir=True)
     got = (result["score"], result["direct"])
     # Brightway's matrices hold float32: 1.1 comes back as 1.1000000015.
