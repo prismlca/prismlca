@@ -7,9 +7,13 @@ from prism_lca.api.token_gate import token_matches, unauthorized
 from prism_lca.repository.base import LcaRepository
 
 
-def require_token(request: Request, x_prism_token: str | None = Header(default=None)) -> None:
+async def require_token(request: Request, x_prism_token: str | None = Header(default=None)) -> None:
     """Each route's own declaration that it needs the token; compared like ``TokenGate`` does, on the
-    header's raw bytes (Starlette decoded them as Latin-1)."""
+    header's raw bytes (Starlette decoded them as Latin-1).
+
+    ``async`` because it is a comparison of a few bytes: as a plain ``def`` FastAPI ran it in the thread pool the
+    calculations share, and with that pool busy no request got past it — not the edit lane's either
+    (``api/edit_lane.py``)."""
     presented = x_prism_token.encode("latin-1") if x_prism_token else None
     if not token_matches(presented, request.app.state.settings.auth_token):
         raise unauthorized()

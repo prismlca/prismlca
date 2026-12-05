@@ -99,9 +99,9 @@ _LCA_CACHE_MAX = 4
 _LCA_LOCK = threading.RLock()
 # Logical-invalidation generation: entries record the generation they were built under and are
 # ignored once it moves on. Bumping an int is atomic under the GIL, so invalidation never has to
-# wait on _LCA_LOCK (a mutation on the event loop must not block behind a long traversal in the
-# threadpool) — and an entry built from pre-mutation matrices that lands *after* the bump is
-# stamped with the old generation, so it can never be served as fresh.
+# wait on _LCA_LOCK (a mutation must not wait behind a long traversal in another thread) — and an
+# entry built from pre-mutation matrices that lands *after* the bump is stamped with the old
+# generation, so it can never be served as fresh.
 _CACHE_GEN = 0
 # The MODEL generation: what the user's model actually is, as opposed to what the matrices
 # currently hold. A scenario compute applies parameter overrides, solves, and restores the baseline

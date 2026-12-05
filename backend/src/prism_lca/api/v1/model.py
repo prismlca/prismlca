@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 
+from prism_lca.api import edit_lane
 from prism_lca.api.v1.deps import MethodRef, require_token
 from prism_lca.engine import (
     background,
@@ -70,7 +71,8 @@ class CopyRequest(BaseModel):
 
 
 @router.post("/activities", summary="Create a foreground activity")
-async def create_activity(request: Request, body: CreateActivityRequest) -> dict:
+@edit_lane.route
+def create_activity(request: Request, body: CreateActivityRequest) -> dict:
     cmd = commands.CreateActivityCommand(
         body.database, body.name, body.product, body.unit, body.location
     )
@@ -78,7 +80,8 @@ async def create_activity(request: Request, body: CreateActivityRequest) -> dict
 
 
 @router.post("/activities/copy", summary="Copy an activity into a foreground database (editable)")
-async def copy_activity(request: Request, body: CopyRequest) -> dict:
+@edit_lane.route
+def copy_activity(request: Request, body: CopyRequest) -> dict:
     cmd = commands.CopyToForegroundCommand(
         body.source_database,
         body.source_code,
@@ -97,7 +100,8 @@ class MoveToLibraryRequest(BaseModel):
 
 
 @router.post("/activities/to-library", summary="Move a process into the library, leaving a link")
-async def move_to_library(request: Request, body: MoveToLibraryRequest) -> dict:
+@edit_lane.route
+def move_to_library(request: Request, body: MoveToLibraryRequest) -> dict:
     """The inverse of Localize: the process leaves the model and the model links to it instead."""
     cmd = commands.MoveToLibraryCommand(body.database, body.code)
     return _bus(request).execute(cmd, source=body.source)
@@ -110,7 +114,8 @@ class DuplicateActivityRequest(BaseModel):
 
 
 @router.post("/activities/duplicate", summary="Duplicate a foreground activity (undoable)")
-async def duplicate_activity(request: Request, body: DuplicateActivityRequest) -> dict:
+@edit_lane.route
+def duplicate_activity(request: Request, body: DuplicateActivityRequest) -> dict:
     cmd = commands.DuplicateActivityCommand(body.database, body.code)
     return _bus(request).execute(cmd, source=body.source)
 
@@ -125,7 +130,8 @@ class DeleteActivityRequest(BaseModel):
 
 
 @router.post("/activities/delete", summary="Delete a foreground activity (undoable; consumed activities need force)")
-async def delete_activity(request: Request, body: DeleteActivityRequest) -> dict:
+@edit_lane.route
+def delete_activity(request: Request, body: DeleteActivityRequest) -> dict:
     cmd = commands.DeleteActivityCommand(body.database, body.code, force=body.force)
     return _bus(request).execute(cmd, source=body.source)
 
@@ -281,7 +287,8 @@ def flows(query: str = "", direction: str | None = None, limit: int = 50) -> dic
 
 
 @router.post("/properties", summary="Set a reference product's flow properties (foreground only)")
-async def set_product_properties(request: Request, body: SetPropertiesRequest) -> dict:
+@edit_lane.route
+def set_product_properties(request: Request, body: SetPropertiesRequest) -> dict:
     cmd = commands.SetProductPropertiesCommand(body.database, body.code, body.properties)
     return _bus(request).execute(cmd, source=body.source)
 
@@ -376,7 +383,8 @@ def get_reference_quantity(database: str) -> dict:
 
 
 @router.post("/reference-quantity", summary="Make 1 <unit> the model's functional unit")
-async def set_reference_quantity(request: Request, body: ReferenceQuantityRequest) -> dict:
+@edit_lane.route
+def set_reference_quantity(request: Request, body: ReferenceQuantityRequest) -> dict:
     """Divide a process by a parameter, in the matrix — see `model.set_reference_quantity`.
 
     Idempotent: a second call re-points the existing node. Two dividers would divide twice, which
@@ -389,7 +397,8 @@ async def set_reference_quantity(request: Request, body: ReferenceQuantityReques
 
 
 @router.post("/exchanges", summary="Add an exchange (edge)")
-async def add_exchange(request: Request, body: AddExchangeRequest) -> dict:
+@edit_lane.route
+def add_exchange(request: Request, body: AddExchangeRequest) -> dict:
     cmd = commands.AddExchangeCommand(
         body.activity_database, body.activity_code,
         body.input_database, body.input_code, body.amount, body.type, body.comment,
@@ -399,7 +408,8 @@ async def add_exchange(request: Request, body: AddExchangeRequest) -> dict:
 
 
 @router.post("/exchanges/comment", summary="Set an exchange's comment")
-async def set_exchange_comment(request: Request, body: SetExchangeCommentRequest) -> dict:
+@edit_lane.route
+def set_exchange_comment(request: Request, body: SetExchangeCommentRequest) -> dict:
     cmd = commands.SetExchangeCommentCommand(
         body.activity_database, body.activity_code, body.uid, body.comment
     )
@@ -407,7 +417,8 @@ async def set_exchange_comment(request: Request, body: SetExchangeCommentRequest
 
 
 @router.post("/exchanges/amount", summary="Set an exchange amount")
-async def set_exchange_amount(request: Request, body: SetAmountRequest) -> dict:
+@edit_lane.route
+def set_exchange_amount(request: Request, body: SetAmountRequest) -> dict:
     cmd = commands.SetExchangeAmountCommand(
         body.activity_database, body.activity_code, body.uid, body.amount
     )
@@ -415,13 +426,15 @@ async def set_exchange_amount(request: Request, body: SetAmountRequest) -> dict:
 
 
 @router.post("/exchanges/remove", summary="Remove an exchange")
-async def remove_exchange(request: Request, body: RemoveExchangeRequest) -> dict:
+@edit_lane.route
+def remove_exchange(request: Request, body: RemoveExchangeRequest) -> dict:
     cmd = commands.RemoveExchangeCommand(body.activity_database, body.activity_code, body.uid)
     return _bus(request).execute(cmd, source=body.source)
 
 
 @router.post("/exchanges/uncertainty", summary="Set an exchange's uncertainty distribution")
-async def set_exchange_uncertainty(request: Request, body: ExchangeUncertaintyRequest) -> dict:
+@edit_lane.route
+def set_exchange_uncertainty(request: Request, body: ExchangeUncertaintyRequest) -> dict:
     cmd = commands.SetExchangeUncertaintyCommand(
         body.activity_database, body.activity_code, body.uid, body.distribution, body.params
     )
@@ -429,7 +442,8 @@ async def set_exchange_uncertainty(request: Request, body: ExchangeUncertaintyRe
 
 
 @router.post("/activities/fields", summary="Edit activity fields (incl. ISO documentation)")
-async def set_activity_fields(request: Request, body: ActivityFieldsRequest) -> dict:
+@edit_lane.route
+def set_activity_fields(request: Request, body: ActivityFieldsRequest) -> dict:
     fields = body.model_dump(exclude={"database", "code", "source"}, exclude_none=True)
     cmd = commands.SetActivityFieldsCommand(body.database, body.code, fields)
     return _bus(request).execute(cmd, source=body.source)
@@ -445,7 +459,8 @@ class ClassificationRequest(BaseModel):
 
 
 @router.post("/activities/classification", summary="Set ISIC/CPC on a foreground activity (undoable)")
-async def set_classification(request: Request, body: ClassificationRequest) -> dict:
+@edit_lane.route
+def set_classification(request: Request, body: ClassificationRequest) -> dict:
     cmd = commands.SetClassificationCommand(body.database, body.code, body.isic, body.cpc, body.cpc_name)
     return _bus(request).execute(cmd, source=body.source)
 
@@ -461,7 +476,8 @@ def cpc_vocabulary() -> dict:
 
 
 @router.post("/exchanges/pedigree", summary="Set exchange uncertainty from a pedigree matrix")
-async def set_exchange_pedigree(request: Request, body: ExchangePedigreeRequest) -> dict:
+@edit_lane.route
+def set_exchange_pedigree(request: Request, body: ExchangePedigreeRequest) -> dict:
     cmd = commands.SetExchangePedigreeCommand(
         body.activity_database, body.activity_code, body.uid, body.scores, body.basic_gsd
     )
@@ -507,7 +523,8 @@ def _require_activities(keys: list[tuple[str, str]]) -> None:
 
 
 @router.post("/tags", summary="Add a tag to an activity")
-async def add_tag(request: Request, body: TagRequest) -> dict:
+@edit_lane.route
+def add_tag(request: Request, body: TagRequest) -> dict:
     _require_activities([(body.database, body.code)])
     cmd = commands.TagActivitiesCommand(
         _tags(), [(body.database, body.code)], body.dimension, body.value, _tag_groups()
@@ -516,7 +533,8 @@ async def add_tag(request: Request, body: TagRequest) -> dict:
 
 
 @router.post("/tags/bulk", summary="Tag many activities at once (canvas box tool)")
-async def tag_bulk(request: Request, body: BulkTagRequest) -> dict:
+@edit_lane.route
+def tag_bulk(request: Request, body: BulkTagRequest) -> dict:
     keys = tag_scope.resolve_keys([k.model_dump() for k in body.keys], inputs_allowed=False)
     cmd = commands.TagActivitiesCommand(_tags(), keys, body.dimension, body.value,
                                         _tag_groups())
@@ -524,7 +542,8 @@ async def tag_bulk(request: Request, body: BulkTagRequest) -> dict:
 
 
 @router.post("/tags/remove", summary="Remove a tag from an activity")
-async def remove_tag(request: Request, body: TagRequest) -> dict:
+@edit_lane.route
+def remove_tag(request: Request, body: TagRequest) -> dict:
     cmd = commands.RemoveTagCommand(
         _tags(), body.database, body.code, body.dimension, body.value
     )
@@ -568,7 +587,7 @@ def _tag_model(database: str) -> str:
 
 
 @router.get("/tag-groups", summary="List a model's tag groups (dimensions) with their values")
-async def list_tag_groups(request: Request, database: str) -> dict:
+def list_tag_groups(request: Request, database: str) -> dict:
     """The groups of one model, each with ``unused``: the values no process or input of the model
     carries. A vocabulary is prepared before it is used, so such a value is no error — but one that
     stays unused is what the Tags window offers to remove."""
@@ -587,7 +606,7 @@ async def list_tag_groups(request: Request, database: str) -> dict:
 
 
 @router.get("/tag-groups/in-use", summary="The tag groups some process of the given models carries")
-async def tag_groups_in_use(request: Request, database: Annotated[list[str], Query()]) -> dict:
+def tag_groups_in_use(request: Request, database: Annotated[list[str], Query()]) -> dict:
     """What a *split by* can offer for these models: per group name, the models (of those asked for)
     in which some process or input carries a value of it.
 
@@ -610,21 +629,26 @@ async def tag_groups_in_use(request: Request, database: Annotated[list[str], Que
 
 
 @router.post("/tag-groups", summary="Create a tag group (dimension) in a model")
-async def create_tag_group(request: Request, body: TagGroupRequest) -> dict:
-    name = _tag_model(body.database)
-    model_scope.assert_model_write(name)
-    result = _tag_groups().create_group(name, body.name, body.color)
-    # The source comes from the caller like it does everywhere else. Hard-coding "user" here put the
-    # assistant's own tag groups in the audit log under the user's name, right beside the tag
-    # assignments it was correctly credited with — which reads as the user having done half of it.
-    # A note, not an undo step: a vocabulary is prepared before it is used, and an empty group or an
-    # unused value is removed where it is listed.
-    _bus(request).note(body.source, "create_tag_group", f"Create tag group '{result['name']}'", database=name)
+@edit_lane.route
+def create_tag_group(request: Request, body: TagGroupRequest) -> dict:
+    # Not a bus command, so the workspace check the bus makes is made here: the model is named, and a model of
+    # the same name may exist in the workspace someone switched to meanwhile.
+    with commands.project_guard():
+        name = _tag_model(body.database)
+        model_scope.assert_model_write(name)
+        result = _tag_groups().create_group(name, body.name, body.color)
+        # The source comes from the caller like it does everywhere else. Hard-coding "user" here put the
+        # assistant's own tag groups in the audit log under the user's name, right beside the tag
+        # assignments it was correctly credited with — which reads as the user having done half of it.
+        # A note, not an undo step: a vocabulary is prepared before it is used, and an empty group or an
+        # unused value is removed where it is listed.
+        _bus(request).note(body.source, "create_tag_group", f"Create tag group '{result['name']}'", database=name)
     return result
 
 
 @router.post("/tag-groups/delete", summary="Delete a tag group of a model (removes its tags there; undoable)")
-async def delete_tag_group(request: Request, body: TagGroupRequest) -> dict:
+@edit_lane.route
+def delete_tag_group(request: Request, body: TagGroupRequest) -> dict:
     cmd = commands.DeleteTagGroupCommand(_tag_groups(), _tags(), _tag_model(body.database), body.name)
     # source from the caller like everywhere else — this call site and values/remove were the two
     # that hard-coded "user" and put assistant deletions under the user's name.
@@ -632,25 +656,28 @@ async def delete_tag_group(request: Request, body: TagGroupRequest) -> dict:
 
 
 @router.post("/tag-groups/values", summary="Add a value to a tag group of a model")
-async def add_tag_value(request: Request, body: TagValueRequest) -> dict:
-    name = _tag_model(body.database)
-    model_scope.assert_model_write(name)
-    store = _tag_groups()
-    known = any(g["name"] == body.group and body.value.strip() in g["values"] for g in store.list_groups(name))
-    result = store.add_value(name, body.group, body.value)
-    # The assistant's "assign" adds its value before every assignment, a no-op once it exists. Only a value
-    # that is really new is an event: otherwise the audit fills with "Add value 'Production'" per process.
-    if not known:
-        _bus(request).note(  # see create_tag_group
-            body.source, "add_tag_value", f"Add value '{body.value}' to tag group '{body.group}'", database=name
-        )
+@edit_lane.route
+def add_tag_value(request: Request, body: TagValueRequest) -> dict:
+    with commands.project_guard():  # see create_tag_group
+        name = _tag_model(body.database)
+        model_scope.assert_model_write(name)
+        store = _tag_groups()
+        known = any(g["name"] == body.group and body.value.strip() in g["values"] for g in store.list_groups(name))
+        result = store.add_value(name, body.group, body.value)
+        # The assistant's "assign" adds its value before every assignment, a no-op once it exists. Only a value
+        # that is really new is an event: otherwise the audit fills with "Add value 'Production'" per process.
+        if not known:
+            _bus(request).note(  # see create_tag_group
+                body.source, "add_tag_value", f"Add value '{body.value}' to tag group '{body.group}'", database=name
+            )
     return result
 
 
 @router.post(
     "/tag-groups/values/remove", summary="Remove a value from a group of a model (untags it there; undoable)"
 )
-async def remove_tag_value(request: Request, body: TagValueRequest) -> dict:
+@edit_lane.route
+def remove_tag_value(request: Request, body: TagValueRequest) -> dict:
     cmd = commands.RemoveTagValueCommand(_tag_groups(), _tags(), _tag_model(body.database), body.group, body.value)
     return _bus(request).execute(cmd, source=body.source)  # see delete_tag_group
 
@@ -671,7 +698,8 @@ class TagGroupMergeRequest(BaseModel):
 
 
 @router.post("/tag-groups/values/merge", summary="Merge a value into another of the same group (retags; undoable)")
-async def merge_tag_value(request: Request, body: TagValueMergeRequest) -> dict:
+@edit_lane.route
+def merge_tag_value(request: Request, body: TagValueMergeRequest) -> dict:
     cmd = commands.MergeTagValueCommand(
         _tag_groups(), _tags(), _tag_model(body.database), body.group, body.value, body.into
     )
@@ -679,7 +707,8 @@ async def merge_tag_value(request: Request, body: TagValueMergeRequest) -> dict:
 
 
 @router.post("/tag-groups/merge", summary="Merge a tag group of a model into another (values and tags move; undoable)")
-async def merge_tag_group(request: Request, body: TagGroupMergeRequest) -> dict:
+@edit_lane.route
+def merge_tag_group(request: Request, body: TagGroupMergeRequest) -> dict:
     cmd = commands.MergeTagGroupCommand(_tag_groups(), _tags(), _tag_model(body.database), body.name, body.into)
     return _bus(request).execute(cmd, source=body.source)
 
@@ -687,7 +716,7 @@ async def merge_tag_group(request: Request, body: TagGroupMergeRequest) -> dict:
 @router.get(
     "/tag-groups/references", summary="What a merge or delete of a tag group or value would touch besides the tags"
 )
-async def tag_references_preview(
+def tag_references_preview(
     request: Request, database: str, group: str, value: str | None = None, into: str | None = None
 ) -> dict:
     """Asked before a merge or a delete is confirmed. For a group: the saved breakdowns and the reports that
@@ -713,7 +742,8 @@ class TagGroupAdoptRequest(BaseModel):
 
 
 @router.post("/tag-groups/adopt", summary="Take over another model's tag groups (undoable)")
-async def adopt_tag_groups(request: Request, body: TagGroupAdoptRequest) -> dict:
+@edit_lane.route
+def adopt_tag_groups(request: Request, body: TagGroupAdoptRequest) -> dict:
     """A new model starts without tag groups. This copies another model's — names, colours, values in
     their order — so two models can be broken down side by side without retyping a vocabulary."""
     if model_scope.fence() is not None:
@@ -729,14 +759,15 @@ class TagPartitionRequest(BaseModel):
 
 
 @router.post("/tag-groups/partition", summary="Split a model's processes by one tag group")
-async def partition_by_tag_group(request: Request, body: TagPartitionRequest) -> dict:
+def partition_by_tag_group(request: Request, body: TagPartitionRequest) -> dict:
     """What "group processes based on tags" on the canvas is built on. Read-only, so no command bus:
     the boxes it leads to are view state and never touch the model (see lib/groups.ts)."""
     return model.partition_by_tag_group(body.database, body.group)
 
 
 @router.post("/tags/set", summary="Assign one value per group to activities (empty clears it)")
-async def set_tag(request: Request, body: SetTagRequest) -> dict:
+@edit_lane.route
+def set_tag(request: Request, body: SetTagRequest) -> dict:
     keys = tag_scope.resolve_keys([k.model_dump() for k in body.keys])
     cmd = commands.SetTagCommand(_tags(), keys, body.group, body.value, _tag_groups())
     return _bus(request).execute(cmd, source=body.source)
@@ -762,7 +793,8 @@ def _approved_step(request: Request) -> step_owner.Approval | None:
 
 
 @router.post("/undo", summary="Undo the last action (or a whole assistant turn)")
-async def undo(request: Request, body: HistoryStepRequest | None = None) -> dict:
+@edit_lane.route
+def undo(request: Request, body: HistoryStepRequest | None = None) -> dict:
     bus = _bus(request)
     db = body.database if body else None
     # A fenced request undoes in its own model only, never the workspace-wide stack.
@@ -773,7 +805,8 @@ async def undo(request: Request, body: HistoryStepRequest | None = None) -> dict
 
 
 @router.post("/redo", summary="Redo the last undone action (or a whole assistant turn)")
-async def redo(request: Request, body: HistoryStepRequest | None = None) -> dict:
+@edit_lane.route
+def redo(request: Request, body: HistoryStepRequest | None = None) -> dict:
     bus = _bus(request)
     db = body.database if body else None
     model_scope.assert_model_write(db)  # see undo
@@ -885,7 +918,8 @@ def expand(body: ExpandRequest) -> dict:
 
 
 @router.post("/localize", summary="Copy a background path into the editable foreground")
-async def localize(request: Request, body: LocalizeRequest) -> dict:
+@edit_lane.route
+def localize(request: Request, body: LocalizeRequest) -> dict:
     cmd = commands.LocalizePathCommand(body.target_database, body.path)
     return _bus(request).execute(cmd, source=body.source)
 

@@ -11,16 +11,22 @@ The import is one command on the bus: one undo, one audit entry, and a rollback 
 from __future__ import annotations
 
 import base64
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
+from prism_lca.api import edit_lane
 from prism_lca.api.v1.deps import require_token
 from prism_lca.engine import bundle as _bundle
 from prism_lca.engine import lca, locations, model_names, model_scope
 from prism_lca.engine.bundle_backgrounds import installed_backgrounds
 from prism_lca.engine.bundle_resolve import Verdict, resolve, summary
 from prism_lca.errors import PrismError
+
+if TYPE_CHECKING:
+    from prism_lca.engine.commands import ImportBundleCommand
 
 router = APIRouter(prefix="/bundle", tags=["bundle"], dependencies=[Depends(require_token)])
 
@@ -168,9 +174,19 @@ def inspect(request: Request, payload: InspectRequest) -> dict:
 
 @router.post("/import", summary="Import a bundle (atomic, undoable, refuses on an unresolved link)")
 async def import_bundle(request: Request, payload: ImportRequest) -> dict:
+    model_scope.assert_no_new_model("import a model")
+    # Reading and resolving the bundle only reads, so it runs in the shared thread pool; the write goes into the
+    # edit lane, and other edits do not wait while a large bundle is read. Both in the workspace the import
+    # began in: its references are resolved against that workspace's background.
+    with edit_lane.in_starting_workspace():
+        command = await run_in_threadpool(_import_command, payload)
+        return await edit_lane.run(_import, request, command, payload.source)
+
+
+def _import_command(payload: ImportRequest) -> ImportBundleCommand:
+    """The bundle read and every reference resolved, as the command that writes it — or a refusal."""
     from prism_lca.engine.commands import ImportBundleCommand
 
-    model_scope.assert_no_new_model("import a model")
     opened = _bundle.read_bundle(_decode(payload.content))
     unknown = sorted(set(payload.include or []) - set(_bundle.SECTION_BY_NAME))
     if unknown:
@@ -229,14 +245,18 @@ async def import_bundle(request: Request, payload: ImportRequest) -> dict:
             "versions changes the numbers, so PrismLCA does not do it silently.",
         )
 
-    command = ImportBundleCommand(
+    return ImportBundleCommand(
         opened=opened,
         mapping=mapping,
         name=payload.name,
         include=payload.include,
     )
+
+
+def _import(request: Request, command: ImportBundleCommand, source: str) -> dict:
+    """The write, in the edit lane. One call, because the locations the command rewrites are recorded per thread."""
     with locations.recording() as rewritten:
-        result = request.app.state.command_bus.execute(command, source=payload.source)
+        result = request.app.state.command_bus.execute(command, source=source)
     locations.note_rewrites(request.app.state.command_bus, rewritten, result.get("database"))
     request.app.state.search.invalidate(result.get("database", ""))
     return result

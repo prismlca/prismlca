@@ -9,7 +9,8 @@ writes the whole dict out on every change, with no lock of its own. Commands wri
   records it in the registry and then clears the database's "changed" mark. An edit landing in between would
   be cleared with it, and the next calculation would use arrays that do not contain it.
 - :func:`settled` — a long step (seconds to minutes: a parameter recalculation, the library and background
-  imports) runs without the lock, because an edit route waits for that lock on the event loop. Its writes are
+  imports) runs without the lock, because every edit waits for that lock (in the edit lane, ``api/edit_lane.py``)
+  and would stand still for the whole step. Its writes are
   atomic (``engine/temp_dir.py``), but one of them may still put an older snapshot on disk after a newer one;
   so when the step ends, the registries are written once more under the lock, from memory, where every change
   is. A stale file outlives the step only if the process dies inside it — or if the workspace is switched

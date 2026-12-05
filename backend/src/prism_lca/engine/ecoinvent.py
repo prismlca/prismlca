@@ -106,14 +106,15 @@ def assert_no_import_running(action: str) -> None:
 
 def _claims_workspace(fn: Callable[..., ImportStatus]) -> Callable[..., ImportStatus]:
     """Start an import under PROJECT_LOCK: the job is claimed in the workspace that is current while
-    no switch can happen (see assert_no_import_running)."""
+    no switch can happen (see assert_no_import_running) — and only if that is still the workspace the
+    request was made in: a start that waited while the user switched is refused."""
     import functools
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> ImportStatus:
-        from prism_lca.engine.commands import PROJECT_LOCK
+        from prism_lca.engine.commands import project_guard
 
-        with PROJECT_LOCK:
+        with project_guard():
             return fn(*args, **kwargs)
 
     return wrapper

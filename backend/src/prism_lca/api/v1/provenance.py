@@ -10,6 +10,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from prism_lca.api import edit_lane
 from prism_lca.api.v1.deps import require_token
 from prism_lca.engine import commands, lca, model_scope
 from prism_lca.engine.research_log import ResearchLogStore
@@ -31,7 +32,8 @@ async def get_research(database: str) -> list[dict]:
 
 
 @router.post("/research", summary="Record research results for a model (idempotent per finding)")
-async def record_research(body: ResearchLogRequest) -> dict:
+@edit_lane.route
+def record_research(body: ResearchLogRequest) -> dict:
     model_scope.assert_model_write(body.database)
     with commands.project_guard():
         return ResearchLogStore().record(body.database, body.entries)
@@ -67,7 +69,8 @@ def get_review_lag(database: str) -> dict:
 
 
 @router.post("/review", summary="Record an internal review, stamped with the current model generation")
-async def record_review(body: ReviewLogRequest) -> dict:
+@edit_lane.route
+def record_review(body: ReviewLogRequest) -> dict:
     model_scope.assert_model_write(body.database)
     # Stamped HERE, not by the caller: the generation is a backend counter the frontend never sees,
     # and it is what later turns "has the model changed since this review?" into a comparison.
@@ -83,7 +86,8 @@ async def record_review(body: ReviewLogRequest) -> dict:
 
 
 @router.post("/review/resolutions", summary="Record the builder's outcome per review finding")
-async def record_resolutions(body: ResolutionsRequest) -> dict:
+@edit_lane.route
+def record_resolutions(body: ResolutionsRequest) -> dict:
     model_scope.assert_model_write(body.database)
     with commands.project_guard():
         return ReviewLogStore().record_resolutions(body.database, body.resolutions, review_id=body.review_id)

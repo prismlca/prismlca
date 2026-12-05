@@ -66,6 +66,31 @@ def _freeze_survivors():
     gc.freeze()
 
 
+@pytest.fixture(autouse=True)
+def _no_lock_taken_on_the_event_loop():
+    """The project lock and the command bus's lock are held across whole commands, and a route that waits for
+    one on the API's event loop holds up every other request meanwhile (``engine/off_loop_lock.py``). The lock
+    notes where that happens; the test fails here, at its end, because an assertion raised inside the route
+    could be swallowed by a broad ``except`` on its way out."""
+    from prism_lca.engine import off_loop_lock
+
+    off_loop_lock.taken_on_the_loop.clear()
+    yield
+    taken = list(off_loop_lock.taken_on_the_loop)
+    off_loop_lock.taken_on_the_loop.clear()
+    assert not taken, LOCK_ON_THE_LOOP.format(n=len(taken), places="\n  ".join(taken))
+
+
+LOCK_ON_THE_LOOP = (
+    "A lock held across whole commands was taken {n} time(s) on the API's event loop; meanwhile the loop answers "
+    "no other request (engine/off_loop_lock.py). The route on the path below must not be `async def`. If it "
+    "changes the workspace through the command bus or under commands.PROJECT_LOCK, make it a plain `def` with "
+    "`@edit_lane.route` directly above it (api/edit_lane.py); if it only reads, a plain `def` is enough. If the "
+    "path starts in the test itself (the lock taken inside a coroutine the test runs), take it in a thread "
+    "there instead, e.g. with asyncio.to_thread.\n  {places}"
+)
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _core_migrations_once():
     """The ecoinvent import writes bw2io's 171 MB of core migrations into every project it touches; this

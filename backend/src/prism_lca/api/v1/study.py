@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
+from prism_lca.api import edit_lane
 from prism_lca.api.v1.deps import require_token
 from prism_lca.engine import commands, comparison_brief
 from prism_lca.engine.study import StudyMetaStore
@@ -71,7 +72,8 @@ async def get_study(request: Request, database: str) -> dict:
 
 
 @router.post("", summary="Set/merge a model's study metadata")
-async def set_study(request: Request, body: StudyRequest) -> dict:
+@edit_lane.route
+def set_study(request: Request, body: StudyRequest) -> dict:
     fields = body.model_dump(exclude={"source", "database", "ai_model"}, exclude_none=True)
     if "language" in fields and not str(fields["language"]).strip():
         fields.pop("language")  # an empty select means "unset", not "the language named ''"
@@ -127,13 +129,15 @@ class LinkRequest(BaseModel):
 
 
 @router.post("/link", summary="Make two models comparison models of each other (symmetric, undoable)")
-async def link_models(request: Request, body: LinkRequest) -> dict:
+@edit_lane.route
+def link_models(request: Request, body: LinkRequest) -> dict:
     cmd = commands.LinkModelsCommand(StudyMetaStore(), body.database, body.other, link=True)
     return request.app.state.command_bus.execute(cmd, source=body.source)
 
 
 @router.post("/unlink", summary="Stop comparing two models with each other (both sides, undoable)")
-async def unlink_models(request: Request, body: LinkRequest) -> dict:
+@edit_lane.route
+def unlink_models(request: Request, body: LinkRequest) -> dict:
     cmd = commands.LinkModelsCommand(StudyMetaStore(), body.database, body.other, link=False)
     return request.app.state.command_bus.execute(cmd, source=body.source)
 
