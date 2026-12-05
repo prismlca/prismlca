@@ -1,8 +1,8 @@
-"""Robustness / operations helpers (M22): delete-preview, project backup/restore, support bundle.
+"""Robustness / operations helpers (M22): delete-preview, project restore, support bundle.
 
 These are the guardrails that keep a project recoverable: see the dependency cascade *before*
-deleting, snapshot the whole project before a risky operation, and export a support bundle
-(versions + health + audit, never inventory data) when something goes wrong.
+deleting, bring a backup back as a workspace (the backup itself is ``project_backup``), and export
+a support bundle (versions + health + audit, never inventory data) when something goes wrong.
 """
 from __future__ import annotations
 
@@ -17,11 +17,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from prism_lca.engine import backup_archive, chat_files, skills_store, workspace_pickles
-from prism_lca.engine.bootstrap import get_bd, get_bi
+from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.chat_store import ChatStore, repair_restored
 from prism_lca.engine.guardrails import is_read_only
 from prism_lca.engine.model import _db_or_404
-from prism_lca.engine.project_backup import writers_held
 from prism_lca.errors import PrismError
 
 # NB: never `import bw2io`/`bw2data` at module top level — that imports bw2data eagerly, before
@@ -64,15 +63,6 @@ def delete_preview(database: str, code: str) -> dict:
         "blocked": bool(dependents),
         "dependents": dependents,
     }
-
-
-def backup_project(dir_backup: str | None = None) -> dict:
-    """Snapshot the active project to a tar.gz (bw2io). Use before risky bulk operations."""
-    bd = get_bd()
-    project = bd.projects.current
-    with writers_held():
-        path = get_bi().backup_project_directory(project, dir_backup=dir_backup)
-    return {"project": project, "path": str(path)}
 
 
 #: bw2io's ``project-metadata.json`` holds four small fields.
