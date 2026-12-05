@@ -25,7 +25,7 @@ from __future__ import annotations
 import numpy as np
 
 from prism_lca import _log
-from prism_lca.engine import lca
+from prism_lca.engine import lca, lca_cache
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.model import get_activity
 from prism_lca.engine.tag_scope import LIBRARY, MODEL, kind_checker
@@ -133,7 +133,7 @@ def technosphere_inventory(
         )
     act = get_activity(database, code)
     with lca._LCA_LOCK:
-        solved = lca.get_lca({act.id: amount * lca._demand_sign(act)}, lca.inventory_method())
+        solved = lca.get_lca({act.id: amount * lca._demand_sign(act)}, lca_cache.inventory_method())
         rows = _foreground(solved, act) if scope == "foreground" else _whole_chain(solved, act.id)
     q = (query or "").strip().lower()
     if q:

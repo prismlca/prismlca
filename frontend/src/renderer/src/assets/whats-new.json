@@ -1,5 +1,10 @@
 [
   {
+    "date": "2026-12-05",
+    "title": "Large workspaces stay fast",
+    "details": "Workspaces with a thousand models and more stay quick: a calculation processes only the models it draws on, an edit in one model no longer slows down or stops calculations in the others, and a method-family job runs to the end while other models are edited. Duplicating a model takes about half a second, a chat message is saved in a fraction of a second however many chats there are, and the Overview loads its model list in steps."
+  },
+  {
     "date": "2026-12-03",
     "title": "Mistral as a direct provider",
     "details": "Settings → AI → Provider now offers Mistral with your own Mistral key: Mistral Large 4, GLM 5.3, GLM 5.3 Flash, GLM 5.4 and DeepSeek V4.1 Flash, run by Mistral at its EU endpoint, with costs estimated from list prices. The research tools search the web with Mistral Large 4 or GLM 5.3 through Mistral's global endpoint, the only one with web search; voice input is not offered under Mistral."

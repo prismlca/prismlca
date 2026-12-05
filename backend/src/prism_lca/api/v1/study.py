@@ -71,6 +71,16 @@ async def get_study(request: Request, database: str) -> dict:
     return study
 
 
+@router.get("/snippets", summary="Goal and scope of every model of the workspace, for the overview")
+def get_study_snippets(request: Request) -> dict:
+    """One request for the overview's model cards instead of one per model: with a thousand models, a
+    thousand requests queued up before the last card had its text. A plain function, so the file reads run
+    in the thread pool rather than on the event loop."""
+    from prism_lca.engine.bootstrap import get_bd
+
+    return {"models": StudyMetaStore().snippets(list(get_bd().databases))}
+
+
 @router.post("", summary="Set/merge a model's study metadata")
 @edit_lane.route
 def set_study(request: Request, body: StudyRequest) -> dict:

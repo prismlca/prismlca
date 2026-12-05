@@ -1,5 +1,5 @@
 """Background LCIA jobs (engine/calc_jobs.py + /calc/jobs): start at once, poll, read, cancel
-between methods, stale after a model change. The calculation itself is stubbed — the job machinery
+between methods, stale after a change of the model or what it draws on. The calculation itself is stubbed — the job machinery
 is what is under test, not Brightway."""
 
 import threading
@@ -7,7 +7,7 @@ import time
 
 from fastapi.testclient import TestClient
 
-from prism_lca.engine import calc_jobs, lca
+from prism_lca.engine import calc_jobs, lca, lca_generation
 from prism_lca.engine.bootstrap import get_bd
 
 
@@ -71,6 +71,40 @@ def test_a_project_switch_or_model_edit_stops_the_job_between_methods(monkeypatc
     assert job.project == "A"
 
 
+def _finished(job: calc_jobs.CalcJob) -> str:
+    for _ in range(250):
+        if job.state != "running":
+            break
+        time.sleep(0.02)
+    return job.state
+
+
+def test_a_job_that_waited_for_the_lock_checks_cancel_and_workspace_before_processing(monkeypatch) -> None:
+    calc_jobs._reset_for_tests()
+    processed: list = []
+    monkeypatch.setattr(calc_jobs.lca_inputs, "process_hull",
+                        lambda seeds: processed.append(seeds) or (frozenset(seeds), ()))
+    proj = {"name": "A"}
+    monkeypatch.setattr(calc_jobs, "_current_project", lambda: proj["name"])
+
+    with lca._LCA_LOCK:  # another calculation holds the lock while the job waits
+        cancelled = calc_jobs.start("db", "c", [["a"]], compute=_stub())
+        calc_jobs.cancel(cancelled.id)
+    assert _finished(cancelled) == "cancelled" and cancelled.done == 0
+
+    with lca._LCA_LOCK:
+        moved = calc_jobs.start("db", "c", [["a"]], compute=_stub())
+        proj["name"] = "B"  # a workspace with a database of the same name may be active now
+    assert _finished(moved) == "invalidated" and "active workspace changed" in moved.error
+    assert processed == []  # neither processed anything
+
+    proj["name"] = "A"
+    with lca._LCA_LOCK:
+        waited = calc_jobs.start("db", "c", [["a"]], compute=_stub())
+        lca_generation.bump(None, model_change=True)  # an import, say: nothing was computed yet to go stale
+    assert _finished(waited) == "done" and waited.done == 1
+
+
 def test_a_job_is_read_back_only_in_its_own_project(monkeypatch) -> None:
     calc_jobs._reset_for_tests()
     proj = {"name": "A"}
@@ -97,14 +131,64 @@ def test_an_error_is_carried_to_the_reader() -> None:
     assert calc_jobs.snapshot(job)["error"] == "no such activity"
 
 
-def test_stale_after_the_model_changed(monkeypatch) -> None:
+def test_stale_only_after_a_change_of_what_the_job_reads() -> None:
     calc_jobs._reset_for_tests()
-    gen = {"n": 7}
-    monkeypatch.setattr(lca, "model_generation", lambda: gen["n"])
     job = calc_jobs.start("db", "c", [["a"]], compute=_stub(), run_in_thread=False)
     assert calc_jobs.snapshot(job)["stale"] is False
-    gen["n"] = 8
+    lca.invalidate_lca_cache(databases=["another model"])
+    assert calc_jobs.snapshot(job)["stale"] is False  # a write elsewhere leaves the result current
+    lca.invalidate_lca_cache(model_change=False, databases=["db"])
+    assert calc_jobs.snapshot(job)["stale"] is False  # a scenario window is no change of the model
+    lca.invalidate_lca_cache(databases=["db"])
     assert calc_jobs.snapshot(job)["stale"] is True
+
+    job = calc_jobs.start("db", "c", [["a"]], compute=_stub(), run_in_thread=False)
+    lca.invalidate_lca_cache()  # a change that names no database counts for every job
+    assert calc_jobs.snapshot(job)["stale"] is True
+
+
+def _writing_into(target: str):
+    def compute(database, code, method, amount, direct_split):  # noqa: ANN001
+        lca.invalidate_lca_cache(databases=[target])  # someone edits a model while this method computes
+        return {"activity": {"database": database, "code": code}, "method": list(method), "unit": "kg", "score": 1.0}
+
+    return compute
+
+
+def test_a_write_in_another_model_leaves_the_job_running_one_in_its_own_stops_it() -> None:
+    calc_jobs._reset_for_tests()
+    job = calc_jobs.start("db", "c", [["a"], ["b"], ["c"]], compute=_writing_into("other"), run_in_thread=False)
+    assert job.state == "done" and job.done == 3
+
+    job = calc_jobs.start("db", "c", [["a"], ["b"], ["c"]], compute=_writing_into("db"), run_in_thread=False)
+    assert job.state == "invalidated" and job.done == 1
+    assert "model changed" in job.error
+
+
+def test_a_write_in_a_database_the_model_draws_on_stops_the_job(project: str) -> None:
+    bd = get_bd()
+    bd.Database("lib").write({("lib", "x"): {"name": "x", "unit": "kg", "exchanges": []}})
+    bd.Database("m").write({("m", "p"): {"name": "p", "unit": "kg", "exchanges": [
+        {"input": ("lib", "x"), "amount": 1.0, "type": "technosphere"}]}})
+    calc_jobs._reset_for_tests()
+    job = calc_jobs.start("m", "p", [["a"], ["b"]], compute=_writing_into("lib"), run_in_thread=False)
+    assert job.scope == {"m", "lib"}
+    assert job.state == "invalidated" and job.done == 1
+
+
+def test_a_link_added_since_the_last_processing_is_in_the_job_s_scope(project: str) -> None:
+    bd = get_bd()
+    bd.Database("lib").write({("lib", "x"): {"name": "x", "unit": "kg", "exchanges": []}})
+    bd.Database("lib2").write({("lib2", "y"): {"name": "y", "unit": "kg", "exchanges": []}})
+    bd.Database("m").write({("m", "p"): {"name": "p", "unit": "kg", "exchanges": [
+        {"input": ("lib", "x"), "amount": 1.0, "type": "technosphere"}]}})
+    act = bd.get_activity(("m", "p"))
+    act.new_exchange(input=bd.get_activity(("lib2", "y")), amount=1.0, type="technosphere").save()
+    assert "lib2" not in (bd.databases["m"].get("depends") or [])  # not processed since the link
+    calc_jobs._reset_for_tests()
+    job = calc_jobs.start("m", "p", [["a"], ["b"]], compute=_writing_into("lib2"), run_in_thread=False)
+    assert job.scope == {"m", "lib", "lib2"}
+    assert job.state == "invalidated" and job.done == 1
 
 
 def test_routes_start_poll_and_cancel(client: TestClient, token: dict[str, str], project: str, monkeypatch) -> None:

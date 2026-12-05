@@ -422,3 +422,5 @@
 .sheet-foot-grow { flex: 1; }
 /* The what's-new list's sentinel: the next thirty entries are added when it scrolls near (Overview.tsx). */
 .ov-news-more { height: 1px; }
+/* A folder's model list has the same sentinel: the next cards are added when it scrolls near (FolderModels.tsx). */
+.ov-folder-more { height: 1px; }

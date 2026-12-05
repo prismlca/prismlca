@@ -14,11 +14,10 @@ from __future__ import annotations
 import math
 import statistics
 
-from prism_lca.engine import param_window, params, registry_writes
+from prism_lca.engine import lca_inputs, param_window, params, registry_writes
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.calc_errors import explaining_an_empty_system
 from prism_lca.engine.lca import _LCA_LOCK, _demand_sign, resolve_method
-from prism_lca.engine.locations import make_stored_locations_safe
 from prism_lca.engine.model import get_activity
 
 
@@ -39,16 +38,12 @@ def run(database: str, code: str, method, iterations: int = 1000, amount: float 
     act = get_activity(database, code)
     iterations = max(1, min(int(iterations), 100_000))
 
-    from bw2calc import LCA
-
     # Hold the shared LCA lock: scenario/compare paths mutate GLOBAL parameter state inside
     # their apply→restore windows — an unlocked MC sampling run could otherwise observe another
     # request's perturbed technosphere mid-run.
     with _LCA_LOCK:
         # Demand-sign normalisation for treatment activities (see engine.lca._demand_sign).
-        with registry_writes.held():  # see engine.lca.get_lca
-            make_stored_locations_safe()
-            lca = LCA({act.id: amount * _demand_sign(act)}, method=m, use_distributions=True)
+        lca = _sampling_lca({act.id: amount * _demand_sign(act)}, m)
         with explaining_an_empty_system():
             lca.lci()
             lca.lcia()
@@ -82,15 +77,26 @@ def _summary(database, code, m, bd, amount, scores, ordered, mean, std) -> dict:
     }
 
 
-def _mc_scores(act, method_tuple, iterations: int, seed: int, amount: float) -> list[float]:
+def _sampling_lca(demand: dict, method: tuple, seed: int | None = None):
+    """A sampling LCA over the hull of ``demand``, its changed databases processed first (engine/lca_inputs.py —
+    bw2calc's own preparation would process every changed database of the workspace)."""
     from bw2calc import LCA
 
     with registry_writes.held():  # see engine.lca.get_lca
-        make_stored_locations_safe()
-        lca = LCA(
-            {act.id: amount * _demand_sign(act)},
-            method=method_tuple, use_distributions=True, seed_override=int(seed),
-        )
+        prepared = lca_inputs.prepare(demand, method)
+    lca = LCA(
+        prepared.demand,
+        data_objs=prepared.data_objs,
+        remapping_dicts=prepared.remapping_dicts,
+        use_distributions=True,
+        seed_override=None if seed is None else int(seed),
+    )
+    lca.method = method
+    return lca
+
+
+def _mc_scores(act, method_tuple, iterations: int, seed: int, amount: float) -> list[float]:
+    lca = _sampling_lca({act.id: amount * _demand_sign(act)}, method_tuple, seed)
     with explaining_an_empty_system():
         lca.lci()
         lca.lcia()

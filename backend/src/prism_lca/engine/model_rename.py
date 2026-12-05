@@ -217,9 +217,7 @@ def _move_registry_entry(old: str, new: str, consumers: set[str]) -> None:
             other["depends"] = sorted({new if d == old else d for d in depends})
             other["dirty"] = True
     bd.databases.data = entries
-    # bw2data diffs the whole registry for its revision log on every flush, and asks only afterwards
-    # whether the project keeps one; ours never do.
-    bd.databases.flush(signal=bool(bd.projects.dataset.is_sourced))
+    bd.databases.flush()
 
 
 def _take_parameters_back(new: str, old: str) -> None:
@@ -254,7 +252,7 @@ def _after_commit(old: str, new: str, stale: list[Path], index: str | None) -> N
         IndexManager(index).delete_database()
         bd.Database(new).make_searchable(reset=True, signal=False)
     try:
-        make_stored_locations_safe()  # processing evaluates locations with a round bracket
+        make_stored_locations_safe(databases=[new])  # processing evaluates locations with a round bracket
         bd.Database(new).process()
     except Exception as exc:  # noqa: BLE001 - e.g. an input whose process is gone
         # The rename itself is done. The model stays marked dirty, and the calculation that processes it

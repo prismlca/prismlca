@@ -16,8 +16,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from prism_lca.engine import backup_archive, skills_store, workspace_pickles
+from prism_lca.engine import backup_archive, chat_files, skills_store, workspace_pickles
 from prism_lca.engine.bootstrap import get_bd, get_bi
+from prism_lca.engine.chat_store import ChatStore, repair_restored
 from prism_lca.engine.guardrails import is_read_only
 from prism_lca.engine.model import _db_or_404
 from prism_lca.engine.project_backup import writers_held
@@ -135,6 +136,7 @@ def staged_backup(
         unpacked = backup_archive.unpack(path, td)
         workspace_pickles.assert_plain(unpacked.folder)
         skills_store.hold_restored(unpacked.folder)
+        repair_restored(unpacked.folder / "prism_meta" / chat_files.DIRNAME)
         yield StagedBackup(fp, name, unpacked.folder, unpacked.size, _read_metadata(unpacked.folder))
     finally:
         shutil.rmtree(td, ignore_errors=True)
@@ -168,14 +170,24 @@ def _restore_over_existing(staged: StagedBackup) -> None:
     projects = get_bd().projects
     previous = projects.current
     workspace_removal.put_back(staged.name)
-    projects.set_current(staged.name, update=False)
-    try:
-        backup_archive.assert_room(staged.size, Path(projects.dir))
-        shutil.copytree(staged.folder, projects.dir, dirs_exist_ok=True)
-        _restore_project_metadata()
-        _remove_project_metadata()
-    finally:
-        projects.set_current(previous)
+    # Chat writes take the chat store's lock, not the project locks: held across the switch, none lands in the
+    # workspace while it is the active one, and none comes between clearing its chats and copying the backup's.
+    with ChatStore()._lock:
+        projects.set_current(staged.name, update=False)
+        try:
+            backup_archive.assert_room(staged.size, Path(projects.dir))
+            chats = Path(projects.dir) / "prism_meta" / chat_files.DIRNAME
+            restored = staged.folder / "prism_meta"
+            if (restored / chat_files.DIRNAME).is_dir() or (restored / chat_files.LEGACY).is_file():
+                # The backup's chats replace the workspace's. Copied over them, a backup from before chats were
+                # one file each would leave this workspace's index in charge and the backup's chats never read.
+                chat_files.clear(chats)
+            shutil.copytree(staged.folder, projects.dir, dirs_exist_ok=True)
+            chat_files.forget_reconciled(chats)
+            _restore_project_metadata()
+            _remove_project_metadata()
+        finally:
+            projects.set_current(previous)
 
 
 def _restore_as_new_project(staged: StagedBackup) -> None:

@@ -1,8 +1,8 @@
 # PrismLCA third-party notices
 
 PrismLCA version 0.9.19.
-Generated from git commit f1f6b23b by `backend/scripts/third_party_notices.py`.
-152 Python runtime packages, 267 npm packages.
+Generated from git commit 136112aa by `backend/scripts/third_party_notices.py`.
+153 Python runtime packages, 267 npm packages.
 
 This file lists the third-party software, fonts, icons, data and models that ship with PrismLCA or that PrismLCA downloads, together with their licence and notice texts. PrismLCA itself is licensed under the GNU Affero General Public License, version 3 only (AGPL-3.0-only); see the LICENSE file. The file is generated; do not edit it by hand.
 
@@ -10,7 +10,7 @@ All components are under permissive licences, except the Intel oneAPI runtime li
 
 ## Summary
 
-### Python runtime packages (152)
+### Python runtime packages (153)
 
 | Package | Version | Licence | Note |
 |---|---|---|---|
@@ -24,12 +24,13 @@ All components are under permissive licences, except the Intel oneAPI runtime li
 | blinker | 1.9.0 | MIT |  |
 | bw-graph-tools | 0.9 | BSD-3-Clause | licence from text |
 | bw-migrations | 0.2 | BSD-3-Clause |  |
-| bw-processing | 1.5 | BSD-3-Clause | licence from text |
+| bw-processing | 1.6 | BSD-3-Clause | licence from text |
 | bw2analyzer | 0.11.8 | BSD-3-Clause |  |
 | bw2calc | 2.5.0 | BSD-3-Clause |  |
-| bw2data | 4.7 | BSD-3-Clause | licence from text |
+| bw2data | 4.8 | BSD-3-Clause | licence from text |
 | bw2io | 0.9.17 | BSD-3-Clause |  |
 | bw2parameters | 1.1.0 | BSD-3-Clause |  |
+| cachebox | 6.2.11 | MIT |  |
 | certifi | 2026.10.19 | MPL-2.0 |  |
 | cffi | 2.1.1 | MIT-0 |  |
 | charset-normalizer | 3.4.9 | MIT |  |
@@ -39,7 +40,7 @@ All components are under permissive licences, except the Intel oneAPI runtime li
 | contourpy | 1.3.3 | BSD-3-Clause |  |
 | cryptography | 50.0.1 | Apache-2.0 OR BSD-3-Clause |  |
 | cycler | 0.12.1 | BSD-3-Clause |  |
-| deepdiff | 7.0.1 | MIT |  |
+| deepdiff | 9.2.1 | MIT |  |
 | defusedxml | 0.7.1 | PSF-2.0 |  |
 | deprecated | 1.3.1 | MIT |  |
 | distro | 1.9.0 | Apache-2.0 |  |
@@ -91,7 +92,7 @@ All components are under permissive licences, except the Intel oneAPI runtime li
 | onnxruntime | 1.27.0 | MIT |  |
 | openai | 2.45.0 | Apache-2.0 |  |
 | openpyxl | 3.1.5 | MIT |  |
-| ordered-set | 4.1.0 | MIT | no licence file, SPDX text |
+| orderly-set | 5.5.0 | MIT |  |
 | packaging | 26.2 | Apache-2.0 OR BSD-2-Clause |  |
 | pandas | 3.0.3 | BSD-3-Clause |  |
 | pdfminer-six | 20260107 | MIT |  |
@@ -857,11 +858,11 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### bw-processing 1.5 — BSD-3-Clause
+### bw-processing 1.6 — BSD-3-Clause
 
 Licence detected from the licence text; the metadata declares none.
 
-File: `bw_processing-1.5.dist-info/licenses/LICENSE`
+File: `bw_processing-1.6.dist-info/licenses/LICENSE`
 
 ```text
 Copyright 2023 Chris Mutel
@@ -943,11 +944,11 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### bw2data 4.7 — BSD-3-Clause
+### bw2data 4.8 — BSD-3-Clause
 
 Licence detected from the licence text; the metadata declares none.
 
-File: `bw2data-4.7.dist-info/licenses/LICENSE`
+File: `bw2data-4.8.dist-info/licenses/LICENSE`
 
 ```text
 Copyright 2024 Chris Mutel
@@ -1027,6 +1028,109 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### cachebox 6.2.11 — MIT
+
+File: `cachebox-6.2.11.dist-info/licenses/LICENSE`
+
+```text
+MIT License
+
+Copyright (c) 2024 aWolverP
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+File: `cachebox-6.2.11.dist-info/licenses/LICENSE-THIRD-PARTY`
+
+```text
+# Third-Party Licenses
+
+This project includes code from the following third-party sources:
+
+---
+
+## hashbrown
+
+Repository: https://github.com/rust-lang/hashbrown
+License: MIT OR Apache-2.0
+
+### MIT License
+
+Copyright (c) 2016 Amanieu d'Antras
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+---
+
+### Apache License 2.0
+
+Copyright (c) 2016 Amanieu d'Antras
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+---
 ```
 
 ### certifi 2026.10.19 — MPL-2.0
@@ -1505,9 +1609,9 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### deepdiff 7.0.1 — MIT
+### deepdiff 9.2.1 — MIT
 
-File: `deepdiff-7.0.1.dist-info/AUTHORS.md`
+File: `deepdiff-9.2.1.dist-info/licenses/AUTHORS.md`
 
 ```text
 # Authors
@@ -1546,7 +1650,7 @@ Authors in order of the timeline of their contributions:
 - Stian Jensen [stianjensen](https://github.com/stianjensen) for improving ignoring of NoneType in diff
 - Florian Klien [flowolf](https://github.com/flowolf) for adding math_epsilon
 - Tim Klein [timjklein36](https://github.com/timjklein36) for retaining the order of multiple dictionary items added via Delta.
-- Wilhelm Schürmann[wbsch](https://github.com/wbsch) for fixing the typo with yml files.
+- Wilhelm Schürmann [wbsch](https://github.com/wbsch) for fixing the typo with yml files.
 - [lyz-code](https://github.com/lyz-code) for adding support for regular expressions in DeepSearch and strict_checking feature in DeepSearch.
 - [dtorres-sf](https://github.com/dtorres-sf) for adding the option for custom compare function
 - Tony Wang [Tony-Wang](https://github.com/Tony-Wang) for bugfix: verbose_level==0 should disable values_changes.
@@ -1573,15 +1677,51 @@ Authors in order of the timeline of their contributions:
 - [William Jamieson](https://github.com/WilliamJamieson) for [NumPy 2.0 compatibility](https://github.com/seperman/deepdiff/pull/422)
 - [Leo Sin](https://github.com/leoslf) for Supporting Python 3.12 in the build process
 - [sf-tcalhoun](https://github.com/sf-tcalhoun) for fixing "Instantiating a Delta with a flat_dict_list unexpectedly mutates the flat_dict_list"
+- [dtorres-sf](https://github.com/dtorres-sf) for fixing iterable moved items when iterable_compare_func is used.
+- [Florian Finkernagel](https://github.com/TyberiusPrime) for pandas and polars support.
+- Mathis Chenuet [artemisart](https://github.com/artemisart) for fixing slots classes comparison and PR review.
+- Sherjeel Shabih  [sherjeelshabih](https://github.com/sherjeelshabih) for fixing the issue where the key deep_distance is not returned when both compared items are equal #510
+- [Aaron D. Marasco](https://github.com/AaronDMarasco) for adding `prefix` option to `pretty()`
+- [Juergen Skrotzky](https://github.com/Jorgen-VikingGod) for adding empty `py.typed`
+- [Mate Valko](https://github.com/vmatt) for fixing the issue so we lower only if clean_key is instance of str via #504
+- [jlaba](https://github.com/jlaba) for fixing #493 include_paths, when only certain keys are included via #499
+- [Doron Behar](https://github.com/doronbehar) for fixing DeepHash for numpy booleans via #496
+- [Aaron D. Marasco](https://github.com/AaronDMarasco) for adding print() options which allows a user-defined string (or callback function) to prefix every output when using the pretty() call.
+- [David Hotham](https://github.com/dimbleby) for relaxing orderly-set dependency via #486
+- [dtorres-sf](https://github.com/dtorres-sf) for the fix for moving nested tables when using iterable_compare_func.
+- [Jim Cipar](https://github.com/jcipar) for the fix recursion depth limit when hashing numpy.datetime64
+- [Enji Cooper](https://github.com/ngie-eign) for converting legacy setuptools use to pyproject.toml
+- [Diogo Correia](https://github.com/diogotcorreia) for reporting security vulnerability in Delta and DeepDiff that could allow remote code execution.
+- [am-periphery](https://github.com/am-periphery) for reporting CVE-2026-33155: denial-of-service via crafted pickle payloads triggering massive memory allocation.
+- [echan5](https://github.com/echan5) for adding callable `group_by` support.
+- [yannrouillard](https://github.com/yannrouillard) for fixing colored view display when all list items are removed.
+- [tpvasconcelos](https://github.com/tpvasconcelos) for fixing `__slots__` handling for objects with `__getattr__`.
+- [devin13cox](https://github.com/devin13cox) for fixing Delta producing phantom entries when items both move and change values with `iterable_compare_func`.
+- [vitalis89](https://github.com/vitalis89) for fixing `ignore_keys` issue in `detailed__dict__`.
+- [ljames8](https://github.com/ljames8) for fixing logarithmic similarity type hint.
+- [srini047](https://github.com/srini047) for fixing README typo.
+- [Nagato-Yuzuru](https://github.com/Nagato-Yuzuru) for colored view tests.
+- [akshat62](https://github.com/akshat62) for adding Fraction numeric support.
+- [akshat62](https://github.com/akshat62) for adding wildcard/glob pattern support for `exclude_paths` and `include_paths`.
+- [mgorny](https://github.com/mgorny) for adding missing files to sdist and removing obsolete `MANIFEST.in`.
+- [Sanjays2402](https://github.com/Sanjays2402) for fixing missing type changes between equal-comparing list items (e.g. `[2]` vs `[2.0]`).
+- [SAY-5](https://github.com/SAY-5) for skipping time truncation for `date` objects in `truncate_datetime`.
+- [koriyoshi2041](https://github.com/koriyoshi2041) for handling negative imaginary parts in `number_to_string`.
+- [Labib-Bin-Salam](https://github.com/Labib-Bin-Salam) for fixing typos in docstrings and comments.
+- [uttam12331](https://github.com/uttam12331) for fixing mangled `__slots__` attributes lost for subclass instances.
+- [uttam12331](https://github.com/uttam12331) for giving an actionable error when `deep` runs without the `cli` extra.
+- [chuenchen309](https://github.com/chuenchen309) for fixing Delta JSON round-trip crash when orjson is not installed.
+- [Sanjays2402](https://github.com/Sanjays2402) for fixing `truncate_datetime` for `timedelta` and `np.datetime64`, and adding negative-imaginary `number_to_string` tests.
 ```
 
-File: `deepdiff-7.0.1.dist-info/LICENSE`
+File: `deepdiff-9.2.1.dist-info/licenses/LICENSE`
 
 ```text
 The MIT License (MIT)
 
-Copyright (c) 2014 - 2021 Sep Dehpour (Seperman) and contributors
-www.zepworks.com
+Copyright (c) 2014 - 2026 Sep Dehpour (Seperman) and contributors
+getqluster.com
+zepworks.com
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -1600,6 +1740,197 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+File: `deepdiff/docstrings/authors.rst`
+
+```text
+:doc:`/index`
+
+Authors
+=======
+
+Authors in order of the timeline of their contributions:
+
+-  `Sep Dehpour (Seperman)`_
+-  `Victor Hahn Castell`_ for the tree view and major contributions:
+-  `nfvs`_ for Travis-CI setup script.
+-  `brbsix`_ for initial Py3 porting.
+-  `WangFenjin`_ for unicode support.
+-  `timoilya`_ for comparing list of sets when ignoring order.
+-  `Bernhard10`_ for significant digits comparison.
+-  `b-jazz`_ for PEP257 cleanup, Standardize on full names, fixing line
+   endings.
+-  `finnhughes`_ for fixing **slots**
+-  `moloney`_ for Unicode vs. Bytes default
+-  `serv-inc`_ for adding help(deepdiff)
+-  `movermeyer`_ for updating docs
+-  `maxrothman`_ for search in inherited class attributes
+-  `maxrothman`_ for search for types/objects
+-  `MartyHub`_ for exclude regex paths
+-  `sreecodeslayer`_ for DeepSearch match_string
+-  Brian Maissy `brianmaissy`_ for weakref fix, enum tests
+-  Bartosz Borowik `boba-2`_ for Exclude types fix when ignoring order
+-  Brian Maissy `brianmaissy <https://github.com/brianmaissy>`__ for
+   fixing classes which inherit from classes with slots didn’t have all
+   of their slots compared
+-  Juan Soler `Soleronline`_ for adding ignore_type_number
+-  `mthaddon`_ for adding timedelta diffing support
+-  `Necrophagos`_ for Hashing of the number 1 vs. True
+-  `gaal-dev`_ for adding exclude_obj_callback
+-  Ivan Piskunov `van-ess0`_ for deprecation warning enhancement.
+-  Michał Karaś `MKaras93`_ for the pretty view
+-  Christian Kothe `chkothe`_ for the basic support for diffing numpy
+   arrays
+-  `Timothy`_ for truncate_datetime
+-  `d0b3rm4n`_ for bugfix to not apply format to non numbers.
+-  `MyrikLD`_ for Bug Fix NoneType in ignore type groups
+-  Stian Jensen `stianjensen`_ for improving ignoring of NoneType in
+   diff
+-  Florian Klien `flowolf`_ for adding math_epsilon
+-  Tim Klein `timjklein36`_ for retaining the order of multiple
+   dictionary items added via Delta.
+-  Wilhelm Schürmann\ `wbsch`_ for fixing the typo with yml files.
+-  `lyz-code`_ for adding support for regular expressions in DeepSearch
+   and strict_checking feature in DeepSearch.
+-  `dtorres-sf`_ for adding the option for custom compare function
+-  Tony Wang `Tony-Wang`_ for bugfix: verbose_level==0 should disable
+   values_changes.
+-  Sun Ao `eggachecat`_ for adding custom operators.
+-  Sun Ao `eggachecat`_ for adding ignore_order_func.
+-  `SlavaSkvortsov`_ for fixing unprocessed key error.
+-  Håvard Thom `havardthom`_ for adding UUID support.
+-  Dhanvantari Tilak `Dhanvantari`_ for Bug-Fix:
+   ``TypeError in _get_numbers_distance() when ignore_order = True``.
+-  Yael Mintz `yaelmi3`_ for detailed pretty print when verbose_level=2.
+-  Mikhail Khviyuzov `mskhviyu`_ for Exclude obj callback strict.
+-  `dtorres-sf`_ for the fix for diffing using iterable_compare_func with nested objects.
+-  `Enric Pou <https://github.com/epou>`__ for bug fix of ValueError
+   when using Decimal 0.x
+- `Uwe Fladrich <https://github.com/uwefladrich>`__ for fixing bug when diff'ing non-sequence iterables
+-  `Michal Ozery-Flato <https://github.com/michalozeryflato>`__ for
+   setting equal_nan=ignore_nan_inequality in the call for
+   np.array_equal
+-  `martin-kokos <https://github.com/martin-kokos>`__ for using Pytest’s
+   tmp_path fixture instead of /tmp/
+-  Håvard Thom `havardthom <https://github.com/havardthom>`__ for adding
+   include_obj_callback and include_obj_callback_strict.
+-  `Noam Gottlieb <https://github.com/noamgot>`__ for fixing a corner
+   case where numpy’s ``np.float32`` nans are not ignored when using
+   ``ignore_nan_equality``.
+-  `maggelus <https://github.com/maggelus>`__ for the bugfix deephash
+   for paths.
+-  `maggelus <https://github.com/maggelus>`__ for the bugfix deephash
+   compiled regex.
+-  `martin-kokos <https://github.com/martin-kokos>`__ for fixing the
+   tests dependent on toml.
+-  `kor4ik <https://github.com/kor4ik>`__ for the bugfix for
+   ``include_paths`` for nested dictionaries.
+-  `martin-kokos <https://github.com/martin-kokos>`__ for using tomli
+   and tomli-w for dealing with tomli files.
+-  `Alex Sauer-Budge <https://github.com/amsb>`__ for the bugfix for
+   ``datetime.date``.
+- `William Jamieson <https://github.com/WilliamJamieson>`__ for `NumPy 2.0 compatibility <https://github.com/seperman/deepdiff/pull/422>`__
+-  `Leo Sin <https://github.com/leoslf>`__ for Supporting Python 3.12 in
+   the build process
+-  `sf-tcalhoun <https://github.com/sf-tcalhoun>`__ for fixing
+   “Instantiating a Delta with a flat_dict_list unexpectedly mutates the
+   flat_dict_list”
+-  `dtorres-sf <https://github.com/dtorres-sf>`__ for fixing iterable
+   moved items when iterable_compare_func is used.
+-  `Florian Finkernagel <https://github.com/TyberiusPrime>`__ for pandas
+   and polars support.
+- Mathis Chenuet `artemisart <https://github.com/artemisart>`__ for
+  fixing slots classes comparison and PR review.
+- Sherjeel Shabih `sherjeelshabih <https://github.com/sherjeelshabih>`__
+  for fixing the issue where the key deep_distance is not returned when
+  both compared items are equal #510
+- `Juergen Skrotzky <https://github.com/Jorgen-VikingGod>`__ for adding
+  empty ``py.typed``
+- `Mate Valko <https://github.com/vmatt>`__ for fixing the issue so we
+  lower only if clean_key is instance of str via #504
+- `jlaba <https://github.com/jlaba>`__ for fixing #493 include_paths,
+  when only certain keys are included via #499
+- `Doron Behar <https://github.com/doronbehar>`__ for fixing DeepHash
+  for numpy booleans via #496
+- `Aaron D. Marasco <https://github.com/AaronDMarasco>`__ for adding
+  print() options which allows a user-defined string (or callback
+  function) to prefix every output when using the pretty() call.
+- `David Hotham <https://github.com/dimbleby>`__ for relaxing
+  orderly-set dependency via #486
+- `dtorres-sf <https://github.com/dtorres-sf>`__ for the fix for moving
+  nested tables when using iterable_compare_func.
+- `Jim Cipar <https://github.com/jcipar>`__ for the fix recursion depth
+  limit when hashing numpy.datetime64
+- `Enji Cooper <https://github.com/ngie-eign>`__ for converting legacy
+  setuptools use to pyproject.toml
+- `Diogo Correia <https://github.com/diogotcorreia>`__ for reporting security vulnerability in Delta and DeepDiff that could allow remote code execution.
+- `am-periphery <https://github.com/am-periphery>`__ for reporting CVE-2026-33155: denial-of-service via crafted pickle payloads triggering massive memory allocation.
+- `echan5 <https://github.com/echan5>`__ for adding callable ``group_by`` support.
+- `yannrouillard <https://github.com/yannrouillard>`__ for fixing colored view display when all list items are removed.
+- `tpvasconcelos <https://github.com/tpvasconcelos>`__ for fixing ``__slots__`` handling for objects with ``__getattr__``.
+- `devin13cox <https://github.com/devin13cox>`__ for fixing Delta producing phantom entries when items both move and change values with ``iterable_compare_func``.
+- `vitalis89 <https://github.com/vitalis89>`__ for fixing ``ignore_keys`` issue in ``detailed__dict__``.
+- `ljames8 <https://github.com/ljames8>`__ for fixing logarithmic similarity type hint.
+- `srini047 <https://github.com/srini047>`__ for fixing README typo.
+- `Nagato-Yuzuru <https://github.com/Nagato-Yuzuru>`__ for colored view tests.
+- `akshat62 <https://github.com/akshat62>`__ for adding Fraction numeric support.
+- `akshat62 <https://github.com/akshat62>`__ for adding wildcard/glob pattern support for ``exclude_paths`` and ``include_paths``.
+- `mgorny <https://github.com/mgorny>`__ for adding missing files to sdist and removing obsolete ``MANIFEST.in``.
+- `Sanjays2402 <https://github.com/Sanjays2402>`__ for fixing missing type changes between equal-comparing list items (e.g. ``[2]`` vs ``[2.0]``).
+- `SAY-5 <https://github.com/SAY-5>`__ for skipping time truncation for ``date`` objects in ``truncate_datetime``.
+- `koriyoshi2041 <https://github.com/koriyoshi2041>`__ for handling negative imaginary parts in ``number_to_string``.
+- `Labib-Bin-Salam <https://github.com/Labib-Bin-Salam>`__ for fixing typos in docstrings and comments.
+- `uttam12331 <https://github.com/uttam12331>`__ for fixing mangled ``__slots__`` attributes lost for subclass instances.
+- `uttam12331 <https://github.com/uttam12331>`__ for giving an actionable error when ``deep`` runs without the ``cli`` extra.
+- `chuenchen309 <https://github.com/chuenchen309>`__ for fixing Delta JSON round-trip crash when orjson is not installed.
+- `Sanjays2402 <https://github.com/Sanjays2402>`__ for fixing ``truncate_datetime`` for ``timedelta`` and ``np.datetime64``, and adding negative-imaginary ``number_to_string`` tests.
+
+
+.. _Sep Dehpour (Seperman): http://www.zepworks.com
+.. _Victor Hahn Castell: http://hahncastell.de
+.. _nfvs: https://github.com/nfvs
+.. _brbsix: https://github.com/brbsix
+.. _WangFenjin: https://github.com/WangFenjin
+.. _timoilya: https://github.com/timoilya
+.. _Bernhard10: https://github.com/Bernhard10
+.. _b-jazz: https://github.com/b-jazz
+.. _finnhughes: https://github.com/finnhughes
+.. _moloney: https://github.com/moloney
+.. _serv-inc: https://github.com/serv-inc
+.. _movermeyer: https://github.com/movermeyer
+.. _maxrothman: https://github.com/maxrothman
+.. _MartyHub: https://github.com/MartyHub
+.. _sreecodeslayer: https://github.com/sreecodeslayer
+.. _brianmaissy: https://github.com/
+.. _boba-2: https://github.com/boba-2
+.. _Soleronline: https://github.com/Soleronline
+.. _mthaddon: https://github.com/mthaddon
+.. _Necrophagos: https://github.com/Necrophagos
+.. _gaal-dev: https://github.com/gaal-dev
+.. _van-ess0: https://github.com/van-ess0
+.. _MKaras93: https://github.com/MKaras93
+.. _chkothe: https://github.com/chkothe
+.. _Timothy: https://github.com/timson
+.. _d0b3rm4n: https://github.com/d0b3rm4n
+.. _MyrikLD: https://github.com/MyrikLD
+.. _stianjensen: https://github.com/stianjensen
+.. _flowolf: https://github.com/flowolf
+.. _timjklein36: https://github.com/timjklein36
+.. _wbsch: https://github.com/wbsch
+.. _lyz-code: https://github.com/lyz-code
+.. _dtorres-sf: https://github.com/dtorres-sf
+.. _Tony-Wang: https://github.com/Tony-Wang
+.. _eggachecat: https://github.com/eggachecat
+.. _SlavaSkvortsov: https://github.com/SlavaSkvortsov
+.. _havardthom: https://github.com/havardthom
+.. _Dhanvantari: https://github.com/Dhanvantari
+.. _yaelmi3: https://github.com/yaelmi3
+.. _mskhviyu: https://github.com/mskhviyu
+
+Thank you for contributing to DeepDiff!
+
+Back to :doc:`/index`
 ```
 
 ### defusedxml 0.7.1 — PSF-2.0
@@ -8958,31 +9289,30 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### ordered-set 4.1.0 — MIT
+### orderly-set 5.5.0 — MIT
 
-This package ships no licence file. The standard SPDX text of its declared licence (MIT) is reproduced below, with the author from the package metadata.
-
-File: `SPDX MIT`
+File: `orderly_set-5.5.0.dist-info/licenses/MIT-LICENSE`
 
 ```text
-Copyright: Elia Robyn Lake <gh@arborelia.net>
+Copyright (c) 2012-2022 Elia Robyn Lake, 2023 Idan Miara, 2024 Sep Dehpour
 
-MIT License
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
-associated documentation files (the "Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the
-following conditions:
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
 
-The above copyright notice and this permission notice shall be included in all copies or substantial
-portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
-LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO
-EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
-USE OR OTHER DEALINGS IN THE SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 ```
 
 ### packaging 26.2 — Apache-2.0 OR BSD-2-Clause

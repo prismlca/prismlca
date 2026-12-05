@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, type DatabaseInfo } from '../lib/api'
-import { fetchQuery } from '../lib/server/useQuery'
-import { studyRoute } from '../lib/server/routes'
 import {
   AddIcon,
   ChevronIcon,
   CompassIcon,
-  CopyIcon,
   DatabaseIcon,
   ExternalLinkIcon,
   FlaskIcon,
@@ -14,11 +11,9 @@ import {
   FolderIcon,
   FolderPlusIcon,
   ImportIcon,
-  InfoIcon,
   ModelIcon,
   PackageIcon,
   PencilIcon,
-  SaveIcon,
   SearchIcon,
   TrashIcon,
   UserIcon
@@ -50,7 +45,10 @@ import { fmtInt } from '../lib/format'
 import LastModelsCard from './overview/LastModelsCard'
 import FoldersPending from './overview/FoldersPending'
 import NewsCard from './overview/NewsCard'
-import { nameMap } from '../lib/nameMap'
+import { useStepwise } from '../lib/useStepwise'
+import FolderModels from './overview/FolderModels'
+import type { ModelCardActions } from './overview/ModelCard'
+import { useStudySnippets } from './overview/useStudySnippets'
 
 /** Entries of assets/whats-new.json — newest first. Every shipped FEATURE (not bugfixes) gets a
  * new entry there; the sidebar shows the FULL history (the list grows forever, panel scrolls) —
@@ -147,7 +145,6 @@ export default function Overview({
     .reduce((sum, d) => sum + d.node_count, 0)
 
   const [query, setQuery] = useState('')
-  const [snippets, setSnippets] = useState<Record<string, string>>(nameMap)
   const [version, setVersion] = useState<string | null>(null)
   const [infoFor, setInfoFor] = useState<string | null>(null) // Model-info dialog target
   const [exportFor, setExportFor] = useState<string | null>(null) // model whose bundle to write
@@ -155,25 +152,10 @@ export default function Overview({
   const [importing, setImporting] = useState(false)
   const [snippetRev, setSnippetRev] = useState(0) // bumped after edits so snippets reload
 
-  // Goal & scope snippet per model (the study store is one small JSON per model).
+  // Goal & scope per model, one request for all of them.
   // JSON round-trip, NOT join/split on a separator — model names may contain any character.
   const modelKey = JSON.stringify(models.map((m) => m.name))
-  useEffect(() => {
-    let alive = true
-    const names = JSON.parse(modelKey) as string[]
-    void Promise.all(
-      names.map(async (name) => {
-        const meta = (await fetchQuery(studyRoute(name)).catch(() => ({}))) as Record<string, string>
-        const text = [meta.goal, meta.scope].filter(Boolean).join(' — ')
-        return [name, text] as const
-      })
-    ).then((pairs) => {
-      if (alive) setSnippets(nameMap(pairs))
-    })
-    return () => {
-      alive = false
-    }
-  }, [modelKey, snippetRev])
+  const snippets = useStudySnippets(modelKey, snippetRev)
 
   useEffect(() => {
     let alive = true
@@ -190,26 +172,9 @@ export default function Overview({
   const shown = query ? models.filter((m) => fuzzyMatch(m.name, query)) : models
   const news = whatsNew as FeatureEntry[]
   // The whole list was laid out on every visit to this page: 241 entries, 964 nodes, 61 ms — four
-  // frames — for a panel whose top few entries are what anybody reads (measured). Thirty
-  // first; a sentinel below them asks for thirty more when it scrolls into view. The observer is the
-  // browser's own notification, not a poll, and it is re-made per step so a panel tall enough to show
-  // the sentinel again keeps filling. Without IntersectionObserver (tests) everything is shown.
-  const [newsShown, setNewsShown] = useState(() =>
-    typeof IntersectionObserver === 'undefined' ? Infinity : NEWS_STEP
-  )
-  const newsMore = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const el = newsMore.current
-    if (!el || typeof IntersectionObserver === 'undefined') return
-    const io = new IntersectionObserver(
-      (seen) => {
-        if (seen.some((e) => e.isIntersecting)) setNewsShown((n) => n + NEWS_STEP)
-      },
-      { root: el.parentElement, rootMargin: '300px' }
-    )
-    io.observe(el)
-    return () => io.disconnect()
-  }, [newsShown])
+  // frames — for a panel whose top few entries are what anybody reads (measured). Thirty first, thirty
+  // more whenever the end comes into view (lib/useStepwise).
+  const [newsShown, newsMore] = useStepwise(NEWS_STEP)
 
   // --- folders -------------------------------------------------------------------------------
   const { folders, of, status: folderStatus } = useSyncExternalStore(subscribeFolders, getFolders)
@@ -237,6 +202,18 @@ export default function Overview({
   /** The model under the cursor, and the folder it is over — `''` is the unfiled zone. */
   const [dragging, setDragging] = useState<string | null>(null)
   const [over, setOver] = useState<string | null>(null)
+  const cardActions: ModelCardActions = {
+    onOpen: onOpenModel,
+    onInfo: setInfoFor,
+    onDuplicate: onDuplicateModel,
+    onExport: setExportFor,
+    onDelete: onDeleteModel,
+    onDragStart: setDragging,
+    onDragEnd: () => {
+      setDragging(null)
+      setOver(null)
+    }
+  }
 
   // --- scrolling while dragging ---------------------------------------------------------------
   /**
@@ -576,85 +553,13 @@ export default function Overview({
                   </div>
                 )}
                 {expanded ? (
-                  <div className="ov-folder-b">
-                    {inFolder.length === 0 ? <div className="ov-folder-empty">Drag a model here.</div> : null}
-                    {inFolder.map((m) => (
-                      <div
-                        key={m.name}
-                        className={`ov-model${dragging === m.name ? ' dragging' : ''}`}
-                        role="button"
-                        tabIndex={0}
-                        draggable
-                        onDragStart={(e) => {
-                          setDragging(m.name)
-                          e.dataTransfer.effectAllowed = 'move'
-                          // Some platforms refuse a drag with no payload at all.
-                          e.dataTransfer.setData('text/plain', m.name)
-                        }}
-                        onDragEnd={() => {
-                          setDragging(null)
-                          setOver(null)
-                        }}
-                        title="Open this model on the canvas"
-                        onClick={() => onOpenModel(m.name)}
-                        onKeyDown={(e) => e.key === 'Enter' && onOpenModel(m.name)}
-                      >
-                        <div className="ov-model-top">
-                          <div className="ov-model-name">{m.name}</div>
-                          <span className="ov-model-actions">
-                            <button
-                              className="ov-model-act"
-                              title="Goal & scope and study metadata of this model"
-                              aria-label="Model info"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setInfoFor(m.name)
-                              }}
-                            >
-                              <InfoIcon />
-                            </button>
-                            <button
-                              className="ov-model-act"
-                              title="Duplicate this model under a new name"
-                              aria-label="Duplicate model"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                onDuplicateModel(m.name)
-                              }}
-                            >
-                              <CopyIcon />
-                            </button>
-                            <button
-                              className="ov-model-act"
-                              title="Export this model as a .prism file"
-                              aria-label="Export model"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setExportFor(m.name)
-                              }}
-                            >
-                              <SaveIcon />
-                            </button>
-                            <button
-                              className="ov-model-act danger"
-                              title="Delete this model"
-                              aria-label="Delete model"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                onDeleteModel(m.name)
-                              }}
-                            >
-                              <TrashIcon />
-                            </button>
-                          </span>
-                        </div>
-                        {snippets[m.name] ? <div className="ov-model-snippet">{snippets[m.name]}</div> : null}
-                        <div className="ov-model-meta">
-                          {fmtInt(m.node_count)} foreground {m.node_count === 1 ? 'process' : 'processes'}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  <FolderModels
+                    models={inFolder}
+                    snippets={snippets}
+                    dragging={dragging}
+                    query={query}
+                    actions={cardActions}
+                  />
                 ) : null}
               </div>
             )

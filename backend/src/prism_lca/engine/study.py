@@ -267,6 +267,16 @@ class StudyMetaStore(JsonFileStore):
                     migrate_active_workspace()
         return read_json(path, default={})
 
+    def snippets(self, databases: Iterable[str]) -> dict[str, dict]:
+        """Goal and scope of each of ``databases`` that has either — what the overview prints on a model's card."""
+        out: dict[str, dict] = {}
+        for name in databases:
+            study = self.get(name)
+            picked = {k: study[k] for k in ("goal", "scope") if isinstance(study.get(k), str) and study[k].strip()}
+            if picked:
+                out[name] = picked
+        return out
+
     def _save(self, database: str, data: dict) -> None:  # type: ignore[override]
         write_json_atomic(self._path(database), data)
 

@@ -7,8 +7,16 @@ twice. So a long calculation becomes a *job*: started at once with an id, comput
 in a worker thread under the LCA lock like every other calculation, read back when done, kept for a
 while, cancellable between methods (the matrix solve of one method is not interruptible).
 
-The job remembers the model generation it started under; a reader sees ``stale`` when the model
-changed meanwhile, so a result from before an edit is not mistaken for the current state.
+The job remembers the model stamp of the databases it reads (its model and what that draws on,
+``engine/lca_generation.py``) when it begins to compute: the hull of its model, processed first so that a link
+added a moment ago counts, read together with the stamp under the registry lock. A change to one of them stops
+it before the next method, and a reader sees ``stale`` when one changed after it finished, so a result from
+before an edit is not mistaken for the current state. A write in a model the job does not read touches neither:
+with many models edited at once, a workspace-wide counter stopped every family job at the first edit anywhere.
+
+The whole family is one unit under the LCA lock. The solver keeps one factorisation for the whole process, so a
+calculation of another model between two methods would make every remaining method factorise again; a cancel
+is still taken between two methods.
 Same pattern as the background import (``engine/ecoinvent.py``: start in a thread, poll a status).
 """
 from __future__ import annotations
@@ -19,9 +27,10 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from prism_lca.engine import lca, left_workspace
+from prism_lca.engine import lca, lca_generation, lca_inputs, left_workspace, registry_writes
 from prism_lca.engine._store import now_iso
 from prism_lca.engine.bootstrap import get_bd
+from prism_lca.engine.model import get_activity
 from prism_lca.errors import PrismError
 
 #: Finished jobs are kept this long (seconds) or until this many newer ones exist — whichever first.
@@ -40,7 +49,10 @@ class CalcJob:
     amount: float
     direct_split: bool
     family: dict | None
-    model_generation: int
+    #: The databases the job reads — its model and what that draws on — and their model stamp, set when it begins
+    #: to compute (:func:`_scope`); until then nothing but an unnamed change counts.
+    scope: frozenset[str]
+    model_stamp: tuple
     #: The Brightway project the job was started in. Each method is computed against the CURRENT
     #: project, so a switch mid-job would mix two projects' same-named models — checked before every
     #: method, under the LCA lock a switch holds.
@@ -108,7 +120,8 @@ def start(
         direct_split=direct_split,
         family=family,
         not_computed=list(not_computed or []),
-        model_generation=lca.model_generation(),
+        scope=frozenset(),
+        model_stamp=lca_generation.model_stamp(()),
         project=_current_project(),
         started_at=now_iso(),
     )
@@ -126,20 +139,25 @@ def start(
 
 def _run(job: CalcJob, compute: Compute) -> None:
     try:
-        for m in job.methods:
-            if job.cancel.is_set():
+        # The family under the LCA lock as one unit (see the module): a project switch cannot land between
+        # "still the same model?" and a solve, and no other calculation between two methods. The lock is
+        # re-entrant; compute takes it again inside. A cancel and an edit of the job's own model are still
+        # seen between two methods — an edit does not wait for this lock.
+        with lca._LCA_LOCK:
+            if job.cancel.is_set():  # cancelled while it waited for the lock: process nothing
                 job.state = "cancelled"
-                break
-            # One method at a time, under the LCA lock for the check AND the compute (the lock is
-            # re-entrant; compute takes it again inside) — a project switch or a model edit cannot
-            # land between "still the same model?" and the solve. Released between methods, so a
-            # cancel lands there and a user's edit never waits for the whole family.
-            with lca._LCA_LOCK:
+                return
+            _assert_same_workspace(job)  # nor process another workspace's databases of the same name
+            database, job.scope, job.model_stamp = _scope(job)
+            for m in job.methods:
+                if job.cancel.is_set():
+                    job.state = "cancelled"
+                    break
                 _assert_unchanged(job)
-                job.results.append(compute(job.database, job.code, m, job.amount, job.direct_split))
-            job.done += 1
-        else:
-            job.state = "done"
+                job.results.append(compute(database, job.code, m, job.amount, job.direct_split))
+                job.done += 1
+            else:
+                job.state = "done"
     except JobInvalidated as exc:
         job.state = "invalidated"
         job.error = str(exc)
@@ -148,6 +166,22 @@ def _run(job: CalcJob, compute: Compute) -> None:
         job.error = str(exc) or exc.__class__.__name__
     finally:
         job.finished_at = now_iso()
+
+
+def _scope(job: CalcJob) -> tuple[str, frozenset[str], tuple]:
+    """The model as the job will compute it, the databases it reads and their model stamp, all read together
+    under the registry lock: an edit, a rename or a deletion lands either before (and is computed) or after (and
+    is seen). The model is resolved here once and computed by that name, so the scope is the one the calculation
+    reads; its hull is processed first, since ``depends`` names what a database drew on when it was last
+    processed and misses a link added since."""
+    with registry_writes.held():
+        try:
+            database = get_activity(job.database, job.code)["database"]
+        except PrismError:
+            database = job.database  # the calculation says what is wrong with it
+        scope, _stamp = lca_inputs.process_hull({database})
+        scope = scope | {database}
+        return database, scope, lca_generation.model_stamp(scope)
 
 
 def _current_project() -> str | None:
@@ -161,15 +195,24 @@ class JobInvalidated(RuntimeError):
     """The ground moved under a running job: another project is active, or the model changed."""
 
 
-def _assert_unchanged(job: CalcJob) -> None:
+def _assert_same_workspace(job: CalcJob) -> None:
     current = _current_project()
     if current != job.project:
         raise JobInvalidated(
             f'The active workspace changed while computing (started in "{job.project}", now "{current}"); '
             "the job stopped so that no scores from two workspaces are mixed."
         )
-    if lca.model_generation() != job.model_generation:
+
+
+def _assert_unchanged(job: CalcJob) -> None:
+    _assert_same_workspace(job)
+    if _moved(job):
         raise JobInvalidated("The model changed while computing; the job stopped. Start it again for the current state.")
+
+
+def _moved(job: CalcJob) -> bool:
+    """Whether the model or a database it draws on changed since the job started."""
+    return lca_generation.model_stamp(job.scope) != job.model_stamp
 
 
 def running_count() -> int:
@@ -219,7 +262,7 @@ def snapshot(job: CalcJob, with_result: bool = False) -> dict:
         "started_at": job.started_at,
         "finished_at": job.finished_at,
         # The model moved on since the job started: the numbers describe the model as it WAS.
-        "stale": lca.model_generation() != job.model_generation,
+        "stale": _moved(job),
     }
     if job.family:
         out["family"] = job.family

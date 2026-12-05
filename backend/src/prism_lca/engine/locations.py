@@ -109,16 +109,22 @@ def _databases_to_check() -> list[str]:
     return names
 
 
-def make_stored_locations_safe(bus=None) -> dict[str, list[tuple[str, str]]]:
+def make_stored_locations_safe(bus=None, databases: list[str] | None = None) -> dict[str, list[tuple[str, str]]]:
     """Rewrites every stored location that Brightway would evaluate, in every database this module covers, and
     returns what changed per database as (before, after) pairs. Run when a workspace opens (its data may predate
     this rule) and right before Brightway processes databases, so a value that came in by a way nobody normalised
-    is caught before it is evaluated. With a command bus, each database that changed gets one line in the log."""
+    is caught before it is evaluated. With a command bus, each database that changed gets one line in the log.
+
+    ``databases`` narrows it to those about to be processed: a calculation processes only the databases it
+    reaches, and checking the other thousand models of a large workspace on every build would be wasted."""
     from bw2data.backends.schema import ActivityDataset as AD
 
     from prism_lca.engine.bootstrap import get_bd
 
     names = _databases_to_check()
+    if databases is not None:
+        wanted = set(databases)
+        names = [n for n in names if n in wanted]
     if not names:
         return {}
     rows = list(

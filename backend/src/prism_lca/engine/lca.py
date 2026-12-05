@@ -9,13 +9,13 @@ from __future__ import annotations
 import logging
 import math
 import threading
-from collections import OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from prism_lca import _log
-from prism_lca.engine import registry_writes
+from prism_lca.engine import lca_cache, lca_generation, lca_inputs, registry_writes
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.calc_errors import explaining_an_empty_system
-from prism_lca.engine.locations import make_stored_locations_safe
 from prism_lca.engine.method_lookup import none_resolved, resolve_method, resolve_methods
 from prism_lca.engine.model import get_activity
 from prism_lca.engine.phase_attribution import NOISE_SHARE
@@ -86,22 +86,19 @@ def _LCA():
     return LCA
 
 
-# --- factorised-LCA cache --------------------------------------------------
-# Building + factorising the technosphere is the expensive step (~seconds) and depends ONLY on the
-# set of databases — not on the demand or the LCIA method. So we cache one factorised LCA per
-# database-set and reuse it for every solve: a different demand via lca.lcia(demand=...) (fast
-# back-substitution), a different method via lca.switch_method(...) (rebuilds only the cheap
-# characterisation matrix). This makes multi-indicator, multi-subject results pages cheap — one
-# factorisation feeds them all. The object is stateful, so callers hold _LCA_LOCK for the whole
-# computation; the cache is dropped on any model/parameter change (see invalidate_lca_cache).
-_LCA_CACHE: OrderedDict[tuple, dict] = OrderedDict()
-_LCA_CACHE_MAX = 4
+# --- the factorised system a calculation solves ---------------------------
+# Building + factorising the technosphere is the expensive step (~seconds) and depends ONLY on the databases
+# the demand reaches — not on the demand or the LCIA method. engine/lca_cache.py keeps one factorised LCA per
+# such hull and get_lca reuses it for every solve: a different demand via lca.lcia(demand=...) (fast
+# back-substitution), a different method via lca_inputs.switch_method (rebuilds only the cheap characterisation
+# matrix). This makes multi-indicator, multi-subject results pages cheap — one factorisation feeds them all. The
+# object is stateful, so callers hold _LCA_LOCK for the whole computation.
 _LCA_LOCK = threading.RLock()
-# Logical-invalidation generation: entries record the generation they were built under and are
-# ignored once it moves on. Bumping an int is atomic under the GIL, so invalidation never has to
-# wait on _LCA_LOCK (a mutation must not wait behind a long traversal in another thread) — and an
-# entry built from pre-mutation matrices that lands *after* the bump is stamped with the old
-# generation, so it can never be served as fresh.
+# Logical-invalidation generation: how often anything that may move a matrix changed, anywhere. Bumping an int
+# is atomic under the GIL, so invalidation never has to wait on _LCA_LOCK (a mutation must not wait behind a long
+# traversal in another thread). The factorisation cache itself no longer keys on it — it reads its hull's own
+# marks (engine/lca_generation.py); this stays for readers that only need to know "did anything change while I
+# read" (sensitivity_fast).
 _CACHE_GEN = 0
 # The MODEL generation: what the user's model actually is, as opposed to what the matrices
 # currently hold. A scenario compute applies parameter overrides, solves, and restores the baseline
@@ -115,43 +112,32 @@ _MODEL_GEN = 0
 
 
 def get_lca(demand: dict, method: tuple):
-    """Factorised LCA for the current databases, set to `demand` and `method`. Hold _LCA_LOCK."""
+    """Factorised LCA for the databases ``demand`` reaches, set to `demand` and `method`. Hold _LCA_LOCK."""
     m = tuple(method)
     bd = get_bd()
-    gen = _CACHE_GEN  # capture before building; see _CACHE_GEN comment
-    # Key by PROJECT + database names. Database names alone collide across projects (both can
-    # hold 'biosphere3' + the same ecoinvent), and activity ids are per-project autoincrements —
-    # so a project switch would silently reuse the other project's factorised technosphere and
-    # return numerically-plausible but wrong scores.
-    key = (str(bd.projects.current), frozenset(bd.databases))
-    entry = _LCA_CACHE.get(key)
+    # Keyed by PROJECT + hull. Database names alone collide across projects (both can hold 'biosphere3' + the
+    # same ecoinvent), and activity ids are per-project autoincrements — so a project switch would silently
+    # reuse the other project's factorised technosphere and return numerically-plausible but wrong scores.
+    project = str(bd.projects.current)
+    entry = lca_cache.lookup(project, lca_inputs.hull(lca_inputs.demand_databases(demand)), demand)
     if entry is not None:
-        lca = entry["lca"]
-        try:
-            # Reuse only if still the current generation and the demand's nodes exist in the
-            # cached technosphere; else it's stale.
-            if entry["gen"] == _CACHE_GEN and all(nid in lca.dicts.activity for nid in demand):
-                _LCA_CACHE.move_to_end(key)
-                if entry["method"] != m:
-                    with registry_writes.held():
-                        lca.switch_method(m)  # rebuild characterisation only; keep the factorisation
-                    entry["method"] = m
-                lca.lcia(demand=demand)
-                return lca
-        except Exception as exc:  # pragma: no cover - defensive: treat as stale
-            _log.swallowed(exc, "get_lca")
-        # Don't pop the (possibly still hot) entry here: build the replacement first — the
-        # assignment below overwrites it only once the rebuild has actually succeeded.
-    # Building an LCA processes every changed database, and processing evaluates locations with a round bracket.
+        lca = entry.lca
+        # What the system is characterised with, as it says itself: a switch that failed half-way left it unset.
+        if getattr(lca, "method", None) != m:
+            lca_inputs.switch_method(lca, m)  # rebuild characterisation only; keep the factorisation
+        entry.method = m
+        lca.lcia(demand=demand)
+        return lca
+    # Preparing processes the changed databases of the hull, and writes the registry while it does. Its stamp
+    # is read before anything is loaded, so an edit landing after it makes the entry stale rather than lost.
     with registry_writes.held():
-        make_stored_locations_safe()
-        lca = _LCA()(demand, method=m)
+        prepared = lca_inputs.prepare(demand, m)
+    lca = _LCA()(prepared.demand, data_objs=prepared.data_objs, remapping_dicts=prepared.remapping_dicts)
+    lca.method = m
     with explaining_an_empty_system():
         lca.lci()   # build + factorise the technosphere (the expensive part)
         lca.lcia()  # build the characterisation matrix + first score
-    _LCA_CACHE[key] = {"lca": lca, "method": m, "gen": gen}
-    while len(_LCA_CACHE) > _LCA_CACHE_MAX:
-        _LCA_CACHE.popitem(last=False)
+    lca_cache.store(project, prepared.hull, lca, m, prepared.stamp)
     return lca
 
 
@@ -206,10 +192,13 @@ def _adjoint_unit_impacts(lca, cf_by_method: list[tuple]):
     return np.column_stack([cache[m] for m, _ in cf_by_method])
 
 
-def invalidate_lca_cache(model_change: bool = True) -> None:
-    """Drop cached factorisations. Call after any technosphere change (model edits, parameter
-    recalculation) — otherwise scores would be computed against a stale matrix. Lock-free: see
-    the _CACHE_GEN comment (a mutation must never wait behind an in-flight traversal).
+def invalidate_lca_cache(model_change: bool = True, databases=None) -> None:
+    """Record a change of the matrices. Call after any technosphere change (model edits, parameter
+    recalculation). Lock-free: see the _CACHE_GEN comment (a mutation must never wait behind an in-flight
+    traversal).
+
+    ``databases`` names the databases that changed, when the caller knows (the command bus reads them off the
+    registry): a running job on another model then keeps going. ``None`` counts as a change of everything.
 
     ``model_change=False`` is for the reversible windows (scenario apply→restore, sensitivity
     sweeps): the matrices change and change back, so the factorisation caches must drop, but the
@@ -219,39 +208,21 @@ def invalidate_lca_cache(model_change: bool = True) -> None:
     _CACHE_GEN += 1
     if model_change:
         _MODEL_GEN += 1
+    lca_generation.bump(None if databases is None else list(databases), model_change=model_change)
 
 
-def release_cached(project: str) -> None:
-    """Drop the cached factorisations of ``project`` and close the ZIP files their datapackages keep open.
-    bw2calc reads a database's processed arrays from ZIP files for as long as its LCA lives, and Windows
-    refuses to delete an open file: a project directory cannot be removed while one of its LCAs is cached."""
-    with _LCA_LOCK:
-        for key in [k for k in _LCA_CACHE if k[0] == project]:
-            for package in getattr(_LCA_CACHE.pop(key)["lca"], "packages", None) or []:
-                if getattr(package, "fs", None) is not None:
-                    package.fs.close()
-
-
-def inventory_method() -> tuple:
-    """A registered LCIA method to solve the technosphere with, for a read that needs the inventory only.
-
-    A cached LCA is built per (demand, method), so any method gives the same supply vector; one already in
-    the cache keeps such a read from forcing a second factorisation of the whole matrix. Only a method of THIS
-    project's cache: the cache outlives a project switch, and the previous project's custom method is unknown
-    here — the inventory then failed on a method it never needed.
-    """
-    bd = get_bd()
-    here = str(bd.projects.current)
-    method = next((e for k, e in _LCA_CACHE.items() if k[0] == here and e.get("method")), {}).get("method")
-    if method is None:
-        method = next(iter(bd.methods), None)
-    if method is None:
-        raise PrismError(
-            "No LCIA method is registered, so the technosphere cannot be solved.",
-            code="no_methods",
-            hint="Import impact methods for this workspace first.",
-        )
-    return tuple(method)
+@contextmanager
+def invalidating_what_changes() -> Iterator[None]:
+    """Around a step that does not know up front where it writes (a command, its undo, its redo): record the
+    step as a change of the databases whose registry entry it changed (``lca_generation.changes``) — also when
+    it raises, because a step that fails half-way may already have written. The names are complete only once
+    the block has ended, so the invalidation comes after it, never inside it."""
+    changed: set[str] | None = None  # unread registry: count it as a change of everything
+    try:
+        with lca_generation.changes() as changed:
+            yield
+    finally:
+        invalidate_lca_cache(databases=changed)
 
 
 def cache_generation() -> int:
@@ -351,7 +322,10 @@ def compute_multi(
         methods, not_computed = resolve_methods(methods)
         if not methods:
             raise none_resolved(not_computed)
-    results = [compute_lcia(database, code, m, amount, direct_split) for m in methods]
+    # One unit under the lock: the solver keeps one factorisation for the whole process, so another
+    # calculation between two methods of a family would make each of them factorise again.
+    with _LCA_LOCK:
+        results = [compute_lcia(database, code, m, amount, direct_split) for m in methods]
     keys = ("method", "unit", "score") + (("direct", "upstream", "direct_share") if direct_split else ())
     out = {
         "activity": results[0]["activity"] if results else {"database": database, "code": code},
@@ -766,12 +740,12 @@ def compare_stacked(
             # A characterisation vector per method, aligned to the biosphere row order (the CF matrix
             # is diagonal, so its column sums are the CFs). Node inventory is method-independent.
             cf_by_method = []
+            # Through the method's datapackage (lca_inputs.switch_method), which writes nothing: no lock on the
+            # registry, and no processing of the workspace's other changed databases per method.
             for m, _orig in resolved:
-                with registry_writes.held():  # per method, so an edit can come between two of them
-                    lca.switch_method(m)
+                lca_inputs.switch_method(lca, m)
                 cf_by_method.append(np.asarray(lca.characterization_matrix.sum(axis=0)).ravel())
-            with registry_writes.held():
-                lca.switch_method(resolved[0][0])  # restore so get_lca's cached method stays accurate
+            lca_inputs.switch_method(lca, resolved[0][0])  # back to the method get_lca was asked for
 
             prod_cache: dict[int, float] = {}
 

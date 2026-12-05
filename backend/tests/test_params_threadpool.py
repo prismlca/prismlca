@@ -201,7 +201,7 @@ def test_only_lock_free_lca_calls_from_the_command_bus():
     reached into the LCA lock — directly or through the scenario / sensitivity / Monte-Carlo
     helpers, which hold it across their whole span — would close the cycle. Anything added to this
     list has to be lock-free."""
-    lock_free = {"invalidate_lca_cache", "cache_generation", "model_generation"}
+    lock_free = {"invalidate_lca_cache", "invalidating_what_changes", "cache_generation", "model_generation"}
     holders = {"scenarios", "sensitivity", "montecarlo", "compare", "background"}
     source = Path(lca.__file__).parent / "commands.py"
     tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))

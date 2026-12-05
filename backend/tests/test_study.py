@@ -314,3 +314,18 @@ def test_the_same_limitation_twice_is_kept_once(client, token, project):
         "Die Fahrt des Kunden zum Markt ist nicht enthalten.",
         "Eigene Schätzung ohne Primärdaten.",
     ]
+
+
+def test_the_overview_reads_every_model_s_goal_and_scope_in_one_request(client, token, project):
+    from prism_lca.engine.bootstrap import get_bd
+
+    for name in ("bottle", "can", "glass"):
+        get_bd().Database(name).register()
+    client.post("/api/v1/study", json={"database": "bottle", "goal": "PCF of a bottle", "author": "X"},
+                headers=token)
+    client.post("/api/v1/study", json={"database": "can", "scope": "Cradle to gate"}, headers=token)
+    client.post("/api/v1/study", json={"database": "glass", "goal": "   "}, headers=token)
+
+    r = client.get("/api/v1/study/snippets", headers=token)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"models": {"bottle": {"goal": "PCF of a bottle"}, "can": {"scope": "Cradle to gate"}}}
