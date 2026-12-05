@@ -8,14 +8,17 @@ the project lock (``commands.PROJECT_LOCK``). Four parallel product builds broke
 the workspace no longer opened.
 
 The tmpfs is simulated: ``os.replace`` fails whenever source and target lie on different sides of the
-Brightway directory, as it does between two file systems.
+Brightway directory, as it does between two file systems. On Windows the replace also fails while another
+handle holds the target open; the last section keeps bw2data from reading a registry while it writes it.
 """
 from __future__ import annotations
 
 import errno
 import json
 import os
+import pickle
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -233,6 +236,21 @@ def test_a_stale_snapshot_of_a_long_writer_does_not_outlive_it(client, token, pr
     del bd.databases["made meanwhile"]
 
 
+def test_a_stale_snapshot_of_the_location_registry_does_not_outlive_a_long_writer(client, token, project):
+    """The same for ``geomapping.pickle``: a long writer writes it whenever a record or method it writes brings a
+    location the registry does not know yet."""
+    bd = get_bd()
+    target = Path(bd.projects.dir) / "geomapping.pickle"
+    with registry_writes.settled():
+        stale = target.read_bytes()  # the long writer's snapshot
+        with commands.PROJECT_LOCK:  # a command, meanwhile
+            bd.geomapping.add(["made meanwhile"])
+        target.write_bytes(stale)  # the long writer's replace, last
+        assert "made meanwhile" not in pickle.loads(target.read_bytes())
+    assert "made meanwhile" in pickle.loads(target.read_bytes())
+    bd.geomapping.delete(["made meanwhile"])
+
+
 def test_settling_leaves_another_workspace_alone(client, token, project):
     bd = get_bd()
     target = Path(bd.projects.dir) / "databases.json"
@@ -404,3 +422,116 @@ def test_a_background_import_does_not_reload_the_workspace_it_runs_in(
     assert get_bd().projects.current == project
     run(tmp_path, monkeypatch, project, lambda: None)
     assert reloads == []
+
+
+# --------------------------------------------------------------------------- #
+# Windows: nothing in the process reads a registry while it can be written
+# --------------------------------------------------------------------------- #
+WHY_NO_READ = (
+    "On Windows a reader holding the file open makes the writer's os.replace fail, and bw2data's fatomic then "
+    "copies over the file (not atomic) or the write fails: a long writer outside the project lock and a command "
+    "can break the registry that way. bw2data 4.8 does not read it in a workspace without a revision log, as "
+    "PrismLCA creates them. Find the reader before changing this test: a bw2data update that brought the read "
+    "back (keep bw2data below that version until it is fixed there), PrismLCA code reading the file during the "
+    "write (move the read out), or workspaces now created with a revision log (revisit that change). "
+    "See engine/registry_writes.py."
+)
+
+_WATCH: dict[str, list[str] | None] = {"into": None}  # the list file openings go into while a test watches
+
+
+def _record_opening(event: str, args: tuple) -> None:
+    # Called for every audited event of every thread: one read of the slot, nothing that can raise.
+    into = _WATCH["into"]
+    if into is not None and event == "open" and isinstance(args[0], str | bytes | os.PathLike):
+        into.append(os.fsdecode(args[0]))
+
+
+@pytest.fixture
+def openings():
+    """Every file the process opens from now on — through ``open``, ``os.open`` or Python's file objects from
+    C, so a read that bypasses bw2data's own helpers is seen as well. An audit hook stays for the life of the
+    process once added; it records nothing while no test watches."""
+    if not getattr(_record_opening, "added", False):
+        sys.addaudithook(_record_opening)
+        _record_opening.added = True
+    _WATCH["into"] = []
+    try:
+        yield _WATCH["into"]
+    finally:
+        _WATCH["into"] = None
+
+
+def _was_opened(target, openings: list[str]) -> bool:
+    """Whether ``target`` is among the files opened, compared as the files behind the paths: aliases resolved,
+    case folded where the file system ignores it, so a reader that reaches the file another way counts too."""
+    same = os.path.normcase(os.path.realpath(target))
+    return any(os.path.normcase(os.path.realpath(path)) == same for path in openings)
+
+
+def test_the_guard_sees_a_registry_read_however_it_reaches_the_file(client, token, project, openings, tmp_path):
+    """The guard's own control: one that cannot see reads stays green for ever."""
+    target = Path(get_bd().databases.filepath)
+    ways = {
+        "open": lambda: open(target, encoding="utf-8").close(),
+        "pathlib": lambda: target.read_text(encoding="utf-8"),
+        "os.open": lambda: os.close(os.open(target, os.O_RDONLY)),
+    }
+    alias = tmp_path / "alias"
+    try:
+        alias.symlink_to(target.parent, target_is_directory=True)
+        ways["a directory alias"] = lambda: (alias / target.name).read_text(encoding="utf-8")
+    except OSError:  # Windows without the right to create symbolic links
+        pass
+    if os.name == "nt":  # the same file under another case
+        ways["another case"] = lambda: Path(str(target).swapcase()).read_text(encoding="utf-8")
+    for way, read in ways.items():
+        openings.clear()
+        read()
+        assert _was_opened(target, openings), f"the guard missed a read through {way}: {openings}"
+
+
+@pytest.mark.parametrize("name", ["databases", "methods", "geomapping"])
+def test_writing_a_registry_does_not_read_it(client, token, project, openings, name):
+    """``databases`` is the registry bw2data 4.7 read before every write of it, to announce the change to its
+    revision log; ``methods`` and ``geomapping`` announce nothing and never did, they stay as regressions.
+
+    A workspace restored from a Brightway backup that keeps a revision log still reads first under 4.8. It is
+    left out on purpose: PrismLCA does not create such workspaces, and changing a restored workspace's
+    metadata to avoid the read would alter someone else's project."""
+    bd = get_bd()
+    assert not bd.projects.dataset.is_sourced, f"the workspace was created with a revision log. {WHY_NO_READ}"
+    registry = getattr(bd, name)
+    registry.flush()  # with the revision signal, as bw2data's own writes send it
+    target = registry.filepath
+    assert not _was_opened(target, openings), f"{Path(target).name} was opened while it was written. {WHY_NO_READ}"
+
+
+def test_saving_a_record_does_not_read_the_database_registry(client, token, project, openings, lock_at_each_write):
+    """What every edit does: saving a record marks its database changed and modified, a write of
+    ``databases.json`` each time."""
+    _model(client, token)
+    bd = get_bd()
+    activity = bd.get_activity((DB, "bottle"))
+    activity["comment"] = "saved again"
+    openings.clear()
+    _writes_of(lock_at_each_write, activity.save)
+    assert not _was_opened(bd.databases.filepath, openings), (
+        f"databases.json was opened while a record was saved. {WHY_NO_READ}"
+    )
+
+
+def test_a_broken_database_registry_on_disk_gives_way_to_the_next_write(client, token, project):
+    """The damage overlapping copies leave: whole JSON with a rest behind it. bw2data 4.7 read the file before
+    writing it, failed on the rest and so refused the writes that followed; without the read, the next write
+    puts the registry back from memory."""
+    bd = get_bd()
+    bd.databases["kept"] = {"depends": [], "backend": "sqlite"}
+    target = Path(bd.databases.filepath)
+    target.write_text(target.read_text(encoding="utf-8") + "}", encoding="utf-8")
+    try:
+        bd.databases.flush()
+    except ValueError as error:
+        pytest.fail(f"the broken databases.json was read before it was replaced ({error!r}). {WHY_NO_READ}")
+    on_disk = json.loads(target.read_text(encoding="utf-8"))
+    assert "kept" in on_disk and on_disk == json.loads(json.dumps(bd.databases.data))
