@@ -12,7 +12,8 @@ vi.mock('../ai/client', async () => (await import('../ai/test/fakeStream')).clie
 
 const { runAgent } = await import('../ai/agent')
 const { forgetTranscript } = await import('../ai/transcriptCarry')
-const { BATCH_RULES, batchPolicy } = await import('./batchPolicy')
+const { batchRules, batchPolicy } = await import('./batchPolicy')
+const RULES_START = batchRules({ knowledge: true, sharePrecedents: true }).slice(0, 40)
 const { ORCHESTRATION_DESCRIPTION } = await import('./tool')
 
 type Req = Parameters<typeof runAgent>[0]
@@ -51,7 +52,7 @@ describe('the chat and the orchestration mode', () => {
     await runAgent(request(), deps())
     expect(offered()).not.toContain('orchestration')
     expect(offered()).toContain('create_process')
-    expect(system()).not.toContain(BATCH_RULES.slice(0, 40))
+    expect(system()).not.toContain(RULES_START)
     expect(system()).not.toMatch(/orchestrat|batch run/i)
     expect(JSON.stringify(chat.seen[0].tools)).not.toContain(ORCHESTRATION_DESCRIPTION.slice(0, 40))
   })
@@ -63,10 +64,11 @@ describe('the chat and the orchestration mode', () => {
       attemptId: 'a-1',
       rules: { rev: 0, rules: [], skills: [] },
       family: null,
-      knowledge: true
+      knowledge: true,
+      sharePrecedents: true
     })
     await runAgent(request({ interaction: 'unattended', policy }), deps())
     expect(offered()).toContain('orchestration')
-    expect(system()).toContain(BATCH_RULES.slice(0, 40))
+    expect(system()).toContain(RULES_START)
   })
 })

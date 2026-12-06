@@ -160,6 +160,7 @@ export function poolWorld(o: PoolOptions) {
     [`POST ${O}/tasks/`]: (b, path) => {
       const t = taskOf(path)
       const action = path.split('/')[6]
+      if (action === 'start') return { strategy: 'new', reason: 'A pilot is built from its data alone.' }
       if (action === 'operations')
         return { id: `op-${t.id}`, target: b.target, state: 'planned', resumed: false }
       if (action === 'bind') {

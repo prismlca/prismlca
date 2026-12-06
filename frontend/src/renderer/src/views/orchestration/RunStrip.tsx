@@ -1,9 +1,10 @@
 /**
  * The portfolio's batch run in one line above the products: the one working now, else the latest paused
  * one (its products wait for it), else the latest. It says where the run stands (state, products finished,
- * money spent), pauses it and resumes it, and opens the run board (the Runs tab) for everything else.
+ * money spent), pauses it and resumes it, and opens the run board (the Runs tab) for everything else —
+ * there a run whose pilots are built is released.
  */
-import { RUN_STATE_LABEL, TASK_STATE, usd } from './runApi'
+import { RUN_STATE_LABEL, TASK_STATE, usd, waitsForRelease } from './runApi'
 import { useRunBoard } from './useRunBoard'
 
 interface Props {
@@ -48,6 +49,10 @@ export default function RunStrip({ portfolioId, rev, onChanged, onOpenBoard }: P
             onClick={() => void act(() => window.prism.orchestration.pauseRun(run.id))}
           >
             Pause
+          </button>
+        ) : waitsForRelease(run) ? (
+          <button className="btn sm primary" aria-label="Review the pilots" onClick={onOpenBoard}>
+            Review pilots
           </button>
         ) : run.state === 'interrupted' ? (
           <button

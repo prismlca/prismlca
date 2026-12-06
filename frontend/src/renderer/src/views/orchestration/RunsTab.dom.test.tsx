@@ -72,13 +72,75 @@ const health = {
   pause: null
 }
 
+const pilot = (id: string, product: string, family: string) => ({
+  task_id: id,
+  product,
+  state: 'finished',
+  result: 'done',
+  note: null,
+  database: product,
+  chat_id: `chat-${id}`,
+  binding_state: 'needs_review',
+  cost_usd: 1.2,
+  models: ['claude-sonnet'],
+  reason: 'The most complete data of its family, at a typical size.',
+  finish_status: 'done',
+  self_score: 80,
+  summary: `${product}: bottle, formulation and transport.`,
+  family
+})
+
+const pilotView = {
+  summary: {
+    run_id: 'r1',
+    phase: 'pilots',
+    state: 'interrupted',
+    waiting_for_release: true,
+    spent_usd: 2.4,
+    families: [
+      {
+        family: 'Shampoo',
+        released: false,
+        followers: 3,
+        knowledge: [
+          {
+            id: 'K-0001',
+            version: 1,
+            topic: 'Bottle material',
+            statement: 'Shampoo bottles are HDPE.',
+            scope: { family: 'Shampoo' },
+            estimated: true
+          }
+        ],
+        pilots: [pilot('t1', 'Shampoo Repair', 'Shampoo')]
+      },
+      {
+        family: 'Soap',
+        released: false,
+        followers: 2,
+        knowledge: [],
+        pilots: [pilot('t2', 'Liquid soap', 'Soap')]
+      }
+    ]
+  },
+  forecast: {
+    families: [],
+    expectedUsd: 6,
+    worstUsd: 7.5,
+    leftUsd: 17.6,
+    basis: 'From what the pilots cost, carried over to claude-sonnet, each follower at most $1.50.'
+  }
+}
+
 function mount(opts: { state: string; active: string | null; extra?: Record<string, unknown> }) {
   const calls = {
     pauseRun: vi.fn(async () => ({})),
     stopRun: vi.fn(async () => ({})),
     cancelRun: vi.fn(async () => ({})),
     resumeRun: vi.fn(async () => ({ runId: 'r1' })),
-    takeOverTask: vi.fn(async () => ({}))
+    takeOverTask: vi.fn(async () => ({})),
+    runPilots: vi.fn(async () => pilotView),
+    releasePilots: vi.fn(async (_runId: string, _decisions: unknown) => ({ runId: 'r1' }))
   }
   const onGoToChat = vi.fn()
   renderWithPrism(<RunsTab portfolioId="pf" onGoToChat={onGoToChat} />, {
@@ -143,6 +205,44 @@ describe('the run board', () => {
     expect(within(board).queryByRole('region', { name: 'Products being built' })).toBeNull()
     fireEvent.click(within(board).getByRole('button', { name: 'Resume batch run' }))
     await waitFor(() => expect(calls.resumeRun).toHaveBeenCalledWith('r1'))
+  })
+
+  it('shows built pilots for release instead of Resume, and releases what you chose', async () => {
+    const { calls, onGoToChat } = mount({
+      state: 'interrupted',
+      active: null,
+      extra: {
+        // Paused by a person as the last pilots ended: what it waits for is still the release.
+        phase: 'pilots',
+        pause_rule: 'user',
+        waiting_for_release: true,
+        note: 'The pilots are built. Look at them and release their families; the followers start then.'
+      }
+    })
+    const release = await screen.findByRole('region', { name: 'Pilot release' })
+    expect(screen.queryByRole('button', { name: 'Resume batch run' })).toBeNull()
+    const shampoo = within(release).getByRole('group', { name: 'Family Shampoo' })
+    expect(within(shampoo).getByText(/1 pilot · 3 follow/)).toBeTruthy()
+    expect(within(shampoo).getByLabelText('Knowledge from the pilots of Shampoo').textContent).toContain(
+      'Shampoo bottles are HDPE.'
+    )
+    fireEvent.click(within(shampoo).getByRole('button', { name: 'Open the pilot Shampoo Repair' }))
+    expect(onGoToChat).toHaveBeenCalledWith('Shampoo Repair', 'chat-t1')
+    expect(within(release).getByRole('status', { name: 'Followers forecast' }).textContent).toContain(
+      'about $6.00, at most $7.50 · $17.60 of the budget left'
+    )
+
+    fireEvent.change(within(shampoo).getByLabelText('Playbook for Shampoo'), {
+      target: { value: 'Bottles HDPE; caps PP.' }
+    })
+    fireEvent.click(within(release).getByRole('button', { name: 'Leave out Soap' }))
+    fireEvent.click(within(release).getByRole('button', { name: 'Release the chosen families' }))
+    await waitFor(() =>
+      expect(calls.releasePilots).toHaveBeenCalledWith('r1', [
+        { family: 'Shampoo', release: true, playbook: 'Bottles HDPE; caps PP.' },
+        { family: 'Soap', release: false, playbook: '' }
+      ])
+    )
   })
 
   it('says a pause of yours once', async () => {

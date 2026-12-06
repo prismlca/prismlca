@@ -66,7 +66,52 @@ export const ownChat = (api: Transport, token: string, chatId: string): Promise<
 
 /** The model created with this birth id, if it still exists (under whatever name it has now). */
 export const modelBorn = async (api: Transport, birth: string): Promise<string | null> =>
-  (await call<{ database: string | null }>(api, 'GET', `/api/v1/databases/born/${enc(birth)}`)).database
+  (await bornState(api, birth)).database
+
+/** The same, and whether it is a copy whose copying was cut off (half made). */
+export const bornState = (
+  api: Transport,
+  birth: string
+): Promise<{ database: string | null; pending: boolean }> =>
+  call(api, 'GET', `/api/v1/databases/born/${enc(birth)}`)
+
+/** Copy a released model as a follower's start, carrying the follower's birth id. */
+export const copyModel = (
+  api: Transport,
+  source: string,
+  name: string,
+  birth: string,
+  turn: string
+): Promise<unknown> =>
+  call(
+    api,
+    'POST',
+    '/api/v1/databases/foreground/duplicate',
+    { source, name, birth },
+    { 'X-Prism-Turn': turn }
+  )
+
+/** Delete a copy the run made and could not finish (found half made by its birth id). */
+export const deleteModel = (api: Transport, database: string, turn: string): Promise<unknown> =>
+  call(
+    api,
+    'POST',
+    '/api/v1/databases/foreground/delete',
+    { database, source: 'ai' },
+    { 'X-Prism-Turn': turn }
+  )
+
+/** Which code of a copied model is which code of its original (engine/copy_map.py). */
+export const copyMap = (
+  api: Transport,
+  database: string
+): Promise<{ processes: Record<string, string>; exchanges: Record<string, string> }> =>
+  call(api, 'GET', `/api/v1/databases/copy-map?database=${enc(database)}`)
+
+/** What a worker is told about another model of its family it learns from (deterministic Markdown). */
+export const modelBrief = async (api: Transport, database: string): Promise<string> =>
+  (await call<{ markdown: string }>(api, 'GET', `/api/v1/study/comparison-brief?database=${enc(database)}`))
+    .markdown
 
 /** Every database of the workspace with its kind: "foreground", "background" or "biosphere". */
 export const databases = (api: Transport): Promise<Array<{ name: string; kind: string }>> =>

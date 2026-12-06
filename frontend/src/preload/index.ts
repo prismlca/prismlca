@@ -32,6 +32,9 @@ import type {
   ClassifyResult,
   MappingAdvice,
   MappingColumnSample,
+  PilotSummary,
+  ReleaseDecision,
+  RunForecast,
   RunLive,
   RunPreview,
   RunStart
@@ -197,8 +200,15 @@ const api = {
     suggestMapping: (portfolioId: string, columns: MappingColumnSample[]) =>
       ipcRenderer.invoke('orchestration:suggest-mapping', portfolioId, columns) as Promise<MappingAdvice>,
     /** Batch runs (main/orchestration/runIpc.ts): build models for chosen products, unattended. */
-    previewRun: (portfolioId: string, products: number) =>
-      ipcRenderer.invoke('orchestration:run:preview', portfolioId, products) as Promise<RunPreview>,
+    previewRun: (portfolioId: string, productIds: string[]) =>
+      ipcRenderer.invoke('orchestration:run:preview', portfolioId, productIds) as Promise<RunPreview>,
+    /** A run's pilots waiting for their release, and what its followers would cost. */
+    runPilots: (runId: string) =>
+      ipcRenderer.invoke('orchestration:run:pilots', runId) as Promise<
+        { summary: PilotSummary; forecast: RunForecast } | { error: string }
+      >,
+    releasePilots: (runId: string, decisions: ReleaseDecision[]) =>
+      ipcRenderer.invoke('orchestration:run:release', runId, decisions) as Promise<RunStart>,
     startRun: (portfolioId: string, productIds: string[]) =>
       ipcRenderer.invoke('orchestration:run:start', portfolioId, productIds) as Promise<RunStart>,
     resumeRun: (runId: string) => ipcRenderer.invoke('orchestration:run:resume', runId) as Promise<RunStart>,

@@ -1,0 +1,106 @@
+/**
+ * The portfolio's knowledge base as the page reads and changes it (backend orchestration/knowledge_routes.py):
+ * the entries, one entry's history and the models that used it, and a person's own writes. What the base
+ * refuses comes back as an answer (`refused`, with the entries it names), not as an error.
+ */
+import { api } from '../../lib/api'
+
+export interface KnowledgeEntry {
+  id: string
+  version: number
+  state: 'active' | 'withdrawn'
+  topic: string
+  statement: string
+  scope: Record<string, string>
+  key?: string | null
+  value?: number | null
+  unit?: string | null
+  low?: number | null
+  high?: number | null
+  estimated?: boolean
+  basis?: string
+  author: { kind?: string; role?: string; label?: string }
+  family: string | null
+  seen: boolean
+  uses?: number
+  created_at: string
+  updated_at: string
+}
+
+/** A model that used an entry, and where it stands now. */
+export interface UsingModel {
+  binding_id: string
+  database: string
+  state: string
+  version: number
+  inherited: number
+  product_name: string | null
+  chat_id: string | null
+}
+
+export interface KnowledgeDetail extends KnowledgeEntry {
+  history: Array<{
+    version: number
+    reason: string | null
+    created_at: string
+    statement?: string
+    value?: number
+  }>
+  models: UsingModel[]
+}
+
+export interface Refused {
+  refused: string
+  code: string
+  entries: KnowledgeEntry[]
+}
+
+export interface Changed {
+  entry: KnowledgeEntry
+  affected: UsingModel[]
+}
+
+export const isRefused = (x: object): x is Refused => 'refused' in x
+
+const B = '/api/v1/orchestration'
+const enc = encodeURIComponent
+
+export const knowledgeApi = {
+  list: (portfolioId: string, query = '', group: 'followers' | null = null) => {
+    const q = new URLSearchParams()
+    if (query.trim()) q.set('query', query.trim())
+    if (group) q.set('group', group)
+    const qs = q.toString()
+    return api<{ entries: KnowledgeEntry[] }>(
+      'GET',
+      `${B}/portfolios/${enc(portfolioId)}/knowledge${qs ? `?${qs}` : ''}`
+    )
+  },
+  detail: (id: string) => api<KnowledgeDetail>('GET', `${B}/knowledge/${enc(id)}`),
+  write: (portfolioId: string, entry: Record<string, unknown>, distinctFrom: string[] = []) =>
+    api<{ entry: KnowledgeEntry } | Refused>('POST', `${B}/portfolios/${enc(portfolioId)}/knowledge`, {
+      entry,
+      distinct_from: distinctFrom
+    }),
+  replace: (id: string, version: number, entry: Record<string, unknown>, reason: string) =>
+    api<Changed | Refused>('POST', `${B}/knowledge/${enc(id)}/replace`, { version, entry, reason }),
+  withdraw: (id: string, version: number, reason: string) =>
+    api<Changed | Refused>('POST', `${B}/knowledge/${enc(id)}/withdraw`, { version, reason }),
+  seen: (portfolioId: string, ids: string[] | null) =>
+    api<{ seen: number }>('POST', `${B}/portfolios/${enc(portfolioId)}/knowledge/seen`, { ids })
+}
+
+/** An entry's scope in a few words: the parts it names; none means every product of the portfolio. */
+export function scopeText(scope: Record<string, string>): string {
+  const parts = Object.entries(scope)
+    .filter(([, v]) => v)
+    .map(([k, v]) => (k === 'family' ? v : `${k} ${v}`))
+  return parts.length ? parts.join(' · ') : 'every family'
+}
+
+/** The number an entry gives, with its range and unit, or nothing. */
+export function valueText(e: Pick<KnowledgeEntry, 'value' | 'unit' | 'low' | 'high'>): string {
+  if (e.value == null) return ''
+  const range = e.low != null && e.high != null ? ` (${e.low}–${e.high})` : ''
+  return `${e.value}${range}${e.unit ? ` ${e.unit}` : ''}`
+}

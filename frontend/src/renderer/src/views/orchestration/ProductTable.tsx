@@ -86,7 +86,7 @@ export default function ProductTable(p: Props): JSX.Element {
               <td>
                 <span className={`orch-state ${r.classification}`}>{STATE_LABEL[r.classification]}</span>
               </td>
-              <td title={r.model?.database ?? ''}>
+              <td title={[r.model?.database, r.model?.stale_reason].filter(Boolean).join(' · ')}>
                 {r.model ? (
                   <span className={`orch-model ${r.model.state}`}>
                     {MODEL_STATE_LABEL[r.model.state] ?? r.model.state}

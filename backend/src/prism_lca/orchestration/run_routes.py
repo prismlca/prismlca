@@ -101,6 +101,12 @@ class AssumeBody(BaseModel):
     unit: str | None = Field(default=None, max_length=40)
     basis: str = Field(default="", max_length=2000)
     knowledge_id: str | None = Field(default=None, max_length=60)
+    adapts: str | None = Field(default=None, max_length=20)  # the marker of an inherited assumption
+
+
+class DropBody(BaseModel):
+    marker: str = Field(min_length=1, max_length=20)
+    reason: str = Field(min_length=1, max_length=2000)
 
 
 class DecisionBody(BaseModel):
@@ -257,8 +263,13 @@ def book(attempt_id: str, body: LedgerBody) -> dict:
 
 @router.post("/attempts/{attempt_id}/assumptions", summary="Record an assumption (pending until in the model)")
 def assume(attempt_id: str, body: AssumeBody) -> dict:
-    extra = body.model_dump(include={"value", "unit", "basis", "knowledge_id"})
+    extra = body.model_dump(include={"value", "unit", "basis", "knowledge_id", "adapts"}, exclude_none=True)
     return worker_notes.add_assumption(attempt_id, body.target, body.statement, extra)
+
+
+@router.post("/attempts/{attempt_id}/assumptions/drop", summary="An inherited assumption does not hold here")
+def drop_assumption(attempt_id: str, body: DropBody) -> dict:
+    return worker_notes.drop_inherited(attempt_id, body.marker, body.reason)
 
 
 @router.post("/assumptions/{assumption_id}/rendered", summary="The assumption's block is in the model")

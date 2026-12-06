@@ -191,3 +191,40 @@ def test_duplicate_model_carries_the_research_log(client, token, project):
     other = "copy-" + uuid.uuid4().hex[:6]
     client.post("/api/v1/databases/foreground/duplicate", json={"source": bare, "name": other}, headers=token)
     assert other not in store._load()
+
+
+def test_a_copy_with_a_birth_id_is_found_by_it_and_maps_its_codes_to_the_original(client, token, project):
+    from prism_lca.engine.bootstrap import get_bd
+
+    db = _fg(client, token)
+    a = _create(client, token, db, "A")
+    b = _create(client, token, db, "B")
+    client.post(
+        "/api/v1/model/exchanges",
+        json={"activity_database": db, "activity_code": a, "input_database": db, "input_code": b, "amount": 2.0},
+        headers=token,
+    )
+    uid = next(e["uid"] for e in client.get(f"/api/v1/model/activity?database={db}&code={a}", headers=token)
+               .json()["exchanges"] if e["type"] == "technosphere")
+    new = "copy-" + uuid.uuid4().hex[:6]
+    r = client.post("/api/v1/databases/foreground/duplicate", json={"source": db, "name": new, "birth": "op-c1"},
+                    headers=token)
+    assert r.status_code == 200, r.text
+    assert client.get("/api/v1/databases/born/op-c1", headers=token).json() == {"database": new, "pending": False}
+    mapping = client.get("/api/v1/databases/copy-map", params={"database": new}, headers=token).json()
+    acts = {x["name"]: x["code"] for x in client.get(f"/api/v1/model/activities/{new}", headers=token).json()}
+    assert mapping["processes"] == {a: acts["A"], b: acts["B"]}
+    copied = next(e["uid"] for e in client.get(f"/api/v1/model/activity?database={new}&code={acts['A']}",
+                                               headers=token).json()["exchanges"] if e["type"] == "technosphere")
+    assert mapping["exchanges"][uid] == copied and copied != uid
+    # A copy of the copy maps to the copy, not to the first model.
+    again = "copy-" + uuid.uuid4().hex[:6]
+    client.post("/api/v1/databases/foreground/duplicate", json={"source": new, "name": again}, headers=token)
+    second = client.get("/api/v1/databases/copy-map", params={"database": again}, headers=token).json()
+    assert set(second["processes"]) == {acts["A"], acts["B"]} and copied in second["exchanges"]
+    assert not set(second["exchanges"]) & set(mapping["exchanges"])  # the copy's uids, not the first model's
+    # A copy cut off before its last step still carries the mark: its creator knows it is half made.
+    bd = get_bd()
+    bd.databases[new]["prism_copy_pending"] = True
+    bd.databases.flush()
+    assert client.get("/api/v1/databases/born/op-c1", headers=token).json() == {"database": new, "pending": True}

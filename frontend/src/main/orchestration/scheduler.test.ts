@@ -190,6 +190,10 @@ function world() {
       if (w.failBriefing) throw new Refusal(500, 'The briefing could not be read.')
       return briefing()
     },
+    [`POST ${O}/tasks/t-1/start`]: () => ({
+      strategy: 'new',
+      reason: 'A pilot is built from its data alone.'
+    }),
     [`GET ${O}/tasks/t-1/binding`]: () => ({ binding: w.binding }),
     [`GET ${O}/tasks/t-1/assumptions`]: () => ({ assumptions: [] }),
     [`POST ${O}/tasks/t-1/operations`]: (b) => ({

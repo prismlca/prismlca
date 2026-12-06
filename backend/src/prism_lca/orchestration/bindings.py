@@ -10,8 +10,9 @@ with the operation's id as its birth id, so the caller can tell its own model fr
 deletion taken back restores it — through the per-model store cascade every rename and deletion runs
 (engine/_store.py ``per_model_stores``). It records what was published: the fingerprint, the dependency
 vector and the gates' evidence, and the attempt that produced them. Publication is conditional: it
-happens only while the product, profile and rule revisions are still the ones the run built against —
-otherwise the model is ``stale`` the moment it is published.
+happens only while the product, profile and rule revisions, and the versions of the knowledge entries it
+applied, are still the ones the run built against — otherwise the model is ``stale`` the moment it is
+published, with the reason in ``stale_reason``.
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import store
+from prism_lca.orchestration import knowledge, store
 from prism_lca.orchestration.runs import event
 
 
@@ -151,17 +152,23 @@ def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_r
         stamped = (json.loads(attempt["finish"]) if attempt["finish"] else {}).get("methods_hash")
         if stamped and fingerprint.get("methods") and stamped != fingerprint.get("methods"):
             changed.append("impact methods")
+        # The knowledge entries the model used, at the versions it used: one corrected or withdrawn since it
+        # applied it (while it was being built) leaves the model behind like a changed product does.
+        uses = knowledge.uses_of_binding(conn, task["binding_id"])
+        changed += [f"knowledge {u['id']}" for u in uses if not u["current"]]
         dependency = {
             "fp_schema": fingerprint.get("schema"), "fingerprint": fingerprint.get("fingerprint"),
             "product_revision": task["product_revision_id"], "profile_revision": task["profile_revision_id"],
-            "rule_revision": task["rule_revision_id"], "knowledge": [],
+            "rule_revision": task["rule_revision_id"],
+            "knowledge": [{"id": u["id"], "version": u["version"]} for u in uses],
         }
         state = "stale" if changed else "needs_review"
         conn.execute(
-            "UPDATE binding SET state = ?, attempt_id = ?, fingerprint = ?, fp_schema = ?, dependency = ?, "
-            "gate_report = ?, updated_at = ? WHERE id = ? AND state IN ('incomplete','stale')",
-            (state, attempt_id, fingerprint.get("fingerprint"), fingerprint.get("schema"), _dump(dependency),
-             _dump(gate_report), now_iso(), task["binding_id"]),
+            "UPDATE binding SET state = ?, stale_reason = ?, attempt_id = ?, fingerprint = ?, fp_schema = ?, "
+            "dependency = ?, gate_report = ?, updated_at = ? WHERE id = ? AND state IN ('incomplete','stale')",
+            (state, f"Changed while it was built: {', '.join(changed)}." if changed else None, attempt_id,
+             fingerprint.get("fingerprint"), fingerprint.get("schema"), _dump(dependency), _dump(gate_report),
+             now_iso(), task["binding_id"]),
         )
         conn.execute("UPDATE attempt SET gate_report = ? WHERE id = ?", (_dump(gate_report), attempt_id))
         note = f"Changed while it was built: {', '.join(changed)}." if changed else None

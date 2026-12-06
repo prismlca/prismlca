@@ -2,7 +2,9 @@
 
 The **profile** is what every product of a batch is built against: purpose, background, methods, the
 convention of the functional unit, system boundary, stages, electricity, transport fallbacks, the models
-per role, concurrency and budgets. Keys ending in ``_defaults`` are fallbacks for where the product data is
+per role, concurrency and budgets, and how a batch keeps its products consistent: pilots per family before
+the rest, whether the rest start as a copy of a released model, and whether a product's model is shown to
+the worker of another at all. Keys ending in ``_defaults`` are fallbacks for where the product data is
 silent; every other key is a method setting and binds like a rule. Keys this build does not know are kept,
 so a newer build's setting survives an older one.
 
@@ -30,6 +32,7 @@ from prism_lca.orchestration.portfolios import check_portfolio
 BOUNDARIES = ("cradle-to-gate", "cradle-to-grave", "gate-to-gate")
 SOURCES = ("product data", "knowledge base", "background database", "web research")
 ROLES = ("classify", "pilot", "follower", "review")
+FOLLOWER_STARTS = ("copy", "new")
 MAX_RULES = 50
 MAX_RULE_CHARS = 2_000
 MAX_TEXT = 1_000
@@ -56,6 +59,9 @@ def default_body(backgrounds: list[str]) -> dict:
         "concurrency": 4,
         "budget_usd": 50,
         "cost_cap_per_product_usd": {"pilot": 4.0, "follower": 1.5},
+        "pilots_per_family": 2,
+        "followers_start": "copy",
+        "share_precedents": True,
         "done": {"methods_computed": "all", "health_errors": 0, "review": "required"},
     }
 
@@ -145,8 +151,17 @@ def validate(body: Any, backgrounds: list[str]) -> dict:
     caps = body.get("cost_cap_per_product_usd") or {}
     out["cost_cap_per_product_usd"] = {
         "pilot": _number(caps.get("pilot", 0), "The cost cap per pilot", 0, 1e4),
-        "follower": _number(caps.get("follower", 0), "The cost cap per product", 0, 1e4),
+        "follower": _number(caps.get("follower", 0), "The cost cap per follower", 0, 1e4),
     }
+    pilots = body.get("pilots_per_family", 2)
+    if isinstance(pilots, bool) or not isinstance(pilots, int) or not 0 <= pilots <= 3:
+        raise _bad("Pilots per family is a whole number from 0 to 3.")
+    out["pilots_per_family"] = pilots
+    start = body.get("followers_start", "copy")
+    if start not in FOLLOWER_STARTS:
+        raise _bad("Followers start as a copy of a released model or as a new model ('copy' or 'new').")
+    out["followers_start"] = start
+    out["share_precedents"] = body.get("share_precedents", True) is not False
     done = body.get("done") or {}
     review = done.get("review", "required")
     if review not in ("required", "optional"):

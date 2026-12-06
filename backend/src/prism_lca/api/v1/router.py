@@ -34,6 +34,7 @@ from prism_lca.api.v1 import (
     system,
     views,
 )
+from prism_lca.orchestration import knowledge_routes as orchestration_knowledge
 from prism_lca.orchestration import router as orchestration
 from prism_lca.orchestration import run_routes as orchestration_runs
 
@@ -78,4 +79,6 @@ api_router.include_router(reservation.router)
 # imports it; the app's switch decides whether anyone calls them.
 api_router.include_router(orchestration.router)
 # …and its runs that build models (tasks, attempts, bindings), under the same prefix.
+# …and what keeps a batch consistent: knowledge, claims, the pilot release, precedents.
 api_router.include_router(orchestration_runs.router)
+api_router.include_router(orchestration_knowledge.router)

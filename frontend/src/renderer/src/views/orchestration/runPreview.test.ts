@@ -47,4 +47,21 @@ describe('the run preview', () => {
     expect(text).toContain('One product is built at a time')
     expect(text).toContain('The profile sets no budget for the run: 3 products may cost up to $14.79')
   })
+
+  it('names the pilots built first and says the rest of a family waits for its release', () => {
+    const pilots = [
+      { product_id: 'p1', product: 'Shampoo Mild', family: 'Shampoo', reason: '' },
+      { product_id: 'p2', product: 'Shampoo Family', family: 'Shampoo', reason: '' }
+    ]
+    const text = previewText({ ...base, pilots, followers: 10, followerCapUsd: 1.5 })
+    expect(text).toContain('It builds 2 pilots first (Shampoo Mild, Shampoo Family) and then waits for you')
+    expect(text).toContain(
+      'the other 10 products of a family are built only once you have looked at its pilots'
+    )
+    expect(text).toContain('each with a cap of $1.50')
+    expect(previewText({ ...base, pilots, followers: 0 })).not.toContain('pilot')
+    expect(previewText({ ...base, pilots: [], followers: 12, followerCapUsd: 1.5 })).toContain(
+      'All 12 products belong to families released before'
+    )
+  })
 })

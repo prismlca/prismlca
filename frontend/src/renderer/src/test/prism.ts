@@ -315,6 +315,8 @@ export function makePrism(routes: Routes = {}, overrides: PrismOverrides = {}): 
       previewRun: async () => ({ error: 'not in tests' }),
       startRun: async () => ({ error: 'not in tests' }),
       resumeRun: async () => ({ error: 'not in tests' }),
+      runPilots: async () => ({ error: 'not in tests' }),
+      releasePilots: async () => ({ error: 'not in tests' }),
       stopRun: async () => ({}),
       pauseRun: async () => ({}),
       cancelRun: async () => ({}),

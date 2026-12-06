@@ -173,3 +173,35 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-health-list { margin: 0; padding-left: 18px; font-size: var(--fs-sec); }
 .orch-health-list li { margin: 2px 0; }
 .orch-legs { max-width: 60ch; }
+
+/* The Knowledge tab: the fixed rules above the knowledge base, one scroll for both. */
+.orch-knowledge-tab { flex: 1; overflow-y: auto; padding-bottom: 30px; }
+.orch-knowledge-tab > .orch-rules { flex: none; overflow: visible; padding-bottom: 0; }
+.orch-knowledge { max-width: 1000px; padding: 4px 2px; }
+.orch-knowledge h4 { margin: 18px 0 6px; font-size: var(--fs-body); }
+.orch-knowledge-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.orch-knowledge-bar .orch-input { width: 220px; }
+.orch-knowledge-form { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; margin: 6px 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+.orch-knowledge-actions { display: flex; gap: 8px; margin-top: 6px; }
+.orch-knowledge-table td { white-space: normal; vertical-align: top; }
+.orch-knowledge-table td:first-child, .orch-knowledge-table td.orch-num { white-space: nowrap; }
+.orch-knowledge-table tr.gone td { color: var(--faint); text-decoration: line-through; }
+.orch-knowledge-entry { margin-top: 10px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); font-size: var(--fs-body); }
+.orch-knowledge-entry h5 { margin: 12px 0 4px; font-size: var(--fs-sec); color: var(--muted); }
+.orch-knowledge-entry-head { display: flex; align-items: center; gap: 8px; }
+.orch-knowledge-topic { color: var(--muted); }
+.orch-knowledge-facts { display: grid; grid-template-columns: 110px 1fr; gap: 4px 12px; margin: 8px 0; font-size: var(--fs-sec); }
+.orch-knowledge-facts dt { color: var(--muted); }
+.orch-knowledge-facts dd { margin: 0; }
+.orch-knowledge-models, .orch-knowledge-history { margin: 0; padding-left: 18px; font-size: var(--fs-sec); }
+.orch-knowledge-models li, .orch-knowledge-history li { margin: 2px 0; }
+
+/* The pilots' release on the run board, and a product's role in the run's table. */
+.orch-pilots { padding: 8px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+.orch-pilot-family { padding: 8px 0; border-top: 1px solid var(--border); }
+.orch-pilot-family-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+.orch-pilot-list, .orch-pilot-knowledge ul { margin: 2px 0 6px; padding-left: 18px; font-size: var(--fs-sec); }
+.orch-pilot-list li, .orch-pilot-knowledge li { margin: 3px 0; }
+.orch-pilot-summary { color: var(--muted); max-width: 90ch; }
+.orch-pilot-forecast { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: var(--fs-sec); font-variant-numeric: tabular-nums; }
+.orch-run-role { color: var(--muted); }

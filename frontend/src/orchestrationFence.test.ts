@@ -11,8 +11,8 @@ import { describe, expect, it } from 'vitest'
  * with it. A new docking point is a visible line in this list, in the same diff that needs it.
  *
  * And the mode talks to the backend through its own routes, plus a few lists it reads — except its batch
- * run, which builds models and so has to call the core: create the model, prefill its study, open its chat,
- * write an assumption into a comment, read what the gates check. Those doors are all in one file
+ * run, which builds models and so has to call the core: create or copy the model, prefill its study, open
+ * its chat, write an assumption into a comment, read what the gates check. Those doors are all in one file
  * (main/orchestration/coreCalls.ts), each listed below with its method and reason. The run takes them only
  * with the mode switched on and while it holds the workspace reservation; switching the mode off stops it
  * before it writes again, so "switching the mode off leaves every model untouched" still holds from then on.
@@ -54,6 +54,13 @@ const CORE_CALLS: Record<string, string> = {
   'GET /api/v1/databases': 'a free name for a new model; which databases are backgrounds (the profile gate)',
   'GET /api/v1/databases/born/': 'after an interruption, the model this task created, by its birth id',
   'POST /api/v1/databases/foreground': 'providing a task’s model (journaled, with a birth id)',
+  'POST /api/v1/databases/foreground/duplicate':
+    'a follower’s model starts as a copy of a released model of its family (journaled, with a birth id)',
+  'POST /api/v1/databases/foreground/delete':
+    'a copy the run made and found half made is removed and made again',
+  'GET /api/v1/databases/copy-map':
+    'which code of the copy is which of its original, for the inherited assumptions',
+  'GET /api/v1/study/comparison-brief': 'what a follower reads about the released model it learns from',
   'POST /api/v1/study': 'the new model’s study, prefilled from the profile',
   'GET /api/v1/study': 'the profile gate reads the study',
   'POST /api/v1/ai/chats/': 'the chat a task works in',

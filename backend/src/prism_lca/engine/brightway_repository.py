@@ -17,6 +17,8 @@ from prism_lca.repository.base import BackendInfo, DatabaseInfo, LcaRepository, 
 BIOSPHERE_DB = "biosphere3"
 #: Database metadata key: the id a creator gave a model at birth (see `create_foreground_database`).
 BIRTH_KEY = "prism_birth"
+#: Set on a copy made with a birth id while it is being filled; a copy that still carries it is half made.
+COPY_PENDING_KEY = "prism_copy_pending"
 
 _logger = logging.getLogger(__name__)
 
@@ -343,10 +345,19 @@ class BrightwayRepository(LcaRepository):
         bd = get_bd()
         return next((name for name, meta in bd.databases.items() if meta.get(BIRTH_KEY) == birth), None)
 
-    def duplicate_foreground_database(self, source: str, name: str) -> DatabaseInfo:
+    def database_pending(self, name: str) -> bool:
+        meta = get_bd().databases.get(name) or {}
+        return bool(meta.get(COPY_PENDING_KEY))
+
+    def duplicate_foreground_database(self, source: str, name: str, birth: str | None = None) -> DatabaseInfo:
         """Copy a whole foreground model into a new writable database. Internal (model-internal)
         links are remapped to the new copies; inputs to background/biosphere are shared. Tags on
-        the source activities, the model's study metadata (goal & scope) and its research log are copied too."""
+        the source activities, the model's study metadata (goal & scope) and its research log are copied too.
+
+        Every copied process and exchange records what it was copied from (``COPIED_FROM``: the code, the
+        exchange's uid), so the copy's codes can be told from its original's (engine/copy_map.py). With a
+        ``birth`` id the copy is registered with it and marked pending until the last step is done: an
+        interrupted copy is found by its birth id and known to be half made."""
         from prism_lca.engine import model as _model
         from prism_lca.engine.difference_pairing import COPIED_FROM
         from prism_lca.engine.study import COMPARED_WITH, StudyMetaStore
@@ -368,7 +379,8 @@ class BrightwayRepository(LcaRepository):
         src_db = bd.Database(source)
         code_map = {act.key[1]: _model.new_uid() for act in src_db}  # old code -> new code
         target = bd.Database(name)
-        target.register(searchable=False)  # see create_foreground_database
+        # See create_foreground_database; the birth id is written in the registration itself.
+        target.register(searchable=False, **({BIRTH_KEY: birth, COPY_PENDING_KEY: True} if birth else {}))
         set_read_only(name, False)
         tags = TagStore()
 
@@ -402,8 +414,11 @@ class BrightwayRepository(LcaRepository):
                 ne = new.new_edge(input=target_input, amount=ex.get("amount"), type=ex.get("type"))
                 # Full copy: formula, uncertainty, pedigree, comment, properties — not just amount.
                 for k, v in _model.exchange_extra_fields(ex).items():
-                    ne[k] = v
+                    if k != COPIED_FROM:  # an older copy's record names another model's exchange
+                        ne[k] = v
                 ne["prism_uid"] = _model.new_uid()
+                if ex.get("prism_uid"):
+                    ne[COPIED_FROM] = ex["prism_uid"]
                 ne.save()
                 if ex.get("prism_uid"):  # an input's own tag follows it under the copy's key
                     old = TagStore.exchange_code(act.key[1], ex["prism_uid"])
@@ -453,6 +468,9 @@ class BrightwayRepository(LcaRepository):
         # sheet-import paths.
         _params.reregister_database_groups(name)
 
+        if birth:  # the copy is whole
+            bd.databases[name].pop(COPY_PENDING_KEY, None)
+            bd.databases.flush()
         return DatabaseInfo(name=name, node_count=len(target), read_only=False, kind="foreground")
 
     def rename_foreground_database(self, source: str, name: str) -> DatabaseInfo:

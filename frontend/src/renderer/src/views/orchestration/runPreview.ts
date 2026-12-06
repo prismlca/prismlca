@@ -4,6 +4,7 @@
  * when a product's cap trips, which the run holds back from its budget (main/orchestration/costs.ts). That
  * bound rests on what a request has cost so far, so the sentence says so. The requests in flight are limited
  * for the run as a whole, not per product, which the text says where more than one product is built at once.
+ * And which products it builds first: a family's pilots, before a person releases the rest of it.
  */
 import type { RunPreview } from '../../../../shared/orchestration'
 import { usd } from './runApi'
@@ -11,7 +12,30 @@ import { usd } from './runApi'
 /** Requests in flight per product being built, shared by all of them (main/orchestration/costs.ts, LEGS_AT_ONCE). */
 const LEGS_AT_ONCE = 3
 
+const MAX_NAMED = 6
+
+/** Which products the run builds first, and when the rest follow (pilots.py in the backend). */
+export function pilotText(p: RunPreview): string {
+  const pilots = p.pilots ?? []
+  const followers = p.followers ?? 0
+  const cap = usd(p.followerCapUsd ?? p.capUsd)
+  if (!followers) return ''
+  if (!pilots.length)
+    return ` All ${followers} products belong to families released before: they are built from what those settled, each with a cap of ${cap}.`
+  const names = pilots.slice(0, MAX_NAMED).map((x) => x.product ?? 'a product')
+  const more = pilots.length > MAX_NAMED ? ` and ${pilots.length - MAX_NAMED} more` : ''
+  return (
+    ` It builds ${pilots.length === 1 ? 'one pilot' : `${pilots.length} pilots`} first (${names.join(', ')}${more}) ` +
+    `and then waits for you: the other ${followers === 1 ? 'product' : `${followers} products`} of a family ` +
+    `are built only once you have looked at its pilots and released it, each with a cap of ${cap}.`
+  )
+}
+
 export function previewText(p: RunPreview): string {
+  return moneyText(p) + pilotText(p)
+}
+
+function moneyText(p: RunPreview): string {
   const atOnce =
     p.workers === 1 ? 'One product is built at a time' : `Up to ${p.workers} products are built at a time`
   const basis =

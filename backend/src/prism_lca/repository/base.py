@@ -78,3 +78,7 @@ class LcaRepository(ABC):
     @abstractmethod
     def database_born(self, birth: str) -> str | None:
         """The name of the model created with this ``birth`` id, or None when there is none (any more)."""
+
+    def database_pending(self, name: str) -> bool:
+        """Whether the model is a copy made with a birth id whose copying never finished (half made)."""
+        return False

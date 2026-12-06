@@ -1,0 +1,233 @@
+/**
+ * The portfolio's knowledge base: the decisions that hold for many products, written by the batch's
+ * workers and by you, valid the moment they are written. Entries the followers added after their family's
+ * pilots were released stand in a group of their own until you have read them ("New from followers") —
+ * what the pilots wrote you saw at their release. An entry opens with its history and the models that used
+ * it; you correct or withdraw it there. A new entry of your own holds for every family unless you name one.
+ */
+import { useEffect, useState } from 'react'
+
+import { AddIcon } from '../../components/icons'
+import KnowledgeEntryPanel from './KnowledgeEntryPanel'
+import { isRefused, knowledgeApi, scopeText, valueText, type KnowledgeEntry } from './knowledgeApi'
+
+interface Props {
+  portfolioId: string
+  onGoToChat: (database: string, chatId: string) => void
+}
+
+const EMPTY = { topic: '', statement: '', basis: '', family: '', estimated: true }
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+export default function KnowledgeBase({ portfolioId, onGoToChat }: Props): JSX.Element {
+  const [entries, setEntries] = useState<KnowledgeEntry[] | null>(null)
+  const [unseen, setUnseen] = useState(0)
+  const [group, setGroup] = useState<'followers' | null>(null)
+  const [query, setQuery] = useState('')
+  const [open, setOpen] = useState<string | null>(null)
+  const [adding, setAdding] = useState<typeof EMPTY | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = async (): Promise<void> => {
+    try {
+      const [shown, fresh] = await Promise.all([
+        knowledgeApi.list(portfolioId, query, group),
+        knowledgeApi.list(portfolioId, '', 'followers')
+      ])
+      setEntries(shown.entries)
+      setUnseen(fresh.entries.length)
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
+  useEffect(() => {
+    void load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [portfolioId, group, query])
+
+  const markSeen = async (ids: string[] | null): Promise<void> => {
+    try {
+      await knowledgeApi.seen(portfolioId, ids)
+      await load()
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
+  const add = async (): Promise<void> => {
+    if (!adding) return
+    try {
+      const out = await knowledgeApi.write(portfolioId, {
+        topic: adding.topic,
+        statement: adding.statement,
+        basis: adding.basis,
+        estimated: adding.estimated,
+        scope: { family: adding.family.trim() || 'all' }
+      })
+      if (isRefused(out))
+        return setError(`${out.refused} ${out.entries.map((e) => `${e.id}: ${e.topic}`).join('; ')}`)
+      setAdding(null)
+      setOpen(out.entry.id)
+      await load()
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
+  return (
+    <section className="orch-knowledge" role="region" aria-label="Knowledge base">
+      <h4>Knowledge base</h4>
+      <p className="hint-sm">
+        Decisions that hold for many products — a material, a typical share, a route, a dataset choice. The
+        batch&apos;s workers write and apply them; a correction names every model built on the old version.
+      </p>
+      <div className="orch-knowledge-bar">
+        <input
+          className="orch-input"
+          aria-label="Search knowledge"
+          placeholder="Search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <div className="seg" role="group" aria-label="Knowledge shown">
+          <button className={`seg-btn${group === null ? ' on' : ''}`} onClick={() => setGroup(null)}>
+            All
+          </button>
+          <button
+            className={`seg-btn${group === 'followers' ? ' on' : ''}`}
+            onClick={() => setGroup('followers')}
+          >
+            New from followers{unseen ? ` (${unseen})` : ''}
+          </button>
+        </div>
+        {group === 'followers' && unseen ? (
+          <button className="btn sm" onClick={() => void markSeen(null)}>
+            Mark all as seen
+          </button>
+        ) : null}
+        <span className="spacer" />
+        <button
+          className="btn sm ico-label"
+          aria-label="New knowledge entry"
+          onClick={() => setAdding(EMPTY)}
+        >
+          <AddIcon /> Entry
+        </button>
+      </div>
+      {error ? (
+        <div className="wb-error" onClick={() => setError(null)}>
+          {error}
+        </div>
+      ) : null}
+      {adding ? (
+        <div className="orch-knowledge-form" role="group" aria-label="New knowledge entry">
+          {(
+            [
+              ['topic', 'Topic', 'The question it answers, in a few words'],
+              ['statement', 'Statement', 'The answer'],
+              ['basis', 'Basis', 'Why it holds, and where it comes from'],
+              ['family', 'Family', 'Empty: every family']
+            ] as const
+          ).map(([key, label, hint]) => (
+            <label key={key} className="orch-field">
+              <span>{label}</span>
+              <input
+                className="orch-input wide"
+                aria-label={`Entry ${label.toLowerCase()}`}
+                placeholder={hint}
+                value={adding[key]}
+                onChange={(e) => setAdding({ ...adding, [key]: e.target.value })}
+              />
+            </label>
+          ))}
+          <label className="orch-toggle">
+            <input
+              type="checkbox"
+              checked={adding.estimated}
+              onChange={(e) => setAdding({ ...adding, estimated: e.target.checked })}
+            />{' '}
+            An estimate
+          </label>
+          <div className="orch-knowledge-actions">
+            <button className="btn sm primary" onClick={() => void add()}>
+              Add entry
+            </button>
+            <button className="btn sm" onClick={() => setAdding(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {entries === null ? (
+        <p className="empty">Loading…</p>
+      ) : !entries.length ? (
+        <p className="empty">
+          {group
+            ? 'Nothing new from followers.'
+            : 'No entries yet: the pilots of a batch run write the first ones.'}
+        </p>
+      ) : (
+        <table className="orch-table orch-knowledge-table" aria-label="Knowledge entries">
+          <thead>
+            <tr>
+              <th>Entry</th>
+              <th>Topic and statement</th>
+              <th>Value</th>
+              <th>Holds for</th>
+              <th>By</th>
+              <th className="orch-num">Models</th>
+              {group ? <th /> : null}
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map((e) => (
+              <tr
+                key={e.id}
+                className={`${open === e.id ? 'on' : ''}${e.state === 'withdrawn' ? ' gone' : ''}`}
+                onClick={() => setOpen(e.id)}
+              >
+                <td>
+                  <button className="link-btn" aria-label={`Open knowledge entry ${e.id}`}>
+                    {e.id}
+                  </button>{' '}
+                  <span className="hint-sm">v{e.version}</span>
+                </td>
+                <td>
+                  <b>{e.topic}</b> {e.statement}
+                  {e.estimated ? <span className="orch-chip">Estimate</span> : null}
+                </td>
+                <td>{valueText(e)}</td>
+                <td>{scopeText(e.scope)}</td>
+                <td>{e.author.label ?? e.author.kind ?? ''}</td>
+                <td className="orch-num">{e.uses ?? 0}</td>
+                {group ? (
+                  <td>
+                    <button
+                      className="link-btn"
+                      aria-label={`Mark ${e.id} as seen`}
+                      onClick={(ev) => {
+                        ev.stopPropagation()
+                        void markSeen([e.id])
+                      }}
+                    >
+                      Seen
+                    </button>
+                  </td>
+                ) : null}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {open ? (
+        <KnowledgeEntryPanel
+          id={open}
+          onChanged={() => void load()}
+          onClose={() => setOpen(null)}
+          onGoToChat={onGoToChat}
+        />
+      ) : null}
+    </section>
+  )
+}

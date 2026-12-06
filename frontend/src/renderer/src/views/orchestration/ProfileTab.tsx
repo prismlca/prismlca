@@ -4,10 +4,10 @@
  * do which job, and the budget. Every change applies when the field is left and becomes a new revision;
  * a revision never changes afterwards, so a run can always say which profile it followed.
  */
-import type { ReactNode } from 'react'
-
 import { useAppSettings } from '../../lib/appSettings'
 import { localTime, type ProfileBody } from './api'
+import ConsistencyFields from './ConsistencyFields'
+import { Row } from './ProfileRow'
 import { useProfile } from './useProfile'
 
 const BOUNDARIES = ['cradle-to-gate', 'cradle-to-grave', 'gate-to-gate']
@@ -18,37 +18,6 @@ const ROLES: { key: keyof ProfileBody['roles']; label: string }[] = [
   { key: 'follower', label: 'Following models' },
   { key: 'review', label: 'Review' }
 ]
-
-/** One field: a label around its control, or — for several controls (`group`) — a named group, so each
- *  control keeps its own name instead of taking the row's. */
-function Row({
-  label,
-  hint,
-  group = false,
-  children
-}: {
-  label: string
-  hint?: string
-  group?: boolean
-  children: ReactNode
-}): JSX.Element {
-  const body = (
-    <>
-      <span>{label}</span>
-      <span className="orch-field-input">
-        {children}
-        {hint ? <span className="hint-sm">{hint}</span> : null}
-      </span>
-    </>
-  )
-  return group ? (
-    <div className="orch-field" role="group" aria-label={label}>
-      {body}
-    </div>
-  ) : (
-    <label className="orch-field">{body}</label>
-  )
-}
 
 export default function ProfileTab({ portfolioId }: { portfolioId: string }): JSX.Element {
   const provider = useAppSettings().provider ?? 'openrouter'
@@ -264,15 +233,15 @@ export default function ProfileTab({ portfolioId }: { portfolioId: string }): JS
         </Row>
       ))}
       <Row
-        label="Cost cap per product (USD)"
-        hint="What building one product's model may cost, over all its attempts."
+        label="Cost cap per pilot (USD)"
+        hint="What building one pilot's model may cost, over all its attempts."
       >
         <input
           className="orch-input num"
           type="number"
           min={0}
           step={0.5}
-          aria-label="Cost cap per product in USD"
+          aria-label="Cost cap per pilot in USD"
           value={draft.cost_cap_per_product_usd.pilot}
           onChange={(e) =>
             edit({
@@ -327,6 +296,7 @@ export default function ProfileTab({ portfolioId }: { portfolioId: string }): JS
           <option value="optional">optional</option>
         </select>
       </Row>
+      <ConsistencyFields draft={draft} edit={edit} apply={apply} />
     </div>
   )
 }

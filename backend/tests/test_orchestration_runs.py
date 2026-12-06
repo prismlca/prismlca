@@ -445,7 +445,8 @@ def test_a_binding_follows_its_model_and_a_deleted_one_leaves_a_tombstone(client
     assert binding["database"] == "Bottle 2" and binding["state"] == "incomplete"
     # The product list says which model is the product's, under its name now.
     listed = {p["id"]: p["model"] for p in products(client, pid)}
-    assert listed[ids[0]] == {"database": "Bottle 2", "state": "incomplete"} and listed[ids[1]] is None
+    assert listed[ids[0]] == {"database": "Bottle 2", "state": "incomplete", "stale_reason": None}
+    assert listed[ids[1]] is None
     _ok(client.post("/api/v1/databases/foreground/delete", json={"database": "Bottle 2"}, headers=H))
     assert _ok(client.get(f"{API}/tasks/{task['id']}/binding", headers=H))["binding"]["state"] == "deleted"
     assert {p["id"]: p["model"] for p in products(client, pid)}[ids[0]] is None
