@@ -16,7 +16,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from prism_lca.engine import backup_archive, chat_files, skills_store, workspace_gate, workspace_pickles
+from prism_lca.engine import (
+    backup_archive,
+    chat_files,
+    skills_store,
+    workspace_gate,
+    workspace_pickles,
+)
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.chat_store import repair_restored
 from prism_lca.engine.guardrails import is_read_only
