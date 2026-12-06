@@ -16,6 +16,7 @@ import stats_arrays as sa
 from prism_lca import _log
 from prism_lca.config import get_settings
 from prism_lca.engine import left_workspace
+from prism_lca.engine.activity_classes import ISIC_SECTION_NAMES, classify_activity
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.guardrails import assert_writable, is_read_only
 from prism_lca.engine.library import LIBRARY_DB
@@ -173,9 +174,7 @@ def ensure_exchange_uids(database: str, *, codes: list[str] | None = None) -> in
 
 def activity_info(act) -> dict:
     db_name = act.key[0]
-    from prism_lca.engine.lca import _classify_activity  # lazy: lca imports model
-
-    isic, cpc, cpc_name = _classify_activity(act)
+    isic, cpc, cpc_name = classify_activity(act)
     return {
         "database": db_name,
         "code": act.key[1],
@@ -788,9 +787,7 @@ def cpc_vocabulary() -> list[dict]:
 
 def isic_sections() -> list[dict]:
     """The fixed 21 ISIC Rev.4 sections [{code, name}] for the foreground classifier dropdown."""
-    from prism_lca.engine.lca import _ISIC_SECTION_NAMES
-
-    return [{"code": k, "name": v} for k, v in _ISIC_SECTION_NAMES.items()]
+    return [{"code": k, "name": v} for k, v in ISIC_SECTION_NAMES.items()]
 
 
 # --- foreground classification (ISIC/CPC override for stacked-bar attribution) --------------

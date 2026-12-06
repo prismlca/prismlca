@@ -193,6 +193,7 @@ at render time (ADR-016).
   ADR-016.
 - **The `.prism` model bundle** (sections, compatibility, licensed data, import): ADR-017.
 - **The library "My processes"** (the user's own and imported datasets): ADR-018.
+- **Scores on a background factorised once** (the split path of a calculation, and when it steps aside): ADR-019.
 
 ---
 
@@ -854,3 +855,37 @@ Format of each ADR: **Context · Decision · Alternatives · Consequences**.
   the point of linking live. A state is frozen by localising the dataset into the model (ADR-012) or by
   exporting a bundle. A new write path into the library writes activity by activity and stamps
   provenance; a new view of the workspace treats the library as neither a model nor a background.
+
+## ADR-019 — Scores on a background factorised once
+- **Context**: A score is one linear system over a model and its whole background — some 25 000 processes for
+  ecoinvent. Brightway builds and factorises that system for every calculation, and its solver keeps a single
+  factorisation per process, so each switch to another model, each edit and each calculation of another model in
+  between paid about a second again; a method family under parallel model builders took tens of seconds. Yet a
+  background database never draws on a model and does not change while models are edited.
+- **Decision**: `engine/lca_split.py` splits the system at that boundary. The technosphere is block-triangular, so a
+  score is the background intensity at the model's interface plus a small solve over the model itself:
+  - **Background** (the read-only databases a calculation draws on, with their dependencies): factorised once per state
+    of those databases, in a solver instance of its own, and kept per workspace (two at most). Per method, the
+    intensity — the impact of one unit of every background product — is one transposed solve, computed once and kept.
+  - **Foreground** (the model, and the library datasets it links, as a second tier): read from Brightway's processed
+    datapackages with the arguments bw2calc uses itself, rebuilt after every change, which costs milliseconds.
+  - **Scope**: scores and the direct share of one process, for one demand and any number of methods
+    (`compute_lcia`, `compute_multi`, calculation jobs). Whatever reads the solved system — contribution trees,
+    stacked bars, inventories, Monte Carlo, graphs — stays on the full path, and so does every calculation while a
+    scenario or sensitivity window is open on the model.
+  - **Stepping aside is visible**: when the split cannot vouch for a result (no background, a background drawing on an
+    editable database, a foreground that is not square or singular, something that changed while it was read, any
+    unexpected error) the calculation takes the full path, and the reason is counted (`GET /calc/split`) and logged
+    once per workspace. `PRISM_LCA_SPLIT=0` switches the split off.
+  - **Locks**: a model whose state is already processed is read under the project lock only, so a score does not wait
+    behind a long full-path calculation of another model; one that needs processing takes the calculation lock first,
+    as the full path does.
+- **Alternatives**: bw2calc 4's `FastScoresOnlyMultiLCA` (fast over many demands and methods on one system, but it
+  builds and factorises that system per instance, so nothing survives a model switch or an edit) and
+  `PartitionedMonteCarloLCA` (pre-solves a static background per interface product, within one Monte Carlo run);
+  keeping one full factorisation per model (memory per model, and every edit factorises the background again).
+- **Consequences**: the split agrees with the full path to solver precision, not bit for bit — tests compare with a
+  tolerance, and the bundle self-check calculates on both paths. A background costs the memory of one factorisation
+  (about 130 MB for ecoinvent 3.12 cutoff), held in addition to the full path's when analyses run as well. The first
+  calculation of a session pays the factorisation, about as long as a full calculation. An analysis that should be
+  fast too has to be built on the split explicitly; until then it pays the full path.

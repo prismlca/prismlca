@@ -78,6 +78,10 @@ _LOCK = threading.RLock()
 #: (``scenario_restore_failed``) is popped from here while its marker stays on disk — the model
 #: really is still perturbed then, and that is exactly when it must be reportable.
 _frames: list[dict] = []
+#: Moves whenever a window opens or closes. A calculation that reads the model without the LCA lock (which every
+#: window holds) compares it before and after its read: unchanged, and no window open on what it read, means no
+#: window wrote into the model while it read (engine/lca_split.py).
+_generation = 0
 
 
 def path() -> Path:
@@ -163,7 +167,9 @@ def open_window(
     frame["current"] = dict(frame["overrides"])
     if formulas:
         frame["formulas"] = _formula_entries(formulas)
+    global _generation
     with _LOCK:
+        _generation += 1  # before the caller writes its first override
         _frames.append(frame)
         try:
             _write_frames(_frames)
@@ -317,7 +323,9 @@ def close_window(frame: dict, *, restored: bool) -> None:
     raised ``scenario_restore_failed``. The overrides are still in the model, so the marker has to
     stay — for the next start, and for the health linter in the meantime.
     """
+    global _generation
     with _LOCK:
+        _generation += 1
         try:
             _frames.remove(frame)
         except ValueError:  # pragma: no cover - defensive: a frame closed twice
@@ -620,6 +628,17 @@ def open_now() -> dict | None:
             "databases": list(dict.fromkeys(str(f.get("database") or "") for f in _frames)),
             "label": _labels(_frames),
         }
+
+
+def generation() -> int:
+    """How often a window opened or closed in this process (see ``_generation``)."""
+    return _generation
+
+
+def open_databases() -> set[str]:
+    """The models a window of this process holds open right now."""
+    with _LOCK:
+        return {str(f.get("database") or "") for f in _frames}
 
 
 def unresolved(database: str) -> dict | None:

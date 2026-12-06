@@ -13,7 +13,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from prism_lca import _log
-from prism_lca.engine import lca_cache, lca_generation, lca_inputs, registry_writes
+from prism_lca.engine import lca_cache, lca_generation, lca_inputs, lca_split, registry_writes
+from prism_lca.engine.activity_classes import ISIC_SECTION_NAMES, classifier, classify_activity
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.calc_errors import explaining_an_empty_system
 from prism_lca.engine.method_lookup import none_resolved, resolve_method, resolve_methods
@@ -276,16 +277,42 @@ def compute_lcia(
     database: str, code: str, method, amount: float = 1.0, direct_split: bool = False, observe=None
 ) -> dict:
     """``observe(system, method)`` is called while the factorised system holds this demand and method —
-    for a reader that needs more of it than the score (engine/difference_terms.py)."""
-    bd = get_bd()
+    for a reader that needs more of it than the score (engine/difference_terms.py). Without it the score comes
+    from the split path where it can (engine/lca_split.py), else from the full system."""
     m = resolve_method(method)
     act = get_activity(database, code)
+    if observe is None:
+        split = lcia_split(act, [m], amount, direct_split)
+        if split is not None:
+            return split[0][0]
+    else:
+        lca_split.skipped("the caller reads the solved system")
+    return _lcia_full(act, m, amount, direct_split, observe)
+
+
+def lcia_split(act, methods: list[tuple], amount: float, direct_split: bool):
+    """``compute_lcia``'s answer for each of ``methods`` (resolved) from the split path, and the
+    ``lca_split.Result`` it was read from — or None when the full path has to compute them."""
+    # A function, read under the split path's locks: the sign follows the reference flow, as in _lcia_full.
+    result = lca_split.scores(lambda: {act.id: amount * _demand_sign(act)}, methods,
+                              direct_of=act.id if direct_split else None)
+    if result is None:
+        return None
+    direct = result.direct or [None] * len(methods)
+    return [_lcia_out(act, m, amount, s, d) for m, s, d in zip(methods, result.scores, direct, strict=True)], result
+
+
+def _lcia_full(act, m: tuple, amount: float, direct_split: bool, observe=None) -> dict:
     with _LCA_LOCK:
         lca = get_lca({act.id: amount * _demand_sign(act)}, m)
         score = float(lca.score)
         direct = _direct_impact(lca, act) if direct_split else None
         if observe is not None:
             observe(lca, m)
+    return _lcia_out(act, m, amount, score, direct)
+
+
+def _lcia_out(act, m: tuple, amount: float, score: float, direct: float | None) -> dict:
     out = {
         # The activity's OWN database name, not the one the caller typed: names resolve forgivingly
         # now, so echoing the input would answer "cling film cradle-to-gate" to a question about
@@ -293,7 +320,7 @@ def compute_lcia(
         "activity": {"database": act.key[0], "code": act.key[1], "name": act.get("name")},
         "amount": amount,
         "method": list(m),
-        "unit": bd.methods[m].get("unit", ""),
+        "unit": get_bd().methods[m].get("unit", ""),
         "score": score,
     }
     if direct is not None:
@@ -322,10 +349,18 @@ def compute_multi(
         methods, not_computed = resolve_methods(methods)
         if not methods:
             raise none_resolved(not_computed)
-    # One unit under the lock: the solver keeps one factorisation for the whole process, so another
-    # calculation between two methods of a family would make each of them factorise again.
-    with _LCA_LOCK:
-        results = [compute_lcia(database, code, m, amount, direct_split) for m in methods]
+    # Resolved in the order a call per method resolved them, so the first thing wrong is the error.
+    ms = [resolve_method(m) for m in methods[:1]]
+    act = get_activity(database, code) if ms else None
+    ms += [resolve_method(m) for m in methods[1:]]
+    split = lcia_split(act, ms, amount, direct_split) if ms else None
+    if split is not None:
+        results = split[0]
+    else:
+        # One unit under the lock: the solver keeps one factorisation for the whole process, so another
+        # calculation between two methods of a family would make each of them factorise again.
+        with _LCA_LOCK:
+            results = [_lcia_full(act, m, amount, direct_split) for m in ms]
     keys = ("method", "unit", "score") + (("direct", "upstream", "direct_share") if direct_split else ())
     out = {
         "activity": results[0]["activity"] if results else {"database": database, "code": code},
@@ -389,9 +424,9 @@ def contribution_matrix(
     rows: list[dict] = []
     for ix in order:
         act = bd.get_node(id=by_col[int(ix)])
-        isic, cpc, cpc_name = _classify_activity(act)
+        isic, cpc, cpc_name = classify_activity(act)
         if isic:
-            isic_lookup.setdefault(isic, _ISIC_SECTION_NAMES.get(isic, isic))
+            isic_lookup.setdefault(isic, ISIC_SECTION_NAMES.get(isic, isic))
         if cpc:
             cpc_lookup.setdefault(cpc, cpc_name or cpc)
         rows.append(
@@ -430,95 +465,6 @@ def contribution_matrix(
     }
 
 
-def _classifier(aggregate_by: str | None):
-    """Return a fn activity -> group key, for `aggregate_by` = 'geo' | 'isic' | 'cpc' | None.
-    (The 'tag:<dim>' case never reaches here — contribution() handles it path-based upfront.)"""
-    if aggregate_by == "geo":
-        return lambda act: act.get("location") or "(no geo)"
-    if aggregate_by == "isic":
-        return lambda act: _classify_activity(act)[0] or "(no ISIC)"
-    if aggregate_by == "cpc":
-        return lambda act: _classify_activity(act)[1] or "(no CPC)"
-    return None
-
-
-# ISIC Rev.4 section letter → English name (used to colour/label the contribution tree).
-_ISIC_SECTION_NAMES = {
-    "A": "Agriculture, forestry and fishing",
-    "B": "Mining and quarrying",
-    "C": "Manufacturing",
-    "D": "Electricity, gas, steam and air conditioning",
-    "E": "Water supply; sewerage and waste management",
-    "F": "Construction",
-    "G": "Wholesale and retail trade",
-    "H": "Transportation and storage",
-    "I": "Accommodation and food service",
-    "J": "Information and communication",
-    "K": "Financial and insurance",
-    "L": "Real estate",
-    "M": "Professional, scientific and technical",
-    "N": "Administrative and support service",
-    "O": "Public administration and defence",
-    "P": "Education",
-    "Q": "Human health and social work",
-    "R": "Arts, entertainment and recreation",
-    "S": "Other service activities",
-    "T": "Household activities",
-    "U": "Extraterritorial organizations",
-}
-
-
-def _isic_section(division: int) -> str | None:
-    """Map an ISIC Rev.4 division number (1–99) to its section letter (A–U)."""
-    ranges = [
-        (1, 3, "A"), (5, 9, "B"), (10, 33, "C"), (35, 35, "D"), (36, 39, "E"),
-        (41, 43, "F"), (45, 47, "G"), (49, 53, "H"), (55, 56, "I"), (58, 63, "J"),
-        (64, 66, "K"), (68, 68, "L"), (69, 75, "M"), (77, 82, "N"), (84, 84, "O"),
-        (85, 85, "P"), (86, 88, "Q"), (90, 93, "R"), (94, 96, "S"), (97, 98, "T"),
-        (99, 99, "U"),
-    ]
-    for lo, hi, sec in ranges:
-        if lo <= division <= hi:
-            return sec
-    return None
-
-
-def _classify_activity(act) -> tuple[str, str, str]:
-    """(ISIC section letter, CPC code, CPC name) from an ecoinvent activity's classifications.
-
-    ecoinvent stores ``classifications`` as e.g. ('ISIC rev.4 ecoinvent', '2811:...') and
-    ('CPC', '43310: ...'). Missing/odd entries degrade to empty strings.
-    """
-    isic, cpc, cpc_name = "", "", ""
-    for cls in (act.get("classifications") or []):
-        if not isinstance(cls, (list, tuple)) or len(cls) < 2:
-            continue
-        system, value = str(cls[0]).upper(), str(cls[1]).strip()
-        if "ISIC" in system and not isic:
-            num = ""
-            for ch in value:
-                if ch.isdigit():
-                    num += ch
-                else:
-                    break
-            if len(num) >= 2:
-                isic = _isic_section(int(num[:2])) or ""
-        elif "CPC" in system and not cpc:
-            parts = value.split(":", 1)
-            cpc = parts[0].strip()
-            cpc_name = parts[1].strip() if len(parts) > 1 else ""
-    # PrismLCA overrides (set by the user on foreground activities) win over parsed classifications,
-    # so a hand-built process can be classified for the ISIC/CPC stacked breakdown.
-    ov_isic = act.get("prism_isic")
-    if ov_isic:
-        isic = str(ov_isic)
-    ov_cpc = act.get("prism_cpc")
-    if ov_cpc:
-        cpc = str(ov_cpc)
-        cpc_name = act.get("prism_cpc_name") or cpc_name
-    return isic, cpc, cpc_name
-
-
 class CalcCancelled(Exception):
     """Raised inside a traversal when a newer request has superseded this one."""
 
@@ -542,7 +488,7 @@ def contribution(
     # its split would be wrong exactly where it is pruned. It is solved exactly in phase_attribution
     # after the traversal; the tree stays the display. Geo/ISIC/CPC stay per-node from the tree.
     tag_dim: str | None = aggregate_by[4:] if aggregate_by and aggregate_by.startswith("tag:") else None
-    classify = None if tag_dim is not None else _classifier(aggregate_by)
+    classify = None if tag_dim is not None else classifier(aggregate_by)
     groups: dict[str, float] = {}
     isic_lookup: dict[str, str] = {}
     cpc_lookup: dict[str, str] = {}
@@ -618,9 +564,9 @@ def contribution(
             # The group contribution excludes what was re-attributed to skipped children above.
             if classify is not None:
                 groups[classify(act)] = groups.get(classify(act), 0.0) + (direct - skipped_sum)
-            isic, cpc, cpc_name = _classify_activity(act)
+            isic, cpc, cpc_name = classify_activity(act)
             if isic:
-                isic_lookup.setdefault(isic, _ISIC_SECTION_NAMES.get(isic, isic))
+                isic_lookup.setdefault(isic, ISIC_SECTION_NAMES.get(isic, isic))
             if cpc:
                 cpc_lookup.setdefault(cpc, cpc_name or cpc)
             node = {
@@ -794,7 +740,7 @@ def compare_stacked(
                         if not keep:
                             # Below cutoff: attribute the child's cumulative impact to ITS own
                             # classification, not the parent's.
-                            c_isic, c_cpc, c_cpc_name = _classify_activity(inp)
+                            c_isic, c_cpc, c_cpc_name = classify_activity(inp)
                             if c_cpc and c_cpc_name:
                                 cpc_names.setdefault(c_cpc, c_cpc_name)
                             for d in tree_dims:
@@ -806,7 +752,7 @@ def compare_stacked(
                         child_sum = child_sum + cimp
                         build(inp, child_amt, depth + 1, ancestors | {act.id})
                 direct = cumulative - child_sum
-                isic, cpc, cpc_name = _classify_activity(act)
+                isic, cpc, cpc_name = classify_activity(act)
                 if cpc and cpc_name:
                     cpc_names.setdefault(cpc, cpc_name)
                 for d in tree_dims:
@@ -889,8 +835,8 @@ def compare_stacked(
     for d in dimensions:
         lab: dict[str, str] = {}
         for k in keys_by_dim[d]:
-            if d == "isic" and k in _ISIC_SECTION_NAMES:
-                lab[k] = f"{k} — {_ISIC_SECTION_NAMES[k]}"
+            if d == "isic" and k in ISIC_SECTION_NAMES:
+                lab[k] = f"{k} — {ISIC_SECTION_NAMES[k]}"
             elif d == "cpc" and cpc_names.get(k):
                 lab[k] = f"{k} — {cpc_names[k]}"
             else:

@@ -46,9 +46,6 @@ CEILINGS: dict[str, int] = {
     "prism_lca/engine/params.py": 1298,  # 1273
     "prism_lca/search/service.py": 1105,  # 1080, after the folding of regional variants moved to collapse.py
     "prism_lca/engine/backgrounds/flow_mapping.py": 1300,  # 1275
-    # 1036, after finding a method by name moved to method_lookup.py, and the factorisation cache to lca_cache.py
-    # with the hull of a calculation in lca_inputs.py.
-    "prism_lca/engine/lca.py": 1061,
     "prism_lca/engine/dataimport/session.py": 1274,  # 1249
     # 1068, after the unknown sections, the background lookups and the reports section moved out
     "prism_lca/engine/bundle.py": 1093,
