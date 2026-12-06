@@ -14,15 +14,16 @@ of region codes from its own short list (``shared/geographyNames.ts``).
 
 from __future__ import annotations
 
-import threading
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from prism_lca.engine._store import prism_meta_dir, read_json, write_json_atomic
+from prism_lca.engine.workspace_gate import StoreLock
 
 FILE = "geographies.json"
 _XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
-_lock = threading.Lock()
+#: A store lock: no workspace switch falls inside one (engine/workspace_gate.py).
+_lock = StoreLock("geography_names")
 
 
 def _path() -> Path:

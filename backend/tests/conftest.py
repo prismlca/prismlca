@@ -68,26 +68,40 @@ def _freeze_survivors():
 
 @pytest.fixture(autouse=True)
 def _no_lock_taken_on_the_event_loop():
-    """The project lock and the command bus's lock are held across whole commands, and a route that waits for
-    one on the API's event loop holds up every other request meanwhile (``engine/off_loop_lock.py``). The lock
-    notes where that happens; the test fails here, at its end, because an assertion raised inside the route
-    could be swallowed by a broad ``except`` on its way out."""
+    """The project lock and the command bus's lock are held across whole commands, a workspace switch holds the
+    stores' locks off, and a route that waits for one on the API's event loop holds up every other request
+    meanwhile (``engine/off_loop_lock.py``). The locks note where that happens, and where the project lock is
+    taken inside a store operation (``engine/workspace_gate.py``); the test fails here, at its end, because an
+    assertion raised inside the route could be swallowed by a broad ``except`` on its way out."""
     from prism_lca.engine import off_loop_lock
 
     off_loop_lock.taken_on_the_loop.clear()
+    off_loop_lock.taken_out_of_order.clear()
     yield
     taken = list(off_loop_lock.taken_on_the_loop)
+    out_of_order = list(off_loop_lock.taken_out_of_order)
     off_loop_lock.taken_on_the_loop.clear()
+    off_loop_lock.taken_out_of_order.clear()
     assert not taken, LOCK_ON_THE_LOOP.format(n=len(taken), places="\n  ".join(taken))
+    assert not out_of_order, LOCK_OUT_OF_ORDER.format(n=len(out_of_order), places="\n  ".join(out_of_order))
 
 
 LOCK_ON_THE_LOOP = (
-    "A lock held across whole commands was taken {n} time(s) on the API's event loop; meanwhile the loop answers "
-    "no other request (engine/off_loop_lock.py). The route on the path below must not be `async def`. If it "
-    "changes the workspace through the command bus or under commands.PROJECT_LOCK, make it a plain `def` with "
-    "`@edit_lane.route` directly above it (api/edit_lane.py); if it only reads, a plain `def` is enough. If the "
+    "A lock that can be held for seconds or longer was taken {n} time(s) on the API's event loop; meanwhile the "
+    "loop answers no other request (engine/off_loop_lock.py). The route on the path below must not be `async "
+    "def`. If it changes the workspace through the command bus or under commands.PROJECT_LOCK, make it a plain "
+    "`def` with `@edit_lane.route` directly above it (api/edit_lane.py); if it only reads, or reads and writes a "
+    "store under prism_meta (a store's lock: a workspace switch holds it off), a plain `def` is enough. If the "
     "path starts in the test itself (the lock taken inside a coroutine the test runs), take it in a thread "
     "there instead, e.g. with asyncio.to_thread.\n  {places}"
+)
+
+LOCK_OUT_OF_ORDER = (
+    "commands.PROJECT_LOCK was taken {n} time(s) inside a store operation: a store's lock (or "
+    "workspace_gate.one_workspace()) was held and the project lock was not. A workspace switch holds the project "
+    "lock while it waits for the store operations under way, so this one would wait for the switch while the "
+    "switch waits for it (engine/workspace_gate.py). Take commands.PROJECT_LOCK before the store's lock "
+    "(`with PROJECT_LOCK, self._lock:`), or move the step that needs it out of the store operation.\n  {places}"
 )
 
 

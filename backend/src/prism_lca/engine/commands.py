@@ -28,6 +28,7 @@ from prism_lca.engine import (
     param_references,
     params,
     tag_references,
+    workspace_gate,
 )
 from prism_lca.engine._store import now_iso
 from prism_lca.engine.bootstrap import get_bd
@@ -67,7 +68,10 @@ CURRENT_PROJECT: ContextVar[str | None] = ContextVar("prism_current_project", de
 #: recalculates the model under it), and the loop answers every other request. The routes that take it run in
 #: the edit lane (``api/edit_lane.py``) or in the thread pool; ``OffLoopLock`` notes a route that does not.
 #: A workspace backup holds it for minutes, while the archive is written (``project_backup.workspace_quiet``).
-PROJECT_LOCK = OffLoopLock("project lock")
+#:
+#: Taken before a store's lock, never inside one: a switch holds it while it waits for the store operations under
+#: way (``engine/workspace_gate.py``), so a store operation waiting for it would hold up the switch.
+PROJECT_LOCK = OffLoopLock("project lock", taken_before=("a store's lock", workspace_gate.in_store_operation))
 
 
 @contextmanager

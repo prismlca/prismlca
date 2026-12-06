@@ -85,7 +85,10 @@ same API endpoints as the UI does (ADR-003, ADR-011).
   registered once in `engine/_store.py` so that rename/delete of a model cascades over all of them:
   study metadata (`prism_meta/studies/`), tags (`tags.json`), views and canvas layout
   (`views.json`), chats and plans, reports and so on. Unknown keys are preserved on write, so an
-  older version does not delete what a newer one stored.
+  older version does not delete what a newer one stored. A store finds its folder through the active
+  workspace each time it opens a file, so its lock is held inside a gate that every workspace switch
+  holds exclusively (`engine/workspace_gate.py`): a switch never falls between a store's read and its
+  write.
 - The **audit log** is an append-only JSON Lines file per workspace (`engine/audit_store.py`).
 - **Semantic search** uses a persisted NumPy cosine-similarity index (`search/index.py`), brute force,
   which is adequate at ecoinvent scale. Embeddings come from a local model (bge-m3, downloaded on

@@ -24,7 +24,6 @@ same keys — only the code sharing changed.
 from __future__ import annotations
 
 import json
-import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -32,6 +31,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Literal
 
 from prism_lca.engine.bootstrap import get_bd
+from prism_lca.engine.workspace_gate import StoreLock
 
 
 def now_iso() -> str:
@@ -101,7 +101,9 @@ class JsonFileStore:
     atomic replace protects *readers*, but nothing used to protect two concurrent writers from a
     lost update — ten of the fourteen stores mutated unlocked despite their own comments about
     concurrent threadpool access. Reentrant because a mutator holding the lock may call ``_load``,
-    which some stores (scenarios) let write a migration back.
+    which some stores (scenarios) let write a migration back. It is a ``workspace_gate.StoreLock``:
+    no workspace switch falls between what a mutator reads and what it writes, so ``_path`` names
+    the same file both times.
     """
 
     FILENAME: ClassVar[str] = ""
@@ -109,13 +111,14 @@ class JsonFileStore:
     #: Serialisation detail some stores opt into (view_store); part of the on-disk format.
     SORT_KEYS: ClassVar[bool] = False
 
-    _locks: ClassVar[dict[str, threading.RLock]] = {}
+    _locks: ClassVar[dict[str, StoreLock]] = {}
 
     @property
-    def _lock(self) -> threading.RLock:
+    def _lock(self) -> StoreLock:
         # One lock per concrete store class, shared by all its instances — the stores are stateless
         # and constructed ad hoc all over the codebase, so an instance-level lock would guard nothing.
-        return type(self)._locks.setdefault(type(self).__name__, threading.RLock())
+        name = type(self).__name__
+        return type(self)._locks.setdefault(name, StoreLock(name))
 
     def _default(self) -> Any:
         return {}

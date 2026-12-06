@@ -35,15 +35,17 @@ class ViewRequest(BaseModel):
     rev: int | None = None
 
 
+# Plain `def`, both: the view store's lock waits while the workspace is switched (engine/workspace_gate.py) — in
+# the thread pool, not on the event loop.
 @router.get("/{database}", summary="A model's stored view state (canvas, colours, results setup)")
-async def get_view(request: Request, database: str) -> dict:
+def get_view(request: Request, database: str) -> dict:
     del request  # the store reads the active project itself
     view, rev = ViewStore().read(database)
     return {"schema": SCHEMA, "database": database, "view": view, "rev": rev}
 
 
 @router.put("/{database}", summary="Store a model's view state (sections not sent are left alone)")
-async def put_view(request: Request, database: str, payload: ViewRequest) -> dict:
+def put_view(request: Request, database: str, payload: ViewRequest) -> dict:
     del request
     # Refused rather than stored: the renderer's debounced write can land after the model it belongs
     # to was deleted, and this store keyed by name would keep an entry nobody can ever reach again

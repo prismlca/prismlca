@@ -149,9 +149,10 @@ def _enter(project: str) -> None:
     reloads every registry from disk even for the current workspace, so a command writing in another thread at
     that moment would lose its change in memory (a "changed" mark), and the settle at the end would then write
     that loss over the file. Brightway workaround: see engine/registry_writes.py."""
-    bd = get_bd()
-    if bd.projects.current != project:
-        bd.projects.set_current(project)
+    if get_bd().projects.current != project:
+        from prism_lca.engine import workspace_gate
+
+        workspace_gate.set_current(project)
 
 
 def _before_a_failed_end(project: str) -> None:

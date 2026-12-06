@@ -421,12 +421,16 @@ class ChatStore(JsonFileStore):
         directory = chat_files.chats_dir()
         if not chat_files.has_index(directory) and chat_files.legacy_path(directory).exists():
             with self._lock:
+                if chat_files.chats_dir() != directory:  # switched before the lock: start over in this one
+                    return self._load()
                 if not chat_files.has_index(directory):
                     index = chat_files.migrate(plan_progress, directory)
                     chat_files.mark_reconciled(directory)
                     return index
         if chat_files.needs_reconcile(directory):
             with self._lock:
+                if chat_files.chats_dir() != directory:  # as above: never write into the workspace that was left
+                    return self._load()
                 index = chat_files.read_index(directory)
                 if chat_files.needs_reconcile(directory):
                     if chat_files.reconcile(index, plan_progress, directory):
