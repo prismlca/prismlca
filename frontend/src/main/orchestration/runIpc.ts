@@ -1,7 +1,8 @@
 /**
- * The window's handle on batch runs: start one for chosen products, stop it, resume it, and ask which
- * one works now. The run itself is scheduler.ts; this module checks what has to hold before one starts
- * and passes the scheduler what it needs from the app.
+ * The window's handle on batch runs: say what one would hold back, start it for chosen products, pause,
+ * stop, cancel or resume it, take one of its products over, and ask how the working one stands now. The
+ * run itself is scheduler.ts and batchRun.ts; this module checks what has to hold before one starts and
+ * passes the scheduler what it needs from the app.
  *
  * Nothing starts while the mode is switched off, and nothing resumes by itself: after a restart the
  * records of a run that was working say `interrupted` (the sweep at backend start), and only a click
@@ -14,11 +15,21 @@ import type { RunHost } from '../ai/runHost'
 import { recordUsage } from '../ai/usage'
 import type { AiIpcDeps } from '../ipc/shared'
 import { getSettings } from '../settings'
-import type { RunStart } from '../../shared/orchestration'
+import type { RunLive, RunPreview, RunStart } from '../../shared/orchestration'
 import { CoreError, call } from './coreCalls'
-import { runs } from './runRecords'
+import { previewOf } from './costs'
+import { runs, tasks, type Profile } from './runRecords'
 import { OFF } from './runs'
-import { activeRunId, startRun, stopRun, type SchedulerDeps } from './scheduler'
+import {
+  activeRunId,
+  cancelRun,
+  liveRun,
+  pauseRun,
+  startRun,
+  stopRun,
+  takeOverTask,
+  type SchedulerDeps
+} from './scheduler'
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
@@ -60,10 +71,28 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
     apiRequest: deps.apiRequest,
     host,
     emit: (ev) => deps.getWindow()?.webContents.send('ai:event', ev),
-    recordUsage,
+    recordUsage: (m, u) => recordUsage(m, u),
     getSkills,
     notify: (runId) => deps.getWindow()?.webContents.send('orchestration:run-changed', runId)
   }
+
+  ipcMain.handle(
+    'orchestration:run:preview',
+    async (_e, portfolioId: string, products: number): Promise<RunPreview> => {
+      const n = Number.isFinite(products) ? Math.max(0, Math.floor(products)) : 0
+      try {
+        const profile = await call<{ body?: Profile & { concurrency?: number } }>(
+          deps.apiRequest,
+          'GET',
+          `/api/v1/orchestration/portfolios/${encodeURIComponent(portfolioId)}/profile`
+        )
+        const costs = await runs.list(deps.apiRequest, portfolioId)
+        return previewOf(profile.body ?? {}, n, costs.dearest_request_usd ?? 0, costs.ledger_requests ?? 0)
+      } catch (e) {
+        return { ...previewOf({}, n, 0, 0), error: e instanceof CoreError ? e.message : message(e) }
+      }
+    }
+  )
 
   ipcMain.handle(
     'orchestration:run:start',
@@ -112,18 +141,57 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
     }
   })
 
-  /** Stop: the working run pauses where it is; a run nobody works on is marked interrupted. */
-  ipcMain.handle('orchestration:run:stop', async (_e, runId: string): Promise<{ error?: string }> => {
-    try {
-      if (!(await stopRun(runId)))
-        await runs.setState(deps.apiRequest, runId, 'interrupted', 'Stopped by you.')
-      return {}
-    } catch (e) {
-      return { error: message(e) }
+  /** Answers with an error sentence instead of throwing across the bridge. */
+  const answer =
+    <A extends unknown[]>(fn: (...args: A) => Promise<unknown>) =>
+    async (_e: unknown, ...args: A): Promise<{ error?: string }> => {
+      try {
+        const out = await fn(...args)
+        return typeof out === 'string' ? { error: out } : {}
+      } catch (e) {
+        return { error: e instanceof CoreError ? e.message : message(e) }
+      }
     }
-  })
+
+  /** Stop now: every product in hand stops where it is; a run nobody works on is marked interrupted. */
+  ipcMain.handle(
+    'orchestration:run:stop',
+    answer(async (runId: string) => {
+      if (!(await stopRun(runId)))
+        await runs.setState(deps.apiRequest, runId, 'interrupted', 'Stopped by you.', 'user')
+    })
+  )
+
+  /** Pause: no new attempt, the ones in flight end. A run nobody works on is marked interrupted. */
+  ipcMain.handle(
+    'orchestration:run:pause',
+    answer(async (runId: string) => {
+      if (!pauseRun(runId))
+        await runs.setState(deps.apiRequest, runId, 'interrupted', 'Paused by you.', 'user')
+    })
+  )
+
+  /** Cancel remaining: what waits is cancelled; the products in hand end their attempt. */
+  ipcMain.handle(
+    'orchestration:run:cancel',
+    answer(async (runId: string) => {
+      if (!(await cancelRun(runId))) await runs.setState(deps.apiRequest, runId, 'cancelled')
+    })
+  )
+
+  /** Take one product over: while the run works, it drains and hands the model over; otherwise the task
+   *  simply ends as taken over. */
+  ipcMain.handle(
+    'orchestration:run:take-over',
+    answer(async (runId: string, taskId: string) => {
+      const out = await takeOverTask(runId, taskId)
+      if (out === false) await tasks.takeOver(deps.apiRequest, taskId)
+      return out
+    })
+  )
 
   ipcMain.handle('orchestration:run:active', () => activeRunId())
+  ipcMain.handle('orchestration:run:live', (): RunLive | null => liveRun())
 
   return {
     // The records must not say "running" for work no process does any more. Local and harmless while

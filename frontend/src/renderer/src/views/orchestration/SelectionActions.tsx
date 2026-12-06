@@ -135,7 +135,8 @@ export default function SelectionActions(p: Props): JSX.Element {
         title={
           p.buildBlocked ??
           'The AI model of the profile builds a life-cycle model for each selected product, unattended, ' +
-            `following the profile. It costs money${spend ? ` (${spend})` : ''}; Stop pauses it.`
+            `following the profile. It costs money${spend ? ` (${spend})` : ''}: you see what it may spend ` +
+            'before it starts, and Pause or Stop now halts it.'
         }
         onClick={p.onBuild}
       >

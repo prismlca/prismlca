@@ -127,7 +127,7 @@ def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_r
         ).fetchone()
         if task is None or task["lease"] != lease or task["state"] != "gating":
             raise PrismError("This task is no longer this worker's.", code="task_lost", status_code=409)
-        attempt = conn.execute("SELECT task_id, finish_status FROM attempt WHERE id = ?", (attempt_id,)).fetchone()
+        attempt = conn.execute("SELECT task_id, finish_status, finish FROM attempt WHERE id = ?", (attempt_id,)).fetchone()
         if attempt is None or attempt["task_id"] != task_id or attempt["finish_status"] != "done":
             raise PrismError("Only an attempt that finished with done is published.", code="publish_invalid",
                              status_code=409)
@@ -146,6 +146,11 @@ def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_r
                 ("fixed rules", latest["rule_revision"], task["rule_revision_id"]),
             ) if now != built
         ]
+        # The worker reviewed under the methods as they were at its finish; a change since (a run paused before
+        # its gates, a custom method edited meanwhile) leaves that review behind.
+        stamped = (json.loads(attempt["finish"]) if attempt["finish"] else {}).get("methods_hash")
+        if stamped and fingerprint.get("methods") and stamped != fingerprint.get("methods"):
+            changed.append("impact methods")
         dependency = {
             "fp_schema": fingerprint.get("schema"), "fingerprint": fingerprint.get("fingerprint"),
             "product_revision": task["product_revision_id"], "profile_revision": task["profile_revision_id"],

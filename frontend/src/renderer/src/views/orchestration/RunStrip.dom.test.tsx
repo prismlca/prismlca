@@ -5,8 +5,8 @@ import { renderWithPrism } from '../../test/render'
 import RunStrip from './RunStrip'
 
 /**
- * The batch run strip: it shows the working run before an older one, pauses it with Stop, offers Resume
- * for a paused run, and lists the products with what each is doing. Nothing appears for a portfolio
+ * The batch run strip: it shows the working run before an older one, pauses it, offers Resume for a paused
+ * run with the reason it waits, and opens the run board for the rest. Nothing appears for a portfolio
  * without runs.
  */
 const B = '/api/v1/orchestration'
@@ -54,22 +54,26 @@ const detail = (id: string, state: string) => ({
 })
 
 function mount(opts: { active: string | null; runs: string[][] }) {
-  const stopRun = vi.fn(async () => ({}))
+  const pauseRun = vi.fn(async () => ({}))
   const resumeRun = vi.fn(async () => ({ runId: 'r1' }))
+  const onOpenBoard = vi.fn()
   const routes: Record<string, unknown> = {
     [`GET ${B}/portfolios/pf/runs`]: { runs: opts.runs.map(([id, s]) => summary(id, s)) }
   }
   for (const [id, s] of opts.runs) routes[`GET ${B}/runs/${id}`] = detail(id, s)
-  const view = renderWithPrism(<RunStrip portfolioId="pf" rev={0} onChanged={() => {}} />, {
-    routes,
-    overrides: { orchestration: { activeRun: async () => opts.active, stopRun, resumeRun } }
-  })
-  return { ...view, stopRun, resumeRun }
+  const view = renderWithPrism(
+    <RunStrip portfolioId="pf" rev={0} onChanged={() => {}} onOpenBoard={onOpenBoard} />,
+    {
+      routes,
+      overrides: { orchestration: { activeRun: async () => opts.active, pauseRun, resumeRun } }
+    }
+  )
+  return { ...view, pauseRun, resumeRun, onOpenBoard }
 }
 
 describe('the batch run strip', () => {
-  it('shows the working run first, and Stop pauses it', async () => {
-    const { stopRun } = mount({
+  it('shows the working run first, and Pause pauses it', async () => {
+    const { pauseRun, onOpenBoard } = mount({
       active: 'r2',
       runs: [
         ['r1', 'interrupted'],
@@ -77,34 +81,25 @@ describe('the batch run strip', () => {
       ]
     })
     const strip = await screen.findByRole('region', { name: 'Batch run' })
-    await waitFor(() =>
-      expect(within(strip).getByRole<HTMLSelectElement>('combobox', { name: 'Batch run shown' }).value).toBe(
-        'r2'
-      )
-    )
+    await within(strip).findByText('Run r2')
     expect(within(strip).getByText('Working')).toBeTruthy()
     expect(within(strip).getByText(/1 of 2 finished · 1 need you · \$1\.50 spent/)).toBeTruthy()
-    fireEvent.click(within(strip).getByRole('button', { name: 'Stop batch run' }))
-    await waitFor(() => expect(stopRun).toHaveBeenCalledWith('r2'))
+    fireEvent.click(within(strip).getByRole('button', { name: 'Pause batch run' }))
+    await waitFor(() => expect(pauseRun).toHaveBeenCalledWith('r2'))
+    fireEvent.click(within(strip).getByRole('button', { name: 'Open run board' }))
+    expect(onOpenBoard).toHaveBeenCalled()
   })
 
-  it('offers Resume for a paused run and lists its products', async () => {
+  it('offers Resume for a paused run and says why it waits', async () => {
     const { resumeRun } = mount({ active: null, runs: [['r1', 'interrupted']] })
     const strip = await screen.findByRole('region', { name: 'Batch run' })
     await within(strip).findByText('Paused')
     expect(within(strip).getByText('Stopped by you.')).toBeTruthy()
-
-    fireEvent.click(within(strip).getByRole('button', { name: 'Show products' }))
-    const table = within(strip).getByRole('table', { name: 'Products of the batch run' })
-    expect(within(table).getByText('Ready for review')).toBeTruthy()
-    expect(within(table).getByText('Needs attention')).toBeTruthy()
-    expect(within(table).getByText('Three attempts ended without finish.')).toBeTruthy()
-
     fireEvent.click(within(strip).getByRole('button', { name: 'Resume batch run' }))
     await waitFor(() => expect(resumeRun).toHaveBeenCalledWith('r1'))
   })
 
-  it('shows a paused run before a newer one that is done, and any run can be chosen', async () => {
+  it('shows a paused run before a newer one that is done', async () => {
     mount({
       active: null,
       runs: [
@@ -113,13 +108,8 @@ describe('the batch run strip', () => {
       ]
     })
     const strip = await screen.findByRole('region', { name: 'Batch run' })
-    await within(strip).findByText('Paused')
+    await within(strip).findByText('Run r1')
     expect(within(strip).getByRole('button', { name: 'Resume batch run' })).toBeTruthy()
-    fireEvent.change(within(strip).getByRole('combobox', { name: 'Batch run shown' }), {
-      target: { value: 'r3' }
-    })
-    await within(strip).findByText('Done')
-    expect(within(strip).queryByRole('button', { name: 'Resume batch run' })).toBeNull()
   })
 
   it('shows nothing for a portfolio without runs', async () => {

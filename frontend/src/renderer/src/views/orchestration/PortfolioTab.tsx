@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { ImportIcon } from '../../components/icons'
+import ConfirmDialog from '../ConfirmDialog'
 import {
   CLASSIFICATIONS,
   localTime,
@@ -21,6 +22,7 @@ import ProductTable, { STATE_LABEL } from './ProductTable'
 import ProductTree, { type NodeFilter } from './ProductTree'
 import RunStrip from './RunStrip'
 import SelectionActions from './SelectionActions'
+import { useBuildRun } from './useBuildRun'
 
 const PAGE = 200
 
@@ -28,9 +30,11 @@ interface Props {
   portfolio: Portfolio
   /** Counts or sources changed: the page reloads the portfolio list. */
   onChanged: () => void
+  /** Open the Runs tab. */
+  onOpenRuns: () => void
 }
 
-export default function PortfolioTab({ portfolio, onChanged }: Props): JSX.Element {
+export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props): JSX.Element {
   const [tree, setTree] = useState<{ nodes: TreeNode[]; unplaced: number }>({ nodes: [], unplaced: 0 })
   const [node, setNode] = useState<NodeFilter>('all')
   const [q, setQ] = useState('')
@@ -45,7 +49,6 @@ export default function PortfolioTab({ portfolio, onChanged }: Props): JSX.Eleme
   const [importFor, setImportFor] = useState<{ sourceId: string | null } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [runRev, setRunRev] = useState(0)
-  const [starting, setStarting] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
   const fail = (e: unknown): void => setError(e instanceof Error ? e.message : String(e))
@@ -107,10 +110,8 @@ export default function PortfolioTab({ portfolio, onChanged }: Props): JSX.Eleme
   }
 
   /** Build models for the checked products: one batch run, started in the main process. */
-  const build = async (): Promise<void> => {
-    setStarting(true)
-    try {
-      const out = await window.prism.orchestration.startRun(portfolio.id, [...selected])
+  const build = useBuildRun(portfolio.id, {
+    started: (out) => {
       if (out.error) setError(out.error)
       else if (out.skipped)
         setNotice(
@@ -118,12 +119,9 @@ export default function PortfolioTab({ portfolio, onChanged }: Props): JSX.Eleme
         )
       if (out.runId) setSelected(new Set())
       setRunRev((r) => r + 1)
-    } catch (e) {
-      fail(e)
-    } finally {
-      setStarting(false)
-    }
-  }
+    },
+    failed: fail
+  })
 
   const source = portfolio.sources[0] ?? null
   const last = source?.last_import
@@ -169,7 +167,12 @@ export default function PortfolioTab({ portfolio, onChanged }: Props): JSX.Eleme
           {notice}
         </div>
       ) : null}
-      <RunStrip portfolioId={portfolio.id} rev={runRev} onChanged={() => void load(0)} />
+      <RunStrip
+        portfolioId={portfolio.id}
+        rev={runRev}
+        onChanged={() => void load(0)}
+        onOpenBoard={onOpenRuns}
+      />
 
       <div className="orch-body">
         <ProductTree
@@ -231,8 +234,8 @@ export default function PortfolioTab({ portfolio, onChanged }: Props): JSX.Eleme
                 act(() => orch.decide(portfolio.id, [...selected], family, decision))
               }
               onConfirm={() => act(() => orch.confirm(portfolio.id, [...selected]))}
-              onBuild={() => void build()}
-              buildBlocked={starting ? 'Starting…' : null}
+              onBuild={() => void build.ask([...selected])}
+              buildBlocked={build.blocked}
               onClear={() => setSelected(new Set())}
             />
           ) : null}
@@ -265,6 +268,7 @@ export default function PortfolioTab({ portfolio, onChanged }: Props): JSX.Eleme
         ) : null}
       </div>
 
+      {build.confirm ? <ConfirmDialog spec={build.confirm} onClose={build.closeConfirm} /> : null}
       {importFor ? (
         <ImportSheet
           portfolioId={portfolio.id}

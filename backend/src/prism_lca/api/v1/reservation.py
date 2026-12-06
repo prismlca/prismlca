@@ -44,3 +44,13 @@ def release(body: TokenRequest) -> dict:
 @router.post("/chats", summary="Mark a chat as the run's, so it is not deleted while the run works in it")
 def own_chat(body: OwnChatRequest) -> dict:
     return {"ok": reservation.own_chat(body.token, body.chat_id)}
+
+
+class HandOverRequest(TokenRequest):
+    database: str = Field(min_length=1, max_length=200)
+    chat_id: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/hand-over", summary="Give one model to the person while the run goes on in the others")
+def hand_over(body: HandOverRequest) -> dict:
+    return {"ok": reservation.hand_over(body.token, body.database, body.chat_id)}

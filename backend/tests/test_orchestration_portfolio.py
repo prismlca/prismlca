@@ -63,7 +63,7 @@ def test_unclassifiable_and_back_to_pending(client, project):
 def test_profile_revisions_are_immutable_and_validated(client, project):
     pid = portfolio(client)
     cur = client.get(f"{API}/portfolios/{pid}/profile", headers=H).json()
-    assert cur["rev"] == 0 and cur["body"]["concurrency"] == 1
+    assert cur["rev"] == 0 and cur["body"]["concurrency"] == 4
     body = dict(cur["body"], purpose="Screening footprints", future_key={"kept": True})
     body["background"] = {"database": ""}
     r = client.post(f"{API}/portfolios/{pid}/profile", json={"body": body}, headers=H)
@@ -74,7 +74,7 @@ def test_profile_revisions_are_immutable_and_validated(client, project):
     assert cur["body"]["future_key"] == {"kept": True}
     bad = dict(body, concurrency=12)
     r = client.post(f"{API}/portfolios/{pid}/profile", json={"body": bad}, headers=H)
-    assert r.status_code == 400 and "Concurrency" in r.json()["error"]["message"]
+    assert r.status_code == 400 and "Products at a time" in r.json()["error"]["message"]
     bad = dict(body, background={"database": "not-here"})
     assert client.post(f"{API}/portfolios/{pid}/profile", json={"body": bad}, headers=H).status_code == 400
 

@@ -108,7 +108,9 @@ export function registerChatIpc(deps: AiIpcDeps, host: RunHost, bridge: UiBridge
           emit: (ev) => deps.getWindow()?.webContents.send('ai:event', ev),
           callUiTool,
           getSkills,
-          recordUsage,
+          // The leg (main, research, review, summary) is the batch ledger's; the monthly ledger books the
+          // whole turn under modelling.
+          recordUsage: (m, u) => recordUsage(m, u),
           takeSteering: () => {
             const list = steers.get(req.chatId) ?? []
             if (!list.length) return []

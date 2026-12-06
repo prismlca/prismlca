@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest'
+
+import { previewText } from './runPreview'
+
+/** The confirmation before a run names how far over its budget the run can end at most. */
+const base = {
+  products: 12,
+  workers: 4,
+  budgetUsd: 50,
+  capUsd: 4,
+  surchargeUsd: 0.93,
+  overrunUsd: 3.72,
+  dearestUsd: 0.31,
+  requests: 40
+}
+
+describe('the run preview', () => {
+  it('names the largest possible overrun and where the margin comes from', () => {
+    const text = previewText(base)
+    expect(text).toContain('Up to 4 products are built at a time')
+    expect(text).toContain('The run’s budget is $50.00')
+    expect(text).toContain('$0.93 for requests still in flight when its cap trips')
+    expect(text).toContain('three requests as dear as the dearest so far, $0.31')
+    expect(text).toContain(
+      'At worst it ends $3.72 over its budget, as long as no request costs more than $0.31'
+    )
+  })
+
+  it('says the margin is a guess before any request was booked', () => {
+    const text = previewText({ ...base, surchargeUsd: 0.4, overrunUsd: 1.6, dearestUsd: 0, requests: 0 })
+    expect(text).toContain('a tenth of the cap, until runs of this portfolio have shown what a request costs')
+    expect(text).toContain('$1.60 over its budget')
+  })
+
+  it('without a budget, says what the products may cost in all', () => {
+    const text = previewText({ ...base, budgetUsd: 0, workers: 1, products: 3 })
+    expect(text).toContain('One product is built at a time')
+    expect(text).toContain('The profile sets no budget for the run: 3 products may cost up to $14.79')
+  })
+})

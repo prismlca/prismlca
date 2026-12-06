@@ -16,6 +16,7 @@ import { createRequestLog, sentChars } from './requestLog'
 /** The usage payload of a stream's `usage` event — see providers/types.ts. */
 type StreamUsage = {
   cost?: number
+  request_id?: string
   prompt_tokens?: number
   completion_tokens?: number
   prompt_tokens_details?: { cached_tokens?: number }
@@ -28,14 +29,21 @@ export interface CostSample {
   prompt?: number
   cached?: number
   completion?: number
+  /** The request it was billed for, when the transport named it (engine.ts). */
+  requestId?: string
 }
+
+/** Which part of a turn a request belonged to: the main loop, a research leg, the reviewer, the history
+ *  summariser. A ledger that books per turn says with it where the money went. */
+export type UsageLeg = 'main' | 'research' | 'review' | 'summary'
 
 export function costOf(usage: StreamUsage): CostSample {
   return {
     cost: usage.cost,
     prompt: usage.prompt_tokens,
     cached: usage.prompt_tokens_details?.cached_tokens,
-    completion: usage.completion_tokens
+    completion: usage.completion_tokens,
+    ...(usage.request_id ? { requestId: usage.request_id } : {})
   }
 }
 

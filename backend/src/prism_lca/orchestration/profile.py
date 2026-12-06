@@ -38,7 +38,7 @@ DEFAULT_STAGES = ["raw materials", "manufacturing", "packaging", "distribution",
 
 
 def default_body(backgrounds: list[str]) -> dict:
-    """The profile a portfolio starts from. One worker until the workspace core is ready for more."""
+    """The profile a portfolio starts from: four products at a time (eight at most, see :func:`validate`)."""
     return {
         "purpose": "",
         "background": {"database": backgrounds[0] if backgrounds else ""},
@@ -53,7 +53,7 @@ def default_body(backgrounds: list[str]) -> dict:
         "allowed_sources": ["product data", "knowledge base", "background database"],
         "web_research": False,
         "roles": {role: "" for role in ROLES},
-        "concurrency": 1,
+        "concurrency": 4,
         "budget_usd": 50,
         "cost_cap_per_product_usd": {"pilot": 4.0, "follower": 1.5},
         "done": {"methods_computed": "all", "health_errors": 0, "review": "required"},
@@ -137,9 +137,9 @@ def validate(body: Any, backgrounds: list[str]) -> dict:
     out["web_research"] = body.get("web_research") is True
     roles = body.get("roles") or {}
     out["roles"] = {role: _text(roles.get(role), f"The {role} model", 200) for role in ROLES}
-    concurrency = body.get("concurrency", 1)
+    concurrency = body.get("concurrency", 4)
     if isinstance(concurrency, bool) or not isinstance(concurrency, int) or not 1 <= concurrency <= 8:
-        raise _bad("Concurrency is a whole number from 1 to 8.")
+        raise _bad("Products at a time is a whole number from 1 to 8.")
     out["concurrency"] = concurrency
     out["budget_usd"] = _number(body.get("budget_usd", 0), "The budget", 0, 1e6)
     caps = body.get("cost_cap_per_product_usd") or {}

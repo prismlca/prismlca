@@ -128,6 +128,35 @@ def test_publishing_needs_the_holder_and_a_done_finish(client, project):
     assert r.status_code == 409 and r.json()["error"]["code"] == "reservation_lost"
 
 
+@pytest.mark.parametrize(("at_publish", "state"), [("m-before", "needs_review"), ("m-after", "stale")])
+def test_a_model_is_published_stale_when_its_methods_changed_after_the_finish(client, project, monkeypatch,
+                                                                            at_publish, state):
+    """The worker's review relied on the methods as they were at its finish; a change before publishing (a run
+    paused before its gates, a custom method edited meanwhile) leaves that review behind."""
+    from prism_lca.engine import model_fingerprint
+
+    pid, ids = _setup(client)
+    held = reservation.acquire("Autumn")
+    run_h = {**H, "X-Prism-Reservation": held["token"]}
+    run = _run(client, pid, ids[:1], run_h)
+    task = _take(client, run["id"], run_h)
+    client.post("/api/v1/databases/foreground", json={"name": "M", "birth": "op-m"}, headers=run_h)
+    _ok(client.post(f"{API}/tasks/{task['id']}/bind", json={"lease": 1, "database": "M", "birth": "op-m"},
+                    headers=run_h))
+    attempt = _attempt(client, task, headers=run_h)
+    monkeypatch.setattr(model_fingerprint, "methods_digest", lambda methods: "m-before")
+    _ok(_finish(client, attempt["id"], "done", run_h))
+    _after(client, task, attempt["id"], run_h)
+    real = model_fingerprint.compute
+    monkeypatch.setattr(model_fingerprint, "compute", lambda db, methods=None: {**real(db, methods), "methods": at_publish})
+    published = _ok(client.post(f"{API}/tasks/{task['id']}/publish",
+                                json={"lease": 1, "attempt_id": attempt["id"], "report": {"passed": True}},
+                                headers=run_h))
+    assert published["binding_state"] == state
+    note = _ok(client.get(f"{API}/tasks/{task['id']}", headers=H))["note"]
+    assert note == ("Changed while it was built: impact methods." if state == "stale" else None)
+
+
 def test_answered_alone_never_reaches_review(client, project):
     pid, ids = _setup(client)
     run = _run(client, pid, ids[:1])
@@ -260,6 +289,20 @@ def test_a_product_waiting_for_a_decision_is_free_once_its_run_has_ended(client,
     _ok(client.post(f"{API}/runs/{run['id']}/state", json={"to": "cancelled"}, headers=H))
     assert _state(client, task["id"]) == "cancelled"
     assert _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": ids[:1]}, headers=H))["skipped"] == []
+
+
+def test_cancelling_again_cancels_what_the_products_in_hand_left_waiting(client, project):
+    pid, ids = _setup(client)
+    run = _run(client, pid, ids[:1])
+    task = _take(client, run["id"])
+    # Cancelled while its product was being provisioned: the task in hand is left to end ...
+    _ok(client.post(f"{API}/runs/{run['id']}/state", json={"to": "cancelled"}, headers=H))
+    assert _state(client, task["id"]) == "provisioning"
+    # ... and it ends waiting, as a worker that may not start any more leaves it.
+    assert _ok(client.post(f"{API}/tasks/{task['id']}/move", json={"lease": task["lease"], "expect": ["provisioning"],
+                                                                     "to": "interrupted"}, headers=H))["moved"]
+    _ok(client.post(f"{API}/runs/{run['id']}/state", json={"to": "cancelled"}, headers=H))
+    assert _state(client, task["id"]) == "cancelled"
 
 
 def test_waiting_with_no_question_counts_against_the_limit(client, project):

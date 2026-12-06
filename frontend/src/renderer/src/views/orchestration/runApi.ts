@@ -1,16 +1,31 @@
 /**
  * Batch runs as the orchestration page reads them: the run records from the backend, and the words the
- * page uses for their states. Starting, stopping and resuming go through the main process
- * (`window.prism.orchestration`), because the run itself works there.
+ * page uses for their states. Starting, pausing, stopping, resuming and taking over go through the main
+ * process (`window.prism.orchestration`), because the run itself works there; so does what the working run
+ * holds now (`liveRun`), which its records cannot say yet.
  */
+import type { WorkerStep } from '../../../../shared/orchestration'
 import { api } from '../../lib/api'
 
 export type RunState = 'running' | 'interrupted' | 'done' | 'cancelled'
+
+/** Why a paused run waits (backend `runs.PAUSE_RULES`). */
+export type PauseRule =
+  | 'user'
+  | 'budget'
+  | 'family_red'
+  | 'same_gate'
+  | 'provider'
+  | 'restart'
+  | 'off'
+  | 'error'
 
 export interface RunSummary {
   id: string
   title: string
   state: RunState
+  pause_rule?: PauseRule | null
+  note?: string | null
   spent_usd: number
   tasks: number
   finished: number
@@ -25,6 +40,7 @@ export interface RunTask {
   state: string
   result: 'done' | 'deferred' | null
   attempts: number
+  chat_id?: string | null
   database: string | null
   binding_state: string | null
   cost_usd: number
@@ -33,7 +49,18 @@ export interface RunTask {
 
 export interface RunDetail extends Omit<RunSummary, 'tasks' | 'finished'> {
   note: string | null
+  /** What the run was started under, frozen with its profile revision. */
+  limits?: { workers: number; budget_usd: number; cap_usd: number }
   tasks: RunTask[]
+}
+
+/** The board's "Batch health" of a run (backend orchestration/run_health.py). */
+export interface RunHealth {
+  counts: Record<string, number>
+  gate_failures: Array<{ gate: string; message: string; times: number }>
+  decisions: Array<{ question: string; products: number }>
+  legs: Array<{ leg: string; requests: number; cost_usd: number; dearest_usd: number }>
+  pause: { rule: PauseRule; note: string } | null
 }
 
 const BASE = '/api/v1/orchestration'
@@ -41,7 +68,44 @@ const BASE = '/api/v1/orchestration'
 export const runApi = {
   list: (portfolioId: string) =>
     api<{ runs: RunSummary[] }>('GET', `${BASE}/portfolios/${encodeURIComponent(portfolioId)}/runs`),
-  get: (runId: string) => api<RunDetail>('GET', `${BASE}/runs/${encodeURIComponent(runId)}`)
+  get: (runId: string) => api<RunDetail>('GET', `${BASE}/runs/${encodeURIComponent(runId)}`),
+  health: (runId: string) => api<RunHealth>('GET', `${BASE}/runs/${encodeURIComponent(runId)}/health`)
+}
+
+/** Why a paused run waits, in a few words before its note. */
+export const PAUSE_RULE_LABEL: Record<PauseRule, string> = {
+  user: 'Paused by you',
+  budget: 'Budget',
+  family_red: 'Family needs a look',
+  same_gate: 'Same check failing',
+  provider: 'Provider trouble',
+  restart: 'App was closed',
+  off: 'Mode switched off',
+  error: 'Error'
+}
+
+/** Why a paused run waits: the rule's label before the run's own sentence — except where the sentence says
+ *  it already ("Paused by you."). */
+export const pauseReason = (rule: PauseRule, note: string | null): string =>
+  !note ? PAUSE_RULE_LABEL[rule] : rule === 'user' ? note : `${PAUSE_RULE_LABEL[rule]}: ${note}`
+
+/** What a worker does now, as the board says it. */
+export const WORKER_STEP_LABEL: Record<WorkerStep, string> = {
+  provisioning: 'Creating the model',
+  working: 'Building',
+  checking: 'Checking',
+  publishing: 'Publishing for review',
+  'waiting for budget': 'Waiting for budget',
+  stopping: 'Stopping',
+  'handing over': 'Handing over'
+}
+
+/** What each request leg of a turn is, as "where the money went" names it. */
+export const LEG_LABEL: Record<string, string> = {
+  main: 'Building',
+  research: 'Research',
+  review: 'Review',
+  summary: 'History summaries'
 }
 
 export const RUN_STATE_LABEL: Record<RunState, string> = {

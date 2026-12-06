@@ -12,7 +12,7 @@ import re
 import threading
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -104,14 +104,29 @@ def assert_expected_project() -> None:
     if current != expected:
         raise project_changed_error(expected, current)
 
-def assert_may_change_workspace() -> None:
+def assert_may_change_workspace(databases: list[str] | Callable[[], list[str] | None] | None = None) -> None:
     """The check every change of the workspace makes under ``PROJECT_LOCK``: the request names the
     active project (``assert_expected_project``), and no run holds the workspace that this request does
-    not belong to (engine/reservation.py — 423 with the run's name)."""
+    not belong to (engine/reservation.py — 423 with the run's name). ``databases``: the models the change
+    writes, when known before it runs — a model the run has handed to the person may then be changed."""
     from prism_lca.engine import reservation
 
     assert_expected_project()
-    reservation.assert_may_write()
+    reservation.assert_may_write(databases=databases)
+
+
+def _scope_of(command: Command) -> Callable[[], list[str] | None]:
+    """The models a command will write, asked only when a handed-over model makes it matter; None (as
+    workspace-wide) when the command cannot say."""
+
+    def scope() -> list[str] | None:
+        try:
+            return command.scope_models()
+        except Exception as exc:  # noqa: BLE001 - an unanswerable scope counts as workspace-wide
+            _log.swallowed(exc, "commands._scope_of")
+            return None
+
+    return scope
 
 
 #: What a turn id may look like on the wire. Anything else is treated as absent rather than stored:
@@ -2760,6 +2775,17 @@ class CreateParamGroupCommand(Command):
         return f"Add parameter group '{self.name}'"
 
 
+def _own_param_group(database: str, group_id: str) -> dict | None:
+    """The group, if it is one of ``database``'s: a group is addressed by its id, and the model named in the
+    request is the one the reservation and the audit log check — another model's group is not found here."""
+    from prism_lca.engine import parameter_groups
+
+    group = parameter_groups.snapshot(group_id)
+    if group is not None and group.get("database") != database:
+        raise PrismError("Parameter group not found in this model.", code="group_not_found", status_code=404)
+    return group
+
+
 class RenameParamGroupCommand(Command):
     action = "rename_param_group"
     audit_attr = "database"
@@ -2773,7 +2799,7 @@ class RenameParamGroupCommand(Command):
     def execute(self) -> dict:
         from prism_lca.engine import parameter_groups
 
-        prev = parameter_groups.snapshot(self.group_id)
+        prev = _own_param_group(self.database, self.group_id)
         self._before = prev["name"] if prev else None
         parameter_groups.rename(self.group_id, self.name)
         return {"groups": parameter_groups.list_groups(self.database)}
@@ -2803,6 +2829,7 @@ class DeleteParamGroupCommand(Command):
     def execute(self) -> dict:
         from prism_lca.engine import parameter_groups
 
+        _own_param_group(self.database, self.group_id)
         self._members = params.clear_group(
             self.database, self.group_id
         )  # un-assign params (they survive)
@@ -3309,7 +3336,7 @@ class CommandBus:
         # The project lock first (a switch holds it too), then the bus's own: the project check
         # below and the command are one step. Never the LCA lock here — see PROJECT_LOCK.
         with PROJECT_LOCK, self._lock:
-            assert_may_change_workspace()
+            assert_may_change_workspace(_scope_of(command))
             # The chat's model fence: a no-op unless the request came from the in-app chat.
             model_scope.fence_command(command)
             # Stamp the assistant turn before anything can fail: the stack and the log must
@@ -3446,7 +3473,7 @@ class CommandBus:
 
         self._refuse_while_a_window_is_open("undo")
         with PROJECT_LOCK, self._lock:
-            assert_may_change_workspace()
+            assert_may_change_workspace([database] if database else None)
             if not self._undo:
                 raise PrismError(
                     "Nothing to undo.",
@@ -3455,6 +3482,8 @@ class CommandBus:
                     hint="No actions have been performed yet.",
                 )
             at = self._pick(self._undo, database, "undo", source)
+            # A model handed over by a batch run: the step's own models decide, not only the one asked for.
+            assert_may_change_workspace(_scope_of(self._undo[at]))
             # Under the lock, on the step about to be taken: an external session's own, or the one the user approved.
             step_owner.assert_may_take(self._undo[at], CURRENT_TURN.get(), approved, "undo")
             # An undo writes where the step wrote: a workspace-wide step that reached into another
@@ -3485,7 +3514,7 @@ class CommandBus:
 
         self._refuse_while_a_window_is_open("redo")
         with PROJECT_LOCK, self._lock:
-            assert_may_change_workspace()
+            assert_may_change_workspace([database] if database else None)
             if not self._redo:
                 raise PrismError(
                     "Nothing to redo.",
@@ -3494,6 +3523,7 @@ class CommandBus:
                     hint="There is no undone action to redo.",
                 )
             at = self._pick(self._redo, database, "redo", source)
+            assert_may_change_workspace(_scope_of(self._redo[at]))  # see undo()
             step_owner.assert_may_take(self._redo[at], CURRENT_TURN.get(), approved, "redo")  # see undo()
             # A redo executes again: the fence asks what it will write NOW, and what it links — the
             # step may be the user's, linking a model the chat may not.

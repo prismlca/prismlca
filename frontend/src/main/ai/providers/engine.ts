@@ -5,6 +5,9 @@
  * from the original OpenRouter client — every supported provider speaks SSE over one POST, so the
  * resilience mechanics are genuinely shared while the wire formats are not.
  */
+import { randomUUID } from 'node:crypto'
+
+import { admit, overloaded } from './admission'
 import {
   classifyFetchFailure,
   RetryClock,
@@ -172,11 +175,23 @@ export async function* runChatStream<S>(
       if (opts.signal?.aborted) return
       if (opts.budget?.aborted || !clock.stillOpen(failed.cause)) throw failed.error
     }
-    const outcome = yield* sendOnce(transport, opts, { url, headers, body })
+    // A slot with the provider and the end of its shared pause (admission.ts): several turns at once
+    // must not each find the rate limit on their own.
+    const release = await admit(transport.name, waitSignal)
+    let outcome: Attempt
+    try {
+      if (opts.signal?.aborted) return
+      if (opts.budget?.aborted) throw failed?.error ?? new AiProviderError(BUDGET_SPENT, 'aborted')
+      outcome = yield* sendOnce(transport, opts, { url, headers, body }, randomUUID())
+    } finally {
+      release()
+    }
     if (!outcome.again) return
     failed = { error: outcome.error, cause: outcome.cause }
     const pauseMs = clock.next(outcome.cause, outcome.retryAfterMs)
     if (pauseMs === null) throw outcome.error
+    // Every other request to this provider waits as long as this one does.
+    overloaded(transport.name, outcome.cause, pauseMs, outcome.detail)
     // Said in the log as well as in the event: silent backoff looked exactly like a slow model, and four
     // parallel report lanes hitting a rate limit serialised themselves with nothing anywhere to show why.
     // With the status and the provider's words, as a final failure is (providerErrorLog.ts).
@@ -206,8 +221,13 @@ export async function* runChatStream<S>(
 async function* sendOnce<S>(
   transport: ChatTransport<S>,
   opts: StreamChatOpts,
-  request: { url: string; headers: Record<string, string>; body: string }
+  request: { url: string; headers: Record<string, string>; body: string },
+  requestId: string
 ): AsyncGenerator<StreamEvent, Attempt> {
+  // The request's id on its one usage report: a ledger that books per request can then tell a report it
+  // has seen from a new one.
+  const stamp = (ev: StreamEvent): StreamEvent =>
+    ev.type === 'usage' ? { ...ev, usage: { ...ev.usage, request_id: requestId } } : ev
   // The header deadline rides on the request's own signal, so it must be disarmed the moment the
   // headers are in — the same signal governs the body, and the stall watchdog takes over there.
   const unanswered = new AbortController()
@@ -352,9 +372,10 @@ async function* sendOnce<S>(
           break
         }
         for (const data of framer.push(decoder.decode(chunk.value, { stream: true })))
-          for (const ev of eventsOf(data)) if (keep(ev)) yield ev
+          for (const ev of eventsOf(data)) if (keep(ev)) yield stamp(ev)
       }
-      if (finished) for (const data of framer.end()) for (const ev of eventsOf(data)) if (keep(ev)) yield ev
+      if (finished)
+        for (const data of framer.end()) for (const ev of eventsOf(data)) if (keep(ev)) yield stamp(ev)
     } finally {
       // A consumer that leaves early (the agent's repetition detector, a thrown interpret) ends the
       // generator, not the HTTP response — the provider kept generating into a dead socket.
@@ -367,7 +388,7 @@ async function* sendOnce<S>(
       // already completed (the stop came from a spend ceiling tripping on its own usage report) keeps its
       // finish: without it a whole answer reads as cut off.
       if (transport.completed(state, sawDone)) for (const f of finishes) yield f
-      if (!sentUsage) yield { type: 'usage', usage: {} }
+      if (!sentUsage) yield stamp({ type: 'usage', usage: {} })
       return { again: false }
     }
     if (!transport.completed(state, sawDone))
@@ -377,19 +398,19 @@ async function* sendOnce<S>(
         true
       )
     const rest = await transport.finish(state)
-    if (!sentUsage && !rest.some((ev) => ev.type === 'usage')) yield { type: 'usage', usage: {} }
+    if (!sentUsage && !rest.some((ev) => ev.type === 'usage')) yield stamp({ type: 'usage', usage: {} })
     // The finished attempt's stop reason first, then what the transport assembled at the end — a caller
     // reads the reason before the calls (client.ts tells a paused reply by it).
     for (const ev of rest) if (ev.type === 'finish') finishes.push(ev)
     yield* finishes
-    for (const ev of rest) if (ev.type !== 'finish' && keep(ev)) yield ev
+    for (const ev of rest) if (ev.type !== 'finish' && keep(ev)) yield stamp(ev)
     return { again: false }
   } catch (e) {
     // Failed after the stream began: the provider billed what it generated until then. Booked with the
     // cost unknown, before the error goes on, so the ledger and the cost limit count the call.
     if (!sentUsage) {
       sentUsage = true
-      yield { type: 'usage', usage: {} }
+      yield stamp({ type: 'usage', usage: {} })
     }
     // Nothing of the reply reached the caller, and a second request may clear it: send it again.
     if (e instanceof AiProviderError && e.retryable && !delivered && !opts.signal?.aborted)

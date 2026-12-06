@@ -17,7 +17,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import store
+from prism_lca.orchestration import ledger, run_health, store
 from prism_lca.orchestration.portfolios import check_portfolio
 
 #: Task states a worker is in the middle of; a restart finds them interrupted.
@@ -145,10 +145,18 @@ def get_run(run_id: str) -> dict:
         if row is None:
             raise _not_found("run")
         tasks = [_task_row(t) for t in conn.execute(_TASKS + " WHERE t.run_id = ? ORDER BY t.sort", (run_id,))]
+        profile = conn.execute("SELECT body FROM profile_revision WHERE id = ?", (row["profile_revision_id"],)).fetchone()
+        dearest, requests = ledger.dearest_request(conn, row["portfolio_id"])
+    body = _load(profile["body"]) if profile else {}
+    caps = body.get("cost_cap_per_product_usd") or {}
     return {
         "id": row["id"], "portfolio_id": row["portfolio_id"], "title": row["title"], "state": row["state"],
         "settings": _load(row["settings"]), "spent_usd": row["spent_usd"], "note": row["note"],
-        "created_at": row["created_at"], "updated_at": row["updated_at"], "tasks": tasks,
+        "pause_rule": row["pause_rule"], "created_at": row["created_at"], "updated_at": row["updated_at"],
+        # What the run was started under, frozen with its profile revision: the board's limits.
+        "limits": {"workers": int(body.get("concurrency") or 1), "budget_usd": float(body.get("budget_usd") or 0),
+                   "cap_usd": float(caps.get("pilot") or 0)},
+        "dearest_request_usd": dearest, "ledger_requests": requests, "tasks": tasks,
     }
 
 
@@ -158,7 +166,7 @@ def list_runs(portfolio_id: str) -> list[dict]:
             return []
         check_portfolio(conn, portfolio_id)
         rows = conn.execute(
-            "SELECT r.id, r.title, r.state, r.spent_usd, r.created_at, r.updated_at, "
+            "SELECT r.id, r.title, r.state, r.pause_rule, r.note, r.spent_usd, r.created_at, r.updated_at, "
             "(SELECT COUNT(*) FROM task t WHERE t.run_id = r.id) AS tasks, "
             "(SELECT COUNT(*) FROM task t WHERE t.run_id = r.id AND t.state = 'finished') AS finished "
             "FROM run r WHERE r.portfolio_id = ? ORDER BY r.created_at DESC",
@@ -167,9 +175,18 @@ def list_runs(portfolio_id: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def set_run_state(run_id: str, to: str, note: str | None = None) -> dict:
-    """Stop (→ interrupted), resume (→ running) or cancel a run; queued tasks follow the run."""
+#: Why a run waits (``run.pause_rule``): a person; its budget; too many red products early in a family; the
+#: same gate failing again and again; its provider failing; a restart; the mode switched off; an error.
+PAUSE_RULES = ("user", "budget", "family_red", "same_gate", "provider", "restart", "off", "error")
+
+
+def set_run_state(run_id: str, to: str, note: str | None = None, rule: str | None = None) -> dict:
+    """Stop (→ interrupted, with why: ``rule``), resume (→ running) or cancel a run; queued tasks follow the
+    run. Cancelling a run that still works leaves its tasks in hand to finish; the rest are cancelled — and
+    cancelling it again, once those have ended, cancels what they left waiting."""
     moves = {"interrupted": ("running",), "running": ("interrupted",), "cancelled": ("running", "interrupted")}
+    if rule is not None and rule not in PAUSE_RULES:
+        raise PrismError(f"A run does not pause for '{rule}'.", code="run_invalid")
     if to not in moves:
         raise PrismError(f"A run cannot be set to '{to}'.", code="run_invalid")
     with store.writing() as conn:
@@ -177,10 +194,16 @@ def set_run_state(run_id: str, to: str, note: str | None = None) -> dict:
         if row is None:
             raise _not_found("run")
         if row["state"] == to:
+            if to == "cancelled":
+                _cancel_waiting(conn, run_id)
             return get_run_inside(conn, run_id)
         if row["state"] not in moves[to]:
             raise PrismError(f"The run is {row['state']}; it cannot become {to}.", code="run_state", status_code=409)
-        conn.execute("UPDATE run SET state = ?, note = ?, updated_at = ? WHERE id = ?", (to, note, now_iso(), run_id))
+        paused_for = (rule or "user") if to == "interrupted" else None
+        conn.execute("UPDATE run SET state = ?, note = ?, pause_rule = ?, updated_at = ? WHERE id = ?",
+                     (to, note, paused_for, now_iso(), run_id))
+        if to == "running":
+            run_health.acknowledge(conn, run_id)
         if to == "interrupted":
             conn.execute("UPDATE task SET state = 'interrupted', updated_at = ? WHERE run_id = ? AND state = 'queued'",
                          (now_iso(), run_id))
@@ -188,10 +211,14 @@ def set_run_state(run_id: str, to: str, note: str | None = None) -> dict:
             conn.execute("UPDATE task SET state = 'queued', updated_at = ? WHERE run_id = ? AND state = 'interrupted'",
                          (now_iso(), run_id))
         else:
-            conn.execute("UPDATE task SET state = 'cancelled', updated_at = ? WHERE run_id = ? AND state IN "
-                         "('queued','interrupted','waiting_for_decision')", (now_iso(), run_id))
-        event(conn, run_id, None, to, {"note": note} if note else None)
+            _cancel_waiting(conn, run_id)
+        event(conn, run_id, None, to, {k: v for k, v in (("note", note), ("rule", paused_for)) if v} or None)
         return get_run_inside(conn, run_id)
+
+
+def _cancel_waiting(conn: sqlite3.Connection, run_id: str) -> None:
+    conn.execute("UPDATE task SET state = 'cancelled', updated_at = ? WHERE run_id = ? AND state IN "
+                 "('queued','interrupted','waiting_for_decision')", (now_iso(), run_id))
 
 
 def get_run_inside(conn: sqlite3.Connection, run_id: str) -> dict:
@@ -215,8 +242,8 @@ def sweep_after_restart() -> dict:
         tasks += conn.execute("UPDATE task SET state = 'interrupted', updated_at = ? WHERE state = 'queued' AND run_id "
                               "IN (SELECT id FROM run WHERE state = 'running')", (now,)).rowcount
         runs = conn.execute(
-            "UPDATE run SET state = 'interrupted', note = 'The app was closed while the run worked.', updated_at = ? "
-            "WHERE state = 'running'", (now,)
+            "UPDATE run SET state = 'interrupted', pause_rule = 'restart', note = 'The app was closed while the run "
+            "worked.', updated_at = ? WHERE state = 'running'", (now,)
         ).rowcount
     return {"tasks": tasks, "runs": runs}
 
@@ -238,7 +265,19 @@ def take_next(run_id: str) -> dict | None:
             busy = conn.execute(
                 f"SELECT 1 FROM task WHERE run_id = ? AND state IN ({','.join('?' * len(ACTIVE))})", (run_id, *ACTIVE)
             ).fetchone()
-            if not busy:
+            if busy:
+                return None
+            # A product stopped on its own (Stop in its chat) still waits: the run waits with it, not done.
+            waiting = conn.execute(
+                "SELECT COUNT(*) FROM task WHERE run_id = ? AND state = 'interrupted'", (run_id,)
+            ).fetchone()[0]
+            if waiting:
+                note = ("A product stopped on its own waits for Resume." if waiting == 1
+                        else f"{waiting} products stopped on their own wait for Resume.")
+                conn.execute("UPDATE run SET state = 'interrupted', pause_rule = 'user', note = ?, updated_at = ? "
+                             "WHERE id = ?", (note, now_iso(), run_id))
+                event(conn, run_id, None, "interrupted", {"note": note})
+            else:
                 conn.execute("UPDATE run SET state = 'done', updated_at = ? WHERE id = ?", (now_iso(), run_id))
                 event(conn, run_id, None, "done")
             return None
@@ -346,30 +385,46 @@ def _attempt(conn: sqlite3.Connection, attempt_id: str) -> sqlite3.Row:
     return row
 
 
+#: How an attempt ended when the worker is not to blame: stopped by a person or a run, or cut off by the
+#: provider failing (an outage, a refused key, no credit). They do not count against ``MAX_ATTEMPTS``.
+NOT_THE_WORKERS = ("cancelled", "provider")
+
+
 def _tries(conn: sqlite3.Connection, task_id: str) -> int:
     """The attempts that count against ``MAX_ATTEMPTS``: those the worker ended itself, or that finished. An
-    attempt a person stopped, or a restart cut short, before it finished does not count: the limit bounds a
-    worker that does not get there, not a pause."""
+    attempt a person stopped, a restart cut short or the provider failed, before it finished, does not count:
+    the limit bounds a worker that does not get there, not a pause or an outage."""
     return conn.execute(
         "SELECT COUNT(*) FROM attempt WHERE task_id = ? AND (finish_status IS NOT NULL OR "
-        "(state = 'ended' AND COALESCE(outcome, '') != 'cancelled'))",
-        (task_id,),
+        f"(state = 'ended' AND COALESCE(outcome, '') NOT IN ({','.join('?' * len(NOT_THE_WORKERS))})))",
+        (task_id, *NOT_THE_WORKERS),
     ).fetchone()[0]
 
 
+def task_of_attempt(attempt_id: str) -> str:
+    with store.reading() as conn:
+        row = conn.execute("SELECT task_id FROM attempt WHERE id = ?", (attempt_id,)).fetchone() if conn else None
+    if row is None:
+        raise _not_found("attempt")
+    return row["task_id"]
+
+
 def end_attempt(attempt_id: str, outcome: str, cost_usd: float) -> dict:
-    """The attempt's turn is over: how it ended and what it cost, added to the task and the run."""
+    """The attempt's turn is over: how it ended and what it cost. The task and the run hold the attempt's
+    requests already, as they were booked (ledger.py); only what its own total says beyond them is added."""
     cost = max(0.0, float(cost_usd or 0))
     with store.writing() as conn:
         row = _attempt(conn, attempt_id)
         if row["state"] != "running":
             return {"ended": False, "finish_status": row["finish_status"]}
+        booked = ledger.booked_for(conn, attempt_id)
+        extra = max(0.0, cost - booked)
         conn.execute("UPDATE attempt SET state = 'ended', outcome = ?, cost_usd = ?, ended_at = ? WHERE id = ?",
-                     (str(outcome)[:40], cost, now_iso(), attempt_id))
-        conn.execute("UPDATE task SET cost_usd = cost_usd + ? WHERE id = ?", (cost, row["task_id"]))
+                     (str(outcome)[:40], max(cost, booked), now_iso(), attempt_id))
+        conn.execute("UPDATE task SET cost_usd = cost_usd + ? WHERE id = ?", (extra, row["task_id"]))
         conn.execute("UPDATE run SET spent_usd = spent_usd + ?, updated_at = ? WHERE id = ?",
-                     (cost, now_iso(), row["run_id"]))
-        event(conn, row["run_id"], row["task_id"], "attempt_ended", {"outcome": outcome, "cost_usd": cost})
+                     (extra, now_iso(), row["run_id"]))
+        event(conn, row["run_id"], row["task_id"], "attempt_ended", {"outcome": outcome, "cost_usd": max(cost, booked)})
     return {"ended": True, "finish_status": row["finish_status"]}
 
 

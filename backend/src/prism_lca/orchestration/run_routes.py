@@ -12,8 +12,9 @@ from typing import Any, Literal
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
+from prism_lca import _log
 from prism_lca.engine import model_fingerprint, reservation
-from prism_lca.orchestration import bindings, briefing, runs, worker_notes
+from prism_lca.orchestration import bindings, briefing, ledger, run_health, runs, worker_notes
 from prism_lca.orchestration.deps import DEPENDENCIES
 
 router = APIRouter(prefix="/orchestration", tags=["orchestration"], dependencies=DEPENDENCIES)
@@ -28,6 +29,17 @@ class RunBody(BaseModel):
 class RunStateBody(BaseModel):
     to: Literal["interrupted", "running", "cancelled"]
     note: str | None = Field(default=None, max_length=500)
+    rule: str | None = Field(default=None, max_length=40)  # why it pauses (runs.PAUSE_RULES)
+
+
+class LedgerBody(BaseModel):
+    request_id: str | None = Field(default=None, max_length=80)
+    leg: str = Field(default="main", max_length=20)
+    model: str = Field(default="", max_length=200)
+    cost_usd: float = 0.0
+    prompt: int = 0
+    cached: int = 0
+    completion: int = 0
 
 
 class LeaseBody(BaseModel):
@@ -107,7 +119,7 @@ def create_run(portfolio_id: str, body: RunBody) -> dict:
 
 @router.get("/portfolios/{portfolio_id}/runs", summary="The portfolio's runs, newest first")
 def list_runs(portfolio_id: str) -> dict:
-    return {"runs": runs.list_runs(portfolio_id)}
+    return {"runs": runs.list_runs(portfolio_id), **ledger.of_portfolio(portfolio_id)}
 
 
 @router.get("/runs/{run_id}", summary="A run with its tasks")
@@ -117,7 +129,12 @@ def get_run(run_id: str) -> dict:
 
 @router.post("/runs/{run_id}/state", summary="Stop, resume or cancel a run")
 def set_run_state(run_id: str, body: RunStateBody) -> dict:
-    return runs.set_run_state(run_id, body.to, body.note)
+    return runs.set_run_state(run_id, body.to, body.note, body.rule)
+
+
+@router.get("/runs/{run_id}/health", summary="How the run is going, and whether a rule says it should pause")
+def run_health_of(run_id: str) -> dict:
+    return run_health.health(run_id)
 
 
 @router.post("/runs/sweep", summary="After a restart: what a worker was in the middle of is interrupted")
@@ -223,7 +240,19 @@ def end_attempt(attempt_id: str, body: EndBody) -> dict:
 @router.post("/attempts/{attempt_id}/finish", summary="The worker's finish, for this attempt")
 def finish(attempt_id: str, body: FinishBody) -> dict:
     payload = body.model_dump(exclude={"status"})
+    # The methods the worker's review relied on, as they are now: publishing compares (bindings.publish).
+    task_id = runs.task_of_attempt(attempt_id)
+    methods = (briefing.for_task(task_id)["profile"]["body"] or {}).get("methods") or None
+    try:
+        payload["methods_hash"] = model_fingerprint.methods_digest(methods)
+    except Exception as exc:  # noqa: BLE001 - a stamp that cannot be taken must not refuse the finish
+        _log.swallowed(exc, "run_routes.finish methods_hash")
     return runs.record_finish(attempt_id, body.status, payload)
+
+
+@router.post("/attempts/{attempt_id}/ledger", summary="Book one provider request of the attempt")
+def book(attempt_id: str, body: LedgerBody) -> dict:
+    return ledger.book(attempt_id, body.model_dump())
 
 
 @router.post("/attempts/{attempt_id}/assumptions", summary="Record an assumption (pending until in the model)")

@@ -12,13 +12,21 @@ import { orch, type Portfolio } from './api'
 import PortfolioTab from './PortfolioTab'
 import ProfileTab from './ProfileTab'
 import RulesTab from './RulesTab'
+import RunsTab from './RunsTab'
 
-type Tab = 'products' | 'profile' | 'rules'
+type Tab = 'products' | 'runs' | 'profile' | 'rules'
 
 /** The portfolio last open, kept while the app runs so another page and back lands on it again. */
 let lastOpen: string | null = null
 
-export default function Orchestration({ project }: { project: string }): JSX.Element {
+export default function Orchestration({
+  project,
+  onGoToChat
+}: {
+  project: string
+  /** Open a model with one of its chats: a batch run's product, live. */
+  onGoToChat: (database: string, chatId: string) => void
+}): JSX.Element {
   const enabled = useAppSettings().orchestrationEnabled === true
   const [portfolios, setPortfolios] = useState<Portfolio[] | null>(null)
   const [openId, setOpenId] = useState<string | null>(lastOpen)
@@ -203,6 +211,7 @@ export default function Orchestration({ project }: { project: string }): JSX.Ele
             {(
               [
                 ['products', 'Products'],
+                ['runs', 'Runs'],
                 ['profile', 'Profile'],
                 ['rules', 'Rules']
               ] as const
@@ -219,7 +228,14 @@ export default function Orchestration({ project }: { project: string }): JSX.Ele
             ))}
           </div>
           {tab === 'products' ? (
-            <PortfolioTab key={open.id} portfolio={open} onChanged={() => void reload()} />
+            <PortfolioTab
+              key={open.id}
+              portfolio={open}
+              onChanged={() => void reload()}
+              onOpenRuns={() => setTab('runs')}
+            />
+          ) : tab === 'runs' ? (
+            <RunsTab key={open.id} portfolioId={open.id} onGoToChat={onGoToChat} />
           ) : tab === 'profile' ? (
             <ProfileTab key={open.id} portfolioId={open.id} />
           ) : (

@@ -33,7 +33,40 @@ export interface RunRecord {
   settings: Record<string, unknown>
   spent_usd: number
   note: string | null
+  pause_rule?: PauseRule | null
+  /** What the run was started under, frozen with its profile revision. */
+  limits?: { workers: number; budget_usd: number; cap_usd: number }
+  /** The dearest request the portfolio's runs have booked, and how many they booked. */
+  dearest_request_usd?: number
+  ledger_requests?: number
   tasks: TaskRecord[]
+}
+
+/** Why a run waits (backend `runs.PAUSE_RULES`). */
+export type PauseRule =
+  | 'user'
+  | 'budget'
+  | 'family_red'
+  | 'same_gate'
+  | 'provider'
+  | 'restart'
+  | 'off'
+  | 'error'
+
+/** The run's records read for its rules: whether one says it should pause now. */
+export interface RunHealth {
+  pause: { rule: PauseRule; key: string; note: string } | null
+}
+
+/** One provider request of an attempt, booked as it is reported. */
+export interface LedgerRow {
+  request_id?: string
+  leg: string
+  model: string
+  cost_usd: number
+  prompt?: number
+  cached?: number
+  completion?: number
 }
 
 export interface PreviousAttempt {
@@ -122,10 +155,25 @@ export const runs = {
       { product_ids: productIds, ...(title ? { title } : {}) }
     ),
   list: (api: Transport, portfolioId: string) =>
-    call<{ runs: Array<Record<string, unknown>> }>(api, 'GET', `${R}/portfolios/${enc(portfolioId)}/runs`),
+    call<{ runs: Array<Record<string, unknown>>; dearest_request_usd: number; ledger_requests: number }>(
+      api,
+      'GET',
+      `${R}/portfolios/${enc(portfolioId)}/runs`
+    ),
   get: (api: Transport, runId: string) => call<RunRecord>(api, 'GET', `${R}/runs/${enc(runId)}`),
-  setState: (api: Transport, runId: string, to: 'interrupted' | 'running' | 'cancelled', note?: string) =>
-    call<{ id: string; state: string }>(api, 'POST', `${R}/runs/${enc(runId)}/state`, { to, note }),
+  setState: (
+    api: Transport,
+    runId: string,
+    to: 'interrupted' | 'running' | 'cancelled',
+    note?: string,
+    rule?: PauseRule
+  ) =>
+    call<{ id: string; state: string }>(api, 'POST', `${R}/runs/${enc(runId)}/state`, {
+      to,
+      note: note?.slice(0, 500),
+      ...(rule ? { rule } : {})
+    }),
+  health: (api: Transport, runId: string) => call<RunHealth>(api, 'GET', `${R}/runs/${enc(runId)}/health`),
   sweep: (api: Transport) => call<{ tasks: number; runs: number }>(api, 'POST', `${R}/runs/sweep`),
   next: async (api: Transport, runId: string) =>
     (await call<{ task: TaskRecord | null }>(api, 'POST', `${R}/runs/${enc(runId)}/next`)).task
@@ -238,6 +286,8 @@ export const attempts = {
         cost_usd: costUsd
       }
     ),
+  book: (api: Transport, attemptId: string, row: LedgerRow) =>
+    call<{ booked: boolean; spent_usd: number }>(api, 'POST', `${R}/attempts/${enc(attemptId)}/ledger`, row),
   finish: (api: Transport, attemptId: string, body: Record<string, unknown>) =>
     call<{ recorded: boolean; status: string; repeat?: boolean }>(
       api,

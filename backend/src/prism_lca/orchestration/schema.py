@@ -256,6 +256,26 @@ MIGRATIONS: list[str] = [
       PRIMARY KEY (knowledge_id, binding_id)
     );
     """,
+    # 3 — what a run costs, one row per provider request as it is billed, and why a run waits.
+    """
+    ALTER TABLE run ADD COLUMN pause_rule TEXT;   -- user, budget, family_red, same_gate, provider, restart, off, error
+
+    CREATE TABLE ledger (                   -- one row per provider request of a worker's attempt
+      request_id TEXT PRIMARY KEY,          -- the transport's id of the request: a report seen twice is one row
+      run_id TEXT NOT NULL REFERENCES run(id),
+      task_id TEXT NOT NULL REFERENCES task(id),
+      attempt_id TEXT NOT NULL REFERENCES attempt(id),
+      leg TEXT NOT NULL,                    -- main, research, review, summary
+      model TEXT NOT NULL,
+      cost_usd REAL NOT NULL DEFAULT 0,     -- 0 when the provider named no cost
+      prompt INTEGER NOT NULL DEFAULT 0,
+      cached INTEGER NOT NULL DEFAULT 0,
+      completion INTEGER NOT NULL DEFAULT 0,
+      at TEXT NOT NULL
+    );
+    CREATE INDEX ledger_run ON ledger(run_id);
+    CREATE INDEX ledger_attempt ON ledger(attempt_id);
+    """,
 ]
 
 VERSION = len(MIGRATIONS)
