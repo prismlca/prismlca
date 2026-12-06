@@ -270,9 +270,9 @@ def assume(attempt_id: str, body: AssumeBody) -> dict:
     return worker_notes.add_assumption(attempt_id, body.target, body.statement, extra)
 
 
-@router.post("/attempts/{attempt_id}/assumptions/drop", summary="An inherited assumption does not hold here")
+@router.post("/attempts/{attempt_id}/assumptions/drop", summary="An assumption of the model does not hold here")
 def drop_assumption(attempt_id: str, body: DropBody) -> dict:
-    return worker_notes.drop_inherited(attempt_id, body.marker, body.reason)
+    return worker_notes.drop_assumption(attempt_id, body.marker, body.reason)
 
 
 @router.post("/assumptions/{assumption_id}/rendered", summary="The assumption's block is in the model")

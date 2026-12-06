@@ -11,6 +11,12 @@ the follower's to check, and its block still carries the original's marker until
 again with ``adapts`` (the same or this product's value; the new block replaces the old line) or dropped as
 not applying (the old line goes). The gate fails while an inherited marker stands unchanged in the model.
 
+**An own assumption is replaced or dropped the same way**: ``adapts`` names its marker, and the new row
+settles it (``adapted_as``) once its block is in the model; a drop settles it with the reason. A settled
+assumption no longer stands: the gate does not ask for its block, and a copy of the model does not inherit
+it. One already replaced is not replaced again — the refusal names the one that replaced it; dropping it
+only takes its leftover line out.
+
 **Decision needs** are choices the worker could not defend alone. They do not end its attempt; an attempt
 that leaves one open finishes with ``waiting``.
 """
@@ -79,34 +85,78 @@ def clean_target(target: Any) -> dict:
     return out
 
 
-def _inherited(conn: sqlite3.Connection, task_id: str, marker: str) -> sqlite3.Row:
-    """The inherited assumption ``marker`` names on the task's model, or a refusal the worker can act on."""
+def _named(conn: sqlite3.Connection, task_id: str, marker: str) -> sqlite3.Row:
+    """The assumption ``marker`` names on the task's model — one it came with (its block carries the
+    original's marker) or one of its own — or a refusal the worker can act on."""
     row = conn.execute(
         "SELECT a.* FROM assumption a JOIN task t ON t.id = a.task_id JOIN task me ON me.id = ? "
-        "WHERE a.inherited_from IS NOT NULL AND a.marker = ? AND (a.task_id = me.id OR "
+        "WHERE COALESCE(a.marker, a.id) = ? AND (a.task_id = me.id OR "
         "(me.binding_id IS NOT NULL AND t.binding_id = me.binding_id)) ORDER BY a.created_at DESC LIMIT 1",
         (task_id, marker),
     ).fetchone()
     if row is None:
-        raise _bad(f"No assumption [{marker}] came with this model: adapts names a marker of the copied model.")
+        raise _bad(f"No assumption [{marker}] belongs to this model: adapts names a marker as the model shows it.")
     return row
 
 
-def _inherited_out(row: sqlite3.Row) -> dict:
-    return {"marker": row["marker"], "target": json.loads(row["target"]), "statement": row["statement"]}
+def _replaced_by(row: sqlite3.Row) -> str | None:
+    return json.loads(row["body"]).get("adapted_as")
+
+
+def _replaceable(row: sqlite3.Row, by: str | None) -> None:
+    """Refuses to replace an assumption that no longer stands, naming what to do instead. ``by``: the row a
+    repeated call writes again, which may already have replaced it."""
+    marker, body = row["marker"] or row["id"], json.loads(row["body"])
+    if body.get("dropped"):
+        raise _bad(f"[{marker}] was dropped as not holding: record the assumption anew, without adapts.")
+    if body.get("adapted_as") and body["adapted_as"] != by:
+        raise _bad(f"[{marker}] was already replaced by [{body['adapted_as']}]: adapts: \"{body['adapted_as']}\" "
+                   "replaces that one.")
+
+
+def _holder(conn: sqlite3.Connection, row: sqlite3.Row) -> sqlite3.Row:
+    """What stands in place of a replaced assumption: its successor, followed along the chain (a successor
+    may have been replaced in turn, or dropped)."""
+    seen = {row["id"]}
+    while (successor := json.loads(row["body"]).get("adapted_as")) and successor not in seen:
+        seen.add(successor)
+        found = conn.execute("SELECT * FROM assumption WHERE id = ?", (successor,)).fetchone()
+        if found is None:
+            break
+        row = found
+    return row
+
+
+def _named_out(row: sqlite3.Row) -> dict:
+    return {"marker": row["marker"] or row["id"], "target": json.loads(row["target"]), "statement": row["statement"]}
 
 
 def add_assumption(attempt_id: str, target: Any, statement: Any, body: dict) -> dict:
     """The assumption's row (pending), or the existing one when the same attempt made the same call. With
-    ``body.adapts`` it replaces an inherited one: the answer names that one's target, whose old line goes."""
+    ``body.adapts`` it replaces another — inherited or its own: the answer names that one's target, whose
+    old line goes. Adapting the very row this call writes is correcting it in place. The same call after its row
+    was replaced is refused, naming the one standing now — adapting that one records it again in its place;
+    after a drop, or a chain that ends in one, it simply stands again."""
     clean = clean_target(target)
     text = _text(statement, "statement")
     key = hashlib.sha256(json.dumps([attempt_id, clean, text], sort_keys=True).encode()).hexdigest()
     with store.writing() as conn:
         attempt = _running_attempt(conn, attempt_id)
-        adapts = _inherited_out(_inherited(conn, attempt["task_id"], body["adapts"])) if body.get("adapts") else None
-        extra = {"adapts": adapts} if adapts else {}
         row = conn.execute("SELECT id, state, body FROM assumption WHERE key = ?", (key,)).fetchone()
+        if row is not None and json.loads(row["body"]).get("adapted_as"):
+            holder = _holder(conn, row)
+            now = holder["marker"] or holder["id"]
+            if not json.loads(holder["body"]).get("dropped") and body.get("adapts") != now:
+                raise _bad(f"[{row['id']}] was already replaced by [{now}]: adapts: \"{now}\" replaces that one.")
+        adapts = None
+        if body.get("adapts"):
+            named = _named(conn, attempt["task_id"], body["adapts"])
+            if row is not None and named["id"] == row["id"]:
+                body = {k: v for k, v in body.items() if k != "adapts"}
+            else:
+                _replaceable(named, row["id"] if row is not None else None)
+                adapts = _named_out(named)
+        extra = {"adapts": adapts} if adapts else {}
         stored = json.dumps(body, ensure_ascii=False)
         if row is not None and row["body"] == stored:
             # The same call again: what it used stays at the version it used then.
@@ -132,14 +182,14 @@ def add_assumption(attempt_id: str, target: Any, statement: Any, body: dict) -> 
 
 
 def mark_rendered(assumption_id: str) -> dict:
-    """The block is in the model; an inherited assumption it adapts is settled with it."""
+    """The block is in the model; the assumption it adapts is settled with it."""
     with store.writing() as conn:
         row = conn.execute("SELECT task_id, body FROM assumption WHERE id = ?", (assumption_id,)).fetchone()
         moved = conn.execute("UPDATE assumption SET state = 'rendered' WHERE id = ? AND state = 'pending'",
                              (assumption_id,)).rowcount
         marker = (json.loads(row["body"]) if row else {}).get("adapts")
         if marker:
-            _settle(conn, _inherited(conn, row["task_id"], marker)["id"], {"adapted_as": assumption_id})
+            _settle(conn, _named(conn, row["task_id"], marker)["id"], {"adapted_as": assumption_id})
     return {"rendered": bool(moved)}
 
 
@@ -149,16 +199,21 @@ def _settle(conn: sqlite3.Connection, inherited_id: str, note: dict) -> None:
                  (json.dumps({**body, **note}, ensure_ascii=False), inherited_id))
 
 
-def drop_inherited(attempt_id: str, marker: Any, reason: Any) -> dict:
-    """An inherited assumption does not hold for this product: recorded as dropped, with why; the caller
-    removes its line from the model (the answer names the target)."""
+def drop_assumption(attempt_id: str, marker: Any, reason: Any) -> dict:
+    """An assumption of the model — one it came with, or one of its own — does not hold for this product:
+    recorded as dropped, with why; the caller removes its line from the model (the answer names the target).
+    One already settled stays as it was — dropped with its first reason, or replaced (the answer names by
+    which) — and its line goes all the same: that is how a leftover line leaves the model."""
     why = _text(reason, "statement (why it does not hold for this product)")
     with store.writing() as conn:
         attempt = _running_attempt(conn, attempt_id)
-        row = _inherited(conn, attempt["task_id"], _text(marker, "adapts"))
-        _settle(conn, row["id"], {"dropped": why})
-        event(conn, attempt["run_id"], attempt["task_id"], "assumption_dropped", {"marker": row["marker"]})
-    return {"dropped": _inherited_out(row)}
+        row = _named(conn, attempt["task_id"], _text(marker, "adapts"))
+        by = _replaced_by(row)
+        if not by and not json.loads(row["body"]).get("dropped"):
+            _settle(conn, row["id"], {"dropped": why})
+            event(conn, attempt["run_id"], attempt["task_id"], "assumption_dropped",
+                  {"marker": row["marker"] or row["id"]})
+    return {"dropped": _named_out(row), **({"replaced_by": by} if by else {})}
 
 
 def assumptions_of_task(task_id: str) -> list[dict]:

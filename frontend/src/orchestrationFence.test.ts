@@ -16,6 +16,10 @@ import { describe, expect, it } from 'vitest'
  * (main/orchestration/coreCalls.ts), each listed below with its method and reason. The run takes them only
  * with the mode switched on and while it holds the workspace reservation; switching the mode off stops it
  * before it writes again, so "switching the mode off leaves every model untouched" still holds from then on.
+ *
+ * One more file names core routes without calling them: the guard on a batch worker's transport
+ * (main/orchestration/blockGuard.ts) recognizes the worker's own writes that replace a comment or a
+ * description, and keeps the assumption blocks in them. Those routes are listed below as watched.
  */
 const SRC = __dirname
 
@@ -81,6 +85,15 @@ const CORE_CALLS: Record<string, string> = {
   'POST /api/v1/model/exchanges/comment': 'an assumption’s block in an exchange comment (assume, on the bus)',
   'POST /api/v1/model/activities/fields': 'an assumption’s block in a process comment (assume, on the bus)',
   'POST /api/v1/params': 'an assumption’s block in a parameter description (assume, on the bus)'
+}
+
+/** The file that recognizes a batch worker's own writes, and the core routes it watches (not calls), and why. */
+const WATCH_FILE = 'main/orchestration/blockGuard.ts'
+const WATCHED: Record<string, string> = {
+  '/api/v1/model/activities/fields': 'a process comment the worker rewrites keeps its assumption blocks',
+  '/api/v1/model/exchanges/comment': 'an exchange comment the worker rewrites, the same',
+  '/api/v1/params': 'a parameter description the worker rewrites, the same',
+  '/api/v1/params/bulk': 'parameter descriptions the worker rewrites in one batch, the same'
 }
 
 /** Every backend call of a file: method (when named right before the path) and path, up to the first
@@ -155,6 +168,8 @@ describe('the orchestration fence', () => {
         // A read must be a GET: the call names its method right before the path.
         if (READS.includes(route) && method === 'GET') continue
         if (p === CORE_FILE && `${method} ${route}` in CORE_CALLS) continue
+        // Watched, not called: the path is compared, never sent from here.
+        if (p === WATCH_FILE && method === null && route in WATCHED) continue
         stray.push(`${p}: ${method ?? '?'} ${route}`)
       }
     }
@@ -164,6 +179,15 @@ describe('the orchestration fence', () => {
         'own routes. A list it only reads goes on READS here, called with GET; a core route the batch run needs ' +
         `goes into ${CORE_FILE} and onto CORE_CALLS here, with its method and the reason.`
     ).toEqual([])
+  })
+
+  it('every watched route is still watched', () => {
+    const named = new Set(routes(readFileSync(join(SRC, WATCH_FILE), 'utf8')).map((r) => r.route))
+    for (const route of Object.keys(WATCHED))
+      expect(
+        named.has(route),
+        `${route} is on WATCHED but ${WATCH_FILE} no longer names it — take it off.`
+      ).toBe(true)
   })
 
   it('every listed core door is still called', () => {

@@ -26,6 +26,7 @@ import { getSettings } from '../settings'
 import { defaultChatModelFor } from '../../shared/aiDefaults'
 import type { WorkerStep } from '../../shared/orchestration'
 import { batchPolicy } from './batchPolicy'
+import { keepingBlocks } from './blockGuard'
 import { precedents } from './consistencyRecords'
 import { allowedSources, auditLines, briefingText, readModelNow } from './briefing'
 import { chatMessages, createChat, modelBrief, ownChat, type Transport } from './coreCalls'
@@ -218,7 +219,8 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
     const attempt = await tasks.startAttempt(api, task, turn, chatId)
     const usage = attemptUsage({ api, attemptId: attempt.id, monthly: env.monthly, onBooked: env.booked })
     const ctx = headlessContext({
-      api,
+      // The turn's tools write through this one: a rewritten comment keeps its assumption blocks.
+      api: keepingBlocks(api, task.id),
       emit: env.emit,
       recordUsage: usage.record,
       driver: { kind: 'batch-run', id: task.run_id, label: `the batch run “${b.run.title}”` },

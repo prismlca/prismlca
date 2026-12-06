@@ -77,9 +77,10 @@ export const knowledge = {
       topic,
       ...(scope ? { scope } : {})
     }),
-  /** An inherited assumption does not hold for this product: recorded, and its target named. */
+  /** An assumption of the model, inherited or its own, does not hold for this product: recorded, and its
+   *  target named. */
   drop: (api: Transport, attemptId: string, marker: string, reason: string) =>
-    call<{ dropped: { marker: string; target: AssumptionTarget; statement: string } }>(
+    call<{ dropped: { marker: string; target: AssumptionTarget; statement: string }; replaced_by?: string }>(
       api,
       'POST',
       `${R}/attempts/${enc(attemptId)}/assumptions/drop`,
