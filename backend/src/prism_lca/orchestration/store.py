@@ -21,7 +21,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from prism_lca.engine import project_backup
+from prism_lca.engine import project_backup, workspace_gate
 from prism_lca.engine._store import now_iso, prism_meta_dir
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import schema
@@ -60,10 +60,12 @@ def exists() -> bool:
 def pinned() -> Iterator[Path]:
     """The active workspace's folder, resolved once and locked: for a request whose steps must all meet
     the same workspace — a database write and the files that go with it. Pass the folder on to
-    ``reading``/``writing``; the lock is re-entrant."""
-    folder = data_dir()
-    with _lock_for(folder / DB_NAME):
-        yield folder
+    ``reading``/``writing``; the lock is re-entrant. Inside the workspace gate, like every other store, and
+    resolved inside it: no switch, and no backup restored over the workspace, comes before the block ends."""
+    with workspace_gate.one_workspace():
+        folder = data_dir()
+        with _lock_for(folder / DB_NAME):
+            yield folder
 
 
 @contextmanager
@@ -83,42 +85,43 @@ def reading(folder: Path | None = None) -> Iterator[sqlite3.Connection | None]:
     Reading never creates the file: opening the Orchestration page in a workspace leaves no trace there.
     A file from an older build is brought up to date first (migrating writes, hence the lock).
     """
-    path = (folder or data_dir()) / DB_NAME
-    if not path.exists():
-        yield None
-        return
-    with _lock_for(path):
-        conn = _open(path)
-        try:
-            schema.migrate(conn)
-            yield conn
-        finally:
-            conn.close()
+    with workspace_gate.one_workspace():
+        path = (folder or data_dir()) / DB_NAME
+        if not path.exists():
+            yield None
+            return
+        with _lock_for(path):
+            conn = _open(path)
+            try:
+                schema.migrate(conn)
+                yield conn
+            finally:
+                conn.close()
 
 
 @contextmanager
 def writing(folder: Path | None = None) -> Iterator[sqlite3.Connection]:
     """A connection inside one write transaction, creating the file on first use. Commits when the block
     ends, rolls back when it raises."""
-    folder = folder or data_dir()
-    path = folder / DB_NAME
-    lock = _lock_for(path)
-    with lock:
-        folder.mkdir(parents=True, exist_ok=True)
-        conn = _open(path)
-        try:
-            schema.migrate(conn)
-            if conn.execute("SELECT 1 FROM meta WHERE key = 'created_at'").fetchone() is None:
-                conn.execute("INSERT INTO meta (key, value) VALUES ('created_at', ?)", (now_iso(),))
-            conn.execute("BEGIN IMMEDIATE")
+    with workspace_gate.one_workspace():
+        folder = folder or data_dir()
+        path = folder / DB_NAME
+        with _lock_for(path):
+            folder.mkdir(parents=True, exist_ok=True)
+            conn = _open(path)
             try:
-                yield conn
-            except BaseException:
-                conn.execute("ROLLBACK")
-                raise
-            conn.execute("COMMIT")
-        finally:
-            conn.close()
+                schema.migrate(conn)
+                if conn.execute("SELECT 1 FROM meta WHERE key = 'created_at'").fetchone() is None:
+                    conn.execute("INSERT INTO meta (key, value) VALUES ('created_at', ?)", (now_iso(),))
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    yield conn
+                except BaseException:
+                    conn.execute("ROLLBACK")
+                    raise
+                conn.execute("COMMIT")
+            finally:
+                conn.close()
 
 
 def remove_data() -> dict:
@@ -127,10 +130,9 @@ def remove_data() -> dict:
     Models, chats, studies, reports and the audit log live elsewhere and are not looked at. Waits for a
     write that is under way to finish, so no request is left writing into a folder that is gone.
     """
-    folder = data_dir()
-    if not folder.exists():
-        return {"removed": False}
-    with _lock_for(folder / DB_NAME):
+    with pinned() as folder:
+        if not folder.exists():
+            return {"removed": False}
         # A reader's connection may still be open on some platforms for a moment; one short retry covers
         # it, a second failure is reported rather than leaving half a folder silently.
         for attempt in range(3):

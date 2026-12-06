@@ -16,9 +16,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from prism_lca.engine import backup_archive, chat_files, skills_store, workspace_pickles
+from prism_lca.engine import backup_archive, chat_files, skills_store, workspace_gate, workspace_pickles
 from prism_lca.engine.bootstrap import get_bd
-from prism_lca.engine.chat_store import ChatStore, repair_restored
+from prism_lca.engine.chat_store import repair_restored
 from prism_lca.engine.guardrails import is_read_only
 from prism_lca.engine.model import _db_or_404
 from prism_lca.errors import PrismError
@@ -160,10 +160,11 @@ def _restore_over_existing(staged: StagedBackup) -> None:
     projects = get_bd().projects
     previous = projects.current
     workspace_removal.put_back(staged.name)
-    # Chat writes take the chat store's lock, not the project locks: held across the switch, none lands in the
-    # workspace while it is the active one, and none comes between clearing its chats and copying the backup's.
-    with ChatStore()._lock:
-        projects.set_current(staged.name, update=False)
+    # One switch for the stores, there and back: none of their writes lands in the workspace while the backup
+    # is copied over it, none reads it half-copied, and none comes between clearing its chats and copying the
+    # backup's.
+    with workspace_gate.switching():
+        workspace_gate.set_current(staged.name, update=False)
         try:
             backup_archive.assert_room(staged.size, Path(projects.dir))
             chats = Path(projects.dir) / "prism_meta" / chat_files.DIRNAME
@@ -177,16 +178,15 @@ def _restore_over_existing(staged: StagedBackup) -> None:
             _restore_project_metadata()
             _remove_project_metadata()
         finally:
-            projects.set_current(previous)
+            workspace_gate.set_current(previous)
 
 
 def _restore_as_new_project(staged: StagedBackup) -> None:
     """Copy a staged backup into a NEW workspace without ever making it the active one.
 
-    bw2io's restore activates the target workspace for the minutes the copy takes. Writers that do not
-    take PROJECT_LOCK (chat history, views) would then land in — or be overwritten by — the workspace being
-    restored. So: copy into the directory bw2data would use for that name, and only then register the
-    project. The active workspace never changes.
+    bw2io's restore activates the target workspace for the minutes the copy takes, and the stores (chat
+    history, views) would wait for it all that time (engine/workspace_gate.py). So: copy into the directory
+    bw2data would use for that name, and only then register the project. The active workspace never changes.
     """
     from bw2data.project import ProjectDataset, project_created
     from bw2io.backup import _METADATA_FIELDS

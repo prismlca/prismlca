@@ -10,15 +10,16 @@ un-assigns them.
 """
 from __future__ import annotations
 
-import threading
 from pathlib import Path
 
 from prism_lca.engine._store import prism_meta_dir, read_json, write_json_atomic
 from prism_lca.engine.model import new_uid
+from prism_lca.engine.workspace_gate import StoreLock
 from prism_lca.errors import PrismError
 
-#: Read-modify-write on one shared file — module functions, so the lock is module-level.
-_LOCK = threading.RLock()
+#: Read-modify-write on one shared file — module functions, so the lock is module-level. A store lock: no
+#: workspace switch falls inside one (engine/workspace_gate.py).
+_LOCK = StoreLock("parameter_groups")
 
 
 def _path() -> Path:

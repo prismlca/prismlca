@@ -230,26 +230,29 @@ def test_the_restore_keeps_chat_writes_out_and_stops_when_the_old_chats_cannot_g
 
     ChatStore().create_chat("bottle", "in the backup")
     path = client.post("/api/v1/system/backup", json={"directory": str(tmp_path)}, headers=token).json()["path"]
-    lock = ChatStore()._lock
-    free_while_copying: list[bool] = []
+    written_while_copying: list[bool] = []
+    writes: list[threading.Thread] = []
     real_copytree = shutil.copytree
 
     def copytree(*a, **kw):
-        def probe() -> None:
-            took = lock.acquire(blocking=False)
-            free_while_copying.append(took)
-            if took:
-                lock.release()
+        if not writes:  # the first call is the copy of the workspace folder; the rest are its subfolders
+            done = threading.Event()
 
-        t = threading.Thread(target=probe)
-        t.start()
-        t.join()
+            def write() -> None:
+                ChatStore().create_chat("bottle", "written during the restore")
+                done.set()
+
+            writes.append(threading.Thread(target=write, daemon=True))
+            writes[0].start()
+            written_while_copying.append(done.wait(0.3))
         return real_copytree(*a, **kw)
 
     monkeypatch.setattr(maintenance.shutil, "copytree", copytree)
     body = {"path": path, "project_name": project, "overwrite": True}
     assert client.post("/api/v1/projects/restore", json=body, headers=token).status_code == 200
-    assert free_while_copying and not any(free_while_copying)  # a chat write would have waited (each folder)
+    writes[0].join(30)
+    assert written_while_copying == [False]  # the chat write waited for the copy (engine/workspace_gate.py)
+    assert {c["title"] for c in ChatStore().list_chats("bottle")} == {"in the backup", "written during the restore"}
 
     def locked_folder(*a, **kw):
         raise PermissionError("in use")

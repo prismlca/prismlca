@@ -52,8 +52,10 @@ class StudyRequest(BaseModel):
     source: str = "user"
 
 
+# The two reads here are plain `def`: a study left half-migrated, or a scenario file of an older format, is brought
+# up to date under its store's lock, which waits while the workspace is switched (engine/workspace_gate.py).
 @router.get("", summary="Get a model's study metadata (ISO 14040/44)")
-async def get_study(request: Request, database: str) -> dict:
+def get_study(request: Request, database: str) -> dict:
     """The stored metadata, plus what the prose itself says about its language.
 
     `language` is a field somebody has to set, and a model built without touching it reads as English.
@@ -156,5 +158,5 @@ def unlink_models(request: Request, body: LinkRequest) -> dict:
     "/comparison-brief",
     summary="What the assistant is told about a model it builds a comparison to (deterministic Markdown)",
 )
-async def get_comparison_brief(request: Request, database: str) -> dict:
+def get_comparison_brief(request: Request, database: str) -> dict:
     return comparison_brief.brief(database)

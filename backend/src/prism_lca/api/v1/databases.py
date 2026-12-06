@@ -60,23 +60,25 @@ async def list_folders() -> dict:
     return model_folders.state()
 
 
+# The folder writes are plain `def`: they take the folder store's lock, which waits while the workspace is
+# switched (engine/workspace_gate.py) — in the thread pool, not on the event loop.
 @router.post("/folders", summary="Create a model folder")
-async def create_folder(body: FolderRequest) -> dict:
+def create_folder(body: FolderRequest) -> dict:
     return model_folders.create(body.name)
 
 
 @router.post("/folders/rename", summary="Rename a model folder")
-async def rename_folder(body: FolderRenameRequest) -> dict:
+def rename_folder(body: FolderRenameRequest) -> dict:
     return model_folders.rename(body.id, body.name)
 
 
 @router.post("/folders/delete", summary="Delete a folder (the models in it survive, unfiled)")
-async def delete_folder(body: FolderDeleteRequest) -> dict:
+def delete_folder(body: FolderDeleteRequest) -> dict:
     return model_folders.delete(body.id)
 
 
 @router.post("/folders/assign", summary="Move a model into a folder, or out of one")
-async def assign_folder(body: FolderAssignRequest) -> dict:
+def assign_folder(body: FolderAssignRequest) -> dict:
     return model_folders.assign(body.database, body.folder_id or None)
 
 

@@ -25,11 +25,11 @@ from __future__ import annotations
 import json
 import os
 import re
-import threading
 from pathlib import Path
 from typing import Any
 
 from prism_lca.engine._store import now_iso, prism_meta_dir
+from prism_lca.engine.workspace_gate import StoreLock
 
 DIRNAME = "ai_transcripts"
 #: Per file. Main's own byte budget (agent.ts) has to stay below this, or every write is refused.
@@ -40,7 +40,8 @@ MAX_FOLDER_BYTES = 60 * 1024 * 1024
 # A chat id becomes a file name — nothing that could climb out of the folder.
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
-_lock = threading.RLock()
+#: A store lock: no workspace switch falls inside one (engine/workspace_gate.py).
+_lock = StoreLock("chat_transcripts")
 
 
 class TranscriptTooLarge(ValueError):

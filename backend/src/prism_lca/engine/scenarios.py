@@ -39,11 +39,16 @@ class ScenarioStore(JsonFileStore):
     FILENAME = "scenarios.json"
 
     def _load(self) -> dict[str, dict]:
-        raw = super()._load()
-        migrated, changed = self._migrate(raw)
-        if changed:
-            self._write(migrated)
-        return migrated
+        migrated, changed = self._migrate(super()._load())
+        if not changed:
+            return migrated
+        # The migration writes, so it reads again under the lock: read outside it, a workspace switch before the
+        # write would put this workspace's scenarios over the other's (engine/workspace_gate.py).
+        with self._lock:
+            migrated, changed = self._migrate(super()._load())
+            if changed:
+                self._write(migrated)
+            return migrated
 
     def _migrate(self, raw: dict) -> tuple[dict[str, dict], bool]:
         """Upgrade the legacy name-keyed format ({name: {description, overrides}}) to id-keyed

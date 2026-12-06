@@ -37,12 +37,13 @@ from __future__ import annotations
 import hashlib
 import io
 import re
+import tempfile
 import zipfile
 from datetime import UTC
 from pathlib import Path
 from typing import Any, ClassVar
 
-from prism_lca.engine import archive_limits, attachment_pdf
+from prism_lca.engine import archive_limits, attachment_pdf, workspace_gate
 from prism_lca.engine._store import JsonFileStore, LoadPolicy, now_iso, prism_meta_dir
 
 #: Hard cap on extracted text per file. ~25k tokens; beyond this the model is reading noise, and the
@@ -163,25 +164,28 @@ def prune_unreferenced(grace_seconds: int | None = None) -> list[str]:
 
     grace = GRACE_SECONDS if grace_seconds is None else grace_seconds
     cutoff = datetime.now(UTC) - timedelta(seconds=grace)
-    referenced = ChatStore().attachment_ids()
-    index = SourceIndex()
-    doomed: set[str] = set()
-    for attachment_id, meta in index.all().items():
-        if attachment_id in referenced:
-            continue
-        added = (meta or {}).get("added") if isinstance(meta, dict) else None
-        try:
-            if added and datetime.fromisoformat(str(added)) > cutoff:
+    # One workspace throughout: the chats of one and the files of another would delete what the other's
+    # chats cite.
+    with workspace_gate.one_workspace():
+        referenced = ChatStore().attachment_ids()
+        index = SourceIndex()
+        doomed: set[str] = set()
+        for attachment_id, meta in index.all().items():
+            if attachment_id in referenced:
                 continue
-        except ValueError:
-            pass  # an unreadable timestamp is no reason to keep the file
-        doomed.add(attachment_id)
-    for attachment_id in doomed:
-        try:
-            path_of(attachment_id, index.get(attachment_id)).unlink(missing_ok=True)
-        except OSError:
-            pass  # the index entry goes either way; a stray blob is re-collected next sweep
-    index.remove(doomed)
+            added = (meta or {}).get("added") if isinstance(meta, dict) else None
+            try:
+                if added and datetime.fromisoformat(str(added)) > cutoff:
+                    continue
+            except ValueError:
+                pass  # an unreadable timestamp is no reason to keep the file
+            doomed.add(attachment_id)
+        for attachment_id in doomed:
+            try:
+                path_of(attachment_id, index.get(attachment_id)).unlink(missing_ok=True)
+            except OSError:
+                pass  # the index entry goes either way; a stray blob is re-collected next sweep
+        index.remove(doomed)
     return sorted(doomed)
 
 
@@ -204,26 +208,33 @@ def store(name: str, data: bytes) -> dict:
     digest = hashlib.sha256(data).hexdigest()[:12]
     stored = f"{digest}-{_safe_name(name)}"
     attachment_id = stored
-    target = sources_dir() / stored
-    if not target.exists():
-        target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_name(target.name + ".tmp")
-        tmp.write_bytes(data)
-        tmp.replace(target)
-    index = SourceIndex()
-    meta: dict[str, Any] = index.get(attachment_id) or {}
-    meta.update(
-        {
-            "id": attachment_id,
-            "name": Path(name).name,
-            "stored": stored,
-            "kind": kind,
-            "bytes": len(data),
-            "added": meta.get("added") or now_iso(),
-        }
-    )
-    meta.update(measure(target, kind))
-    index.put(attachment_id, meta)
+    # Measured first, from a copy of its own: counting a PDF's pages can take a minute, and the file and its
+    # index entry are then written in one short step, into one workspace (engine/workspace_gate.py).
+    with tempfile.TemporaryDirectory(prefix="prism-attachment-") as scratch:
+        copy = Path(scratch) / stored
+        copy.write_bytes(data)
+        measured = measure(copy, kind)
+    with workspace_gate.one_workspace():
+        target = sources_dir() / stored
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = target.with_name(target.name + ".tmp")
+            tmp.write_bytes(data)
+            tmp.replace(target)
+        index = SourceIndex()
+        meta: dict[str, Any] = index.get(attachment_id) or {}
+        meta.update(
+            {
+                "id": attachment_id,
+                "name": Path(name).name,
+                "stored": stored,
+                "kind": kind,
+                "bytes": len(data),
+                "added": meta.get("added") or now_iso(),
+            }
+        )
+        meta.update(measured)
+        index.put(attachment_id, meta)
     return meta
 
 

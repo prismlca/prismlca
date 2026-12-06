@@ -6,6 +6,7 @@ import importlib.metadata as _md
 import logging
 
 from prism_lca import _log
+from prism_lca.engine import workspace_gate
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.guardrails import is_read_only, set_read_only
 from prism_lca.engine.library import is_library
@@ -147,7 +148,7 @@ def _open_first_with_inventory(bd, names: list[str]) -> bool:
             continue
         if not _lists_inventory(bd, name):
             continue
-        bd.projects.set_current(name)
+        workspace_gate.set_current(name)
         if _is_populated(bd):
             return True
     return False
@@ -177,7 +178,7 @@ class BrightwayRepository(LcaRepository):
             return
         original = bd.projects.current
         if not _open_first_with_inventory(bd, [n for n in _project_names(bd) if n != original]):
-            bd.projects.set_current(original)
+            workspace_gate.set_current(original)
 
     def _open_after_deleting_the_active(self) -> None:
         """Where the user stands once the workspace they stood in is gone: in a workspace that holds data,
@@ -200,11 +201,11 @@ class BrightwayRepository(LcaRepository):
                 except PrismError as exc:  # its folder is set aside and cannot be put back yet: not this one
                     _log.swallowed(exc, "delete_project")
                     continue
-                bd.projects.set_current(name)
+                workspace_gate.set_current(name)
                 return
         except Exception as exc:  # noqa: BLE001 - a landing place is a courtesy; the deletion stands
             _log.swallowed(exc, "delete_project")
-        bd.projects.set_current("default")
+        workspace_gate.set_current("default")
 
     def list_projects(self) -> list[ProjectInfo]:
         bd = get_bd()
@@ -239,7 +240,7 @@ class BrightwayRepository(LcaRepository):
         from prism_lca.engine import workspace_removal
 
         workspace_removal.free_name(name)
-        bd.projects.set_current(name)  # creates and activates
+        workspace_gate.set_current(name)  # creates and activates
         return ProjectInfo(name=name, database_count=len(bd.databases), is_active=True)
 
     def set_current_project(self, name: str) -> ProjectInfo:
@@ -250,7 +251,7 @@ class BrightwayRepository(LcaRepository):
         from prism_lca.engine import workspace_removal
 
         workspace_removal.put_back(name)
-        bd.projects.set_current(name)
+        workspace_gate.set_current(name)
         return ProjectInfo(name=name, database_count=len(bd.databases), is_active=True)
 
     def delete_project(self, name: str) -> None:
@@ -266,7 +267,7 @@ class BrightwayRepository(LcaRepository):
         # afterwards the user is taken to a workspace with data (`_open_after_deleting_the_active`).
         was_current = name == bd.projects.current
         if was_current:
-            bd.projects.set_current("default")
+            workspace_gate.set_current("default")
         # A cached LCA keeps the project's processed ZIP files open, and Windows refuses to rename or delete
         # a folder with an open file in it: without this, a workspace calculated in this session could not
         # be removed.
@@ -287,7 +288,7 @@ class BrightwayRepository(LcaRepository):
             if was_current:
                 try:
                     workspace_removal.put_back(name)
-                    bd.projects.set_current(name)
+                    workspace_gate.set_current(name)
                 except PrismError as exc:
                     _log.swallowed(exc, "delete_project")
             raise

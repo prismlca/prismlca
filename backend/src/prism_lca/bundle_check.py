@@ -277,13 +277,13 @@ def _write_probe_system(bd) -> None:
 def _calculation_failures() -> list[str]:
     """One LCA of a two-process system in a project of its own, on the split path and on the full one; the project
     is deleted afterwards, and the project that was current before made current again."""
-    from prism_lca.engine import lca, lca_cache, lca_split
+    from prism_lca.engine import lca, lca_cache, lca_split, workspace_gate
     from prism_lca.engine.bootstrap import get_bd
 
     bd = get_bd()
     before = bd.projects.current
     name = f"prism-bundle-check-{os.getpid()}"
-    bd.projects.set_current(name)
+    workspace_gate.set_current(name)
     try:
         _write_probe_system(bd)
         split_before, full_before = lca_split.stats()["split"], dict(lca_split.stats()["full"])
@@ -292,7 +292,7 @@ def _calculation_failures() -> list[str]:
         taken = lca_split.stats()["split"] > split_before
         full = lca.compute_lcia("probe", "bottle", ["probe", "gwp"], direct_split=True, observe=lambda *_: None)
     finally:
-        bd.projects.set_current(before)
+        workspace_gate.set_current(before)
         # The cached LCA keeps the project's processed ZIP files open; Windows would refuse to delete them.
         lca_cache.release_cached(name)
         lca_split.release(name)
