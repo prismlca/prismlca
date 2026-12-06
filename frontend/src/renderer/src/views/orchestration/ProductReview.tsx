@@ -1,0 +1,84 @@
+/**
+ * The review part of the product panel: the model's light and priority with why, the worker's own score,
+ * Accept while the model waits for review, and the product's canary reference with how far the model is
+ * off it.
+ */
+import { useState } from 'react'
+
+import CanaryFields from './CanaryFields'
+import { acceptText } from './ReviewQueue'
+import { reviewApi, type ProductScore } from './reviewApi'
+import ScoreReasons, { LightChip } from './ScoreReasons'
+
+interface Props {
+  portfolioId: string
+  productId: string
+  score: ProductScore | null
+  methods: string[][]
+  onChanged: () => void
+}
+
+export default function ProductReview({
+  portfolioId,
+  productId,
+  score,
+  methods,
+  onChanged
+}: Props): JSX.Element {
+  const [outcome, setOutcome] = useState<string[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const waiting = score?.state === 'needs_review' && !!score.binding_id
+
+  const accept = (): void => {
+    setBusy(true)
+    reviewApi
+      .accept(portfolioId, [score!.binding_id!])
+      .then((res) => setOutcome(acceptText(res.results, res.accepted)))
+      .catch((e: unknown) => setOutcome([e instanceof Error ? e.message : String(e)]))
+      .finally(() => {
+        setBusy(false)
+        onChanged()
+      })
+  }
+
+  return (
+    <>
+      <div className="subj-subhead">Review</div>
+      {score?.light ? (
+        <>
+          <p className="orch-detail-family">
+            <LightChip light={score.light} priority={score.priority} /> review priority {score.priority} of
+            100
+            {score.self_score != null ? ` · the worker's own score ${score.self_score}` : ''}
+          </p>
+          <ScoreReasons reasons={score.reasons} />
+        </>
+      ) : (
+        <p className="hint-sm">No model to review yet.</p>
+      )}
+      {waiting ? (
+        <button className="btn sm primary" aria-label="Accept this model" disabled={busy} onClick={accept}>
+          Accept
+        </button>
+      ) : null}
+      {outcome ? (
+        <div className="wb-note orch-outcome" onClick={() => setOutcome(null)}>
+          {outcome.map((line, i) => (
+            <div key={i}>{line}</div>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="subj-subhead">Canary</div>
+      {score?.canary_check ? (
+        <p className={`orch-canary-line ${score.canary_check.state}`}>{score.canary_check.detail}</p>
+      ) : null}
+      <CanaryFields
+        productId={productId}
+        canary={score?.canary ?? null}
+        methods={methods}
+        onChanged={onChanged}
+      />
+    </>
+  )
+}

@@ -19,6 +19,7 @@ import {
   type Tag,
   type Transport
 } from './coreCalls'
+import type { Measured } from './reviewSignals'
 import type { Assumption, GateReport, Profile } from './runRecords'
 
 export interface GateInput {
@@ -27,6 +28,8 @@ export interface GateInput {
   profile: Profile
   finishStatus: string | null
   assumptions: Assumption[]
+  /** Filled with what the gates read on the way, for the review priority (reviewSignals.ts). */
+  measured?: Measured
 }
 
 type Line = GateReport['gates'][number]
@@ -53,13 +56,19 @@ const STAGE_NAMES = new Set([
 
 const methodName = (m: unknown): string => (Array.isArray(m) ? m.join(' › ') : String(m))
 
-async function reference(api: Transport, db: string): Promise<{ line: Line; code: string | null }> {
+async function reference(
+  api: Transport,
+  db: string,
+  measured: Measured
+): Promise<{ line: Line; code: string | null }> {
   const roots = (await referenceCandidates(api, db)).filter((c) => c.is_root)
-  if (roots.length === 1)
+  if (roots.length === 1) {
+    measured.reference = { code: roots[0].code, name: roots[0].name, unit: roots[0].unit }
     return {
       line: { gate: 'reference', ok: true, detail: `“${roots[0].name}” (${roots[0].code})` },
       code: roots[0].code
     }
+  }
   const detail = roots.length
     ? `${roots.length} processes are used by no other: ${roots.map((r) => `“${r.name}” (${r.code})`).join(', ')}. ` +
       'A model ends in one reference process: link the others into it, or remove them.'
@@ -67,7 +76,13 @@ async function reference(api: Transport, db: string): Promise<{ line: Line; code
   return { line: { gate: 'reference', ok: false, detail }, code: null }
 }
 
-async function computed(api: Transport, db: string, code: string | null, methods: string[][]): Promise<Line> {
+async function computed(
+  api: Transport,
+  db: string,
+  code: string | null,
+  methods: string[][],
+  measured: Measured
+): Promise<Line> {
   if (!methods.length) return { gate: 'computed', ok: true, detail: 'The profile names no methods.' }
   if (!code)
     return {
@@ -76,6 +91,7 @@ async function computed(api: Transport, db: string, code: string | null, methods
       detail: 'Not calculated: the model has no single reference process.'
     }
   const out = await computeMethods(api, db, code, methods)
+  measured.results = out.results
   const missing = (out.not_computed ?? []).map((n) => methodName(n.method))
   const empty = out.results.filter((r) => typeof r.score !== 'number' || !Number.isFinite(r.score))
   if (missing.length || empty.length)
@@ -92,9 +108,10 @@ async function computed(api: Transport, db: string, code: string | null, methods
   return { gate: 'computed', ok: true, detail: `${out.results.length} method(s) give a result.` }
 }
 
-async function healthy(api: Transport, db: string, allowed: number): Promise<Line> {
+async function healthy(api: Transport, db: string, allowed: number, measured: Measured): Promise<Line> {
   const h = await health(api, db)
   const errors = h.summary?.error ?? 0
+  measured.health = { errors, warnings: h.summary?.warning ?? 0 }
   if (errors <= allowed)
     return { gate: 'health', ok: true, detail: `${errors} error(s), ${h.summary?.warning ?? 0} warning(s).` }
   const first = (h.findings ?? [])
@@ -148,8 +165,9 @@ async function matchesProfile(api: Transport, db: string, profile: Profile): Pro
     : { gate: 'profile', ok: true, detail: 'Study, background and stage tags as in the profile.' }
 }
 
-async function reviewed(api: Transport, db: string): Promise<Line> {
+async function reviewed(api: Transport, db: string, measured: Measured): Promise<Line> {
   const ev = await reviewEvidence(api, db)
+  measured.review = ev
   if (!ev) return { gate: 'review', ok: false, detail: 'review_model has not run on this model.' }
   const now = await modelState(api, db)
   if (ev.fp_schema !== null && ev.fp_schema !== now.schema)
@@ -163,7 +181,11 @@ async function reviewed(api: Transport, db: string): Promise<Line> {
     return {
       gate: 'review',
       ok: false,
-      detail: 'The model changed after the last review_model: run it again on the final state.'
+      detail:
+        'The model was edited after the last review; a review_model call with "resolutions" only records ' +
+        'outcomes, it is not a review. Run review_model again without "resolutions" (the reference process as ' +
+        "code, a method of the profile) after your last edit, then record each finding's outcome. If that " +
+        'review asks for a change you make, review once more: the last review has to see the final model.'
     }
   if (!ev.complete || ev.partial)
     return {
@@ -207,16 +229,17 @@ export async function runGates(input: GateInput): Promise<GateReport> {
       ? { gate: 'finished', ok: true, detail: 'The attempt finished with "done".' }
       : { gate: 'finished', ok: false, detail: 'The attempt did not finish with "done".' }
   ]
-  const ref = await reference(api, db)
+  const measured = input.measured ?? {}
+  const ref = await reference(api, db, measured)
   gates.push(ref.line)
-  gates.push(await computed(api, db, ref.code, methods))
-  gates.push(await healthy(api, db, profile.done?.health_errors ?? 0))
+  gates.push(await computed(api, db, ref.code, methods, measured))
+  gates.push(await healthy(api, db, profile.done?.health_errors ?? 0, measured))
   gates.push(await matchesProfile(api, db, profile))
   const a = await checkAssumptions(api, db, input.assumptions)
   gates.push({ gate: 'assumptions_in_model', ok: a.ok, detail: a.detail })
   // Every model passes review_model, whatever the profile says about a person reviewing it afterwards:
   // that setting decides what happens after publishing, not whether the run checks its own work.
-  gates.push(await reviewed(api, db))
+  gates.push(await reviewed(api, db, measured))
   const failed = gates.find((g) => !g.ok)
   return { passed: !failed, first: failed ? `${failed.gate}: ${failed.detail}` : null, gates }
 }

@@ -4,7 +4,9 @@
  */
 import type { Classification, ProductRow } from './api'
 import { quantityText } from './api'
+import type { ProductScore } from './reviewApi'
 import { MODEL_STATE_LABEL } from './runApi'
+import { LightChip } from './ScoreReasons'
 
 export const STATE_LABEL: Record<Classification, string> = {
   pending: 'No family yet',
@@ -15,6 +17,8 @@ export const STATE_LABEL: Record<Classification, string> = {
 
 interface Props {
   rows: ProductRow[]
+  /** Each product's review priority and the worker's own score, by product id. */
+  scores: Record<string, ProductScore>
   total: number
   selected: Set<string>
   openId: string | null
@@ -47,6 +51,8 @@ export default function ProductTable(p: Props): JSX.Element {
             <th>Family</th>
             <th>State</th>
             <th>Model</th>
+            <th title="Review priority 0–100, coloured by the portfolio's thresholds">Review</th>
+            <th title="The worker's own score of its model, 0–100">Own score</th>
           </tr>
         </thead>
         <tbody>
@@ -93,6 +99,10 @@ export default function ProductTable(p: Props): JSX.Element {
                   </span>
                 ) : null}
               </td>
+              <td>
+                <LightChip light={p.scores[r.id]?.light ?? null} priority={p.scores[r.id]?.priority} />
+              </td>
+              <td className="orch-num">{p.scores[r.id]?.self_score ?? ''}</td>
             </tr>
           ))}
         </tbody>

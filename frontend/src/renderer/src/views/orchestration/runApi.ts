@@ -20,6 +20,7 @@ export type PauseRule =
   | 'off'
   | 'error'
   | 'pilots'
+  | 'decisions'
 
 export interface RunSummary {
   id: string
@@ -105,7 +106,8 @@ export const PAUSE_RULE_LABEL: Record<PauseRule, string> = {
   restart: 'App was closed',
   off: 'Mode switched off',
   error: 'Error',
-  pilots: 'Pilots built'
+  pilots: 'Pilots built',
+  decisions: 'Decisions answered'
 }
 
 /** Why a paused run waits: the rule's label before the run's own sentence — except where the sentence says

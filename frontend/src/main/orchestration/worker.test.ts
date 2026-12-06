@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { assumptionBlock, checkAssumptions, markersIn, mergeBlock } from './assumptions'
 import { briefingText } from './briefing'
 import { runGates } from './gates'
-import { modelName, provision, studyPrefill } from './provision'
+import { LOCKED_WAITS_MS, modelName, provision, studyPrefill } from './provision'
 import type { Assumption, Briefing, TaskRecord } from './runRecords'
 import { fakeBackend, Refusal } from './test/fakeBackend'
 import { orchestrationTool } from './tool'
@@ -242,7 +242,9 @@ describe('the gates', () => {
     const changed = gateBackend({
       'POST /api/v1/model/fingerprint': () => ({ schema: 1, model: 'fp-later', fingerprint: 'combined' })
     })
-    expect((await gate(changed.api)).first).toMatch(/^review: The model changed after/)
+    expect((await gate(changed.api)).first).toMatch(
+      /^review: The model was edited after the last review; a review_model call with "resolutions" only records/
+    )
     const older = gateBackend({
       'POST /api/v1/model/fingerprint': () => ({ schema: 2, model: 'fp-now', fingerprint: 'combined' })
     })
@@ -385,6 +387,66 @@ describe('providing the model', () => {
     expect(seen.find((s) => s.path.endsWith('/op-1/close'))?.body).toMatchObject({ state: 'conflict' })
     expect(seen.some((s) => s.path.includes('/duplicate'))).toBe(false)
     expect(seen.some((s) => s.path === '/api/v1/databases/foreground')).toBe(true)
+  })
+
+  it('a copy the store refused as locked is made again after a wait, and gives up only after a few', async () => {
+    const copyStart = briefing({
+      start: {
+        strategy: 'copy',
+        reason: 'released pilot',
+        precedent: {
+          binding_id: 'b-0',
+          database: 'Pilot',
+          product: 'Pilot',
+          family: 'shampoo',
+          state: 'released',
+          near_duplicate: false
+        }
+      }
+    })
+    const backend = (lockedTimes: number) => {
+      let copies = 0
+      return fakeBackend({
+        'GET /api/v1/orchestration/tasks/t-1/binding': () => ({ binding: null }),
+        'POST /api/v1/orchestration/tasks/t-1/operations': (b) => ({
+          id: 'op-1',
+          target: b.target,
+          state: 'planned'
+        }),
+        'GET /api/v1/databases': () => [],
+        'GET /api/v1/databases/born/': () => ({ database: null, pending: false }),
+        'POST /api/v1/databases/foreground/duplicate': () => {
+          if (copies++ < lockedTimes) throw new Refusal(500, 'OperationalError: database is locked')
+          return {}
+        },
+        'POST /api/v1/study': () => ({}),
+        'POST /api/v1/orchestration/tasks/t-1/bind': () => ({ id: 'b-1', created: true }),
+        'GET /api/v1/databases/copy-map': () => ({ processes: {}, exchanges: {} }),
+        'GET /api/v1/model/graph/': () => ({ nodes: [], edges: [] }),
+        'GET /api/v1/params': () => [],
+        'POST /api/v1/orchestration/tasks/t-1/inherit': () => ({ assumptions: 0, knowledge: 0 }),
+        'POST /api/v1/orchestration/operations/op-1/close': () => ({ closed: true })
+      })
+    }
+    vi.useFakeTimers()
+    try {
+      const once = backend(1)
+      const made = provision(once.api, task, copyStart)
+      await vi.runAllTimersAsync()
+      expect(await made).toEqual({ database: 'Shampoo 250 ml' })
+      expect(once.seen.filter((s) => s.path.endsWith('/duplicate'))).toHaveLength(2)
+
+      const always = backend(99)
+      const refused = provision(always.api, task, copyStart)
+      await vi.runAllTimersAsync()
+      const r = await refused
+      expect('conflict' in r && r.conflict).toMatch(/could not be copied.*database is locked/)
+      expect(always.seen.filter((s) => s.path.endsWith('/duplicate'))).toHaveLength(
+        LOCKED_WAITS_MS.length + 1
+      )
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a bound model that is gone is a conflict, not a new model', async () => {

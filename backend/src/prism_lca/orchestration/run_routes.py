@@ -64,6 +64,7 @@ class AttemptRefBody(LeaseBody):
 
 class GateBody(AttemptRefBody):
     report: dict[str, Any]
+    signals: dict[str, Any] | None = None   # what the gates measured, for the review priority (review.py)
 
 
 class EndBody(BaseModel):
@@ -115,6 +116,8 @@ class DecisionBody(BaseModel):
     consequence: str = Field(default="", max_length=2000)
     options: list[str] = Field(default_factory=list, max_length=10)
     info_needed: str = Field(default="", max_length=2000)
+    same_as: str | None = Field(default=None, max_length=40)       # an open need of the family: the same choice
+    distinct_from: list[str] = Field(default_factory=list, max_length=10)
 
 
 # -- runs ----------------------------------------------------------------------------------------------
@@ -203,11 +206,11 @@ def publish(task_id: str, body: GateBody) -> dict:
     methods = (briefing.for_task(task_id)["profile"]["body"] or {}).get("methods") or None
     binding = bindings.binding_of_task(task_id)
     if binding is None:
-        return bindings.publish(task_id, body.lease, body.attempt_id, {}, body.report)  # refuses with a reason
+        return bindings.publish(task_id, body.lease, body.attempt_id, {}, body.report, body.signals)  # refuses
     with reservation.boundary():
         fingerprint = model_fingerprint.compute(binding["database"], methods)
         return {
-            **bindings.publish(task_id, body.lease, body.attempt_id, fingerprint, body.report),
+            **bindings.publish(task_id, body.lease, body.attempt_id, fingerprint, body.report, body.signals),
             "fingerprint": fingerprint.get("fingerprint"),
         }
 
@@ -279,4 +282,6 @@ def rendered(assumption_id: str) -> dict:
 
 @router.post("/attempts/{attempt_id}/decisions", summary="Record a decision need")
 def need_decision(attempt_id: str, body: DecisionBody) -> dict:
-    return worker_notes.add_decision_need(attempt_id, body.question, body.model_dump(exclude={"question"}))
+    return worker_notes.add_decision_need(
+        attempt_id, body.question, body.model_dump(exclude={"question", "same_as", "distinct_from"}),
+        same_as=body.same_as, distinct_from=body.distinct_from)

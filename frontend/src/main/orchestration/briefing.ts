@@ -154,6 +154,11 @@ function previousBlock(prev: PreviousAttempt, audit: string[]): string {
     for (const a of audit.slice(-60)) lines.push(`- ${a}`)
   }
   for (const a of prev.answers) lines.push(`Answer to ${a.id} (“${a.question}”): ${a.answer ?? ''}`)
+  for (const o of prev.open ?? [])
+    lines.push(
+      `Still waiting for a person: ${o.id} (“${o.question}”). Build everything that does not depend on it, ` +
+        'then finish with status "waiting".'
+    )
   lines.push(
     "Read the model's current state before you continue; do not redo what is already there. " +
       'Where the audit lines and the model disagree, the model is right.'
@@ -231,7 +236,8 @@ export function briefingText(b: Briefing, x: BriefingExtras): string {
     '<done_when>',
     'The run checks this itself after you finish: one reference process with the functional unit above;',
     'all methods calculate; the health check shows no errors; the study matches the profile; every assumption',
-    'is written into the model; review_model ran on the final state (with the reference process and a method),',
+    'is written into the model; review_model reviewed the final state (with the reference process and a method)',
+    'after your last edit — goal and limitations count as edits, and a call with "resolutions" only records —',
     'and each of its findings has an outcome on record. Then call orchestration with action "finish".',
     `Budget for this product: $${x.capUsd.toFixed(2)}.`,
     '</done_when>'

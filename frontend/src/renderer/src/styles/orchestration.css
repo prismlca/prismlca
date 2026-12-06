@@ -205,3 +205,36 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-pilot-summary { color: var(--muted); max-width: 90ch; }
 .orch-pilot-forecast { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: var(--fs-sec); font-variant-numeric: tabular-nums; }
 .orch-run-role { color: var(--muted); }
+
+/* The review queue and the results: one scroll each; the light of a model as a small chip with its priority. */
+.orch-review, .orch-results { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 4px 2px 30px; }
+.orch-review > .orch-board-section, .orch-results > .orch-board-section { padding: 8px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+.orch-review-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--fs-body); }
+.orch-thresholds { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: var(--fs-sec); }
+.orch-thresholds label { display: inline-flex; align-items: center; gap: 6px; }
+.orch-thresholds .orch-input.num { width: 64px; }
+.orch-light { display: inline-block; min-width: 26px; text-align: center; font-size: var(--fs-label); font-weight: 700; padding: 1px 6px; border-radius: var(--r-sm); font-variant-numeric: tabular-nums; }
+.orch-light.green { background: var(--green-soft); color: var(--green-ink); }
+.orch-light.yellow { background: var(--gold-soft); color: var(--wait); }
+.orch-light.red { background: color-mix(in srgb, var(--bad) 14%, var(--surface)); color: var(--bad); }
+.orch-review-list, .orch-decisions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.orch-review-item { padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--r-sm); font-size: var(--fs-body); }
+.orch-review-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.orch-review-name { max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.orch-review-more { margin: 6px 0 2px 34px; }
+.orch-reasons { list-style: none; margin: 4px 0; padding: 0; font-size: var(--fs-sec); }
+.orch-reasons li { margin: 2px 0; }
+.orch-reason-points { display: inline-block; width: 4ch; color: var(--muted); font-variant-numeric: tabular-nums; }
+.orch-reason-detail { color: var(--muted); }
+.orch-canary-line { margin: 4px 0 0; font-size: var(--fs-sec); color: var(--muted); }
+.orch-canary-line.off { color: var(--bad); }
+.orch-canary-line.within { color: var(--green-ink); }
+.orch-canary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.orch-canary[role="group"] { display: block; }
+.orch-canary-value { display: flex; gap: 6px; }
+.orch-decision { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); display: flex; flex-direction: column; gap: 4px; }
+.orch-decision-options { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; }
+.orch-decision-foot { display: flex; align-items: center; gap: 8px; }
+.orch-results .orch-table-wrap { flex: none; max-height: 60vh; }
+.orch-table.compact { width: auto; }
+.orch-canary .orch-field { grid-template-columns: 110px 1fr; }

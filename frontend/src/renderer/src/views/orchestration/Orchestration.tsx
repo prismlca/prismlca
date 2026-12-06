@@ -1,8 +1,9 @@
 /**
  * The orchestration page: a workspace's portfolios — product lists brought in from a file, sorted into
- * a tree and into product families — with the profile and the fixed rules a portfolio will be modelled
- * by, and the knowledge its batch runs have gathered. Experimental, behind its switch (Settings →
- * General); nothing here writes a model.
+ * a tree and into product families — with their batch runs, the review queue and results of the models
+ * those built, the profile and the fixed rules a portfolio will be modelled by, and the knowledge its
+ * batch runs have gathered. Experimental, behind its switch (Settings → General); nothing here writes a
+ * model.
  */
 import { useCallback, useEffect, useState } from 'react'
 
@@ -13,10 +14,13 @@ import { orch, type Portfolio } from './api'
 import KnowledgeBase from './KnowledgeBase'
 import PortfolioTab from './PortfolioTab'
 import ProfileTab from './ProfileTab'
+import ResultsTab from './ResultsTab'
+import ReviewQueue, { queueCount } from './ReviewQueue'
+import { reviewApi } from './reviewApi'
 import RulesTab from './RulesTab'
 import RunsTab from './RunsTab'
 
-type Tab = 'products' | 'runs' | 'profile' | 'knowledge'
+type Tab = 'products' | 'runs' | 'review' | 'results' | 'profile' | 'knowledge'
 
 /** The portfolio last open, kept while the app runs so another page and back lands on it again. */
 let lastOpen: string | null = null
@@ -36,6 +40,8 @@ export default function Orchestration({
   const [error, setError] = useState<string | null>(null)
   const [naming, setNaming] = useState<{ id: string | null; name: string } | null>(null)
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)
+  /** What waits for a person in the open portfolio, for the tab's label. */
+  const [waiting, setWaiting] = useState<number | null>(null)
 
   const reload = useCallback(async (): Promise<void> => {
     try {
@@ -58,6 +64,19 @@ export default function Orchestration({
   }, [enabled, project, reload])
 
   const open = portfolios?.find((p) => p.id === openId) ?? null
+
+  // The review tab says how much waits; read again on every tab change (a run may have published meanwhile).
+  useEffect(() => {
+    if (!enabled || !openId) return
+    let live = true
+    reviewApi
+      .queue(openId)
+      .then((q) => live && setWaiting(queueCount(q)))
+      .catch(() => live && setWaiting(null))
+    return () => {
+      live = false
+    }
+  }, [enabled, openId, tab])
 
   const saveName = async (): Promise<void> => {
     if (!naming) return
@@ -214,6 +233,8 @@ export default function Orchestration({
               [
                 ['products', 'Products'],
                 ['runs', 'Runs'],
+                ['review', waiting ? `Review queue (${waiting})` : 'Review queue'],
+                ['results', 'Results'],
                 ['profile', 'Profile'],
                 ['knowledge', 'Knowledge']
               ] as const
@@ -238,6 +259,16 @@ export default function Orchestration({
             />
           ) : tab === 'runs' ? (
             <RunsTab key={open.id} portfolioId={open.id} onGoToChat={onGoToChat} />
+          ) : tab === 'review' ? (
+            <ReviewQueue
+              key={open.id}
+              portfolioId={open.id}
+              onGoToChat={onGoToChat}
+              onOpenRuns={() => setTab('runs')}
+              onCount={setWaiting}
+            />
+          ) : tab === 'results' ? (
+            <ResultsTab key={open.id} portfolioId={open.id} onGoToChat={onGoToChat} />
           ) : tab === 'profile' ? (
             <ProfileTab key={open.id} portfolioId={open.id} />
           ) : (

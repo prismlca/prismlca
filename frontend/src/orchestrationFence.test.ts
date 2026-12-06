@@ -68,6 +68,10 @@ const CORE_CALLS: Record<string, string> = {
   'GET /api/v1/model/reference/': 'the reference gate',
   'GET /api/v1/model/health/': 'the health gate',
   'POST /api/v1/calc/lcia': 'the computed gate: every method of the profile gives a result (a read)',
+  'POST /api/v1/calc/contribution':
+    'the share of the lead result each standing assumption’s input carries, for the review priority (a read)',
+  'POST /api/v1/calc/sensitivity/tornado':
+    'the share of the lead result each standing parameter assumption carries, for the review priority (the model is put back)',
   'GET /api/v1/provenance/review/': 'the review gate reads the review’s evidence',
   'POST /api/v1/model/fingerprint': 'the review gate compares the reviewed state with the model now (a read)',
   'GET /api/v1/model/audit': 'what an interrupted attempt changed, for the next one',

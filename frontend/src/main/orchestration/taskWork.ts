@@ -31,6 +31,7 @@ import { allowedSources, auditLines, briefingText, readModelNow } from './briefi
 import { chatMessages, createChat, modelBrief, ownChat, type Transport } from './coreCalls'
 import { DEFAULT_CAP_USD, MIN_ATTEMPT_USD, usd, type Admission } from './costs'
 import { runGates } from './gates'
+import { collectSignals, type Measured } from './reviewSignals'
 import { provision } from './provision'
 import { providerFault } from './providerFault'
 import { attempts, tasks, type Briefing, type Profile, type TaskRecord } from './runRecords'
@@ -115,12 +116,15 @@ async function gateAndPublish(
   attemptId: string
 ): Promise<void> {
   const current = (await tasks.binding(env.api, task.id))?.database ?? db
+  const assumptions = await tasks.assumptions(env.api, task.id)
+  const measured: Measured = {}
   const report = await runGates({
     api: env.api,
     database: current,
     profile,
     finishStatus: 'done',
-    assumptions: await tasks.assumptions(env.api, task.id)
+    assumptions,
+    measured
   })
   // Stopped while checking: not a failed gate. The task waits; resumed, the gates run again.
   if (env.halted()) {
@@ -129,7 +133,9 @@ async function gateAndPublish(
   }
   if (report.passed) {
     env.step('publishing')
-    await tasks.publish(env.api, task, attemptId, report)
+    const lead = measured.results?.[0]?.method ?? profile.methods?.[0] ?? null
+    const signals = await collectSignals(env.api, current, measured, lead, assumptions)
+    await tasks.publish(env.api, task, attemptId, report, signals)
   } else await tasks.gateFailed(env.api, task, attemptId, report)
 }
 

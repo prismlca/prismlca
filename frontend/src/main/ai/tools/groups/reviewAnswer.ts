@@ -23,8 +23,9 @@ export function reviewerIdentity(
   return chatModel ? { reviewer, self_review: reviewer === chatModel } : { reviewer }
 }
 
-/** The note on a finished review. */
-export function afterReviewNote(who: ReviewerIdentity): string {
+/** The note on a finished review. `unattended`: a batch run, which accepts a model only when its last review
+ *  saw it as it is finished — so there any edit after a review, prose included, needs another one. */
+export function afterReviewNote(who: ReviewerIdentity, unattended = false): string {
   const kind =
     who.self_review === true
       ? `The reviewer was ${who.reviewer}, the model you run on: this was your own model checking its own ` +
@@ -42,7 +43,12 @@ export function afterReviewNote(who: ReviewerIdentity): string {
     '([{id, finding, resolution: fixed|rejected|open, reason}], id as the review tagged the finding: F1, F2, …); ' +
     'the report prints the open ones. After a structural change (new phase, swapped dataset that carries ' +
     'the result, changed allocation) run the review again — it sees its previous findings. ' +
-    `${kind}: it does not go into critical_review.`
+    `${kind}: it does not go into critical_review.` +
+    (unattended
+      ? ' This run is unattended: it accepts the model only if the last review saw it exactly as you finish ' +
+        'it. So after any edit, even to a comment or a study field, call review_model again without ' +
+        '"resolutions" before you record the outcomes and finish.'
+      : '')
   )
 }
 

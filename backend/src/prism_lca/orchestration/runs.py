@@ -106,12 +106,13 @@ def create_run(portfolio_id: str, product_ids: list[str], title: str, settings: 
                 skipped.append({"product_id": pid, "reason": "another run that has not ended holds it"})
                 continue
             # A model an earlier run left incomplete is continued, never built a second time beside it.
+            task_id = str(uuid.uuid4())
             conn.execute(
                 "INSERT INTO task (id, run_id, product_id, product_revision_id, sort, state, binding_id, updated_at) "
                 "VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)",
-                (str(uuid.uuid4()), run_id, pid, product["current_revision_id"], sort,
-                 live["id"] if live else None, now),
+                (task_id, run_id, pid, product["current_revision_id"], sort, live["id"] if live else None, now),
             )
+            _take_over_waiting(conn, pid, task_id, run_id)
             taken.append(pid)
         if not taken:
             raise PrismError(
@@ -123,6 +124,19 @@ def create_run(portfolio_id: str, product_ids: list[str], title: str, settings: 
         phase = pilots.assign(conn, run_id, portfolio_id, _load(profile["body"]) or {})
         event(conn, run_id, None, "created", {"products": len(taken), "skipped": skipped, "phase": phase})
     return {"run": get_run(run_id), "skipped": skipped}
+
+
+def _take_over_waiting(conn: sqlite3.Connection, product_id: str, task_id: str, run_id: str) -> None:
+    """An earlier task of the product still waiting for a decision (its run has ended) is closed, and its open
+    decision needs become the new task's: one task owns a product's open questions, so its worker cannot finish
+    the model as done while one is open, and the answer, when it comes, sends the new task on (decisions.py)."""
+    title = conn.execute("SELECT title FROM run WHERE id = ?", (run_id,)).fetchone()["title"]
+    for old in conn.execute("SELECT id, run_id FROM task WHERE product_id = ? AND id != ? AND state = "
+                            "'waiting_for_decision'", (product_id, task_id)).fetchall():
+        conn.execute("UPDATE decision_need SET task_id = ? WHERE task_id = ? AND state = 'open'", (task_id, old["id"]))
+        conn.execute("UPDATE task SET state = 'cancelled', note = ?, updated_at = ? WHERE id = ?",
+                     (f"Continued by the run “{title}”, with its open decisions.", now_iso(), old["id"]))
+        event(conn, old["run_id"], old["id"], "cancelled", {"continued_by": task_id})
 
 
 def _task_row(r: sqlite3.Row) -> dict:
@@ -185,7 +199,8 @@ def list_runs(portfolio_id: str) -> list[dict]:
 
 #: Why a run waits (``run.pause_rule``): a person; its budget; too many red products early in a family; the
 #: same gate failing again and again; its provider failing; a restart; the mode switched off; an error.
-PAUSE_RULES = ("user", "budget", "family_red", "same_gate", "provider", "restart", "off", "error", "pilots")
+PAUSE_RULES = ("user", "budget", "family_red", "same_gate", "provider", "restart", "off", "error", "pilots",
+               "decisions")
 
 
 def set_run_state(run_id: str, to: str, note: str | None = None, rule: str | None = None) -> dict:
@@ -562,15 +577,25 @@ def previous_attempt(task_id: str) -> dict | None:
             ).fetchone()
         if row is None:
             return None
+        # Answers belong to the product, not to the task that asked: one given after a later run took the
+        # product over reaches that run's attempts too (decisions.py).
         answers = [
             {"id": d["id"], "question": d["question"], "answer": d["answer"]}
             for d in conn.execute(
-                "SELECT id, question, answer FROM decision_need WHERE task_id = ? AND state = 'answered'",
-                (row["task_id"],),
+                "SELECT d.id, d.question, d.answer FROM decision_need d JOIN task t ON t.id = d.task_id "
+                "WHERE t.product_id = (SELECT product_id FROM task WHERE id = ?) AND d.state = 'answered' "
+                "ORDER BY d.answered_at",
+                (task_id,),
             )
+        ]
+        # Open questions this task took over from an earlier run's task (create_run): still waiting for a person.
+        still_open = [
+            {"id": d["id"], "question": d["question"]}
+            for d in conn.execute("SELECT id, question FROM decision_need WHERE task_id = ? AND state = 'open' "
+                                  "ORDER BY created_at", (task_id,))
         ]
     return {
         "id": row["id"], "n": row["n"], "turn_id": row["turn_id"], "state": row["state"], "outcome": row["outcome"],
         "finish_status": row["finish_status"], "finish": _load(row["finish"]),
-        "gate_report": _load(row["gate_report"]), "answers": answers, "inherited": inherited,
+        "gate_report": _load(row["gate_report"]), "answers": answers, "inherited": inherited, "open": still_open,
     }

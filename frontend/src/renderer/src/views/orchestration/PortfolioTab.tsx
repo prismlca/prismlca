@@ -23,6 +23,7 @@ import ProductTree, { type NodeFilter } from './ProductTree'
 import RunStrip from './RunStrip'
 import SelectionActions from './SelectionActions'
 import { useBuildRun } from './useBuildRun'
+import { useScores } from './useScores'
 
 const PAGE = 200
 
@@ -50,6 +51,7 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
   const [error, setError] = useState<string | null>(null)
   const [runRev, setRunRev] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
+  const review = useScores(portfolio.id, rev + runRev)
 
   const fail = (e: unknown): void => setError(e instanceof Error ? e.message : String(e))
 
@@ -170,7 +172,10 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
       <RunStrip
         portfolioId={portfolio.id}
         rev={runRev}
-        onChanged={() => void load(0)}
+        onChanged={() => {
+          void load(0)
+          review.reload()
+        }}
         onOpenBoard={onOpenRuns}
       />
 
@@ -241,6 +246,7 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
           ) : null}
           <ProductTable
             rows={rows}
+            scores={review.scores.scores}
             total={total}
             selected={selected}
             openId={openId}
@@ -262,6 +268,11 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
             portfolioId={portfolio.id}
             productId={openId}
             rev={rev}
+            scores={review.scores}
+            onScoresChanged={() => {
+              review.reload()
+              void load(0)
+            }}
             onClose={() => setOpenId(null)}
             onOpen={setOpenId}
           />

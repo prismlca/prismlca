@@ -9,7 +9,7 @@
  * call of a stopped attempt cannot land on the next one (the backend refuses writes to an ended attempt).
  */
 import type { Tool, ToolCtx } from '../ai/tools'
-import type { Transport } from './coreCalls'
+import { CoreError, type Transport } from './coreCalls'
 import { renderAssumption } from './assumptions'
 import { consistencyAction } from './consistencyActions'
 import { attempts, tasks, type Briefing } from './runRecords'
@@ -80,12 +80,14 @@ Actions:
   each for this product. adapts: "<marker>" records it again (the same or this product's value; the old
   block goes; without target it stays where it was). adapts with drop: true and statement = why removes
   it, if it does not apply.
-- need_decision {question, affects, consequence, options?, info_needed}: a choice no basis settles (the
-  data contradicts itself, or it fits products that would be modelled very differently), AND that moves
-  the result noticeably. Not for what the profile already decides, and not for a value you can estimate
-  from a typical value, a similar product or a calculation: record that with \`assume\` and go on, even
-  when it matters. A decision need is answered only after this run: go on with everything that does not
-  depend on it, then finish with status "waiting".
+- need_decision {question, affects, consequence, options?, info_needed, same_as?, distinct_from?}: a choice
+  no basis settles (the data contradicts itself, or it fits products that would be modelled very
+  differently), AND that moves the result noticeably. Not for what the profile already decides, and not for
+  a value you can estimate from a typical value, a similar product or a calculation: record that with
+  \`assume\` and go on, even when it matters. If another product of your family already waits for a
+  similar decision, the call is refused with it: same_as: "<its id>" joins it (one answer settles both),
+  distinct_from: ["<its id>"] asks yours as a different choice. A decision need is answered only after
+  this run: go on with everything that does not depend on it, then finish with status "waiting".
 - finish {status, summary, self_score, self_reason, open_points?}: exactly once, at the end; the run ends
   with this call. status: "done" (model complete), "deferred" (it cannot be modelled responsibly yet — say
   why), or "waiting" (a decision need is open). self_score: 0–100, how far you would trust this model
@@ -142,15 +144,27 @@ export function orchestrationTool(deps: ToolDeps): Tool {
         const question = text(args.question)
         if (!question) return 'need_decision needs the question, as one sentence a person can answer.'
         const options = Array.isArray(args.options) ? args.options.map(String).slice(0, 10) : []
-        const need = await attempts.needDecision(deps.api, deps.attemptId, {
-          question,
-          affects: text(args.affects),
-          consequence: text(args.consequence),
-          options,
-          info_needed: text(args.info_needed)
-        })
+        const distinct = Array.isArray(args.distinct_from) ? args.distinct_from.map(String).slice(0, 10) : []
+        let need: { id: string; group_id?: string }
+        try {
+          need = await attempts.needDecision(deps.api, deps.attemptId, {
+            question,
+            affects: text(args.affects),
+            consequence: text(args.consequence),
+            options,
+            info_needed: text(args.info_needed),
+            same_as: text(args.same_as) || null,
+            distinct_from: distinct
+          })
+        } catch (e) {
+          // A similar need of the family, or a same_as that names none: the backend's sentence says what to do.
+          if (e instanceof CoreError && (e.code === 'decision_similar' || e.code === 'decision_invalid'))
+            return e.message
+          throw e
+        }
+        const joined = need.group_id && need.group_id !== need.id ? ` with ${need.group_id}` : ''
         return (
-          `Recorded as ${need.id}. Go on with everything that does not depend on it, then finish with ` +
+          `Recorded as ${need.id}${joined}. Go on with everything that does not depend on it, then finish with ` +
           'status "waiting".'
         )
       }
@@ -209,6 +223,10 @@ export function orchestrationTool(deps: ToolDeps): Tool {
               }
             },
             distinct_from: { type: 'array', items: { type: 'string' } },
+            same_as: {
+              type: 'string',
+              description: 'need_decision: the open decision need it is the same choice as.'
+            },
             reason: { type: 'string' },
             database: { type: 'string', description: 'precedents: the released model to read.' },
             adapts: { type: 'string', description: 'The marker of an inherited assumption, e.g. A-1f3c9e.' },

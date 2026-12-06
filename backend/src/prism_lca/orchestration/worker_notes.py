@@ -24,7 +24,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import knowledge, store, worker_knowledge
+from prism_lca.orchestration import decisions, knowledge, store, worker_knowledge
 from prism_lca.orchestration.runs import event
 
 TARGET_KINDS = ("exchange", "process", "parameter")
@@ -182,20 +182,25 @@ def assumptions_of_task(task_id: str) -> list[dict]:
     ]
 
 
-def add_decision_need(attempt_id: str, question: Any, body: dict) -> dict:
+def add_decision_need(attempt_id: str, question: Any, body: dict, same_as: str | None = None,
+                      distinct_from: list[str] | None = None) -> dict:
+    """A decision need of the attempt, joined to the group of an open need of the family that asks the same
+    (decisions.py): ``same_as`` names it; a similar open need the worker has not ruled out with
+    ``distinct_from`` refuses the call with that need."""
     text = _text(question, "question")
     with store.writing() as conn:
         attempt = _running_attempt(conn, attempt_id)
         same = conn.execute(
-            "SELECT id FROM decision_need WHERE attempt_id = ? AND question = ?", (attempt_id, text)
+            "SELECT id, group_id FROM decision_need WHERE attempt_id = ? AND question = ?", (attempt_id, text)
         ).fetchone()
         if same is not None:
-            return {"id": same["id"], "created": False}
+            return {"id": same["id"], "created": False, "group_id": same["group_id"] or same["id"]}
+        group = decisions.group_for(conn, attempt_id, text, same_as, list(distinct_from or []))
         did = _fresh_id(conn, "decision_need", "D-")
         conn.execute(
-            "INSERT INTO decision_need (id, task_id, attempt_id, question, body, state, created_at) "
-            "VALUES (?, ?, ?, ?, ?, 'open', ?)",
-            (did, attempt["task_id"], attempt_id, text, json.dumps(body, ensure_ascii=False), now_iso()),
+            "INSERT INTO decision_need (id, task_id, attempt_id, question, body, state, created_at, group_id) "
+            "VALUES (?, ?, ?, ?, ?, 'open', ?, ?)",
+            (did, attempt["task_id"], attempt_id, text, json.dumps(body, ensure_ascii=False), now_iso(), group),
         )
-        event(conn, attempt["run_id"], attempt["task_id"], "decision_need", {"id": did})
-    return {"id": did, "created": True}
+        event(conn, attempt["run_id"], attempt["task_id"], "decision_need", {"id": did, "group": group})
+    return {"id": did, "created": True, "group_id": group or did}
