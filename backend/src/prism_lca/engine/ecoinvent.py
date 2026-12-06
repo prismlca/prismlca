@@ -84,19 +84,20 @@ _LOCK = threading.Lock()
 _CANCEL = threading.Event()
 
 
-def assert_no_import_running(action: str) -> None:
-    """Refuse a workspace change while a background import writes into the current workspace.
+def assert_no_import_running(action: str, would: str = "send the rest of it into another workspace") -> None:
+    """Refuse a workspace change, or a backup, while a background import writes into the current workspace.
 
     The worker sets bw2data's active workspace once, at its start, and writes for minutes after;
     a switch in between sent the rest of the import into the workspace switched to, while its status
-    still named the first. Callers hold PROJECT_LOCK, and the
+    still named the first. It writes without the project lock, so a backup taken meanwhile would archive
+    the import half-written. Callers hold PROJECT_LOCK, and the
     import starts claim the job under the same lock (`_claims_workspace`), so neither can slip past
     the other.
     """
     if _status.state == JobState.running:
         raise PrismError(
             f'A background import into workspace "{_status.project}" is running; {action} now would '
-            "send the rest of it into another workspace.",
+            f"{would}.",
             code="import_running",
             situational=True,
             status_code=409,

@@ -30,9 +30,9 @@ WARNING = (
 )
 
 
-#: Stores in the workspace whose writers do not run under the calculation lock the backup routes take
-#: (an SQLite file of their own) hand in a context manager that holds those writers back. An archive is
-#: taken inside all of them, so it never catches such a file halfway through a write.
+#: Stores in the workspace whose writers take neither of the two locks an archive is taken under (an SQLite
+#: file of their own) hand in a context manager that holds those writers back. An archive is taken inside all
+#: of them, so it never catches such a file halfway through a write.
 _HOLDS: list[Callable[[], AbstractContextManager]] = []
 
 
@@ -48,6 +48,39 @@ def writers_held() -> Iterator[None]:
         for hold in list(_HOLDS):
             stack.enter_context(hold())
         yield
+
+
+@contextmanager
+def workspace_quiet() -> Iterator[str]:
+    """Nothing writes into the active workspace's folder until the block ends: the moment an archive is taken.
+    Yields the active workspace, read under the locks: every switch holds them, so the workspace archived, the
+    one whose stores are held and the one bw2io writes its metadata into are the same.
+
+    bw2data writes its SQLite files in place (``lci/databases.db``, ``parameters.db``; rollback journal). A
+    commit while tar copies one leaves pages from before and after it in the archive, a copy that restores to
+    a corrupt workspace, and nobody notices until the restore. So every writer is held back:
+
+    - ``lca._LCA_LOCK``: calculations, parameter and scenario changes, the library import. A scenario window
+      would otherwise be archived with its overrides.
+    - ``commands.PROJECT_LOCK``: every edit, from the window, the chat or an MCP client.
+    - ``_HOLDS``: the stores with a lock of their own.
+    - A background import holds neither lock while it writes, for minutes. A running one is refused, under the
+      project lock, which the start of an import takes as well.
+
+    Lock order as everywhere: the LCA lock, then the project lock. The archive takes minutes with a large
+    workspace. Edits wait that long in the edit lane, off the event loop (``api/edit_lane.py``), and land
+    afterwards in their order. Searches wait in the thread pool, because every search reads the workspace
+    under the project lock. Calculations waited for the archive before.
+    """
+    from prism_lca.engine import ecoinvent, lca
+    from prism_lca.engine.commands import PROJECT_LOCK
+
+    with lca._LCA_LOCK, PROJECT_LOCK, writers_held():
+        project = get_bd().projects.current
+        if not project:
+            raise PrismError("No workspace is active.", code="no_project")
+        ecoinvent.assert_no_import_running("a backup", would="archive it half-written")
+        yield project
 
 
 def estimate() -> dict:
@@ -78,15 +111,11 @@ def write(target_dir: str | None = None) -> dict:
     """
     from bw2io import backup_project_directory
 
-    bd = get_bd()
-    project = bd.projects.current
-    if not project:
-        raise PrismError("No workspace is active.", code="no_project")
     dest = Path(target_dir).expanduser() if target_dir else Path.home()
     if not dest.is_dir():
         raise PrismError(f"'{dest}' is not a directory.", code="backup_target_missing",
                          hint="Choose an existing folder to write the archive into.")
-    with writers_held():
+    with workspace_quiet() as project:
         out = backup_project_directory(project, dir_backup=str(dest))
     path = Path(str(out))
     return {
