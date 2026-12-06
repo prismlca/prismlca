@@ -35,6 +35,8 @@ _SESSION = uuid.uuid4().hex[:12]
 
 #: A finding's tag where the reviewer starts the finding — "[F3]" at the beginning of a line, after any
 #: bullet, number, heading or bold markup. A tag further into a line is a reference, not a finding.
+#: ``[F0]`` is no finding: it is the reviewer's line "[F0] No findings.", the explicit word that it found
+#: nothing — without it, a review that tagged nothing reads the same as one that found nothing.
 _FINDING_TAG = re.compile(r"^\s*(?:#{1,6}\s*)?(?:[-*+]\s+|\d{1,3}[.)]\s+)?(?:\*\*|__)?\s*\[F(\d{1,3})\]\s*(.*)$")
 #: The id a resolution names: "F3", "[F3]", "f3" or a bare "3".
 _RESOLUTION_ID = re.compile(r"^\s*\[?\s*F?\s*(\d{1,3})\s*\]?\s*$", re.IGNORECASE)
@@ -48,18 +50,18 @@ def _plain(line: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lstrip(":.-\u2013\u2014 ").strip()
 
 
-def tagged_findings(review: str) -> list[dict]:
-    """The findings a review tagged ``[F1]``, ``[F2]`` …, in order, each with the start of its text.
-
-    The reviewer is asked to tag every finding; a review that did not (an older one, or a reviewer that
-    ignored the rule) yields an empty list, and then nobody can say which findings still lack an outcome.
-    """
+def _scan(review: str) -> tuple[list[dict], bool]:
+    """The tagged findings in order, and whether the review carries the ``[F0]`` no-findings line."""
     out: list[dict] = []
     seen: set[str] = set()
+    marker = False
     lines = str(review or "").splitlines()
     for i, line in enumerate(lines):
         m = _FINDING_TAG.match(line)
         if not m:
+            continue
+        if int(m.group(1)) == 0:
+            marker = True
             continue
         fid = f"F{int(m.group(1))}"
         if fid in seen:
@@ -68,7 +70,39 @@ def tagged_findings(review: str) -> list[dict]:
         # A tag alone on its line (a heading "**[F2]**"): the finding's words are on the next one.
         text = _plain(m.group(2)) or next((_plain(nxt) for nxt in lines[i + 1 : i + 3] if _plain(nxt)), "")
         out.append({"id": fid, "finding": text[:200]})
-    return out
+    return out, marker
+
+
+def tagged_findings(review: str) -> list[dict]:
+    """The findings a review tagged ``[F1]``, ``[F2]`` …, in order, each with the start of its text.
+
+    The reviewer is asked to tag every finding; a review that did not (an older one, or a reviewer that
+    ignored the rule) yields an empty list, and then nobody can say which findings still lack an outcome.
+    """
+    return _scan(review)[0]
+
+
+def review_findings(review: str) -> dict:
+    """What a review says it found: ``{findings, tagged, no_findings}``.
+
+    ``tagged`` is False for prose with neither a tag nor the ``[F0]`` line: nothing can be read from it,
+    and it must not pass for a review that found nothing. ``no_findings`` holds only for the explicit
+    line with no tagged finding beside it — a reviewer that writes it under one group and tags a finding
+    under another has findings.
+    """
+    findings, marker = _scan(review)
+    return {"findings": findings, "tagged": bool(findings) or marker, "no_findings": marker and not findings}
+
+
+def _findings_of(entry: dict) -> dict:
+    """The findings recorded with a review; parsed from its stored text for an entry from before they were."""
+    if "tagged" in entry:
+        return {
+            "findings": list(entry.get("findings") or []),
+            "tagged": bool(entry.get("tagged")),
+            "no_findings": bool(entry.get("no_findings")),
+        }
+    return review_findings(entry.get("review") or "")
 
 
 def _resolution_id(item: dict, finding: str) -> str | None:
@@ -137,11 +171,12 @@ def _without_id(resolution: dict) -> dict:
     return {k: v for k, v in resolution.items() if k != "id"}
 
 
-def _coverage(review: str, resolutions: list[dict]) -> dict:
+def _coverage(entry: dict, resolutions: list[dict]) -> dict:
     """Which of the review's tagged findings have no outcome yet, for the answer to a resolutions call."""
-    findings = tagged_findings(review)
-    if not findings:
+    parsed = _findings_of(entry)
+    if not parsed["tagged"]:
         return {"tagged": False}
+    findings = parsed["findings"]
     known = {f["id"] for f in findings}
     named = {r["id"] for r in resolutions if r.get("id")}
     out: dict = {
@@ -197,9 +232,13 @@ class ReviewLogStore(JsonFileStore):
         database: str,
         review: str,
         gaps: list | None = None,
+        cuts: list | None = None,
         generation: int | None = None,
         chat: str | None = None,
         partial: bool = False,
+        model_fingerprint: str | None = None,
+        fp_schema: int | None = None,
+        complete: bool | None = None,
     ) -> dict:
         with self._lock:
             text = str(review or "").strip()
@@ -207,14 +246,26 @@ class ReviewLogStore(JsonFileStore):
                 return {"error": "empty review"}
             data = self._load()
             stored = list(data.get(database) or [])
+            fingerprint = str(model_fingerprint or "").strip()[:128] or None
             entry = {
                 "id": uuid.uuid4().hex[:12],
                 "created": now_z(),
                 "review": text[:MAX_REVIEW_CHARS],
                 "gaps": [str(g)[:300] for g in (gaps or [])][:20],
+                "cuts": [str(c)[:300] for c in (cuts or [])][:20],
+                # Every part of the dossier reached the reviewer, shortened or not. A caller that names a
+                # missing part cannot also call the dossier complete; a cut is not a missing part.
+                "complete": complete is not False and not gaps,
                 # The same counter every model/parameter/method edit bumps — comparing it later is what
                 # turns "is this review stale?" into arithmetic (the fingerprint idea from the report).
                 "generation": generation,
+                # The model state the reviewer saw, hashed before its dossier was read. Unlike the
+                # generation it survives a restart, so a gate can hold it against the model as it is
+                # now; None when the hash could not be had, and then nothing can be held against it.
+                "model_fingerprint": fingerprint,
+                "fp_schema": fp_schema if fingerprint else None,
+                # Read from the whole text, before the cap below can cut findings off.
+                **review_findings(text),
                 "resolutions": [],
             }
             # The chat that ran it: a later review in the same chat is shown this one's findings and
@@ -261,8 +312,7 @@ class ReviewLogStore(JsonFileStore):
             self._save(data)
             resolutions = entry["resolutions"]
             counts = {k: sum(1 for r in resolutions if r["resolution"] == k) for k in RESOLUTIONS}
-            return {"id": entry["id"], "recorded": len(resolutions), **counts,
-                    **_coverage(entry.get("review") or "", resolutions)}
+            return {"id": entry["id"], "recorded": len(resolutions), **counts, **_coverage(entry, resolutions)}
 
     def for_report(self, database: str, current_generation: int | None = None) -> dict | None:
         """The compact shape a report snapshot carries: dates, staleness, and the builder's verdicts.
@@ -329,3 +379,46 @@ class ReviewLogStore(JsonFileStore):
             if reviews:
                 data[database] = reviews
             self._save(data)
+
+
+def gate_evidence(database: str) -> dict | None:
+    """What a gate reads about the model's LATEST review before the model is published; None without one.
+
+    Every field is stored evidence, nothing is inferred from the model as it is now: the hash of the state
+    the reviewer saw (holding it against the current hash is the gate's job), whether its dossier was
+    whole, what it found, and the builder's outcome per finding. ``tagged`` False means no finding could
+    be read from the review at all — never the same as ``no_findings``. ``unresolved`` lists the findings
+    without a fixed or rejected outcome, except those left open with a reason: an open point with its
+    reason is settled for the record, the report prints it under Limitations.
+    """
+    entry = ReviewLogStore().latest(database)
+    if entry is None:
+        return None
+    parsed = _findings_of(entry)
+    # One outcome per id: a later statement about a finding replaces the earlier one (_merge_resolutions).
+    outcomes = {r["id"]: r for r in entry.get("resolutions") or [] if r.get("id")}
+    findings: list[dict] = []
+    unresolved: list[str] = []
+    for f in parsed["findings"]:
+        outcome = outcomes.get(f["id"]) or {}
+        resolution = outcome.get("resolution")
+        reason = outcome.get("reason") or None
+        findings.append({"id": f["id"], "finding": f["finding"], "resolution": resolution, "reason": reason})
+        if resolution not in ("fixed", "rejected") and not (resolution == "open" and reason):
+            unresolved.append(f["id"])
+    return {
+        "review_id": entry.get("id"),
+        "reviewed_at": entry.get("created") or "",
+        "model_fingerprint": entry.get("model_fingerprint"),
+        "fp_schema": entry.get("fp_schema"),
+        # An entry from before completeness was recorded counts as incomplete: nothing says it was whole.
+        "complete": entry.get("complete") is True,
+        "gaps": list(entry.get("gaps") or []),
+        "cuts": list(entry.get("cuts") or []),
+        # Cut off at the reviewer's deadline: findings it had not reached are missing.
+        "partial": bool(entry.get("partial")),
+        "tagged": parsed["tagged"],
+        "no_findings": parsed["no_findings"],
+        "findings": findings,
+        "unresolved": unresolved,
+    }

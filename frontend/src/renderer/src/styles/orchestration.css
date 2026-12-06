@@ -143,3 +143,19 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-rule-lines { list-style: none; margin: 0 0 8px; padding: 0; }
 .orch-rule-lines li { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; }
 .orch-rule-id { flex: none; width: 34px; padding-top: 6px; font-family: var(--mono); font-size: var(--fs-label); color: var(--faint); }
+
+/* The batch run strip above the products, and the model column of the product table. */
+.orch-run { padding: 8px 10px; margin-bottom: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+.orch-run-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.orch-run-title { font-size: var(--fs-body); max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orch-run-state, .orch-task, .orch-model { display: inline-block; font-size: var(--fs-label); font-weight: 600; padding: 2px 7px; border-radius: var(--r-sm);
+  background: var(--surface-3); color: var(--muted); white-space: nowrap; }
+.orch-run-state.running, .orch-task.busy, .orch-model.incomplete { background: var(--navy-soft); color: var(--navy); }
+.orch-run-state.done, .orch-task.ok, .orch-model.accepted { background: var(--green-soft); color: var(--green-ink); }
+.orch-task.warn, .orch-model.stale { background: var(--gold-soft); color: var(--wait); }
+.orch-task.bad { background: color-mix(in srgb, var(--bad) 14%, var(--surface)); color: var(--bad); }
+.orch-model.needs_review { background: var(--purple-soft); color: var(--purple); }
+.orch-run-note { margin-top: 6px; font-size: var(--fs-sec); color: var(--muted); }
+.orch-run-tasks { margin-top: 8px; }
+.orch-run-tasknote { max-width: 48ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.orch-run-pick { max-width: 48ch; }

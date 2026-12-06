@@ -7,7 +7,7 @@ import {
   historyTail,
   sameHistory,
   wellPaired
-} from './agent'
+} from './transcriptCarry'
 import type { ChatMessage } from './providers/types'
 
 const call = (id: string, name: string, args = '{}'): ChatMessage => ({

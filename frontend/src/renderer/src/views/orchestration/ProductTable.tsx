@@ -1,9 +1,10 @@
 /**
  * The products of the current filter, a page at a time. A row opens the product; the checkboxes collect
- * products for the actions above the table (move, family, confirm).
+ * products for the actions above the table (move, family, confirm, build models).
  */
 import type { Classification, ProductRow } from './api'
 import { quantityText } from './api'
+import { MODEL_STATE_LABEL } from './runApi'
 
 export const STATE_LABEL: Record<Classification, string> = {
   pending: 'No family yet',
@@ -45,6 +46,7 @@ export default function ProductTable(p: Props): JSX.Element {
             <th>Size</th>
             <th>Family</th>
             <th>State</th>
+            <th>Model</th>
           </tr>
         </thead>
         <tbody>
@@ -83,6 +85,13 @@ export default function ProductTable(p: Props): JSX.Element {
               </td>
               <td>
                 <span className={`orch-state ${r.classification}`}>{STATE_LABEL[r.classification]}</span>
+              </td>
+              <td title={r.model?.database ?? ''}>
+                {r.model ? (
+                  <span className={`orch-model ${r.model.state}`}>
+                    {MODEL_STATE_LABEL[r.model.state] ?? r.model.state}
+                  </span>
+                ) : null}
               </td>
             </tr>
           ))}

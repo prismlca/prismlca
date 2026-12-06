@@ -68,5 +68,13 @@ class LcaRepository(ABC):
         """List databases in the active project, with their read-only status."""
 
     @abstractmethod
-    def create_foreground_database(self, name: str) -> DatabaseInfo:
-        """Create a writable foreground database in the active project."""
+    def create_foreground_database(self, name: str, birth: str | None = None) -> DatabaseInfo:
+        """Create a writable foreground database in the active project.
+
+        ``birth`` is an id the creator chose and finds the model by later, whatever it is called by then
+        (:meth:`database_born`). It is stored in the same write that registers the model, so a model
+        that exists carries it — a creator that was interrupted can tell its own model from a namesake."""
+
+    @abstractmethod
+    def database_born(self, birth: str) -> str | None:
+        """The name of the model created with this ``birth`` id, or None when there is none (any more)."""

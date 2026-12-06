@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from prism_lca.api import edit_lane
 from prism_lca.api.v1.deps import require_token
@@ -14,6 +14,9 @@ router = APIRouter(prefix="/databases", tags=["databases"], dependencies=[Depend
 
 class CreateForegroundRequest(BaseModel):
     name: str = "foreground"
+    #: An id the creator finds the model by later, whatever it is called by then (a batch run's
+    #: provisioning step: after an interruption it tells its own model from a namesake).
+    birth: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
 
 
 class DuplicateForegroundRequest(BaseModel):
@@ -77,6 +80,11 @@ async def assign_folder(body: FolderAssignRequest) -> dict:
     return model_folders.assign(body.database, body.folder_id or None)
 
 
+@router.get("/born/{birth}", summary="The model created with this birth id, if it still exists")
+def born(request: Request, birth: str) -> dict:
+    return {"database": request.app.state.repository.database_born(birth)}
+
+
 @router.get("", response_model=list[DatabaseInfo], summary="List databases with read-only status")
 async def list_databases(request: Request) -> list[DatabaseInfo]:
     return request.app.state.repository.list_databases()
@@ -93,7 +101,7 @@ def create_foreground(request: Request, body: CreateForegroundRequest) -> Databa
     model_names.assert_allowed(body.name)
     # Check and mutation as one step: a project switch cannot land in between.
     with commands.project_guard():
-        info = request.app.state.repository.create_foreground_database(body.name)
+        info = request.app.state.repository.create_foreground_database(body.name, birth=body.birth)
     request.app.state.command_bus.note(
         "user", "create_model", f"Create model '{body.name}'", database=body.name
     )

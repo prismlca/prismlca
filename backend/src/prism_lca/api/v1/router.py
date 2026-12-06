@@ -25,6 +25,7 @@ from prism_lca.api.v1 import (
     report_palettes,
     report_reading,
     report_review,
+    reservation,
     scenarios,
     search,
     sensitivity,
@@ -34,6 +35,7 @@ from prism_lca.api.v1 import (
     views,
 )
 from prism_lca.orchestration import router as orchestration
+from prism_lca.orchestration import run_routes as orchestration_runs
 
 api_router = APIRouter()
 api_router.include_router(system.router)
@@ -70,6 +72,10 @@ api_router.include_router(views.router)
 api_router.include_router(bundle.router)
 api_router.include_router(dataimport.router)
 api_router.include_router(distances.router)
+# The workspace reservation a batch run takes before it builds models (engine/reservation.py).
+api_router.include_router(reservation.router)
 # The orchestration mode's own routes (portfolios, product lists). The one place outside the package that
 # imports it; the app's switch decides whether anyone calls them.
 api_router.include_router(orchestration.router)
+# …and its runs that build models (tasks, attempts, bindings), under the same prefix.
+api_router.include_router(orchestration_runs.router)

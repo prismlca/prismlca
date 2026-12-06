@@ -19,6 +19,7 @@ import ImportSheet from './ImportSheet'
 import ProductDetail from './ProductDetail'
 import ProductTable, { STATE_LABEL } from './ProductTable'
 import ProductTree, { type NodeFilter } from './ProductTree'
+import RunStrip from './RunStrip'
 import SelectionActions from './SelectionActions'
 
 const PAGE = 200
@@ -43,6 +44,9 @@ export default function PortfolioTab({ portfolio, onChanged }: Props): JSX.Eleme
   const [rev, setRev] = useState(0)
   const [importFor, setImportFor] = useState<{ sourceId: string | null } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [runRev, setRunRev] = useState(0)
+  const [starting, setStarting] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
 
   const fail = (e: unknown): void => setError(e instanceof Error ? e.message : String(e))
 
@@ -102,6 +106,25 @@ export default function PortfolioTab({ portfolio, onChanged }: Props): JSX.Eleme
       .catch(fail)
   }
 
+  /** Build models for the checked products: one batch run, started in the main process. */
+  const build = async (): Promise<void> => {
+    setStarting(true)
+    try {
+      const out = await window.prism.orchestration.startRun(portfolio.id, [...selected])
+      if (out.error) setError(out.error)
+      else if (out.skipped)
+        setNotice(
+          `${out.skipped} of the selected products are left out: their model is ready for review or accepted, or a batch run that has not ended holds them.`
+        )
+      if (out.runId) setSelected(new Set())
+      setRunRev((r) => r + 1)
+    } catch (e) {
+      fail(e)
+    } finally {
+      setStarting(false)
+    }
+  }
+
   const source = portfolio.sources[0] ?? null
   const last = source?.last_import
 
@@ -141,6 +164,12 @@ export default function PortfolioTab({ portfolio, onChanged }: Props): JSX.Eleme
           onFinished={() => void refresh()}
         />
       ) : null}
+      {notice ? (
+        <div className="wb-note orch-outcome" onClick={() => setNotice(null)}>
+          {notice}
+        </div>
+      ) : null}
+      <RunStrip portfolioId={portfolio.id} rev={runRev} onChanged={() => void load(0)} />
 
       <div className="orch-body">
         <ProductTree
@@ -202,6 +231,8 @@ export default function PortfolioTab({ portfolio, onChanged }: Props): JSX.Eleme
                 act(() => orch.decide(portfolio.id, [...selected], family, decision))
               }
               onConfirm={() => act(() => orch.confirm(portfolio.id, [...selected]))}
+              onBuild={() => void build()}
+              buildBlocked={starting ? 'Starting…' : null}
               onClear={() => setSelected(new Set())}
             />
           ) : null}

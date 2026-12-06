@@ -10,9 +10,12 @@ import { describe, expect, it } from 'vitest'
  * its places imports from them except the files listed here — each one a docking point that goes
  * with it. A new docking point is a visible line in this list, in the same diff that needs it.
  *
- * And the mode talks to the backend only through its own routes, plus a few lists it reads: the
- * orchestration routes never write a model, and a write to any other route from these folders would
- * break "switching the mode off leaves every model untouched".
+ * And the mode talks to the backend through its own routes, plus a few lists it reads — except its batch
+ * run, which builds models and so has to call the core: create the model, prefill its study, open its chat,
+ * write an assumption into a comment, read what the gates check. Those doors are all in one file
+ * (main/orchestration/coreCalls.ts), each listed below with its method and reason. The run takes them only
+ * with the mode switched on and while it holds the workspace reservation; switching the mode off stops it
+ * before it writes again, so "switching the mode off leaves every model untouched" still holds from then on.
  */
 const SRC = __dirname
 
@@ -27,7 +30,7 @@ const PLACES = [
 
 /** Files outside the places that may import from them, and why. */
 const ALLOWLIST: Record<string, string> = {
-  'main/ai/index.ts': 'registers the IPC handlers and counts a classification run as work',
+  'main/ai/index.ts': 'registers the IPC handlers and counts a classification run and a batch run as work',
   'main/settingsMirror.ts': 'switching the mode off aborts its requests in flight',
   'preload/index.ts': 'the bridge to the classification run and the mapping proposal',
   'renderer/src/Workbench.tsx': 'shows the page',
@@ -37,6 +40,44 @@ const ALLOWLIST: Record<string, string> = {
 
 /** Backend routes the mode may call besides its own, all read with GET. */
 const READS = ['/api/v1/databases', '/api/v1/lcia/families', '/api/v1/ai/skills']
+
+/** The one file a batch run calls the core from. */
+const CORE_FILE = 'main/orchestration/coreCalls.ts'
+
+/** The core routes a batch run calls (method and path up to the first interpolation or query), and why. */
+const CORE_CALLS: Record<string, string> = {
+  'POST /api/v1/reservation/acquire': 'the run takes the workspace before its first task',
+  'POST /api/v1/reservation/release': 'and gives it back when its work has settled',
+  'POST /api/v1/reservation/chats': 'the chat a task works in cannot be deleted while it works',
+  'GET /api/v1/databases': 'a free name for a new model; which databases are backgrounds (the profile gate)',
+  'GET /api/v1/databases/born/': 'after an interruption, the model this task created, by its birth id',
+  'POST /api/v1/databases/foreground': 'providing a task’s model (journaled, with a birth id)',
+  'POST /api/v1/study': 'the new model’s study, prefilled from the profile',
+  'GET /api/v1/study': 'the profile gate reads the study',
+  'POST /api/v1/ai/chats/': 'the chat a task works in',
+  'GET /api/v1/ai/chats/': 'its messages, the history the next attempt carries',
+  'GET /api/v1/model/reference/': 'the reference gate',
+  'GET /api/v1/model/health/': 'the health gate',
+  'POST /api/v1/calc/lcia': 'the computed gate: every method of the profile gives a result (a read)',
+  'GET /api/v1/provenance/review/': 'the review gate reads the review’s evidence',
+  'POST /api/v1/model/fingerprint': 'the review gate compares the reviewed state with the model now (a read)',
+  'GET /api/v1/model/audit': 'what an interrupted attempt changed, for the next one',
+  'GET /api/v1/model/graph/': 'the model now, for the next attempt; the profile and assumption gates',
+  'GET /api/v1/params': 'parameters, for the same',
+  'GET /api/v1/model/activity': 'the comment an assumption is merged into, and the assumption gate',
+  'POST /api/v1/model/exchanges/comment': 'an assumption’s block in an exchange comment (assume, on the bus)',
+  'POST /api/v1/model/activities/fields': 'an assumption’s block in a process comment (assume, on the bus)',
+  'POST /api/v1/params': 'an assumption’s block in a parameter description (assume, on the bus)'
+}
+
+/** Every backend call of a file: method (when named right before the path) and path, up to the first
+ *  interpolation or query. */
+function routes(text: string): Array<{ method: string | null; route: string }> {
+  return [...text.matchAll(/['"`](\/api\/v1\/[^'"`?$]*)/g)].map((m) => {
+    const before = text.slice(Math.max(0, m.index - 40), m.index)
+    return { method: /'([A-Z]+)'\s*,\s*$/.exec(before)?.[1] ?? null, route: m[1] }
+  })
+}
 
 function files(): string[] {
   const out: string[] = []
@@ -92,25 +133,34 @@ describe('the orchestration fence', () => {
     }
   })
 
-  it('the mode calls only its own backend routes, and a few lists it reads', () => {
+  it('the mode calls only its own backend routes, a few lists it reads, and the batch run’s listed doors', () => {
     const stray: string[] = []
     for (const p of all.filter(inPlace)) {
       const text = readFileSync(join(SRC, p), 'utf8')
-      for (const m of text.matchAll(/['"`](\/api\/v1\/[^'"`?$]*)/g)) {
-        const route = m[1]
+      for (const { method, route } of routes(text)) {
         if (route.startsWith('/api/v1/orchestration')) continue
-        if (READS.some((r) => route === r)) {
-          // A read must be a GET: the call names its method right before the path.
-          const before = text.slice(Math.max(0, m.index - 40), m.index)
-          if (/'GET'\s*,\s*$/.test(before)) continue
-        }
-        stray.push(`${p}: ${route}`)
+        // A read must be a GET: the call names its method right before the path.
+        if (READS.includes(route) && method === 'GET') continue
+        if (p === CORE_FILE && `${method} ${route}` in CORE_CALLS) continue
+        stray.push(`${p}: ${method ?? '?'} ${route}`)
       }
     }
     expect(
       stray,
       `The orchestration mode calls routes outside /api/v1/orchestration: ${stray.join('; ')}. Its data has its ` +
-        'own routes, and it must never write a model. A list it only reads goes on READS here, called with GET.'
+        'own routes. A list it only reads goes on READS here, called with GET; a core route the batch run needs ' +
+        `goes into ${CORE_FILE} and onto CORE_CALLS here, with its method and the reason.`
     ).toEqual([])
+  })
+
+  it('every listed core door is still called', () => {
+    const called = new Set(
+      routes(readFileSync(join(SRC, CORE_FILE), 'utf8')).map((r) => `${r.method} ${r.route}`)
+    )
+    for (const door of Object.keys(CORE_CALLS))
+      expect(
+        called.has(door),
+        `${door} is on CORE_CALLS but ${CORE_FILE} no longer calls it — take it off.`
+      ).toBe(true)
   })
 })

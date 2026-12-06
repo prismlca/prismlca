@@ -648,3 +648,7 @@
 .chat-chart-note { color: var(--muted); font-size: var(--fs-sec); }
 .chat-chart .chat-chart-note { margin-top: 4px; }
 .chat-chart-pending { margin: .5em 0; padding: 18px 12px; border: 1px dashed var(--border-strong); border-radius: 8px; color: var(--muted); font-size: var(--fs-sec); text-align: center; }
+
+/* A chat something else drives (a batch run, chat/RunDriverBanner.tsx): who, and Take over. */
+.chat-driver { display: flex; align-items: center; gap: 8px; margin: 0 8px 6px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--navy-soft); color: var(--text); font-size: var(--fs-sec); }
+.chat-driver-text { flex: 1; line-height: 1.4; }

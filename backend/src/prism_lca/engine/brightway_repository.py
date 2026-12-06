@@ -14,6 +14,8 @@ from prism_lca.errors import PrismError
 from prism_lca.repository.base import BackendInfo, DatabaseInfo, LcaRepository, ProjectInfo
 
 BIOSPHERE_DB = "biosphere3"
+#: Database metadata key: the id a creator gave a model at birth (see `create_foreground_database`).
+BIRTH_KEY = "prism_birth"
 
 _logger = logging.getLogger(__name__)
 
@@ -317,15 +319,15 @@ class BrightwayRepository(LcaRepository):
             )
         return out
 
-    def create_foreground_database(self, name: str) -> DatabaseInfo:
+    def create_foreground_database(self, name: str, birth: str | None = None) -> DatabaseInfo:
         bd = get_bd()
         name = (name or "foreground").strip()
         if name in bd.databases:
             raise _name_taken(name)
         # `searchable=False`: bw2data would otherwise maintain its own full-text index on every
         # save — PrismLCA has its own (`prism_search`) and never reads that one. See
-        # engine/hygiene.py.
-        bd.Database(name).register(searchable=False)
+        # engine/hygiene.py. The birth id goes into the same registration (see the interface).
+        bd.Database(name).register(searchable=False, **({BIRTH_KEY: birth} if birth else {}))
         set_read_only(name, False)  # foreground databases are writable
         # A model now exists — run the (guarded) legacy param migration if it was waiting.
         try:
@@ -335,6 +337,10 @@ class BrightwayRepository(LcaRepository):
         except Exception as exc:  # noqa: BLE001 - never let migration block model creation
             _log.swallowed(exc, "create_foreground_database")
         return DatabaseInfo(name=name, node_count=0, read_only=False, kind="foreground")
+
+    def database_born(self, birth: str) -> str | None:
+        bd = get_bd()
+        return next((name for name, meta in bd.databases.items() if meta.get(BIRTH_KEY) == birth), None)
 
     def duplicate_foreground_database(self, source: str, name: str) -> DatabaseInfo:
         """Copy a whole foreground model into a new writable database. Internal (model-internal)

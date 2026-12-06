@@ -267,7 +267,18 @@ def cap_run(run: object) -> dict:
     turn_id = src.get("turnId")
     if isinstance(turn_id, str) and turn_id.strip():
         entry["turnId"] = turn_id.strip()[:_ID_CHARS]
+    driver = _cap_driver(src.get("driver"))
+    if driver:
+        entry["driver"] = driver
     return entry
+
+
+def _cap_driver(driver: object) -> dict | None:
+    """Who drove a run when it was not the chat panel (a batch run): three short strings, or nothing."""
+    if not isinstance(driver, dict):
+        return None
+    out = {key: driver[key].strip()[:120] for key in ("kind", "id", "label") if isinstance(driver.get(key), str)}
+    return out if len(out) == 3 and all(out.values()) else None
 
 
 def plan_progress(plan: object) -> dict | None:

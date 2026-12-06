@@ -290,6 +290,7 @@ describe('restartNote', () => {
     const n = restartNote('timeout', RESTART_MS)
     expect(n).toContain('You have 6 minutes')
     expect(n).toContain('only what is already written is kept')
+    expect(n).toContain('end with the line "[F0] No findings."')
   })
 
   it('keeps a review already received when the spend ceiling trips on its closing usage event', async () => {

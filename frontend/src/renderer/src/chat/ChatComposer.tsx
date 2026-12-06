@@ -28,6 +28,7 @@ export default function ChatComposer({
   backgroundDbs,
   libraryDbs,
   busy,
+  driven = null,
   askPending,
   queued = [],
   onUnsteer,
@@ -47,6 +48,8 @@ export default function ChatComposer({
   libraryDbs?: string[]
   /** The chat on screen has a run in flight: Stop instead of Send. */
   busy: boolean
+  /** Who drives the chat, when something else does: the input is locked and Stop pauses it. */
+  driven?: string | null
   /** A question card of the running turn waits for an answer; the box types it. */
   askPending: boolean
   /** Messages typed while the run was working, waiting in main for the next round boundary. */
@@ -118,19 +121,22 @@ export default function ChatComposer({
   const noKey = hasKey === false
   // Locked until the active provider's answer says a key is there: while it is still out (at start, and
   // right after a provider switch) a send or a recording would go to a provider that may have no key.
-  const disabled = !activeDb || hasKey !== true
+  // A driven chat takes no words from the window (main refuses them too): it is the driver's until taken over.
+  const disabled = !activeDb || hasKey !== true || !!driven
   // The key that is missing is the active provider's — `hasKey` holds only an answer given for that one.
-  const placeholder = noKey
-    ? `No ${PROVIDER_CAPS[asAiProvider(activeProvider)].name} API key configured — add one under Settings → AI.`
-    : !activeDb
-      ? 'Open a model to chat'
-      : voice === 'rec'
-        ? 'Recording — click the mic to stop'
-        : askPending
-          ? 'Type your answer…'
-          : busy
-            ? 'Add a message — it reaches the assistant after its current step…'
-            : 'Ask or instruct the assistant…'
+  const placeholder = driven
+    ? `Driven by ${driven} — take over to write here.`
+    : noKey
+      ? `No ${PROVIDER_CAPS[asAiProvider(activeProvider)].name} API key configured — add one under Settings → AI.`
+      : !activeDb
+        ? 'Open a model to chat'
+        : voice === 'rec'
+          ? 'Recording — click the mic to stop'
+          : askPending
+            ? 'Type your answer…'
+            : busy
+              ? 'Add a message — it reaches the assistant after its current step…'
+              : 'Ask or instruct the assistant…'
 
   return (
     <div className="chat-bar">
@@ -295,10 +301,10 @@ export default function ChatComposer({
             </svg>
           </button>
         ) : null}
-        {busy ? (
+        {busy || driven ? (
           <>
             {/* Enter queues while the run works; the button says so for whoever looks for Send. */}
-            {prefs.input.trim() && !askPending ? (
+            {prefs.input.trim() && !askPending && !driven ? (
               <button
                 className="chat-send queue"
                 onClick={() => onSend()}

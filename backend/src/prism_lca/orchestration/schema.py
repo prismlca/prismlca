@@ -8,7 +8,7 @@ Migrations are additive only — a newer build adds tables and columns, never re
 written to: its tables may carry rules this build does not know.
 
 IDs are UUIDs as text, times ISO-8601 UTC, JSON columns are marked ``-- JSON``. Later steps of the mode
-(runs, tasks, knowledge, model bindings) add their tables as further versions.
+add their tables as further versions.
 """
 from __future__ import annotations
 
@@ -111,6 +111,149 @@ MIGRATIONS: list[str] = [
       created_at TEXT NOT NULL,
       created_by TEXT NOT NULL,
       UNIQUE (portfolio_id, rev)
+    );
+    """,
+    # 2 — runs that build models: tasks and their attempts, the provisioning journal, the binding of a
+    # product to its model, decision needs, assumptions, and the knowledge tables a later step fills.
+    """
+    CREATE TABLE run (
+      id TEXT PRIMARY KEY,
+      portfolio_id TEXT NOT NULL REFERENCES portfolio(id),
+      title TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('running','interrupted','done','cancelled')),
+      profile_revision_id TEXT NOT NULL REFERENCES profile_revision(id),
+      rule_revision_id TEXT REFERENCES rule_revision(id),
+      settings TEXT NOT NULL,               -- JSON: provider, model, cost cap per product, …
+      spent_usd REAL NOT NULL DEFAULT 0,
+      note TEXT,                            -- why it stopped, when it did
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX run_portfolio ON run(portfolio_id, created_at);
+
+    CREATE TABLE task (
+      id TEXT PRIMARY KEY,
+      run_id TEXT NOT NULL REFERENCES run(id),
+      product_id TEXT NOT NULL REFERENCES product(id),
+      product_revision_id TEXT NOT NULL REFERENCES product_revision(id),
+      sort INTEGER NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('queued','provisioning','running','gating','publishing',
+        'waiting_for_decision','interrupted','needs_attention','taken_over','failed','cancelled','finished')),
+      result TEXT CHECK (result IN ('done','deferred')),
+      attempts INTEGER NOT NULL DEFAULT 0,
+      lease INTEGER NOT NULL DEFAULT 0,     -- raised whenever a worker takes the task: older writes lose
+      binding_id TEXT,
+      chat_id TEXT,
+      cost_usd REAL NOT NULL DEFAULT 0,     -- what its attempts spent, kept as they end
+      note TEXT,                            -- why it stopped, for the person who looks at it
+      updated_at TEXT NOT NULL,
+      UNIQUE (run_id, product_id)
+    );
+    CREATE INDEX task_run ON task(run_id, sort);
+
+    CREATE TABLE attempt (
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL REFERENCES task(id),
+      n INTEGER NOT NULL,
+      turn_id TEXT NOT NULL UNIQUE,         -- the chat turn, chosen before it starts
+      state TEXT NOT NULL CHECK (state IN ('running','ended','interrupted')),
+      outcome TEXT,                         -- how the turn ended (the chat's run outcome)
+      finish_status TEXT CHECK (finish_status IN ('done','deferred','waiting')),
+      finish TEXT,                          -- JSON: summary, self_score, self_reason, open_points
+      gate_report TEXT,                     -- JSON: the gates' answer to this attempt
+      cost_usd REAL NOT NULL DEFAULT 0,
+      started_at TEXT NOT NULL,
+      ended_at TEXT,
+      UNIQUE (task_id, n)
+    );
+
+    CREATE TABLE event (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id TEXT NOT NULL,
+      task_id TEXT,
+      at TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      detail TEXT                           -- JSON
+    );
+    CREATE INDEX event_run ON event(run_id, id);
+
+    CREATE TABLE operation (                -- deterministic steps, written before they run
+      id TEXT PRIMARY KEY,                  -- also the turn id the step runs under
+      task_id TEXT NOT NULL REFERENCES task(id),
+      kind TEXT NOT NULL,                   -- 'provision'
+      target TEXT NOT NULL,                 -- JSON: the whole intended state
+      state TEXT NOT NULL CHECK (state IN ('planned','done','conflict')),
+      note TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE binding (                  -- a product and the model built for it
+      id TEXT PRIMARY KEY,
+      product_id TEXT NOT NULL REFERENCES product(id),
+      database TEXT NOT NULL,               -- the model's name now; follows renames
+      birth TEXT NOT NULL UNIQUE,           -- the id the model was created with (its provisioning operation)
+      state TEXT NOT NULL CHECK (state IN ('incomplete','needs_review','accepted','stale','deleted')),
+      product_revision_id TEXT NOT NULL,
+      task_id TEXT,
+      attempt_id TEXT,                      -- the attempt whose result was published
+      fingerprint TEXT,
+      fp_schema INTEGER,
+      dependency TEXT,                      -- JSON: the dependency vector it was published against
+      gate_report TEXT,                     -- JSON: the gates' evidence at publication
+      updated_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX binding_live ON binding(product_id) WHERE state != 'deleted';
+
+    CREATE TABLE decision_need (
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL REFERENCES task(id),
+      attempt_id TEXT NOT NULL REFERENCES attempt(id),
+      question TEXT NOT NULL,
+      body TEXT NOT NULL,                   -- JSON: affects, consequence, options, info_needed
+      state TEXT NOT NULL CHECK (state IN ('open','answered','withdrawn')),
+      answer TEXT,
+      created_at TEXT NOT NULL,
+      answered_at TEXT
+    );
+
+    CREATE TABLE assumption (
+      id TEXT PRIMARY KEY,                  -- A-…, the marker written into the model
+      key TEXT NOT NULL UNIQUE,             -- attempt + target + statement: the same call twice is one row
+      task_id TEXT NOT NULL REFERENCES task(id),
+      attempt_id TEXT NOT NULL REFERENCES attempt(id),
+      target TEXT NOT NULL,                 -- JSON: kind, database, code / name, exchange
+      statement TEXT NOT NULL,
+      body TEXT NOT NULL,                   -- JSON: value, unit, basis, knowledge_id
+      state TEXT NOT NULL CHECK (state IN ('pending','rendered')),
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE knowledge (                -- the batch's shared decisions (written in a later step)
+      id TEXT PRIMARY KEY,
+      portfolio_id TEXT NOT NULL REFERENCES portfolio(id),
+      family_key TEXT,
+      version INTEGER NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('active','withdrawn')),
+      body TEXT NOT NULL,                   -- JSON: topic, statement, scope, value, unit, low, high, estimated, basis
+      created_at TEXT NOT NULL,
+      created_by TEXT NOT NULL
+    );
+    CREATE TABLE knowledge_version (
+      knowledge_id TEXT NOT NULL REFERENCES knowledge(id),
+      version INTEGER NOT NULL,
+      body TEXT NOT NULL,
+      reason TEXT,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (knowledge_id, version)
+    );
+    CREATE TABLE knowledge_use (            -- which version a model used, for invalidation later
+      knowledge_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      binding_id TEXT NOT NULL,
+      attempt_id TEXT NOT NULL,
+      how TEXT,
+      PRIMARY KEY (knowledge_id, binding_id)
     );
     """,
 ]

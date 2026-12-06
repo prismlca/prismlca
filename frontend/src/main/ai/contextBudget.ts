@@ -214,6 +214,9 @@ export interface DroppedResult {
   text: string
 }
 
+/** How many of the most recent tool-call rounds stay verbatim when compacting. */
+export const KEEP_ROUNDS = 3
+
 export function compactMessages(
   messages: ChatMessage[],
   keepRounds: number,

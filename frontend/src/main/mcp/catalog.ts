@@ -45,6 +45,11 @@ export const MCP_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
 // catalogue has neither the research tools nor a web search. What a client reads on the web it reads with
 // its own tools, under its own harness's rules.
 
+// A batch run's unattended turns (main/orchestration/) reach this server not at all: their `orchestration`
+// tool and their rules are handed to those turns alone through the tool slot (ai/unattended.ts), and are in
+// no registry and no catalogue. A client is never one of the run's workers — it brings its own loop, and a
+// person at the window answers its questions, so neither the batch rules nor `finish` would fit it.
+
 // The in-app chat's model fence (ai/modelScope.ts: its own model only, comparison models read-only,
 // no model lifecycle, no `delete_model`) reaches the MCP server not at all: an external agent is meant
 // to work across models — it opens, creates and compares them, and it keeps its own session, so it

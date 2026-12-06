@@ -77,6 +77,38 @@ class TestOnDiskFormat:
                 pass
 
 
+def _seed_binding(name: str) -> None:
+    """A product of an orchestration portfolio bound to the model, written as the mode's own rows."""
+    import uuid
+
+    from prism_lca.orchestration import store as orchestration
+
+    ids = {k: uuid.uuid4().hex for k in ("portfolio", "source", "snapshot", "product", "revision", "binding")}
+    with orchestration.writing() as conn:
+        conn.execute("INSERT INTO portfolio (id, name, created_at) VALUES (?, ?, 'now')", (ids["portfolio"], name))
+        conn.execute("INSERT INTO source (id, portfolio_id, adapter, label, mapping, created_at) "
+                     "VALUES (?, ?, 'file', 'l', '{}', 'now')", (ids["source"], ids["portfolio"]))
+        conn.execute("INSERT INTO source_snapshot (id, source_id, taken_at, origin, stats) VALUES (?, ?, 'now', '{}', '{}')",
+                     (ids["snapshot"], ids["source"]))
+        conn.execute("INSERT INTO product (id, portfolio_id, source_id, external_key) VALUES (?, ?, ?, ?)",
+                     (ids["product"], ids["portfolio"], ids["source"], name))
+        conn.execute("INSERT INTO product_revision (id, product_id, snapshot_id, content_hash, raw, normalized, "
+                     "provenance, created_at) VALUES (?, ?, ?, 'h', '{}', '{}', '{}', 'now')",
+                     (ids["revision"], ids["product"], ids["snapshot"]))
+        conn.execute("INSERT INTO binding (id, product_id, database, birth, state, product_revision_id, updated_at) "
+                     "VALUES (?, ?, ?, ?, 'incomplete', ?, 'now')",
+                     (ids["binding"], ids["product"], name, ids["binding"], ids["revision"]))
+
+
+def _bound(db: str) -> bool:
+    from prism_lca.orchestration import store as orchestration
+
+    with orchestration.reading() as conn:
+        return conn is not None and conn.execute(
+            "SELECT 1 FROM binding WHERE database = ? AND state != 'deleted'", (db,)
+        ).fetchone() is not None
+
+
 def _seed_every_store(name: str) -> dict:
     """Give model ``name`` data in every registered store; returns, per store, "does the model have it?".
 
@@ -108,6 +140,7 @@ def _seed_every_store(name: str) -> dict:
     ViewStore().put(name, {"layout": {"c1": [0, 0]}})
     folder = model_folders.create(f"Folder of {name}")
     model_folders.assign(name, folder["id"])
+    _seed_binding(name)
 
     seeded = {
         "tags": lambda db: bool(TagStore().list_for(db, "c1")),
@@ -123,6 +156,7 @@ def _seed_every_store(name: str) -> dict:
         "review_log": lambda db: bool(ReviewLogStore().list(db)),
         "views": lambda db: bool(ViewStore().get(db)),
         "model_folders": lambda db: db in model_folders.state()["of"],
+        "orchestration_bindings": _bound,
     }
     assert set(seeded) == {s.name for s in per_model_stores()}, (
         "a store joined (or left) the registry — seed it here so the cascade walk covers it"
@@ -200,7 +234,7 @@ class TestPerModelRegistry:
         }
         assert {s.name for s in per_model_stores()} == {
             "tags", "tag_groups", "chats", "parameter_groups", "scenarios", "study",
-            "reports", "research_log", "review_log", "views", "model_folders",
+            "reports", "research_log", "review_log", "views", "model_folders", "orchestration_bindings",
         }
         assert offering == registered_modules, (
             f"store modules with rename_database {sorted(offering)} != registered {sorted(registered_modules)} "

@@ -84,7 +84,7 @@ export function restartNote(cause: RestartCause, budgetMs: number): string {
     `\n\n${why}You have ${minutes} minutes. Write each finding down as soon as you have it instead of ` +
     'saving them for the end: when the time is up, only what is already written is kept. Answer in ' +
     'plain text, starting with the line "Blocking:" (write "Blocking: none" if there is nothing), then ' +
-    '"Should fix" and "Worth a look".'
+    '"Should fix" and "Worth a look"; with nothing in any of them, end with the line "[F0] No findings."'
   )
 }
 

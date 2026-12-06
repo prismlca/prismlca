@@ -11,7 +11,7 @@
  * Same constraints as everything in shared/: type declarations and pure values only — no Node APIs,
  * no DOM APIs, no imports that exist on only one side.
  */
-import type { ChatPlan, ChatRun, RunOutcome } from './plan'
+import type { ChatPlan, ChatRun, RunDriverRecord, RunOutcome } from './plan'
 import type { AiProviderId, ReasoningEffort } from './aiDefaults'
 
 import type { TransportSettings } from './distanceDefaults'
@@ -221,6 +221,8 @@ export type AgentEvent =
   | { chatId: string; type: 'steer'; queued: string[] }
   /** The chat got its title from the run (`set_chat_title`), stored by main (main/ipc/chatTitle.ts). */
   | { chatId: string; type: 'title'; title: string }
+  /** Something other than the panel drives the chat now (a batch run), or nothing does any more (null). */
+  | { chatId: string; type: 'driver'; driver: RunDriverRecord | null }
 
 /** A question the assistant is waiting on — see main/ai/pendingAsks.ts. */
 export interface PendingAsk {

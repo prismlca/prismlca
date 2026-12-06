@@ -19,8 +19,12 @@ import { registerKeyIpc } from '../ipc/keys'
 import { registerReportIpc } from '../ipc/report'
 import { registerSettingsIpc } from '../ipc/settings'
 import type { AiIpcDeps, RunControllers } from '../ipc/shared'
+import { registerRunIpc } from '../orchestration/runIpc'
+import { batchRunning } from '../orchestration/scheduler'
 import { classifyRunning, registerOrchestrationIpc } from '../orchestration/service'
 import { activeWork } from './activeWork'
+import { RunHost } from './runHost'
+import type { AgentEvent } from '../../shared/ipc'
 
 interface MainDeps {
   apiRequest: (
@@ -38,6 +42,8 @@ interface MainDeps {
 export function registerAi(deps: MainDeps): {
   mcp: McpControl
   chat: ChatIpcControl
+  /** Batch runs: once the backend is up, the records of runs a closed app left are marked interrupted. */
+  batch: { onBackendReady: () => Promise<void> }
   /** The runs in this process that keep the computer awake (main/keepAwake.ts). */
   work: () => string[]
 } {
@@ -46,6 +52,10 @@ export function registerAi(deps: MainDeps): {
   // before anything can run a model — see registerSettingsIpc.
   registerSettingsIpc()
   const controllers: RunControllers = new Map()
+  // The runs of this process, in order per chat — the chat panel's and any other driver's (runHost.ts).
+  const host = new RunHost(controllers, (chatId, driver) =>
+    deps.getWindow()?.webContents.send('ai:event', { chatId, type: 'driver', driver } satisfies AgentEvent)
+  )
   // One bridge for every party that drives the renderer — chat runs and, later, external-agent
   // sessions — so there is one 'ai:ui-result' handler and one record of open questions.
   const bridge = new UiBridge({
@@ -53,13 +63,15 @@ export function registerAi(deps: MainDeps): {
     emit: (ev) => deps.getWindow()?.webContents.send('ai:event', ev)
   })
   bridge.registerIpc()
-  const chat = registerChatIpc(ipcDeps, controllers, bridge)
+  const chat = registerChatIpc(ipcDeps, host, bridge)
   registerReportIpc(ipcDeps, controllers)
   registerKeyIpc(ipcDeps)
   registerInfoIpc(ipcDeps)
   registerImportIpc(ipcDeps)
   // The orchestration mode's model calls; each answers with an error while the mode is switched off.
   registerOrchestrationIpc(ipcDeps)
+  // Its batch runs drive chats through the same run host as the panel.
+  const batch = registerRunIpc(ipcDeps, host)
   // The MCP server for external agents shares the bridge: its sessions ask the user through the
   // same cards as the chat. Started later by main/index.ts, once the backend is ready.
   const mcp = registerMcpIpc(ipcDeps, bridge)
@@ -68,7 +80,8 @@ export function registerAi(deps: MainDeps): {
       controllers.keys(),
       bridge.pendingAsks.list().map((ask) => ask.chatId),
       importMatchRunning(),
-      classifyRunning()
+      classifyRunning(),
+      batchRunning()
     )
-  return { mcp, chat, work }
+  return { mcp, chat, batch, work }
 }

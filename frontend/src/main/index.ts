@@ -534,7 +534,7 @@ function startApp(): void {
   registerDistanceIpc({ apiRequest })
   // The start page's news feed. Asked for only when the user allowed it (see NewsCard).
   registerNewsIpc()
-  const { mcp, chat, work } = registerAi({
+  const { mcp, chat, batch, work } = registerAi({
     apiRequest,
     getWindow: () => mainWindow,
     onMcpActivity: () => idle.activity(),
@@ -648,6 +648,7 @@ function startApp(): void {
       else void mcp.startIfEnabled()
       // Runs the record still calls "running" died with the last process: say so before any chat loads.
       void chat.onBackendReady()
+      void batch.onBackendReady()
     }
     // Armed on every bridge launch, whatever the backend said: an instance that failed to start
     // has even less reason to stay.

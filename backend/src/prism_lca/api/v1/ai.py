@@ -12,7 +12,7 @@ from fastapi import APIRouter, Body, Depends
 from pydantic import BaseModel, Field
 
 from prism_lca.api.v1.deps import require_token
-from prism_lca.engine import chat_transcripts
+from prism_lca.engine import chat_transcripts, reservation
 from prism_lca.engine.chat_store import ChatStore
 from prism_lca.engine.skills_store import SkillStore
 from prism_lca.errors import PrismError
@@ -198,6 +198,8 @@ def rename_chat(database: str, chat_id: str, body: RenameChatRequest) -> dict:
 
 @router.post("/chats/{database}/{chat_id}/delete", summary="Delete a chat")
 def delete_chat(database: str, chat_id: str) -> dict:
+    # A batch run resumes from its chat: not deleted while the run works in it (engine/reservation.py).
+    reservation.assert_may_delete_chat(chat_id)
     _chats.delete_chat(database, chat_id)
     # A file the user attached lives as long as a message names it; this may have been the last one.
     from prism_lca.engine.attachments import prune_unreferenced

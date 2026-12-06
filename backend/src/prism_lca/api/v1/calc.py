@@ -16,6 +16,7 @@ from prism_lca.engine import (
     lca,
     method_lookup,
     montecarlo,
+    reservation,
     scenarios,
 )
 from prism_lca.engine import compare as compare_engine
@@ -45,6 +46,14 @@ def _request_key(body, exclude=None) -> str:
     import json
 
     return json.dumps(body.model_dump(exclude=exclude), sort_keys=True, default=str)
+
+
+def _owned(channel: str) -> str:
+    """The channel a request computes on: a batch run's requests on their own (engine/reservation.py
+    `owner_tag`), so the Results page's Cancel and the same question asked by a person never stop the
+    run's calculation, and the run's never supersedes a person's."""
+    tag = reservation.owner_tag()
+    return f"{channel}@{tag}" if tag else channel
 
 
 def _next_gen(channel: str, key: str = "") -> int:
@@ -247,12 +256,13 @@ def job_cancel(job_id: str) -> dict:
 @router.post("/contribution-matrix", summary="Hotspot matrix: processes × indicators, one factorisation")
 def contribution_matrix(request: Request, body: ContributionMatrixRequest) -> dict:
     key = _request_key(body)
-    mine = _next_gen("contribution-matrix", key)
+    channel = _owned("contribution-matrix")
+    mine = _next_gen(channel, key)
     try:
         with scenarios.applied(ScenarioStore(), body.database, body.scenario):
             return lca.contribution_matrix(
                 body.database, body.code, body.methods, body.amount, body.cutoff, body.top_n,
-                should_cancel=_canceller("contribution-matrix", mine, key),
+                should_cancel=_canceller(channel, mine, key),
             )
     except lca.CalcCancelled as e:
         raise PrismError("Superseded by a newer request.", code="calc_superseded", status_code=409,
@@ -262,12 +272,13 @@ def contribution_matrix(request: Request, body: ContributionMatrixRequest) -> di
 @router.post("/contribution", summary="Contribution tree (compact meta+lookups+tree)")
 def contribution(request: Request, body: ContributionRequest) -> dict:
     key = _request_key(body)
-    mine = _next_gen("contribution", key)
+    channel = _owned("contribution")
+    mine = _next_gen(channel, key)
     try:
         with scenarios.applied(ScenarioStore(), body.database, body.scenario):
             out = lca.contribution(
                 body.database, body.code, body.method, body.amount, body.cutoff, body.max_depth,
-                body.aggregate_by, should_cancel=_canceller("contribution", mine, key),
+                body.aggregate_by, should_cancel=_canceller(channel, mine, key),
             )
         # Say which scenario the tree was computed under — the caller passed it, the meta did not
         # repeat it, and a baseline tree and a scenario tree were indistinguishable (V391).
@@ -385,11 +396,12 @@ def compare(request: Request, body: CompareRequest) -> dict:
     # The run's token is new with every Calculate: in the key, the same comparison asked again would not supersede
     # the one still running, and every run would leave keys behind.
     key = _request_key(body, exclude={"difference": {"run"}})
-    mine = _next_gen("compare", key)
+    channel = _owned("compare")
+    mine = _next_gen(channel, key)
     try:
         out = compare_engine.compare(
             ScenarioStore(), subjects, methods,
-            should_cancel=_canceller("compare", mine, key),
+            should_cancel=_canceller(channel, mine, key),
             stacked_dimensions=body.stacked_dimensions,
             partial=body.partial,
             inventory=body.inventory,
@@ -453,11 +465,12 @@ class CompareStackedRequest(BaseModel):
 def compare_stacked(request: Request, body: CompareStackedRequest) -> dict:
     subjects = [s.model_dump() for s in body.subjects]
     key = _request_key(body)
-    mine = _next_gen("stacked", key)
+    channel = _owned("stacked")
+    mine = _next_gen(channel, key)
     try:
         return lca.compare_stacked(
             subjects, body.methods, body.dimensions, body.cutoff, body.max_depth,
-            should_cancel=_canceller("stacked", mine, key), store=ScenarioStore(),
+            should_cancel=_canceller(channel, mine, key), store=ScenarioStore(),
         )
     except lca.CalcCancelled as e:
         raise PrismError("Superseded by a newer request.", code="calc_superseded", status_code=409,

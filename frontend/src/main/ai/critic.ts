@@ -25,6 +25,8 @@ DOSSIER says so: what a shortened part may have held is no finding about the stu
 Report what a reviewer would challenge, grouped as "Blocking", "Should fix" and "Worth a look".
 Start every finding with its id — [F1], [F2], … numbered on through all three groups — so the
 assistant can record what became of each one.
+If you have no finding in any group, write the line "[F0] No findings." — never beside a numbered
+finding.
 Rules:
 - Every finding must quote the concrete number, process or dataset name from the dossier that
   prompted it. No quote, no finding — say "cannot judge from this dossier" instead.

@@ -6,11 +6,11 @@
 import { streamChat } from './client'
 import { attachmentParts, attachmentStub, heading } from './attachments'
 import {
+  KEEP_ROUNDS,
   compactMessages,
   compactThreshold,
   contextBudgetTokens,
   estimateChars,
-  latestPlanResult,
   projectTokens,
   sizeOfRound,
   type DroppedResult,
@@ -26,7 +26,7 @@ import {
 } from './providers/types'
 import { PROVIDER_CAPS } from '../../shared/providerCaps'
 import type { AgentEvent, AttachmentMeta, ToolTrace } from '../../shared/ipc'
-import { PARALLEL_SAFE_TOOLS, groupsForConversation, toolSpecs, type ToolCtx } from './tools'
+import { PARALLEL_SAFE_TOOLS, groupsForConversation, toolSpecs } from './tools'
 import { buildSystemPrompt, type Skill } from './systemPrompt'
 import { offeredSkills } from './skillRender'
 import { findModel } from './models'
@@ -38,10 +38,18 @@ import { researchBom } from './researchBom'
 import { researchAnswers } from './bomChatRecord'
 import { researchWeb } from './subagent'
 import { reviewDossier, reviewerModel } from './critic'
-import { scoredForTranscript, seedScored, type ScoredEntry } from './tools/advice/scored'
-import { inspectedForTranscript, seedInspected, type InspectedDataset } from './inspectedAcrossTurns'
+import { seedScored } from './tools/advice/scored'
+import { seedInspected } from './inspectedAcrossTurns'
+import {
+  closeOpenCalls,
+  keepTranscript,
+  takeTranscript,
+  type HistoryTurn,
+  type TranscriptStore
+} from './transcriptCarry'
 import { capToolResult } from './resultBudget'
 import { createToolSession } from './execute'
+import { UNATTENDED_OFF, refuseIrreversible, type Interaction, type UnattendedPolicy } from './unattended'
 import { NOT_IN_CHAT } from './modelScope'
 import { loadTurnContext } from './turnContext'
 import {
@@ -175,8 +183,6 @@ export { validationDetail } from '../../shared/backendError'
 /** Emit a reasoning-progress tick roughly every this many characters (~a line of thought). */
 const REASONING_TICK_CHARS = 400
 
-/** How many of the most recent tool-call rounds stay verbatim when compacting. */
-const KEEP_ROUNDS = 3
 /** Hard cap on 'context'-error rescues per run, so we can never loop on a hopeless request. */
 const MAX_CONTEXT_RETRIES = 2
 
@@ -306,10 +312,7 @@ export interface AgentDeps {
    * written on EVERY exit of a run — the memory map alone lost the tool history on abort, error and
    * restart, which is V18.
    */
-  transcriptStore?: {
-    load: (chatId: string) => Promise<StoredTranscript | null>
-    save: (chatId: string, t: StoredTranscript) => Promise<void>
-  }
+  transcriptStore?: TranscriptStore
   /**
    * Messages the user typed while this run was working (ipc/chat.ts `ai:steer`), handed over and
    * emptied in one call. The loop asks at every round boundary — after the current tool batch, before
@@ -317,257 +320,6 @@ export interface AgentDeps {
    * round instead of being lost. Absent = no steering (tests, the report writer).
    */
   takeSteering?: () => string[]
-}
-
-export type HistoryTurn = { role: 'user' | 'assistant'; content: string; attachments?: AttachmentMeta[] }
-
-/** What `keepTranscript` keeps — in memory and, through the store, on disk. */
-export interface StoredTranscript {
-  turnId: string
-  historyAfter: HistoryTurn[]
-  messages: ChatMessage[]
-  /** The datasets the chat has opened so far (inspectedAcrossTurns.ts); absent in a transcript kept before it was stored. */
-  inspected?: InspectedDataset[]
-  /** The indicators the chat has scored so far (advice/scored.ts); absent in a transcript kept before it was stored. */
-  scored?: ScoredEntry[]
-}
-
-/** Upper bound of a transcript file; above it whole rounds are dropped, never bytes (see boundTranscript). */
-export const TRANSCRIPT_MAX_BYTES = 6 * 1024 * 1024
-
-/**
- * The last turn's real message array per chat — tool calls and tool results included.
- *
- * The renderer's `history` is prose only (that is what it displays and persists), so without this
- * the model starts every follow-up blind to what it just did. Rather than widen the IPC contract
- * and push tool payloads into renderer storage, main keeps the transcript and hands it back only
- * when the renderer's history is EXACTLY the history this transcript ended with. Any divergence —
- * app restart, a reloaded chat, an edited or deleted message, a different chat reusing an id —
- * misses and falls back to the prose history, which is always correct if larger.
- *
- * Bounded twice over: a handful of chats here, and the context window inside a turn (compaction).
- */
-const transcripts = new Map<string, StoredTranscript>()
-const MAX_TRANSCRIPTS = 8
-
-/**
- * The prose that matters for matching: an assistant turn with NO text (a run stopped while it was
- * still calling tools) is dropped on both sides, because whether the renderer shows such a turn as
- * an empty bubble or not at all is its business, and a transcript must not be lost over it.
- */
-const proseOf = (h: HistoryTurn[]): HistoryTurn[] => h.filter((m) => !(m.role === 'assistant' && !m.content))
-
-export function sameHistory(a: HistoryTurn[], b: HistoryTurn[]): boolean {
-  const x = proseOf(a)
-  const y = proseOf(b)
-  if (x.length !== y.length) return false
-  return x.every((m, i) => m.role === y[i].role && m.content === y[i].content)
-}
-
-/**
- * Every tool call has its result and every result has its call — the shape a provider accepts. A
- * transcript that fails this is not repaired, it is dropped (and the turn rebuilt from prose).
- */
-export function wellPaired(messages: ChatMessage[]): boolean {
-  const open = new Set<string>()
-  for (const m of messages) {
-    if (m.role === 'assistant' && m.tool_calls) for (const tc of m.tool_calls) open.add(tc.id)
-    else if (m.role === 'tool') {
-      if (!m.tool_call_id || !open.has(m.tool_call_id)) return false
-      open.delete(m.tool_call_id)
-    }
-  }
-  return open.size === 0
-}
-
-/**
- * Give every tool call that never got a result one that says so. The loop records a round's calls
- * before it runs them and stops between call groups on Stop or the cost breaker, so a transcript
- * saved at that moment would hold calls without answers — and the next request would be invalid.
- * Nothing here re-runs anything: a write whose outcome is unknown is for the model to check, which
- * the resume note tells it.
- */
-export function closeOpenCalls(messages: ChatMessage[]): number {
-  const answered = new Set(messages.filter((m) => m.role === 'tool').map((m) => m.tool_call_id))
-  let added = 0
-  for (let i = 0; i < messages.length; i++) {
-    const m = messages[i]
-    if (m.role !== 'assistant' || !m.tool_calls?.length) continue
-    const missing = m.tool_calls.filter((tc) => !answered.has(tc.id))
-    if (!missing.length) continue
-    // Right after the calls' existing results, so the pairs stay together.
-    let at = i + 1
-    while (at < messages.length && messages[at].role === 'tool') at++
-    messages.splice(
-      at,
-      0,
-      ...missing.map(
-        (tc): ChatMessage => ({
-          role: 'tool',
-          tool_call_id: tc.id,
-          content: JSON.stringify({
-            error:
-              'not executed — the run stopped before this call ran, or while it was running; its outcome is unknown. Check before repeating it.'
-          })
-        })
-      )
-    )
-    added += missing.length
-    i = at + missing.length - 1
-  }
-  return added
-}
-
-/**
- * The carried transcript for this chat (system message excluded), or null to rebuild from prose:
- * first the in-memory map, then the store — a restart empties the map, the file survives it.
- */
-/**
- * Does the stored transcript end where this history ends — or where it ended before the user typed
- * more? Returns the user turns that follow the stored end (none when the histories are equal), or
- * null when the stored history is not a prefix. The trailing case is a restart in the middle of a
- * follow-up: the renderer had already persisted the new user message, the run never answered it, and
- * the transcript of the turn before is still the right memory.
- */
-export function historyTail(stored: HistoryTurn[], history: HistoryTurn[]): HistoryTurn[] | null {
-  const x = proseOf(stored)
-  const y = proseOf(history)
-  if (y.length < x.length) return null
-  if (!x.every((m, i) => m.role === y[i].role && m.content === y[i].content)) return null
-  const tail = y.slice(x.length)
-  return tail.every((m) => m.role === 'user') ? tail : null
-}
-
-async function takeTranscript(
-  chatId: string,
-  history: HistoryTurn[],
-  store?: AgentDeps['transcriptStore']
-): Promise<(StoredTranscript & { trailing: HistoryTurn[] }) | null> {
-  const hit = transcripts.get(chatId)
-  const fromMap = hit ? historyTail(hit.historyAfter, history) : null
-  if (hit && fromMap) return { ...hit, trailing: fromMap }
-  if (!store) return null
-  const disk = await store.load(chatId).catch(() => null)
-  if (!disk || !Array.isArray(disk.messages) || !Array.isArray(disk.historyAfter)) return null
-  const trailing = historyTail(disk.historyAfter, history)
-  if (!trailing) return null
-  if (!wellPaired(disk.messages)) {
-    aiLog(`stored transcript of chat ${chatId} has unpaired tool calls — rebuilding from prose`)
-    return null
-  }
-  transcripts.set(chatId, disk)
-  return { ...disk, trailing }
-}
-
-/**
- * Fit a transcript under TRANSCRIPT_MAX_BYTES without ever cutting JSON: first the stubs compaction
- * already knows (old tool results, screenshots, attachments), then the OLDEST complete rounds — an
- * assistant call message with its results and whatever the loop interjected before the next round.
- * The task statement, the last round and the final answer stay. Returns null when even that does not
- * fit (a single round over the limit): then nothing is written and the old file stands.
- */
-export function boundTranscript(
-  messages: ChatMessage[],
-  maxBytes: number,
-  plan: ChatPlan | null
-): ChatMessage[] | null {
-  const bytes = (ms: ChatMessage[]): number => Buffer.byteLength(JSON.stringify(ms), 'utf8')
-  const out = messages.map((m) => ({ ...m }))
-  if (bytes(out) <= maxBytes) return out
-  compactMessages(out, KEEP_ROUNDS)
-  // Only tool-call GROUPS are evicted — the assistant's call message and its results. Prose stays:
-  // a user instruction given between rounds is a constraint, not bulk, and so
-  // do the loop's notes and every earlier answer.
-  const groupStarts = (): number[] =>
-    out.map((m, i) => (m.role === 'assistant' && m.tool_calls?.length ? i : -1)).filter((i) => i >= 0)
-  let lostPlan = false
-  while (bytes(out) > maxBytes) {
-    const starts = groupStarts()
-    if (starts.length < 2) return null // never drop the last group
-    const from = starts[0]
-    let to = from + 1
-    while (to < out.length && out[to].role === 'tool') to++
-    const names = new Map<string, string>()
-    for (const m of out)
-      if (m.role === 'assistant' && m.tool_calls)
-        for (const tc of m.tool_calls) names.set(tc.id, tc.function.name)
-    const latest = latestPlanResult(out, names)
-    if (latest && out.indexOf(latest) >= from && out.indexOf(latest) < to) lostPlan = true
-    out.splice(from, to - from)
-  }
-  if (lostPlan && plan) {
-    // The checklist went with its round; put the accepted revision back where the model reads last.
-    const lastAssistant = out.length - 1
-    const note: ChatMessage = {
-      role: 'user',
-      content: `Current plan (carried over):\n${formatPlanForModel(plan)}`
-    }
-    if (out[lastAssistant]?.role === 'assistant' && !out[lastAssistant].tool_calls)
-      out.splice(lastAssistant, 0, note)
-    else out.push(note)
-  }
-  return out
-}
-
-async function keepTranscript(
-  chatId: string,
-  turnId: string,
-  historyBefore: HistoryTurn[],
-  userText: string,
-  finalText: string,
-  messages: ChatMessage[],
-  plan: ChatPlan | null,
-  records: Pick<ToolCtx, 'inspected' | 'scored' | 'activeDb'>,
-  store?: AgentDeps['transcriptStore']
-): Promise<void> {
-  // What the renderer's history will be on the next turn: main persists the assistant answer
-  // (ipc/chat.ts) and the renderer the user's message, so the next `history` is this exactly —
-  // `sameHistory` tolerates the empty assistant turn either way.
-  // Only what matching reads (role, content): the renderer's history objects may carry traces and
-  // attachment metadata, which would bloat the record and count against the backend's limit.
-  const historyAfter: HistoryTurn[] = [
-    ...historyBefore.map((m) => ({ role: m.role, content: m.content })),
-    { role: 'user', content: userText },
-    { role: 'assistant', content: finalText }
-  ]
-  // Drop the system message: it is rebuilt per turn (active model, skills, web-search state).
-  const body = messages.filter((m) => m.role !== 'system')
-  // The run's records of opened datasets and scored indicators go with it, so the next turn starts from them.
-  const kept = {
-    inspected: inspectedForTranscript(records.inspected, records.activeDb),
-    scored: scoredForTranscript(records.scored, records.activeDb)
-  }
-  const record: StoredTranscript = { turnId, historyAfter, messages: body, ...kept }
-  transcripts.set(chatId, record)
-  if (transcripts.size > MAX_TRANSCRIPTS) {
-    const oldest = transcripts.keys().next().value
-    if (oldest !== undefined) transcripts.delete(oldest)
-  }
-  if (!store) return
-  // The backend measures the WHOLE record (turn id, history, messages, its own fields), so the
-  // messages get what is left after the rest, with a margin for the wire format.
-  const overhead =
-    Buffer.byteLength(JSON.stringify({ turn_id: turnId, history_after: historyAfter, ...kept }), 'utf8') +
-    4096
-  const bounded = boundTranscript(body, Math.max(0, TRANSCRIPT_MAX_BYTES - overhead), plan)
-  if (!bounded) {
-    aiLog(
-      `transcript of chat ${chatId} does not fit ${TRANSCRIPT_MAX_BYTES} bytes even as rounds — not written`
-    )
-    return
-  }
-  try {
-    await store.save(chatId, { turnId, historyAfter, messages: bounded, ...kept })
-  } catch (e) {
-    // Said, not swallowed — but never fatal: the memory map still has it for this process.
-    aiLog(`transcript of chat ${chatId} could not be written: ${e instanceof Error ? e.message : String(e)}`)
-  }
-}
-
-/** Forget a chat's transcript (chat deleted, or the model/project it belonged to changed). */
-export function forgetTranscript(chatId?: string): void {
-  if (chatId === undefined) transcripts.clear()
-  else transcripts.delete(chatId)
 }
 
 export interface AgentRequest {
@@ -661,6 +413,17 @@ export interface AgentRequest {
   approval?: ChatApprovalMode
   /** The reasoning effort chosen for this model (Settings → AI → Models); absent = the API's default. */
   reasoningEffort?: ReasoningEffort
+  /**
+   * The run's turn id, chosen by its caller before it starts — so the caller can record it first and find
+   * the run's audit lines afterwards, whatever happens to the run. Absent, or not a valid id: one is made.
+   */
+  turnId?: string
+  /** Who is there to answer (unattended.ts). Absent = 'chat'. An unattended run needs `policy`. */
+  interaction?: Interaction
+  /** What an unattended run follows instead of the chat's interaction rules, and its own tools. */
+  policy?: UnattendedPolicy
+  /** A frozen skill list: listed in the prompt and served by `get_skill` instead of the live store. */
+  skills?: Skill[]
   signal: AbortSignal
 }
 
@@ -691,6 +454,9 @@ export interface AgentResult {
   outcome: RunOutcome
   /** The run's turn id — the audit group AND the key its transcript is stored under. */
   turnId: string
+  /** Set when a tool ended the run with a terminal result (`{terminal: true}`): its name. The run's
+   *  outcome is then 'answered'; this says that a tool, not the model's last reply, closed it. */
+  endedBy?: string
   /** Every tool call of this turn, in order. Empty when the model answered without tools. */
   trace: ToolTrace[]
   /** USD this turn cost, as OpenRouter billed it — stored with the message, since the cost limit is
@@ -719,6 +485,17 @@ export interface AgentResult {
 
 export { withUnknownFields } from './execute'
 
+/** The answer to a call that stood after a terminal one in the same reply. */
+const notRunAfter = (tool: string): string =>
+  JSON.stringify({ error: `Not run: \`${tool}\` ended this run before this call, so it did not run.` })
+
+/** A turn id as the backend takes it in `X-Prism-Turn` (engine/commands.py `TURN_ID_RE`), no longer than
+ *  the chat store keeps of it (engine/chat_store.py `_ID_CHARS`): the run record must name the same turn. */
+const TURN_ID = /^[A-Za-z0-9_-]{1,60}$/
+/** A fresh turn id, for a run whose caller did not choose one. */
+export const newTurnId = (): string =>
+  `turn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+
 export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<AgentResult> {
   // Provider-aware: an id belonging to the inactive provider (a stored choice after a switch)
   // resolves to the ACTIVE provider's default instead of travelling to the wrong API.
@@ -732,7 +509,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
   // only — `webOn` above still offers them. The prompt is told the same, so it never promises a search
   // the request does not carry.
   const inlineWeb = PROVIDER_CAPS[provider].searchBesideTools ? req.webSearch : false
-  const skills = offeredSkills(await deps.getSkills().catch(() => []), { web: webOn })
+  const skills = offeredSkills(req.skills ?? (await deps.getSkills().catch(() => [])), { web: webOn })
   /** Switched off for this chat: not offered — and not executed either, whatever the model still
    *  remembers from earlier in the conversation. */
   const disabled = new Set(req.disabledTools ?? [])
@@ -744,11 +521,19 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
       ? req.planTool
       : planToolOn(model.id, model.planTool, req.planToolOverrides)) && !disabled.has('plan')
   if (!planTool) disabled.add('plan')
+  // Nobody at the window: no question, no card, no canvas, no undo on the shared stack (unattended.ts).
+  const unattended = req.interaction === 'unattended'
+  if (unattended) for (const name of UNATTENDED_OFF) disabled.add(name)
+  const ownTools = unattended ? req.policy?.tools : undefined
 
   // One id per run (= one chat turn). It rides as a header on every backend call of this run, the
   // bus stamps every executed command with it, and that is what groups a turn's changes in the
-  // audit log and lets undo/redo take the whole turn back in one go.
-  const turnId = `turn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+  // audit log and lets undo/redo take the whole turn back in one go. The caller's, when it chose one.
+  // A caller's id that the backend would drop is refused, not replaced: the caller has already recorded it
+  // and reads the audit log by it.
+  if (req.turnId !== undefined && !TURN_ID.test(req.turnId))
+    throw new Error(`Not a turn id the backend takes: "${req.turnId.slice(0, 80)}"`)
+  const turnId = req.turnId ?? newTurnId()
 
   // The study language (V291), the comparison models this chat may read and their briefs — fetched per
   // turn, so the prompt prefix changes only when one of them does (turnContext.ts).
@@ -774,6 +559,8 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
     // The chat works on its own model only (modelScope.ts); an MCP session has no fence.
     modelScope: turnContext.scope,
     disabledTools: disabled,
+    // The caller's own tools (an unattended run's policy) — offered and run beside the registry's.
+    extraTools: ownTools,
     // The chat model driving this run, for tools that record provenance — the study stamps which
     // LLM filled its goal & scope (V128), and only main knows the id. The resolved id, not the stored
     // choice: a choice from the other provider runs on this one's default, and the review compares it
@@ -854,6 +641,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
     // twice; `runOne` clears it after the call.
     beforeRun: async (name, args, effect) => {
       session.ctx.preApproved = false
+      if (unattended) return refuseIrreversible(effect)
       if (!needsChatApproval(req.approval, name, effect)) return
       let r: unknown
       try {
@@ -880,6 +668,8 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
   })
   const ctx = session.ctx
   ctx.chatId = req.chatId
+  if (req.skills) ctx.skills = req.skills
+  ctx.interaction = req.interaction
   ctx.reviewModel = reviewerModel(req.reviewModel)
   // The provider's web lookups this chat's carried rounds and this turn's recorded, for the review dossier.
   ctx.webLookups = () => messages.flatMap((m) => (m.web ? [m.web] : []))
@@ -916,6 +706,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
     planTool,
     // With the card off, the prompt goes back to asking the model to confirm itself (approval.ts).
     approvalGate: (req.approval ?? 'irreversible') !== 'never',
+    unattendedRules: unattended ? (req.policy?.rules ?? '') : undefined,
     // Sent by the renderer, which has the database list on screen anyway — a lookup here would be a
     // backend round trip per turn for something that changes when ecoinvent is imported.
     backgroundDbs: req.backgroundDbs,
@@ -947,7 +738,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
   // because that is what the renderer persists and what `keepTranscript` has to match next turn.
   const attached = req.attachments?.filter((a) => a.id && !a.error) ?? []
   // What changes from turn to turn rides on the USER turn, not in the system prompt (turnNote.ts).
-  const notedText = [turnNote(studyLanguage, req.history.length === 0), req.userText]
+  const notedText = [turnNote(studyLanguage, req.history.length === 0 && !unattended), req.userText]
     .filter(Boolean)
     .join('\n\n')
   const userContent: ChatMessage['content'] = attached.length
@@ -1014,7 +805,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
     req.eurostatAvailable === true && !!deps.eurostat,
     planTool,
     webOn
-  )
+  ).concat(Object.values(ownTools ?? {}).map((t) => t.spec))
   if (groups)
     aiLog(`focused tools: ${specs.length} of ${toolSpecs(model.vision).length} (${[...groups].join(', ')})`)
   /** The tool definitions every request carries beside the messages (projectTokens). */
@@ -1239,6 +1030,8 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
   }
   /** How the run ended; 'answered' until something says otherwise. */
   let outcome: RunOutcome = 'answered'
+  /** The tool whose terminal result ended the run, if one did. */
+  let endedBy: string | undefined
   /**
    * The ONE exit of a run, whichever way it ends: open tool calls get their "not executed" results,
    * the answer closes the transcript, and the transcript is kept — in memory and on disk — so the
@@ -1265,7 +1058,15 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
       ctx,
       deps.transcriptStore
     )
-    return { text: turn.text, aborted, outcome: out, turnId, trace, ...usageSoFar() }
+    return {
+      text: turn.text,
+      aborted,
+      outcome: out,
+      turnId,
+      trace,
+      ...(endedBy ? { endedBy } : {}),
+      ...usageSoFar()
+    }
   }
   try {
     for (let round = 0; round < maxRounds; round++) {
@@ -1600,6 +1401,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
         mutated: boolean
         graph: boolean
         structure: boolean
+        terminal: boolean
       }> => {
         const callId = callIds.get(tc)
         deps.emit({
@@ -1696,7 +1498,8 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
           capped: capped.text,
           mutated: oc.ok && oc.mutated,
           graph: oc.ok && oc.graph === true,
-          structure: oc.ok && oc.structure === true
+          structure: oc.ok && oc.structure === true,
+          terminal: oc.ok && oc.terminal === true
         }
       }
 
@@ -1718,6 +1521,12 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
       /** Did any call of this round land? Read by the stall guard below. */
       let roundOk = false
       for (const group of callGroups) {
+        // A tool ended the run: the rest of the reply is answered, never run (unattended.ts callers).
+        if (endedBy) {
+          for (const tc of group)
+            messages.push({ role: 'tool', tool_call_id: tc.id, content: notRunAfter(endedBy) })
+          continue
+        }
         if (req.signal.aborted || costStopped) break
         if (group.length > 1)
           aiLog(
@@ -1741,10 +1550,14 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
             })
           }
           messages.push({ role: 'tool', tool_call_id: group[i].id, content: oc.capped })
+          // Only a call that ran alone can end the run: a concurrent group's other calls have already run.
+          // Slot tools are never in PARALLEL_SAFE_TOOLS, so a terminal one always runs alone.
+          if (oc.terminal && group.length === 1) endedBy = group[i].name
         }
       }
       messages.push(...imageParts)
       turn.markAnswerStart()
+      if (endedBy) break
 
       // The stall guard: rounds that only ever hear "no". Reset by any call that lands, because a
       // model working through a batch of refusals one by one IS making progress.
@@ -1771,7 +1584,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
 
     // Running out of rounds used to end the turn silently: if the model spent every round on tool
     // calls without writing prose, the chat stayed empty and looked like a hang. Say so instead.
-    if (!answered && !costStopped && !emptyStopped && outcome === 'answered') {
+    if (!answered && !endedBy && !costStopped && !emptyStopped && outcome === 'answered') {
       const note = `\n\n_Stopped: the limit of ${maxRounds} tool rounds was reached before I finished. Tell me to continue, or raise the limit in Settings → AI._`
       turn.add(note)
       outcome = 'rounds'

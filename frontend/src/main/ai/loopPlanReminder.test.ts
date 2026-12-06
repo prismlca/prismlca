@@ -8,7 +8,8 @@ import { chat } from './test/fakeStream'
  */
 vi.mock('./client', async () => (await import('./test/fakeStream')).clientModuleMock())
 
-const { runAgent, forgetTranscript } = await import('./agent')
+const { runAgent } = await import('./agent')
+const { forgetTranscript } = await import('./transcriptCarry')
 
 function deps(): Parameters<typeof runAgent>[1] {
   return {

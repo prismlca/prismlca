@@ -90,6 +90,21 @@ def _delete_rows(folder: Path, portfolio_id: str) -> set[str]:
         check_portfolio(conn, portfolio_id)
         products = "SELECT id FROM product WHERE portfolio_id = ?"
         sources = "SELECT id FROM source WHERE portfolio_id = ?"
+        # The runs first: their rows name the products. The models they built stay — they are the
+        # workspace's, not the portfolio's — only the record of which product they were built for goes.
+        runs_ = "SELECT id FROM run WHERE portfolio_id = ?"
+        tasks = f"SELECT id FROM task WHERE run_id IN ({runs_})"
+        conn.execute(f"DELETE FROM knowledge_use WHERE binding_id IN (SELECT id FROM binding WHERE product_id IN "
+                     f"({products}))", (portfolio_id,))
+        for table in ("assumption", "decision_need", "operation", "attempt"):
+            conn.execute(f"DELETE FROM {table} WHERE task_id IN ({tasks})", (portfolio_id,))
+        conn.execute(f"DELETE FROM event WHERE run_id IN ({runs_})", (portfolio_id,))
+        conn.execute(f"DELETE FROM task WHERE run_id IN ({runs_})", (portfolio_id,))
+        conn.execute("DELETE FROM run WHERE portfolio_id = ?", (portfolio_id,))
+        conn.execute(f"DELETE FROM binding WHERE product_id IN ({products})", (portfolio_id,))
+        conn.execute("DELETE FROM knowledge_version WHERE knowledge_id IN (SELECT id FROM knowledge WHERE "
+                     "portfolio_id = ?)", (portfolio_id,))
+        conn.execute("DELETE FROM knowledge WHERE portfolio_id = ?", (portfolio_id,))
         conn.execute("UPDATE product SET near_duplicate_of = NULL WHERE portfolio_id = ?", (portfolio_id,))
         conn.execute(f"DELETE FROM product_revision WHERE product_id IN ({products})", (portfolio_id,))
         conn.execute("DELETE FROM product WHERE portfolio_id = ?", (portfolio_id,))
@@ -204,7 +219,9 @@ def products(portfolio_id: str, *, node: str | None = None, q: str | None = None
         rows = conn.execute(
             f"SELECT p.*, r.normalized, r.created_at AS revised_at, "
             f"(SELECT COUNT(*) FROM product_revision x WHERE x.product_id = p.id) AS revisions, "
-            f"(SELECT label FROM source s WHERE s.id = p.source_id) AS source_label {base} "
+            f"(SELECT label FROM source s WHERE s.id = p.source_id) AS source_label, "
+            f"(SELECT b.database FROM binding b WHERE b.product_id = p.id AND b.state != 'deleted') AS model_db, "
+            f"(SELECT b.state FROM binding b WHERE b.product_id = p.id AND b.state != 'deleted') AS model_state {base} "
             f"ORDER BY {order}, p.external_key LIMIT ? OFFSET ?",
             [*args, limit, max(0, offset)],
         ).fetchall()
@@ -231,6 +248,9 @@ def _row(r: sqlite3.Row) -> dict:
         "revisions": r["revisions"],
         "revised_at": r["revised_at"],
         "source": r["source_label"],
+        # The model a batch run built for it, and where that model stands (orchestration/bindings.py).
+        "model": {"database": r["model_db"], "state": r["model_state"]}
+        if "model_db" in r.keys() and r["model_db"] else None,
     }
 
 

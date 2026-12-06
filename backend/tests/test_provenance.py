@@ -11,7 +11,12 @@ from prism_lca.engine.report_checks import limitations_blocks
 from prism_lca.engine.report_prompts import build_brief, placeholder_paths
 from prism_lca.engine.report_sources import research_text, researched_sources
 from prism_lca.engine.research_log import ResearchLogStore, clean_bom_check, clean_entry
-from prism_lca.engine.review_log import ReviewLogStore, tagged_findings
+from prism_lca.engine.review_log import (
+    ReviewLogStore,
+    gate_evidence,
+    review_findings,
+    tagged_findings,
+)
 
 ENTRY = {
     "question": "empty weight of the 500 g deposit jar",
@@ -643,6 +648,87 @@ def test_review_endpoint_records_the_chat(client, token, project):
     entry = client.get("/api/v1/provenance/review", params={"database": "m7"}, headers=token).json()[-1]
     assert entry["chat"] == "c0ffee"
     assert entry["stale"] is False  # nothing was edited between the review and the read
+
+
+# --- what a gate reads -------------------------------------------------------
+
+FP = "a" * 64
+
+
+def test_a_review_that_found_nothing_says_so_and_prose_is_no_clean_review():
+    """"No findings parsed" used to look like "no issues": only the explicit line is a clean review."""
+    clean = review_findings("Blocking: none\nShould fix: none\nWorth a look: none\n[F0] No findings.")
+    assert clean == {"findings": [], "tagged": True, "no_findings": True}
+    prose = review_findings("Blocking: none.\nThe model looks plausible overall.")
+    assert prose == {"findings": [], "tagged": False, "no_findings": False}
+    # The line beside a tagged finding is no clean review, and [F0] is never a finding of its own.
+    mixed = review_findings("## Blocking\n- [F0] No findings.\n## Should fix\n- [F1] The lid mass.")
+    assert mixed["tagged"] is True and mixed["no_findings"] is False
+    assert [f["id"] for f in mixed["findings"]] == ["F1"]
+    assert [f["id"] for f in tagged_findings(TAGGED_REVIEW)] == ["F1", "F2", "F3", "F4", "F5"]
+
+
+def test_a_review_is_stored_with_its_findings_its_completeness_and_the_state_it_saw(project):
+    store = ReviewLogStore()
+    store.record_review("g1", TAGGED_REVIEW, gaps=["hotspots: not analysed"], generation=1,
+                        model_fingerprint=FP, fp_schema=1, complete=True)
+    entry = store.latest("g1")
+    # A named gap outweighs the caller's word that the dossier was whole.
+    assert entry["complete"] is False and entry["gaps"] == ["hotspots: not analysed"]
+    assert entry["model_fingerprint"] == FP and entry["fp_schema"] == 1
+    assert entry["tagged"] is True and entry["no_findings"] is False and len(entry["findings"]) == 5
+    # Without a hash the entry says so, and no schema stands without one.
+    store.record_review("g1", "[F0] No findings.", generation=2, fp_schema=1)
+    entry = store.latest("g1")
+    assert entry["complete"] is True and entry["model_fingerprint"] is None and entry["fp_schema"] is None
+    assert entry["no_findings"] is True and entry["findings"] == []
+    # Findings past the stored text's cap are still on record.
+    long = "x" * 13_000 + "\n[F1] A finding the cap cut off."
+    store.record_review("g1", long, generation=3)
+    assert [f["id"] for f in store.latest("g1")["findings"]] == ["F1"]
+
+
+def test_the_evidence_names_every_finding_still_unresolved(client, token, project):
+    r = client.get("/api/v1/provenance/review/g2/evidence", headers=token)
+    assert r.status_code == 200 and r.json() is None  # no review on record
+    # A part shortened to fit is named but not missing: the dossier still counts as complete.
+    client.post("/api/v1/provenance/review", headers=token, json={
+        "database": "g2", "review": TAGGED_REVIEW, "gaps": [], "cuts": ["hotspots: cut at 8,000 characters"],
+        "complete": True, "model_fingerprint": FP, "fp_schema": 1,
+    })
+    client.post("/api/v1/provenance/review/resolutions", headers=token, json={"database": "g2", "resolutions": [
+        {"id": "F1", "finding": "zinc coating area", "resolution": "fixed"},
+        {"id": "F2", "finding": "frame residual", "resolution": "open"},
+        {"id": "F3", "finding": "lifetime", "resolution": "open", "reason": "the user decides"},
+        {"id": "F4", "finding": "packaging", "resolution": "rejected", "reason": "below 1 %"},
+    ]})
+    ev = client.get("/api/v1/provenance/review/g2/evidence", headers=token).json()
+    assert ev["model_fingerprint"] == FP and ev["fp_schema"] == 1 and ev["reviewed_at"]
+    assert ev["complete"] is True and ev["gaps"] == [] and ev["partial"] is False
+    assert ev["cuts"] == ["hotspots: cut at 8,000 characters"]
+    assert ev["tagged"] is True and ev["no_findings"] is False
+    assert ev["findings"][0] == {"id": "F1", "finding": ev["findings"][0]["finding"],
+                                 "resolution": "fixed", "reason": None}
+    assert ev["findings"][4]["resolution"] is None
+    # Open without a reason and no outcome at all are unresolved; open with its reason is settled.
+    assert ev["unresolved"] == ["F2", "F5"]
+
+
+def test_the_evidence_reads_the_latest_review_and_an_older_entry_as_unproven(project):
+    store = ReviewLogStore()
+    store.record_review("g3", "[F0] No findings.", generation=1, model_fingerprint=FP, fp_schema=1)
+    store.record_review("g3", "Blocking: none.", generation=2, model_fingerprint=FP, fp_schema=1)
+    ev = gate_evidence("g3")
+    assert ev["tagged"] is False and ev["no_findings"] is False and ev["unresolved"] == []
+    # An entry written before findings and completeness were recorded: parsed from its text, never whole.
+    stored = store.list("g3")
+    for key in ("findings", "tagged", "no_findings", "complete", "model_fingerprint", "fp_schema"):
+        stored[-1].pop(key)
+    stored[-1]["review"] = "[F0] No findings."
+    store.restore_database("g3", stored)
+    ev = gate_evidence("g3")
+    assert ev["no_findings"] is True and ev["complete"] is False and ev["model_fingerprint"] is None
+    assert gate_evidence("never-reviewed") is None
 
 
 # --- what the report makes of them -------------------------------------------

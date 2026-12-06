@@ -1,7 +1,7 @@
 /**
  * What can be done with the checked products: place them in a node, give them a family, confirm what
  * was proposed, mark them unclassifiable, or send them back for the next run. Whatever a person decides
- * here, neither an import nor a run overrides it.
+ * here, neither an import nor a run overrides it. Build models starts a batch run over them.
  */
 import { useEffect, useMemo, useState } from 'react'
 
@@ -14,6 +14,9 @@ interface Props {
   onMove: (nodeId: string | null) => void
   onDecide: (family: string | null, state: 'confirmed' | 'unclassifiable' | 'pending') => void
   onConfirm: () => void
+  onBuild: () => void
+  /** Why no batch run can start now (one is working, or one is being started), or null. */
+  buildBlocked: string | null
   onClear: () => void
 }
 
@@ -32,6 +35,7 @@ export function nodePaths(nodes: TreeNode[]): { id: string; path: string }[] {
 export default function SelectionActions(p: Props): JSX.Element {
   const [family, setFamily] = useState('')
   const [families, setFamilies] = useState<string[]>([])
+  const [budget, setBudget] = useState<{ run: number; product: number } | null>(null)
   const paths = useMemo(() => nodePaths(p.nodes), [p.nodes])
 
   useEffect(() => {
@@ -40,10 +44,27 @@ export default function SelectionActions(p: Props): JSX.Element {
       .families(p.portfolioId)
       .then((r) => live && setFamilies(r.families.map((f) => f.name)))
       .catch(() => undefined)
+    orch
+      .profile(p.portfolioId)
+      .then(
+        (r) =>
+          live &&
+          setBudget({ run: r.body.budget_usd ?? 0, product: r.body.cost_cap_per_product_usd?.pilot ?? 0 })
+      )
+      .catch(() => undefined)
     return () => {
       live = false
     }
   }, [p.portfolioId])
+
+  const spend = budget
+    ? [
+        budget.product ? `up to $${budget.product.toFixed(2)} per product` : '',
+        budget.run ? `$${budget.run.toFixed(2)} for the run` : ''
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : ''
 
   return (
     <div className="orch-selection" role="toolbar" aria-label="Selected products">
@@ -106,6 +127,19 @@ export default function SelectionActions(p: Props): JSX.Element {
         title="Clear the family; the next run proposes one again"
       >
         Back to pending
+      </button>
+      <button
+        className="btn sm primary"
+        aria-label="Build models"
+        disabled={!!p.buildBlocked}
+        title={
+          p.buildBlocked ??
+          'The AI model of the profile builds a life-cycle model for each selected product, unattended, ' +
+            `following the profile. It costs money${spend ? ` (${spend})` : ''}; Stop pauses it.`
+        }
+        onClick={p.onBuild}
+      >
+        Build models
       </button>
       <button className="link-btn" onClick={p.onClear}>
         Clear selection

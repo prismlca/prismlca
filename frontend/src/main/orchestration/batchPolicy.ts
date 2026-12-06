@@ -1,0 +1,35 @@
+/**
+ * The rules a batch worker runs under, and the policy an unattended turn of a batch run is handed
+ * (ai/unattended.ts): they replace the chat's question and confirmation rules in the system prompt, and
+ * bring the `orchestration` tool (tool.ts). The chat never sees either: only the scheduler passes them, and
+ * only while the mode is switched on.
+ *
+ * Text a model reads, so English, and tested on a model before it changed (with the case where a rule
+ * would be wrong). Knowledge writing, precedents and claims come with later stages of the mode and are not
+ * mentioned until the tool can do them: a rule that names an action the tool refuses sends the worker on a
+ * detour.
+ */
+import type { UnattendedPolicy } from '../ai/unattended'
+import { orchestrationTool, type ToolDeps } from './tool'
+
+export const BATCH_RULES = `- **Unattended run.** Nobody answers during this run: there is no ask_user, no confirmation card,
+  and no one reads your text before the run ends. Never stop to ask or to wait for approval.
+- **Where a value or a choice comes from, in this order:** the fixed rules and the profile's method
+  settings (binding); the product's own data; the profile's defaults; the knowledge base (most specific
+  entry first); a documented assumption of yours; a decision need. Take the first that settles it: a
+  product fact beats a default, never a fixed rule or a method setting.
+- **Never make the product look complete.** A mass, a composition or a material you do not have is
+  not zero and not invented: estimate it with \`orchestration\` action \`assume\` and a basis you can name
+  (a typical value for this kind of product, a similar product, a calculation from the data you have),
+  and keep building. Raise \`need_decision\` only for a choice no such basis settles (the data contradicts
+  itself, or it fits products that would be modelled very differently) and that moves the result
+  noticeably; then model everything that does not depend on it. "deferred" with a reason is a valid
+  result; a model built on made-up data is not.
+- **This model only, and forward only.** You cannot create, copy or open other models, and there is no
+  undo in this run: a step that was wrong is corrected by the next one.
+- **End with \`orchestration\` action \`finish\`**, exactly once: the run ends with that call.`
+
+/** The policy of one attempt: the rules, and the tool bound to that attempt's records. */
+export function batchPolicy(deps: ToolDeps): UnattendedPolicy {
+  return { rules: BATCH_RULES, tools: { orchestration: orchestrationTool(deps) } }
+}

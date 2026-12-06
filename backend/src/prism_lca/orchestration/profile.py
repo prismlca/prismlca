@@ -60,6 +60,18 @@ def default_body(backgrounds: list[str]) -> dict:
     }
 
 
+def indicators(body: dict) -> list[list[str]]:
+    """The indicators a run computes for this profile: those ticked, or, with none ticked, every indicator of
+    the chosen family, as the profile page promises. Empty when neither names one."""
+    ticked = [list(m) for m in body.get("methods") or [] if m]
+    family = str(body.get("method_family") or "")
+    if ticked or not family:
+        return ticked
+    from prism_lca.engine.bootstrap import get_bd
+
+    return sorted(([*m] for m in get_bd().methods if m[0] == family), key=lambda m: " · ".join(m).lower())
+
+
 def _bad(message: str) -> PrismError:
     return PrismError(message, code="profile_invalid")
 

@@ -16,6 +16,9 @@ opens into a panel with the conversation, the run's status, plans, question card
 - The chat model picker with reasoning effort; the "+" menu with attachments, web search, databases to
   search, comparison models and skills; voice input.
 - Several chats per model: switch, new, delete; "N other runs" when the assistant works elsewhere.
+- A chat driven by a batch run (orchestration.md): a banner "Driven by the batch run “…”" with "Take
+  over" above the composer; the composer is disabled and says so, and Stop pauses the run. "Take over"
+  stops the run and hands the model to you; the product is marked taken over.
 - Charts in an answer: an `echarts` block the assistant writes (bar or pie) is drawn as a chart with a
   "Save chart as PNG" button; a block it cannot draw stays as code under "Not drawn as a chart: …".
 
