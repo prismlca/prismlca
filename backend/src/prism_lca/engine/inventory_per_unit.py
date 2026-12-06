@@ -132,7 +132,7 @@ def technosphere_inventory(
             "directly, or scope='all' (the default) for the whole supply chain.",
         )
     act = get_activity(database, code)
-    with lca._LCA_LOCK:
+    with lca._LCA_LOCK.reading():
         solved = lca.get_lca({act.id: amount * lca._demand_sign(act)}, lca_cache.inventory_method())
         rows = _foreground(solved, act) if scope == "foreground" else _whole_chain(solved, act.id)
     q = (query or "").strip().lower()

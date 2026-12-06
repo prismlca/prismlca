@@ -158,8 +158,9 @@ def _run(job: CalcJob, compute: Compute) -> None:
         # The family under the LCA lock as one unit (see the module): a project switch cannot land between
         # "still the same model?" and a solve, and no other calculation between two methods. The lock is
         # re-entrant; compute takes it again inside. A cancel and an edit of the job's own model are still
-        # seen between two methods — an edit does not wait for this lock.
-        with lca._LCA_LOCK:
+        # seen between two methods — an edit does not wait for this lock. A reading hold with the engine's own
+        # compute; one a caller swapped in is not known to only read (engine/lca_lock.py).
+        with lca._LCA_LOCK.reading() if compute is _COMPUTE_LCIA else lca._LCA_LOCK:
             if job.cancel.is_set():  # cancelled while it waited for the lock: process nothing
                 job.state = "cancelled"
                 return

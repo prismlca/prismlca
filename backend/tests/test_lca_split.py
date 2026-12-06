@@ -317,8 +317,8 @@ def test_a_processed_model_does_not_wait_for_a_full_calculation(ws) -> None:
         holder.join(10)
 
 
-def test_a_changed_model_is_processed_under_the_lca_lock(ws) -> None:
-    """Something to process means the long writers' lock: no processing under a parameter recalculation."""
+def test_a_changed_model_waits_for_a_writer_of_the_lca_lock(ws) -> None:
+    """Something to process waits for a holder that may write: no processing under a parameter recalculation."""
     lca.compute_lcia("model", "product", GWP)
     commands.CommandBus().execute(commands.SetActivityFieldsCommand("model", "part", {"comment": "edited"}))
     assert ws.databases["model"].get("dirty")
@@ -341,6 +341,79 @@ def test_a_changed_model_is_processed_under_the_lca_lock(ws) -> None:
     worker.join(20)
     holder.join(10)
     assert out and _close(out[0], _full("model", "product")["score"])
+
+
+def _edit_comment(text: str) -> None:
+    commands.CommandBus().execute(commands.SetActivityFieldsCommand("model", "part", {"comment": text}))
+    assert get_bd().databases["model"].get("dirty")
+
+
+def test_a_changed_model_is_processed_beside_a_calculation_that_only_reads(ws) -> None:
+    """A holder that only reads (a contribution tree, a hotspot matrix) does not hold up processing an edited model."""
+    lca.compute_lcia("model", "product", GWP)
+    _edit_comment("edited")
+    holding, release = threading.Event(), threading.Event()
+
+    def reader():
+        with lca._LCA_LOCK.reading():
+            holding.set()
+            release.wait(30)
+
+    holder = threading.Thread(target=reader)
+    holder.start()
+    assert holding.wait(10)
+    try:
+        out: list[float] = []
+        worker = threading.Thread(target=lambda: out.append(lca.compute_lcia("model", "product", GWP)["score"]))
+        worker.start()
+        worker.join(20)
+        assert out, "the split path waited for a calculation that only reads"
+        assert not ws.databases["model"].get("dirty")  # processed beside it
+        assert lca_split.stats()["split"] == 2 and not _reasons()
+    finally:
+        release.set()
+        holder.join(10)
+    assert _close(out[0], _full("model", "product")["score"])
+
+
+def test_a_contribution_tree_does_not_hold_up_a_score_after_an_edit(ws, monkeypatch) -> None:
+    """The real analysis, held in the middle of its traversal: a score after an edit of another model is read beside it."""
+    lca.compute_lcia("model", "product", GWP)
+    inside, release = threading.Event(), threading.Event()
+    real = lca._adjoint_unit_impacts
+
+    def slow_adjoint(system, cf_by_method):
+        inside.set()
+        release.wait(30)
+        return real(system, cf_by_method)
+
+    monkeypatch.setattr(lca, "_adjoint_unit_impacts", slow_adjoint)
+    trees: list[dict] = []
+    tree = threading.Thread(target=lambda: trees.append(lca.contribution(LIBRARY_DB, "part", GWP)))
+    tree.start()
+    assert inside.wait(20)
+    try:
+        _edit_comment("edited beside a tree")
+        out: list[float] = []
+        worker = threading.Thread(target=lambda: out.append(lca.compute_lcia("model", "product", GWP)["score"]))
+        worker.start()
+        worker.join(20)
+        assert out, "the score after an edit waited for the contribution tree"
+    finally:
+        release.set()
+        tree.join(20)
+    assert trees and _close(out[0], _full("model", "product")["score"])
+
+
+def test_a_window_under_a_reading_hold_is_refused(ws) -> None:
+    """A window writes the model outside the project lock; under a reading hold the split path could process it."""
+    with lca._LCA_LOCK.reading():
+        with pytest.raises(RuntimeError, match="reading hold"):
+            param_window.open_window("model", "scenario", "test", {}, {})
+        assert not param_window.open_databases()
+        with lca._LCA_LOCK:  # widened for the window's span, as a scenario inside a breakdown does
+            frame = param_window.open_window("model", "scenario", "test", {}, {})
+            param_window.close_window(frame, restored=True)
 
 
 def test_the_demand_sign_is_read_with_the_matrices(ws) -> None:

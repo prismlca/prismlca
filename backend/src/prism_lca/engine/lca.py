@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import logging
 import math
-import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -17,6 +16,7 @@ from prism_lca.engine import lca_cache, lca_generation, lca_inputs, lca_split, r
 from prism_lca.engine.activity_classes import ISIC_SECTION_NAMES, classifier, classify_activity
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.calc_errors import explaining_an_empty_system
+from prism_lca.engine.lca_lock import LcaLock
 from prism_lca.engine.method_lookup import none_resolved, resolve_method, resolve_methods
 from prism_lca.engine.model import get_activity
 from prism_lca.engine.phase_attribution import NOISE_SHARE
@@ -93,8 +93,8 @@ def _LCA():
 # such hull and get_lca reuses it for every solve: a different demand via lca.lcia(demand=...) (fast
 # back-substitution), a different method via lca_inputs.switch_method (rebuilds only the cheap characterisation
 # matrix). This makes multi-indicator, multi-subject results pages cheap — one factorisation feeds them all. The
-# object is stateful, so callers hold _LCA_LOCK for the whole computation.
-_LCA_LOCK = threading.RLock()
+# object is stateful, so callers hold _LCA_LOCK for the whole computation — a reading hold where they only read.
+_LCA_LOCK = LcaLock()  # engine/lca_lock.py: one holder at a time; the split path processes beside a reader
 # Logical-invalidation generation: how often anything that may move a matrix changed, anywhere. Bumping an int
 # is atomic under the GIL, so invalidation never has to wait on _LCA_LOCK (a mutation must not wait behind a long
 # traversal in another thread). The factorisation cache itself no longer keys on it — it reads its hull's own
@@ -303,7 +303,7 @@ def lcia_split(act, methods: list[tuple], amount: float, direct_split: bool):
 
 
 def _lcia_full(act, m: tuple, amount: float, direct_split: bool, observe=None) -> dict:
-    with _LCA_LOCK:
+    with _LCA_LOCK.reading():  # observers only read the solved system
         lca = get_lca({act.id: amount * _demand_sign(act)}, m)
         score = float(lca.score)
         direct = _direct_impact(lca, act) if direct_split else None
@@ -359,7 +359,7 @@ def compute_multi(
     else:
         # One unit under the lock: the solver keeps one factorisation for the whole process, so another
         # calculation between two methods of a family would make each of them factorise again.
-        with _LCA_LOCK:
+        with _LCA_LOCK.reading():
             results = [_lcia_full(act, m, amount, direct_split) for m in ms]
     keys = ("method", "unit", "score") + (("direct", "upstream", "direct_share") if direct_split else ())
     out = {
@@ -403,7 +403,7 @@ def contribution_matrix(
     totals: list[float] = []
     cols = []
     units: list[str] = []
-    with _LCA_LOCK:
+    with _LCA_LOCK.reading():
         lca = None
         for m in ms:
             if should_cancel and should_cancel():
@@ -493,7 +493,7 @@ def contribution(
     isic_lookup: dict[str, str] = {}
     cpc_lookup: dict[str, str] = {}
 
-    with _LCA_LOCK:
+    with _LCA_LOCK.reading():
         import numpy as np
 
         lca = get_lca({root.id: 1.0}, m)
@@ -681,7 +681,7 @@ def compare_stacked(
         n_nodes = [0]
         # One bucket set per method: buckets[i][dimension][key] -> summed direct impact.
         buckets: list[dict[str, dict[str, float]]] = [{d: {} for d in dimensions} for _ in resolved]
-        with _LCA_LOCK:
+        with _LCA_LOCK.reading():  # under a scenario, inside the window's hold, which may write
             lca = get_lca({root.id: 1.0}, resolved[0][0])
             # A characterisation vector per method, aligned to the biosphere row order (the CF matrix
             # is diagonal, so its column sums are the CFs). Node inventory is method-independent.
@@ -777,7 +777,7 @@ def compare_stacked(
         amount = s.get("amount", 1.0)
         if store is not None and s.get("scenario"):
             # Break down the subject UNDER a scenario: apply its parameter overrides, traverse,
-            # restore. _LCA_LOCK is an RLock, so _subject_buckets re-acquiring it is fine.
+            # restore. The lock is reentrant, so _subject_buckets re-acquiring it is fine.
             from prism_lca.engine import param_window as _pw
             from prism_lca.engine import params as _params
             from prism_lca.engine import scenarios as _scen
@@ -869,7 +869,7 @@ def elementary_flows(
     bd = get_bd()
     m = resolve_method(method)
     act = get_activity(database, code)
-    with _LCA_LOCK:
+    with _LCA_LOCK.reading():
         lca = get_lca({act.id: amount if raw_demand else amount * _demand_sign(act)}, m)
         row_totals = np.asarray(lca.characterized_inventory.sum(axis=1)).ravel()
         reverse = {v: k for k, v in lca.dicts.biosphere.items()}
