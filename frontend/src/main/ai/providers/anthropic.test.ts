@@ -1279,6 +1279,96 @@ describe('the cost', () => {
   it('reports no cost for a usage without token counts, rather than a zero', () => {
     expect(cost('claude-sonnet-5-5', {})).toBeUndefined()
   })
+
+  /** A reply that `message_start` opened and that ends before `message_delta` brings the closing counts. */
+  const cutOff = [
+    messageStart({
+      input_tokens: 1_000,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 9_000,
+      output_tokens: 1
+    }),
+    blockStart(0, { type: 'thinking', thinking: '', signature: '' }),
+    blockDelta(0, { type: 'thinking_delta', thinking: 't'.repeat(200) }),
+    blockStop(0),
+    blockStart(1, { type: 'text', text: '' }),
+    blockDelta(1, { type: 'text_delta', text: 'w'.repeat(200) })
+  ]
+  // Sonnet 5.5: $2 in, $0.10 cache read, $10 out; 400 characters streamed are 100 output tokens.
+  const soFar = (1_000 * 2 + 9_000 * 0.1 + 100 * 10) / 1e6
+
+  it('books a reply cut off mid-stream with the prompt message_start stated and the output that arrived', async () => {
+    fetchMock.mockResolvedValueOnce(sse(cutOff))
+    const events: StreamEvent[] = []
+    await expect(
+      (async () => {
+        for await (const ev of streamChat({ model: 'claude-sonnet-5-5', messages: [], temperature: null }))
+          events.push(ev)
+      })()
+    ).rejects.toMatchObject({ code: 'network' })
+    const usage = events.flatMap((e) => (e.type === 'usage' ? [e.usage] : []))
+    expect(usage).toHaveLength(1)
+    expect(usage[0]).toMatchObject({ estimated: true, prompt_tokens: 10_000, completion_tokens: 100 })
+    expect(usage[0].cost).toBeCloseTo(soFar, 9)
+  })
+
+  it('books a reply the user stopped the same way', async () => {
+    fetchMock.mockResolvedValueOnce(sse(cutOff))
+    const stop = new AbortController()
+    const events: StreamEvent[] = []
+    for await (const ev of streamChat({
+      model: 'claude-sonnet-5-5',
+      messages: [],
+      temperature: null,
+      signal: stop.signal
+    })) {
+      events.push(ev)
+      if (ev.type === 'delta') stop.abort()
+    }
+    const usage = events.flatMap((e) => (e.type === 'usage' ? [e.usage] : []))
+    expect(usage).toHaveLength(1)
+    expect(usage[0].cost).toBeCloseTo(soFar, 9)
+  })
+
+  it('counts the searches of a cut-off reply by their results, a failed one free', async () => {
+    fetchMock.mockResolvedValueOnce(
+      sse([
+        ...cutOff,
+        blockStart(2, { type: 'web_search_tool_result', tool_use_id: 's1', content: [] }),
+        blockStart(3, {
+          type: 'web_search_tool_result',
+          tool_use_id: 's2',
+          content: { type: 'web_search_tool_result_error', error_code: 'max_uses_exceeded' }
+        })
+      ])
+    )
+    const events: StreamEvent[] = []
+    await expect(
+      (async () => {
+        for await (const ev of streamChat({ model: 'claude-sonnet-5-5', messages: [], temperature: null }))
+          events.push(ev)
+      })()
+    ).rejects.toMatchObject({ code: 'network' })
+    const usage = events.flatMap((e) => (e.type === 'usage' ? [e.usage] : []))
+    expect(usage[0].server_tool_use).toEqual({ web_search_requests: 1 })
+    expect(usage[0].cost).toBeCloseTo(soFar + 0.01, 9)
+  })
+
+  it('books an error mid-stream with the output that arrived before it', async () => {
+    fetchMock.mockResolvedValueOnce(
+      sse([...cutOff, { type: 'error', error: { type: 'api_error', message: 'Internal server error' } }])
+    )
+    const events: StreamEvent[] = []
+    await expect(
+      (async () => {
+        for await (const ev of streamChat({ model: 'claude-sonnet-5-5', messages: [], temperature: null }))
+          events.push(ev)
+      })()
+    ).rejects.toBeTruthy()
+    const usage = events.flatMap((e) => (e.type === 'usage' ? [e.usage] : []))
+    expect(usage).toHaveLength(1)
+    expect(usage[0].completion_tokens).toBe(100)
+  })
 })
 
 describe('errors', () => {

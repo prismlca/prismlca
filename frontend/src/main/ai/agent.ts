@@ -1127,6 +1127,9 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
           // the round rather than accumulating across a turn.
           let reasoningChars = 0
           let reasoningSent = 0
+          // Ends the request when its reply collapses into repeating itself — by its signal, not by leaving
+          // the stream, which ended the request without booking what it had cost (engine.ts).
+          const runaway = new AbortController()
           charsAtRequest = estimateChars(messages) + toolChars
           telemetry.begin(round, charsAtRequest)
           for await (const ev of streamChat({
@@ -1144,13 +1147,14 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
             cacheTail: !!model.explicitCache && specs.length > 0,
             // One routing key per chat, so its rounds stay with one provider's cache (routingSession.ts).
             sessionId: routingSession(`chat:${req.chatId}`),
-            signal: req.signal,
+            signal: AbortSignal.any([req.signal, runaway.signal]),
             budget: costStop.signal,
             // The run bar counts the wait down and Stop ends it, so a lost network may take longer here
             // than in the helpers that wait unseen (retryPolicy.ts).
             retry: { offlineMs: CHAT_OFFLINE_MS },
             provider
           })) {
+            if (repetitionLoop && ev.type !== 'usage') continue // stopped: only its booking is still to come
             if (ev.type === 'finish') {
               finishReason = ev.reason
               finishDetail = ev.detail
@@ -1169,7 +1173,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
                 const loop = runawayRepetition(roundText)
                 if (loop) {
                   repetitionLoop = loop
-                  break // ends the generator, which releases the response stream
+                  runaway.abort()
                 }
               }
             } else if (ev.type === 'reasoning') {
