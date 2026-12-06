@@ -6,7 +6,15 @@ from pydantic import BaseModel
 
 from prism_lca import _log
 from prism_lca.api.v1.deps import require_token
-from prism_lca.engine import audit_store, commands, ecoinvent, lca, maintenance, project_backup
+from prism_lca.engine import (
+    audit_store,
+    commands,
+    ecoinvent,
+    lca,
+    maintenance,
+    project_backup,
+    reservation,
+)
 from prism_lca.repository.base import ProjectInfo
 
 router = APIRouter(prefix="/projects", tags=["projects"], dependencies=[Depends(require_token)])
@@ -91,6 +99,7 @@ async def list_projects(request: Request) -> list[ProjectInfo]:
 def create_project(request: Request, body: CreateProjectRequest) -> ProjectInfo:
     with lca._LCA_LOCK, commands.PROJECT_LOCK:
         ecoinvent.assert_no_import_running("creating a workspace")
+        reservation.assert_may_write("creating a workspace")
         info = request.app.state.repository.create_project(body.name)  # creates AND activates
     _project_changed(request)
     return info
@@ -119,6 +128,7 @@ def restore_project(request: Request, body: RestoreRequest) -> dict:
         commands.PROJECT_LOCK,
     ):
         ecoinvent.assert_no_import_running("restoring a workspace")
+        reservation.assert_may_write("restoring a workspace")
         result = maintenance.restore_project(staged, body.overwrite)
         # An overwrite of the ACTIVE workspace can put a legacy layout under it (engine/study.py). Brightway
         # copies the backup OVER the folder, so its legacy files are the backup's and must win. A restore
@@ -153,6 +163,7 @@ def restore_project(request: Request, body: RestoreRequest) -> dict:
 def activate_project(request: Request, name: str) -> ProjectInfo:
     with lca._LCA_LOCK, commands.PROJECT_LOCK:
         ecoinvent.assert_no_import_running("switching workspaces")
+        reservation.assert_may_write("switching workspaces")
         info = request.app.state.repository.set_current_project(name)
         # Inside the lock, before anything can create, rename or delete a model (engine/study.py).
         from prism_lca.app import _migrate_study_files
@@ -204,6 +215,7 @@ def delete_project(request: Request, name: str) -> dict:
     repository = request.app.state.repository
     with lca._LCA_LOCK, commands.PROJECT_LOCK:
         ecoinvent.assert_no_import_running("deleting a workspace")
+        reservation.assert_may_write("deleting a workspace")
         before = repository.current_project()
         repository.delete_project(name)
         request.app.state.search.builds.forget(name)

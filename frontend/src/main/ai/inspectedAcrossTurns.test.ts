@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { StoredTranscript } from './agent'
+import type { StoredTranscript } from './transcriptCarry'
 import type { ChatMessage } from './providers/types'
 import { chat } from './test/fakeStream'
 import { inspectedForTranscript, renameInspected, seedInspected } from './inspectedAcrossTurns'
@@ -8,7 +8,8 @@ import { inspectedKey } from './tools/advice/hotspots'
 vi.mock('./client', async () => (await import('./test/fakeStream')).clientModuleMock())
 chat.toolless = () => ({ text: '- earlier results' })
 
-const { runAgent, forgetTranscript } = await import('./agent')
+const { runAgent } = await import('./agent')
+const { forgetTranscript } = await import('./transcriptCarry')
 
 const call = (id: string, name: string, args: unknown): ChatMessage => ({
   role: 'assistant',

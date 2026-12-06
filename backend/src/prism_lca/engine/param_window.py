@@ -144,6 +144,11 @@ def open_window(
     reason the marker cannot be written — the project directory gone, full or read-only — is the same
     reason the restore would fail, so this is precisely the moment not to enter the window.
     """
+    # The window writes parameter values for a moment, and every reader in between sees them: while a
+    # batch run holds the workspace, only the run's own windows open (engine/reservation.py).
+    from prism_lca.engine import reservation
+
+    reservation.assert_may_write("a scenario, sensitivity or uncertainty calculation")
     frame = {
         "kind": kind,
         "label": label or "",

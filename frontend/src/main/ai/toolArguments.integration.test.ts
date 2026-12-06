@@ -11,7 +11,8 @@ vi.mock('electron', () => ({
 
 process.env.OPENROUTER_API_KEY = 'test-openrouter-key'
 
-const { runAgent, forgetTranscript } = await import('./agent')
+const { runAgent } = await import('./agent')
+const { forgetTranscript } = await import('./transcriptCarry')
 const { setActiveProvider } = await import('./providers/state')
 
 /** Verbatim from a recorded stream: the value of the list never came, then `finish_reason`. */

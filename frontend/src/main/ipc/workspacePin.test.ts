@@ -31,6 +31,7 @@ type ApiRaw = (
 const during = vi.hoisted(() => ({ step: async (_api: unknown): Promise<unknown> => undefined }))
 
 vi.mock('../ai/agent', () => ({
+  newTurnId: () => 'turn-1',
   runAgent: async (_req: unknown, deps: { apiRaw: ApiRaw }) => {
     await during.step(deps.apiRaw)
     return { text: 'done', aborted: false, outcome: 'answered', turnId: 'turn-1', trace: [] }
@@ -52,6 +53,7 @@ vi.mock('../ai/reportWriter', async (importOriginal) => {
 })
 
 const { registerChatIpc } = await import('./chat')
+const { RunHost } = await import('../ai/runHost')
 const { registerReportIpc } = await import('./report')
 const { UiBridge } = await import('./uiBridge')
 
@@ -77,7 +79,7 @@ beforeEach(() => {
   const controllers = new Map<string, AbortController>()
   registerChatIpc(
     { apiRequest, getWindow: () => null },
-    controllers,
+    new RunHost(controllers),
     new UiBridge({ getWindow: () => null, emit: () => {} })
   )
   registerReportIpc({ apiRequest, getWindow: () => null }, controllers)

@@ -92,6 +92,15 @@ export interface ChatRun {
   rounds?: number
   /** The turn id of the run — the key under which its transcript is stored. */
   turnId?: string
+  /** Who drove the run when it was not the chat panel (a batch run), for the record. */
+  driver?: RunDriverRecord
+}
+
+/** A driver of a chat's runs as stored: what it is, its id, and the words the chat shows for it. */
+export interface RunDriverRecord {
+  kind: string
+  id: string
+  label: string
 }
 
 export const PLAN_LIMITS = {

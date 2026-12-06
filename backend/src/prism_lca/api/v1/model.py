@@ -12,9 +12,11 @@ from prism_lca.engine import (
     background,
     commands,
     health,
+    lca,
     linking,
     maintenance,
     model,
+    model_fingerprint,
     model_graph,
     model_scope,
     reached_twice,
@@ -834,6 +836,7 @@ async def audit(
     source: str | None = None,
     limit: int = 200,
     client: str | None = None,
+    turn: str | None = None,
 ) -> list:
     """The project's history, oldest first — optionally narrowed to one model.
 
@@ -852,14 +855,49 @@ async def audit(
     exist only on the wire: `current_name` (renamed since), `model_gone` (deleted — the entry stays,
     because the history outliving the model is the point) and `copied_from` (this is where the model
     asked about came from).
+
+    `turn` keeps the entries of that one assistant turn, **all** of them and `limit` set aside: whoever
+    asks for one turn — a run picking up where an interrupted turn stopped — needs its whole record, and
+    the newest 200 of the log would cut a long turn off at its start.
     """
+    if turn is not None and not commands.TURN_ID_RE.match(turn):
+        raise PrismError(
+            f"'{turn}' is not a turn id.",
+            code="invalid_turn",
+            status_code=422,
+            hint="A turn id is 1 to 64 letters, digits, '_' or '-', as the X-Prism-Turn header carries it.",
+        )
+    entries = _bus(request).audit(
+        database=database, source=source, limit=None if turn is not None else limit, client=client
+    )
+    if turn is not None:
+        entries = [e for e in entries if e.turn == turn]
     # `exclude_none`, so an entry that names no model has no `database` key at all — the same shape
     # on the wire as in the file, and the same shape as every line written before the field existed.
     # A reader then has one rule ("is the key there?") instead of two.
-    return [
-        e.model_dump(exclude_none=True)
-        for e in _bus(request).audit(database=database, source=source, limit=limit, client=client)
-    ]
+    return [e.model_dump(exclude_none=True) for e in entries]
+
+
+# --- content fingerprint ---------------------------------------------------
+class FingerprintRequest(BaseModel):
+    database: str
+    #: LCIA methods whose factors the fingerprint covers too; omitted = the model alone.
+    methods: list[list[str]] | None = None
+
+
+@router.post("/fingerprint", summary="Content hash of a model (and of LCIA methods), part by part")
+def fingerprint(body: FingerprintRequest) -> dict:
+    """Whether two reads saw the same model — see `engine/model_fingerprint.py`.
+
+    Under the calculation lock and then the project's, in the order the parameter routes take them, so the
+    answer is one consistent state: a scenario's parameter window holds the calculation lock from apply to
+    restore, and this never reads its temporary values. A plain `def`: it only reads, and waits for those
+    locks in the thread pool rather than on the event loop. Not `project_guard`: that one also refuses
+    while a batch run holds the workspace, and reading is free then.
+    """
+    with lca._LCA_LOCK, commands.PROJECT_LOCK:
+        commands.assert_expected_project()
+        return model_fingerprint.compute(body.database, body.methods)
 
 
 # --- model health ----------------------------------------------------------

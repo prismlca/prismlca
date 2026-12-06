@@ -2,7 +2,8 @@
 
 The Orchestration page (experimental, behind a switch): portfolios of a workspace — a product list imported
 from Excel or CSV, its tree of categories and product families, the classification of its products, and the
-profile and fixed rules its products will be modelled by. Nothing on this page writes a model.
+profile and fixed rules its products will be modelled by. "Build models" starts a batch run that builds a
+model for each chosen product without anyone at the window; nothing else on this page writes a model.
 
 ## Sub-features
 
@@ -20,8 +21,15 @@ profile and fixed rules its products will be modelled by. Nothing on this page w
   "New node", "Rename node" or a double-click, "Remove node" for empty nodes); the "Products" table with
   "Search products", "Classification state" and "Missing only"; ticking rows shows the "Selected
   products" bar ("Move to node", "Family" + "Set family", "Confirm", "Unclassifiable", "Back to
-  pending"); a row opens the "Product" panel (data with the column each value came from, family and
-  why, deliveries).
+  pending", "Build models"); a row opens the "Product" panel (data with the column each value came from,
+  family and why, deliveries). The table's "Model" column says where a product's model stands ("Being
+  built", "Ready for review", "Accepted", "Outdated").
+- The batch run strip ("Batch run", above the tree): the run working now, else the latest paused one,
+  else the latest, with its state, products finished, money spent; with more than one run, "Batch run
+  shown" chooses another; "Stop batch run" while it works, "Resume batch run" when it is paused,
+  "Show products" opens "Products of the batch run" (state, model, attempts, cost, and the note that says
+  why a product needs attention). While a run works, the model it builds has its chat driven by the run
+  (see chat.md: "Take over").
 - The import sheet ("Import product list"): file → mapping table ("Field for <column>", "Unit for
   <column>", "Category level for <column>"; the reason of each proposal next to the column name),
   "Identify a product by", "Suggest with AI" (one paid request) → "Show changes" (new, changed with each
@@ -108,6 +116,10 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
 - The family field offers the portfolio's families as you type (a datalist).
 - The classification bar's button names the count, the model and the estimate, so it is matched by its
   start: `"role=button:/^Propose families/"`. Clicking it costs money.
+- A batch run is started by ticking products and `"role=button:Build models"`; it costs money, like
+  the classification run. It needs a background database and methods in the profile, otherwise the page
+  says which is missing. Once it works, `"role=region:Batch run"` shows it and
+  `"role=button:Stop batch run"` pauses it.
 
 ## Gotchas
 
@@ -123,3 +135,10 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
 - The estimate on the button asks OpenRouter for the model's price when an OpenRouter key is present;
   without one it names the model only.
 - The page keeps the open portfolio while the app runs; after a restart it opens the first.
+- While a batch run works it holds the workspace: edits from the window, MCP clients or another chat get
+  "reserved" refusals, and switching the workspace is refused, until the run is stopped or ends. After a
+  restart a run that was working is "Paused" and waits for "Resume batch run"; nothing resumes by itself.
+- A product whose model is ready for review or accepted is left out of a new run, and so is one that a
+  run not ended yet (working or paused) still holds; the page says how many were left out. A product
+  whose model an earlier run left "Being built" keeps that model: the new run continues it, no "(2)".
+- An attempt ended by "Stop batch run" does not count against the three a product gets.

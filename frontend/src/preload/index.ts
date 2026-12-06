@@ -25,12 +25,14 @@ import type {
 import type { NewsFeed } from '../shared/news'
 import type { UpdateState } from '../shared/updates'
 import type { BuildInfo } from '../shared/buildInfo'
+import type { RunDriverRecord } from '../shared/plan'
 import type {
   ClassifyEstimate,
   ClassifyProgress,
   ClassifyResult,
   MappingAdvice,
-  MappingColumnSample
+  MappingColumnSample,
+  RunStart
 } from '../shared/orchestration'
 
 export type { WritePhaseEvent }
@@ -191,7 +193,19 @@ const api = {
       return () => ipcRenderer.removeListener('orchestration:classify-progress', listener)
     },
     suggestMapping: (portfolioId: string, columns: MappingColumnSample[]) =>
-      ipcRenderer.invoke('orchestration:suggest-mapping', portfolioId, columns) as Promise<MappingAdvice>
+      ipcRenderer.invoke('orchestration:suggest-mapping', portfolioId, columns) as Promise<MappingAdvice>,
+    /** Batch runs (main/orchestration/runIpc.ts): build models for chosen products, unattended. */
+    startRun: (portfolioId: string, productIds: string[]) =>
+      ipcRenderer.invoke('orchestration:run:start', portfolioId, productIds) as Promise<RunStart>,
+    resumeRun: (runId: string) => ipcRenderer.invoke('orchestration:run:resume', runId) as Promise<RunStart>,
+    stopRun: (runId: string) =>
+      ipcRenderer.invoke('orchestration:run:stop', runId) as Promise<{ error?: string }>,
+    activeRun: () => ipcRenderer.invoke('orchestration:run:active') as Promise<string | null>,
+    onRunChanged: (fn: (runId: string) => void) => {
+      const listener = (_e: unknown, runId: string): void => fn(runId)
+      ipcRenderer.on('orchestration:run-changed', listener)
+      return () => ipcRenderer.removeListener('orchestration:run-changed', listener)
+    }
   },
   openExternal: (url: string) => ipcRenderer.invoke('prism:openExternal', url) as Promise<void>,
 
@@ -440,6 +454,9 @@ const api = {
     /** Does this chat have a run in flight? Asked when a chat is opened, because the renderer's own
      *  state cannot survive a reload while the run does (V274). */
     isRunning: (chatId: string) => ipcRenderer.invoke('ai:isRunning', chatId) as Promise<boolean>,
+    driverOf: (chatId: string) =>
+      ipcRenderer.invoke('ai:driverOf', chatId) as Promise<RunDriverRecord | null>,
+    takeOver: (chatId: string) => ipcRenderer.invoke('ai:takeOver', chatId) as Promise<{ ok: boolean }>,
     /** The questions the assistant is waiting on right now (see main/ai/pendingAsks.ts). */
     pendingAsks: () => ipcRenderer.invoke('ai:pendingAsks') as Promise<PendingAsk[]>,
     /** Transcribe a finished voice recording (audio bytes pass through to OpenRouter untouched). */

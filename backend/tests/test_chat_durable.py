@@ -48,6 +48,15 @@ def test_plan_and_run_round_trip_through_the_store(client, token, project):
     stored_run = r.json()["run"]
     assert "junk" not in stored_run
     assert stored_run["state"] == "running" and stored_run["turnId"] == "t1" and stored_run["rounds"] == 4
+    assert "driver" not in stored_run
+
+    # A run something else drives keeps its driver; a malformed one is dropped, not half kept.
+    driven = {**run, "driver": {"kind": "batch", "id": "r1", "label": "the batch run “Autumn”", "x": 1}}
+    assert client.put(f"{API}/{db}/{cid}/run", json=driven, headers=token).json()["run"]["driver"] == {
+        "kind": "batch", "id": "r1", "label": "the batch run “Autumn”"}
+    half = {**run, "driver": {"kind": "batch", "id": ""}}
+    stored_run = client.put(f"{API}/{db}/{cid}/run", json=half, headers=token).json()["run"]
+    assert "driver" not in stored_run
 
     chat = client.get(f"{API}/{db}/{cid}", headers=token).json()
     assert chat["plan"] == PLAN

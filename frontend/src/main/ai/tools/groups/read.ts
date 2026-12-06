@@ -709,10 +709,10 @@ export const readTools: Tool[] = [
       // (or the chat's "+" menu) used to be served here anyway when asked for by name, so the switch
       // hid it without withholding it.
       // …and the same audience: a skill written for external agents names tools the chat does not have.
-      const r = await ctx.api(
-        'GET',
-        `/api/v1/ai/skills?enabled=true${ctx.external ? '&audience=external' : ''}`
-      )
+      // A run with a frozen list reads that list, never the store (ToolCtx.skills).
+      const r = ctx.skills
+        ? { skills: ctx.skills }
+        : await ctx.api('GET', `/api/v1/ai/skills?enabled=true${ctx.external ? '&audience=external' : ''}`)
       const skills = (r?.skills ?? []) as Array<{
         id: string
         name: string

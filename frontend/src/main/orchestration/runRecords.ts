@@ -1,0 +1,259 @@
+/**
+ * The records of a batch run, read and moved through the mode's own routes (backend
+ * orchestration/run_routes.py): runs, tasks, attempts, the provisioning journal, bindings, assumptions and
+ * decision needs. Every move names the lease the worker holds; a move that finds another lease or state
+ * does nothing, and says so.
+ */
+import { call, type Transport } from './coreCalls'
+
+const enc = encodeURIComponent
+const R = '/api/v1/orchestration'
+
+export interface TaskRecord {
+  id: string
+  run_id: string
+  product_id: string
+  product_name: string | null
+  state: string
+  result: string | null
+  attempts: number
+  lease: number
+  chat_id: string | null
+  database: string | null
+  binding_state: string | null
+  cost_usd: number
+  note: string | null
+}
+
+export interface RunRecord {
+  id: string
+  portfolio_id: string
+  title: string
+  state: string
+  settings: Record<string, unknown>
+  spent_usd: number
+  note: string | null
+  tasks: TaskRecord[]
+}
+
+export interface PreviousAttempt {
+  id: string
+  n: number
+  turn_id: string
+  state: string
+  outcome: string | null
+  finish_status: string | null
+  finish: Record<string, unknown> | null
+  gate_report: GateReport | null
+  answers: Array<{ id: string; question: string; answer: string | null }>
+  /** The last attempt of an earlier run on the same model, for a task that continues it: it informs the
+   *  briefing, and this task never settles it. */
+  inherited?: boolean
+}
+
+/** The gates' verdict on an attempt: every gate's line, the first failure first. */
+export interface GateReport {
+  passed: boolean
+  first: string | null
+  gates: Array<{ gate: string; ok: boolean; detail: string }>
+}
+
+export interface Briefing {
+  run: { id: string; title: string; settings: Record<string, unknown> }
+  task: { id: string; attempts: number; chat_id: string | null }
+  product: {
+    id: string
+    key: string | null
+    revision: string | null
+    fields: Record<string, unknown>
+    provenance: Record<string, unknown>
+  }
+  profile: { rev: number; body: Profile }
+  rules: {
+    rev: number
+    rules: Array<{ id?: string; text?: string } | string>
+    skills: Array<{ id: string; name: string; content: string }>
+  }
+  family: { key: string | null; path: string[] }
+  knowledge: Array<Record<string, unknown>>
+  previous_attempt: PreviousAttempt | null
+}
+
+/** The processing profile as the backend validates it (orchestration/profile.py). */
+export interface Profile {
+  purpose?: string
+  background?: { database?: string }
+  methods?: string[][]
+  method_family?: string
+  functional_unit?: { primary?: string; secondary?: string }
+  boundary?: string
+  stages?: string[]
+  electricity?: string
+  transport_defaults?: { distribution_km?: number; mode?: string }
+  country_of_sale?: string
+  allowed_sources?: string[]
+  web_research?: boolean
+  roles?: Record<string, string>
+  budget_usd?: number
+  cost_cap_per_product_usd?: { pilot?: number; follower?: number }
+  done?: { methods_computed?: string; health_errors?: number; review?: string }
+}
+
+export interface Assumption {
+  id: string
+  attempt_id: string
+  target: AssumptionTarget
+  statement: string
+  body: Record<string, unknown>
+  state: string
+}
+
+export type AssumptionTarget =
+  | { kind: 'exchange'; database: string; code: string; exchange: string }
+  | { kind: 'process'; database: string; code: string }
+  | { kind: 'parameter'; database: string; name: string }
+
+export const runs = {
+  create: (api: Transport, portfolioId: string, productIds: string[], title?: string) =>
+    call<{ run: { id: string }; skipped: Array<{ product_id: string; reason: string }> }>(
+      api,
+      'POST',
+      `${R}/portfolios/${enc(portfolioId)}/runs`,
+      { product_ids: productIds, ...(title ? { title } : {}) }
+    ),
+  list: (api: Transport, portfolioId: string) =>
+    call<{ runs: Array<Record<string, unknown>> }>(api, 'GET', `${R}/portfolios/${enc(portfolioId)}/runs`),
+  get: (api: Transport, runId: string) => call<RunRecord>(api, 'GET', `${R}/runs/${enc(runId)}`),
+  setState: (api: Transport, runId: string, to: 'interrupted' | 'running' | 'cancelled', note?: string) =>
+    call<{ id: string; state: string }>(api, 'POST', `${R}/runs/${enc(runId)}/state`, { to, note }),
+  sweep: (api: Transport) => call<{ tasks: number; runs: number }>(api, 'POST', `${R}/runs/sweep`),
+  next: async (api: Transport, runId: string) =>
+    (await call<{ task: TaskRecord | null }>(api, 'POST', `${R}/runs/${enc(runId)}/next`)).task
+}
+
+export const tasks = {
+  get: (api: Transport, taskId: string) =>
+    call<TaskRecord & { decisions: Array<{ id: string; state: string }> }>(
+      api,
+      'GET',
+      `${R}/tasks/${enc(taskId)}`
+    ),
+  move: async (
+    api: Transport,
+    task: Pick<TaskRecord, 'id' | 'lease'>,
+    expect: string[],
+    to: string,
+    extra: { note?: string; result?: 'done' | 'deferred' } = {}
+  ) =>
+    (
+      await call<{ moved: boolean }>(api, 'POST', `${R}/tasks/${enc(task.id)}/move`, {
+        lease: task.lease,
+        expect,
+        to,
+        ...extra
+      })
+    ).moved,
+  takeOver: (api: Transport, taskId: string) =>
+    call<TaskRecord>(api, 'POST', `${R}/tasks/${enc(taskId)}/take-over`),
+  briefing: (api: Transport, taskId: string) =>
+    call<Briefing>(api, 'GET', `${R}/tasks/${enc(taskId)}/briefing`),
+  knowledge: async (api: Transport, taskId: string, query?: string, family?: string) => {
+    const q = new URLSearchParams()
+    if (query) q.set('query', query)
+    if (family) q.set('family', family)
+    const qs = q.toString()
+    return (
+      await call<{ entries: Array<Record<string, unknown>> }>(
+        api,
+        'GET',
+        `${R}/tasks/${enc(taskId)}/knowledge${qs ? `?${qs}` : ''}`
+      )
+    ).entries
+  },
+  startAttempt: (api: Transport, task: Pick<TaskRecord, 'id' | 'lease'>, turnId: string, chatId: string) =>
+    call<{ id: string; n: number; turn_id: string }>(api, 'POST', `${R}/tasks/${enc(task.id)}/attempts`, {
+      lease: task.lease,
+      turn_id: turnId,
+      chat_id: chatId
+    }),
+  afterTurn: (api: Transport, task: Pick<TaskRecord, 'id' | 'lease'>, attemptId: string) =>
+    call<{ state: string; moved: boolean }>(api, 'POST', `${R}/tasks/${enc(task.id)}/after-turn`, {
+      lease: task.lease,
+      attempt_id: attemptId
+    }),
+  gateFailed: (
+    api: Transport,
+    task: Pick<TaskRecord, 'id' | 'lease'>,
+    attemptId: string,
+    report: GateReport
+  ) =>
+    call<{ state: string | null; moved: boolean }>(api, 'POST', `${R}/tasks/${enc(task.id)}/gate-failed`, {
+      lease: task.lease,
+      attempt_id: attemptId,
+      report
+    }),
+  publish: (api: Transport, task: Pick<TaskRecord, 'id' | 'lease'>, attemptId: string, report: GateReport) =>
+    call<{ binding_state: string; changed: string[]; fingerprint?: string }>(
+      api,
+      'POST',
+      `${R}/tasks/${enc(task.id)}/publish`,
+      { lease: task.lease, attempt_id: attemptId, report }
+    ),
+  planOperation: (api: Transport, taskId: string, target: Record<string, unknown>) =>
+    call<{ id: string; target: Record<string, unknown>; state: string; resumed: boolean }>(
+      api,
+      'POST',
+      `${R}/tasks/${enc(taskId)}/operations`,
+      { kind: 'provision', target }
+    ),
+  closeOperation: (api: Transport, opId: string, state: 'done' | 'conflict', note?: string) =>
+    call<{ closed: boolean }>(api, 'POST', `${R}/operations/${enc(opId)}/close`, { state, note }),
+  bind: (api: Transport, task: Pick<TaskRecord, 'id' | 'lease'>, database: string, birth: string) =>
+    call<{ id: string; created: boolean }>(api, 'POST', `${R}/tasks/${enc(task.id)}/bind`, {
+      lease: task.lease,
+      database,
+      birth
+    }),
+  binding: async (api: Transport, taskId: string) =>
+    (
+      await call<{ binding: { database: string; birth: string; state: string } | null }>(
+        api,
+        'GET',
+        `${R}/tasks/${enc(taskId)}/binding`
+      )
+    ).binding,
+  assumptions: async (api: Transport, taskId: string) =>
+    (await call<{ assumptions: Assumption[] }>(api, 'GET', `${R}/tasks/${enc(taskId)}/assumptions`))
+      .assumptions
+}
+
+export const attempts = {
+  end: (api: Transport, attemptId: string, outcome: string, costUsd: number) =>
+    call<{ ended: boolean; finish_status: string | null }>(
+      api,
+      'POST',
+      `${R}/attempts/${enc(attemptId)}/end`,
+      {
+        outcome,
+        cost_usd: costUsd
+      }
+    ),
+  finish: (api: Transport, attemptId: string, body: Record<string, unknown>) =>
+    call<{ recorded: boolean; status: string; repeat?: boolean }>(
+      api,
+      'POST',
+      `${R}/attempts/${enc(attemptId)}/finish`,
+      body
+    ),
+  assume: (api: Transport, attemptId: string, body: Record<string, unknown>) =>
+    call<{ id: string; state: string; created: boolean }>(
+      api,
+      'POST',
+      `${R}/attempts/${enc(attemptId)}/assumptions`,
+      body
+    ),
+  rendered: (api: Transport, assumptionId: string) =>
+    call<{ rendered: boolean }>(api, 'POST', `${R}/assumptions/${enc(assumptionId)}/rendered`),
+  needDecision: (api: Transport, attemptId: string, body: Record<string, unknown>) =>
+    call<{ id: string; created: boolean }>(api, 'POST', `${R}/attempts/${enc(attemptId)}/decisions`, body)
+}

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatMessage, StreamChatOpts, StreamEvent } from './providers/types'
-import type { StoredTranscript } from './agent'
+import type { StoredTranscript } from './transcriptCarry'
 import { chat, FakeOpenRouterError, type ScriptedRound } from './test/fakeStream'
 
 /**
@@ -21,7 +21,8 @@ let summaryUsage: ScriptedRound['usage']
 // it behaves in production).
 chat.toolless = () => ({ text: '- earlier results: graph fetched, 3 processes seen', usage: summaryUsage })
 
-const { runAgent, TRACE_PREVIEW_CHARS, markCacheBreakpoints, forgetTranscript } = await import('./agent')
+const { runAgent, TRACE_PREVIEW_CHARS, markCacheBreakpoints } = await import('./agent')
+const { forgetTranscript } = await import('./transcriptCarry')
 const { setUserModels } = await import('./models')
 
 /**

@@ -75,7 +75,7 @@ def project_guard() -> Iterator[None]:
     """The check and the mutation as one step: for repository operations outside the bus (create,
     duplicate, rename, delete a model). The bus does the same inline in execute/undo/redo."""
     with PROJECT_LOCK:
-        assert_expected_project()
+        assert_may_change_workspace()
         yield
 
 
@@ -99,6 +99,16 @@ def assert_expected_project() -> None:
     current = get_bd().projects.current
     if current != expected:
         raise project_changed_error(expected, current)
+
+def assert_may_change_workspace() -> None:
+    """The check every change of the workspace makes under ``PROJECT_LOCK``: the request names the
+    active project (``assert_expected_project``), and no run holds the workspace that this request does
+    not belong to (engine/reservation.py — 423 with the run's name)."""
+    from prism_lca.engine import reservation
+
+    assert_expected_project()
+    reservation.assert_may_write()
+
 
 #: What a turn id may look like on the wire. Anything else is treated as absent rather than stored:
 #: the header crosses a trust boundary, and the log file is append-only forever.
@@ -3280,6 +3290,9 @@ class CommandBus:
                 action,
                 summary,
                 undoable=False,
+                # The request's turn, like an executed command's: a run that created a model reads
+                # the creation back under its own id.
+                turn=CURRENT_TURN.get(),
                 database=database,
                 related=related,
                 databases=databases,
@@ -3292,7 +3305,7 @@ class CommandBus:
         # The project lock first (a switch holds it too), then the bus's own: the project check
         # below and the command are one step. Never the LCA lock here — see PROJECT_LOCK.
         with PROJECT_LOCK, self._lock:
-            assert_expected_project()
+            assert_may_change_workspace()
             # The chat's model fence: a no-op unless the request came from the in-app chat.
             model_scope.fence_command(command)
             # Stamp the assistant turn before anything can fail: the stack and the log must
@@ -3429,7 +3442,7 @@ class CommandBus:
 
         self._refuse_while_a_window_is_open("undo")
         with PROJECT_LOCK, self._lock:
-            assert_expected_project()
+            assert_may_change_workspace()
             if not self._undo:
                 raise PrismError(
                     "Nothing to undo.",
@@ -3468,7 +3481,7 @@ class CommandBus:
 
         self._refuse_while_a_window_is_open("redo")
         with PROJECT_LOCK, self._lock:
-            assert_expected_project()
+            assert_may_change_workspace()
             if not self._redo:
                 raise PrismError(
                     "Nothing to redo.",
@@ -3763,7 +3776,7 @@ class CommandBus:
 
         self._refuse_while_a_window_is_open("undo")
         with PROJECT_LOCK, self._lock:
-            assert_expected_project()
+            assert_may_change_workspace()
             step_owner.assert_may_take_turn(turn, CURRENT_TURN.get(), "undo")
             return self._turn_batch(self._undo, self._redo, turn, "undo", "undo", source, database)
 
@@ -3773,7 +3786,7 @@ class CommandBus:
 
         self._refuse_while_a_window_is_open("redo")
         with PROJECT_LOCK, self._lock:
-            assert_expected_project()
+            assert_may_change_workspace()
             step_owner.assert_may_take_turn(turn, CURRENT_TURN.get(), "redo")
             return self._turn_batch(self._redo, self._undo, turn, "redo", "execute", source, database)
 

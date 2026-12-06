@@ -9,15 +9,16 @@ import base64
 import binascii
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
-from prism_lca.api.v1.deps import require_token
+from prism_lca.engine import reservation
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import classify, importer, portfolios, profile, store
+from prism_lca.orchestration.deps import DEPENDENCIES
 from prism_lca.orchestration.portfolios import check_portfolio
 
-router = APIRouter(prefix="/orchestration", tags=["orchestration"], dependencies=[Depends(require_token)])
+router = APIRouter(prefix="/orchestration", tags=["orchestration"], dependencies=DEPENDENCIES)
 
 
 def _backgrounds(request: Request) -> list[str]:
@@ -110,7 +111,9 @@ def rename_portfolio(portfolio_id: str, body: NameBody) -> dict:
 
 @router.post("/portfolios/{portfolio_id}/delete", summary="Delete a portfolio's data (no model is touched)")
 def delete_portfolio(portfolio_id: str) -> dict:
-    return portfolios.delete(portfolio_id)
+    # Checked again where a starting run cannot slip in between: its records would go with the portfolio.
+    with reservation.checked_write("changing the orchestration data"):
+        return portfolios.delete(portfolio_id)
 
 
 # -- import -------------------------------------------------------------------------------------------
@@ -232,4 +235,5 @@ def data_state() -> dict:
 
 @router.post("/data/remove", summary="Remove prism_meta/orchestration/ of the active workspace, nothing else")
 def remove_data() -> dict:
-    return store.remove_data()
+    with reservation.checked_write("changing the orchestration data"):
+        return store.remove_data()

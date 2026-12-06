@@ -263,7 +263,29 @@ export default function ProfileTab({ portfolioId }: { portfolioId: string }): JS
           </select>
         </Row>
       ))}
-      <Row label="Budget (USD)" hint="For the whole portfolio.">
+      <Row
+        label="Cost cap per product (USD)"
+        hint="What building one product's model may cost, over all its attempts."
+      >
+        <input
+          className="orch-input num"
+          type="number"
+          min={0}
+          step={0.5}
+          aria-label="Cost cap per product in USD"
+          value={draft.cost_cap_per_product_usd.pilot}
+          onChange={(e) =>
+            edit({
+              cost_cap_per_product_usd: { ...draft.cost_cap_per_product_usd, pilot: Number(e.target.value) }
+            })
+          }
+          onBlur={() => void apply()}
+        />
+      </Row>
+      <Row
+        label="Budget (USD)"
+        hint="For one batch run: a product starts only while the budget still holds its whole cost cap."
+      >
         <input
           className="orch-input num"
           type="number"

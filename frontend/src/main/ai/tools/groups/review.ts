@@ -94,10 +94,18 @@ export const reviewTools: Tool[] = [
       }
       if (!ctx.review) return S({ error: 'The reviewer is not available in this context.' })
 
+      // The model state the reviewer is about to judge, hashed by the backend before any part of the
+      // dossier is read and stored with the review: what lets a later check tell whether the model is
+      // still the one that was reviewed. Without it the review still runs; its log entry says it has none.
+      const stamp = await stateStamp(ctx, db)
+
       // Gathered here via the same endpoints the UI uses (ADR-003: tools stay pass-throughs, no new
       // backend logic). Each part is optional: a part that fails is NAMED as a gap in the dossier, so
       // the reviewer never silently judges an incomplete picture as complete.
       const gaps: string[] = []
+      // Parts shortened to fit, each named: the reviewer reads them as cut, and a check does not count them
+      // as missing, because a second review of the same model would cut them the same way.
+      const cuts: string[] = []
       const part = async <T>(label: string, fn: () => Promise<T>): Promise<T | null> => {
         try {
           return await fn()
@@ -231,10 +239,10 @@ export const reviewTools: Tool[] = [
       // Compact, and shortened comment by comment when long — every cut named under GAPS (reviewProcesses.ts).
       const processes = activities ? processesSection(activities, db) : null
       const parameters = params ? paramsSection(params) : null
-      gaps.push(...(processes?.gaps ?? []), ...(parameters?.gaps ?? []))
+      cuts.push(...(processes?.gaps ?? []), ...(parameters?.gaps ?? []))
       const capped = (label: string, value: unknown, max: number): string => {
         const text = JSON.stringify(value)
-        if (text.length > max) gaps.push(`${label}: cut at ${max.toLocaleString('en-US')} characters`)
+        if (text.length > max) cuts.push(`${label}: cut at ${max.toLocaleString('en-US')} characters`)
         return capText(text, max)
       }
 
@@ -279,7 +287,7 @@ export const reviewTools: Tool[] = [
             'it could still change.'
           : '',
         previous ? previousReviewSection(previous) : '',
-        gaps.length ? `GAPS IN THIS DOSSIER: ${gaps.join('; ')}` : ''
+        gaps.length || cuts.length ? `GAPS IN THIS DOSSIER: ${[...gaps, ...cuts].join('; ')}` : ''
       ]
         .filter(Boolean)
         .join('\n\n')
@@ -287,25 +295,33 @@ export const reviewTools: Tool[] = [
       const review = await ctx.review({ dossier })
       if (review.outcome === 'ok') {
         reviewSucceeded(subject)
-        // Into the review log, stamped server-side against the model state. Best-effort: losing the
-        // log entry must never cost the review itself.
-        let logged: { id?: string } = {}
+        // Into the review log, stamped server-side against the model state. Best-effort in a chat: losing
+        // the log entry must never cost the review itself. An unattended run is different — the review
+        // counts only once it is on record, so there a lost entry is an error the run has to see.
+        let logged: { id?: string; error?: string } = {}
+        let notLogged = ''
         try {
-          logged = await ctx.api('POST', '/api/v1/provenance/review', {
-            database: db,
-            review: review.text,
-            gaps,
-            ...(ctx.chatId ? { chat: ctx.chatId } : {}),
-            ...(review.partial ? { partial: true } : {})
-          })
-        } catch {
-          /* the review still reaches the model; only the log entry is lost */
+          logged =
+            (await ctx.api('POST', '/api/v1/provenance/review', {
+              database: db,
+              review: review.text,
+              gaps,
+              cuts,
+              complete: gaps.length === 0,
+              ...(stamp ? { model_fingerprint: stamp.model, fp_schema: stamp.schema } : {}),
+              ...(ctx.chatId ? { chat: ctx.chatId } : {}),
+              ...(review.partial ? { partial: true } : {})
+            })) ?? {}
+        } catch (e) {
+          notLogged = e instanceof Error ? e.message : String(e)
         }
+        if (!logged.id && ctx.interaction === 'unattended')
+          return S({ error: notRecorded(notLogged || logged.error || 'the log answered without an id') })
         rememberJudged(logged.id, activities && params ? numbersFingerprint(activities, params) : null)
         const who = reviewerIdentity(ctx.reviewModel, ctx.model)
         return S({
           database: db,
-          gaps,
+          gaps: [...gaps, ...cuts],
           review: review.text,
           review_id: logged.id,
           ...who,
@@ -319,10 +335,32 @@ export const reviewTools: Tool[] = [
           note: afterReviewNote(who)
         })
       }
-      return S(reviewFailed(subject, gaps, review))
+      return S(reviewFailed(subject, [...gaps, ...cuts], review))
     }
   }
 ]
+
+/** The backend's hash of the model state without methods (POST /model/fingerprint), or null when it
+ *  cannot be had — a failed call, or an answer without the hash. */
+const stateStamp = async (
+  ctx: ToolCtx,
+  db: string
+): Promise<{ model: string; schema: number | null } | null> => {
+  try {
+    const r = await ctx.api('POST', '/api/v1/model/fingerprint', { database: db })
+    return r && typeof r.model === 'string' && r.model
+      ? { model: r.model, schema: typeof r.schema === 'number' ? r.schema : null }
+      : null
+  } catch {
+    return null
+  }
+}
+
+/** The answer of an unattended run whose review could not be written to the review log. */
+const notRecorded = (why: string): string =>
+  `The review ran but could not be recorded in the model's review log (${why}), and an unattended run ` +
+  'needs it on record. Call review_model again; if this happens again, finish and say that the review ' +
+  'could not be recorded.'
 
 /** The model's exchanges and parameters as they stand, for the comparison a recorded "fixed" gets. */
 const readNumbers = async (ctx: ToolCtx, db: string): Promise<[unknown, unknown]> => [

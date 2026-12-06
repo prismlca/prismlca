@@ -1,0 +1,487 @@
+"""Runs that build models: a run, its tasks (one per product), their attempts (one chat turn each) and the
+events that tell what happened — and every move between their states.
+
+Every move is a conditional update: it names the state it expects and, for a task, the lease the caller
+holds; whoever finds something else loses and does nothing. The lease rises each time a worker takes a
+task, so a write of a worker that was stopped, restarted or taken over can never land on the task's
+next life. The states and their moves are the table in the module's tests (tests/test_orchestration_runs.py).
+
+The worker itself lives in the main process; this module only keeps its records. It never writes a model.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from typing import Any
+
+from prism_lca.engine._store import now_iso
+from prism_lca.errors import PrismError
+from prism_lca.orchestration import store
+from prism_lca.orchestration.portfolios import check_portfolio
+
+#: Task states a worker is in the middle of; a restart finds them interrupted.
+ACTIVE = ("provisioning", "running", "gating", "publishing")
+#: Task states nothing more happens in without a person.
+FINAL = ("finished", "taken_over", "failed", "cancelled", "needs_attention")
+#: How many attempts a task gets before a person has to look at it.
+MAX_ATTEMPTS = 3
+FINISH_STATUSES = ("done", "deferred", "waiting")
+
+
+def _dump(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _load(text: str | None) -> Any:
+    return json.loads(text) if text else None
+
+
+def _not_found(what: str) -> PrismError:
+    return PrismError(f"No {what} with this id in this workspace.", code="orchestration_not_found", status_code=404)
+
+
+def event(conn: sqlite3.Connection, run_id: str, task_id: str | None, kind: str, detail: Any = None) -> None:
+    conn.execute(
+        "INSERT INTO event (run_id, task_id, at, kind, detail) VALUES (?, ?, ?, ?, ?)",
+        (run_id, task_id, now_iso(), kind, _dump(detail) if detail is not None else None),
+    )
+
+
+# -- runs --------------------------------------------------------------------------------------------
+def create_run(portfolio_id: str, product_ids: list[str], title: str, settings: dict) -> dict:
+    """A run over the chosen products, under the portfolio's current profile and rules.
+
+    A product whose model is already waiting for review or accepted is left out (said in ``skipped``), and
+    so is one that a run not ended yet still holds; one with an incomplete model is taken, and its next
+    attempt continues that model. Without a title the
+    run is named after its portfolio, which is the name a refused edit elsewhere reads.
+    """
+    if not product_ids:
+        raise PrismError("Choose the products to build models for.", code="run_invalid")
+    with store.writing() as conn:
+        portfolio = check_portfolio(conn, portfolio_id)
+        profile = conn.execute(
+            "SELECT id FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1", (portfolio_id,)
+        ).fetchone()
+        if profile is None:
+            raise PrismError(
+                "This portfolio has no processing profile yet. Save one on the Profile tab first.",
+                code="run_no_profile",
+                status_code=409,
+            )
+        rules = conn.execute(
+            "SELECT id FROM rule_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1", (portfolio_id,)
+        ).fetchone()
+        run_id, now = str(uuid.uuid4()), now_iso()
+        conn.execute(
+            "INSERT INTO run (id, portfolio_id, title, state, profile_revision_id, rule_revision_id, settings, "
+            "created_at, updated_at) VALUES (?, ?, ?, 'running', ?, ?, ?, ?, ?)",
+            (run_id, portfolio_id, title.strip()[:200] or portfolio["name"], profile["id"],
+             rules["id"] if rules else None, _dump(settings), now, now),
+        )
+        taken, skipped = [], []
+        for sort, pid in enumerate(dict.fromkeys(product_ids)):
+            product = conn.execute(
+                "SELECT id, current_revision_id FROM product WHERE id = ? AND portfolio_id = ?", (pid, portfolio_id)
+            ).fetchone()
+            if product is None or product["current_revision_id"] is None:
+                skipped.append({"product_id": pid, "reason": "not in this portfolio"})
+                continue
+            live = conn.execute(
+                "SELECT id, state FROM binding WHERE product_id = ? AND state != 'deleted'", (pid,)
+            ).fetchone()
+            if live and live["state"] in ("needs_review", "accepted"):
+                skipped.append({"product_id": pid, "reason": f"its model is {live['state'].replace('_', ' ')}"})
+                continue
+            # Two tasks on one product would build on one model at once, as soon as the other run resumed. A
+            # run that has ended works no more, whatever its tasks wait for.
+            if conn.execute(
+                "SELECT 1 FROM task t JOIN run r ON r.id = t.run_id WHERE t.product_id = ? AND t.run_id != ? "
+                f"AND r.state IN ('running','interrupted') AND t.state NOT IN ({','.join('?' * len(FINAL))})",
+                (pid, run_id, *FINAL),
+            ).fetchone():
+                skipped.append({"product_id": pid, "reason": "another run that has not ended holds it"})
+                continue
+            # A model an earlier run left incomplete is continued, never built a second time beside it.
+            conn.execute(
+                "INSERT INTO task (id, run_id, product_id, product_revision_id, sort, state, binding_id, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)",
+                (str(uuid.uuid4()), run_id, pid, product["current_revision_id"], sort,
+                 live["id"] if live else None, now),
+            )
+            taken.append(pid)
+        if not taken:
+            raise PrismError(
+                "None of the chosen products can be built now: " + "; ".join(s["reason"] for s in skipped[:3]) + ".",
+                code="run_nothing_to_do",
+                status_code=409,
+            )
+        event(conn, run_id, None, "created", {"products": len(taken), "skipped": skipped})
+    return {"run": get_run(run_id), "skipped": skipped}
+
+
+def _task_row(r: sqlite3.Row) -> dict:
+    return {
+        "id": r["id"], "product_id": r["product_id"], "product_name": r["product_name"], "state": r["state"],
+        "result": r["result"], "attempts": r["attempts"], "lease": r["lease"], "chat_id": r["chat_id"],
+        "database": r["database"], "binding_state": r["binding_state"], "cost_usd": r["cost_usd"],
+        "note": r["note"], "updated_at": r["updated_at"],
+    }
+
+
+_TASKS = """
+    SELECT t.*, b.database AS database, b.state AS binding_state,
+           json_extract(pr.normalized, '$.name') AS product_name
+    FROM task t
+    LEFT JOIN binding b ON b.id = t.binding_id
+    LEFT JOIN product_revision pr ON pr.id = t.product_revision_id
+"""
+
+
+def get_run(run_id: str) -> dict:
+    with store.reading() as conn:
+        row = conn.execute("SELECT * FROM run WHERE id = ?", (run_id,)).fetchone() if conn else None
+        if row is None:
+            raise _not_found("run")
+        tasks = [_task_row(t) for t in conn.execute(_TASKS + " WHERE t.run_id = ? ORDER BY t.sort", (run_id,))]
+    return {
+        "id": row["id"], "portfolio_id": row["portfolio_id"], "title": row["title"], "state": row["state"],
+        "settings": _load(row["settings"]), "spent_usd": row["spent_usd"], "note": row["note"],
+        "created_at": row["created_at"], "updated_at": row["updated_at"], "tasks": tasks,
+    }
+
+
+def list_runs(portfolio_id: str) -> list[dict]:
+    with store.reading() as conn:
+        if conn is None:
+            return []
+        check_portfolio(conn, portfolio_id)
+        rows = conn.execute(
+            "SELECT r.id, r.title, r.state, r.spent_usd, r.created_at, r.updated_at, "
+            "(SELECT COUNT(*) FROM task t WHERE t.run_id = r.id) AS tasks, "
+            "(SELECT COUNT(*) FROM task t WHERE t.run_id = r.id AND t.state = 'finished') AS finished "
+            "FROM run r WHERE r.portfolio_id = ? ORDER BY r.created_at DESC",
+            (portfolio_id,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def set_run_state(run_id: str, to: str, note: str | None = None) -> dict:
+    """Stop (→ interrupted), resume (→ running) or cancel a run; queued tasks follow the run."""
+    moves = {"interrupted": ("running",), "running": ("interrupted",), "cancelled": ("running", "interrupted")}
+    if to not in moves:
+        raise PrismError(f"A run cannot be set to '{to}'.", code="run_invalid")
+    with store.writing() as conn:
+        row = conn.execute("SELECT state FROM run WHERE id = ?", (run_id,)).fetchone()
+        if row is None:
+            raise _not_found("run")
+        if row["state"] == to:
+            return get_run_inside(conn, run_id)
+        if row["state"] not in moves[to]:
+            raise PrismError(f"The run is {row['state']}; it cannot become {to}.", code="run_state", status_code=409)
+        conn.execute("UPDATE run SET state = ?, note = ?, updated_at = ? WHERE id = ?", (to, note, now_iso(), run_id))
+        if to == "interrupted":
+            conn.execute("UPDATE task SET state = 'interrupted', updated_at = ? WHERE run_id = ? AND state = 'queued'",
+                         (now_iso(), run_id))
+        elif to == "running":
+            conn.execute("UPDATE task SET state = 'queued', updated_at = ? WHERE run_id = ? AND state = 'interrupted'",
+                         (now_iso(), run_id))
+        else:
+            conn.execute("UPDATE task SET state = 'cancelled', updated_at = ? WHERE run_id = ? AND state IN "
+                         "('queued','interrupted','waiting_for_decision')", (now_iso(), run_id))
+        event(conn, run_id, None, to, {"note": note} if note else None)
+        return get_run_inside(conn, run_id)
+
+
+def get_run_inside(conn: sqlite3.Connection, run_id: str) -> dict:
+    row = conn.execute("SELECT id, state, note FROM run WHERE id = ?", (run_id,)).fetchone()
+    return dict(row) if row else {}
+
+
+def sweep_after_restart() -> dict:
+    """What a restart leaves: every task a worker was in the middle of is interrupted, every attempt that
+    was running too, and every running run. Nothing resumes by itself (no network without a click)."""
+    with store.reading() as conn:
+        if conn is None:
+            return {"tasks": 0, "runs": 0}
+    with store.writing() as conn:
+        now = now_iso()
+        marks = ",".join("?" * len(ACTIVE))
+        tasks = conn.execute(
+            f"UPDATE task SET state = 'interrupted', updated_at = ? WHERE state IN ({marks})", (now, *ACTIVE)
+        ).rowcount
+        conn.execute("UPDATE attempt SET state = 'interrupted', ended_at = ? WHERE state = 'running'", (now,))
+        tasks += conn.execute("UPDATE task SET state = 'interrupted', updated_at = ? WHERE state = 'queued' AND run_id "
+                              "IN (SELECT id FROM run WHERE state = 'running')", (now,)).rowcount
+        runs = conn.execute(
+            "UPDATE run SET state = 'interrupted', note = 'The app was closed while the run worked.', updated_at = ? "
+            "WHERE state = 'running'", (now,)
+        ).rowcount
+    return {"tasks": tasks, "runs": runs}
+
+
+# -- tasks -------------------------------------------------------------------------------------------
+def take_next(run_id: str) -> dict | None:
+    """The next queued task of a running run, now the caller's: provisioning, lease raised. None: nothing
+    is queued (the run is then done if nothing else is under way)."""
+    with store.writing() as conn:
+        run = conn.execute("SELECT state FROM run WHERE id = ?", (run_id,)).fetchone()
+        if run is None:
+            raise _not_found("run")
+        if run["state"] != "running":
+            return None
+        row = conn.execute(
+            "SELECT id, lease FROM task WHERE run_id = ? AND state = 'queued' ORDER BY sort LIMIT 1", (run_id,)
+        ).fetchone()
+        if row is None:
+            busy = conn.execute(
+                f"SELECT 1 FROM task WHERE run_id = ? AND state IN ({','.join('?' * len(ACTIVE))})", (run_id, *ACTIVE)
+            ).fetchone()
+            if not busy:
+                conn.execute("UPDATE run SET state = 'done', updated_at = ? WHERE id = ?", (now_iso(), run_id))
+                event(conn, run_id, None, "done")
+            return None
+        conn.execute(
+            "UPDATE task SET state = 'provisioning', lease = lease + 1, updated_at = ? WHERE id = ? AND state = 'queued'",
+            (now_iso(), row["id"]),
+        )
+        event(conn, run_id, row["id"], "taken", {"lease": row["lease"] + 1})
+        return task_inside(conn, row["id"])
+
+
+def task_inside(conn: sqlite3.Connection, task_id: str) -> dict:
+    row = conn.execute(_TASKS + " WHERE t.id = ?", (task_id,)).fetchone()
+    if row is None:
+        raise _not_found("task")
+    out = _task_row(row)
+    out.update(run_id=row["run_id"], product_revision_id=row["product_revision_id"], binding_id=row["binding_id"])
+    return out
+
+
+def get_task(task_id: str) -> dict:
+    with store.reading() as conn:
+        if conn is None:
+            raise _not_found("task")
+        task = task_inside(conn, task_id)
+        task["attempts_list"] = [
+            {**dict(a), "finish": _load(a["finish"]), "gate_report": _load(a["gate_report"])}
+            for a in conn.execute("SELECT * FROM attempt WHERE task_id = ? ORDER BY n", (task_id,))
+        ]
+        task["decisions"] = [
+            {**dict(d), "body": _load(d["body"])}
+            for d in conn.execute("SELECT * FROM decision_need WHERE task_id = ? ORDER BY created_at", (task_id,))
+        ]
+    return task
+
+
+def move_task(task_id: str, lease: int, expect: list[str], to: str, **fields: Any) -> bool:
+    """Move a task the caller holds (``lease``) from one of ``expect`` to ``to``. False: someone else moved
+    it first, or the caller no longer holds it — then nothing was written."""
+    allowed = {"result", "note", "chat_id", "binding_id"}
+    if not set(fields) <= allowed:
+        raise ValueError(f"unknown task fields: {set(fields) - allowed}")
+    sets = "".join(f", {k} = ?" for k in fields)
+    marks = ",".join("?" * len(expect))
+    with store.writing() as conn:
+        row = conn.execute("SELECT run_id FROM task WHERE id = ?", (task_id,)).fetchone()
+        if row is None:
+            raise _not_found("task")
+        moved = conn.execute(
+            f"UPDATE task SET state = ?, updated_at = ?{sets} WHERE id = ? AND lease = ? AND state IN ({marks})",
+            (to, now_iso(), *fields.values(), task_id, lease, *expect),
+        ).rowcount
+        if moved:
+            event(conn, row["run_id"], task_id, to, {k: v for k, v in fields.items() if k in ("result", "note")} or None)
+    return bool(moved)
+
+
+def take_over(task_id: str) -> dict:
+    """A person takes the task's model: whatever the worker was doing, the task ends here (``taken_over``),
+    and the lease rises so no late write of the worker lands."""
+    with store.writing() as conn:
+        row = conn.execute("SELECT run_id, state FROM task WHERE id = ?", (task_id,)).fetchone()
+        if row is None:
+            raise _not_found("task")
+        if row["state"] in ("finished", "taken_over", "cancelled"):
+            return task_inside(conn, task_id)
+        conn.execute(
+            "UPDATE task SET state = 'taken_over', lease = lease + 1, updated_at = ? WHERE id = ?", (now_iso(), task_id)
+        )
+        conn.execute("UPDATE attempt SET state = 'interrupted', ended_at = ? WHERE task_id = ? AND state = 'running'",
+                     (now_iso(), task_id))
+        event(conn, row["run_id"], task_id, "taken_over")
+        return task_inside(conn, task_id)
+
+
+# -- attempts ----------------------------------------------------------------------------------------
+def start_attempt(task_id: str, lease: int, turn_id: str, chat_id: str) -> dict:
+    """The task's next attempt, under a turn id chosen now: the task goes to ``running``."""
+    with store.writing() as conn:
+        task = conn.execute("SELECT run_id, attempts, lease, state FROM task WHERE id = ?", (task_id,)).fetchone()
+        if task is None:
+            raise _not_found("task")
+        if task["lease"] != lease or task["state"] not in ("provisioning", "queued"):
+            raise PrismError("This task is no longer this worker's.", code="task_lost", status_code=409)
+        n = task["attempts"] + 1
+        attempt_id = str(uuid.uuid4())
+        conn.execute(
+            "INSERT INTO attempt (id, task_id, n, turn_id, state, started_at) VALUES (?, ?, ?, ?, 'running', ?)",
+            (attempt_id, task_id, n, turn_id, now_iso()),
+        )
+        conn.execute(
+            "UPDATE task SET state = 'running', attempts = ?, chat_id = ?, updated_at = ? WHERE id = ?",
+            (n, chat_id, now_iso(), task_id),
+        )
+        event(conn, task["run_id"], task_id, "attempt", {"n": n, "turn_id": turn_id})
+    return {"id": attempt_id, "n": n, "turn_id": turn_id}
+
+
+def _attempt(conn: sqlite3.Connection, attempt_id: str) -> sqlite3.Row:
+    row = conn.execute(
+        "SELECT a.*, t.run_id, t.lease FROM attempt a JOIN task t ON t.id = a.task_id WHERE a.id = ?", (attempt_id,)
+    ).fetchone()
+    if row is None:
+        raise _not_found("attempt")
+    return row
+
+
+def _tries(conn: sqlite3.Connection, task_id: str) -> int:
+    """The attempts that count against ``MAX_ATTEMPTS``: those the worker ended itself, or that finished. An
+    attempt a person stopped, or a restart cut short, before it finished does not count: the limit bounds a
+    worker that does not get there, not a pause."""
+    return conn.execute(
+        "SELECT COUNT(*) FROM attempt WHERE task_id = ? AND (finish_status IS NOT NULL OR "
+        "(state = 'ended' AND COALESCE(outcome, '') != 'cancelled'))",
+        (task_id,),
+    ).fetchone()[0]
+
+
+def end_attempt(attempt_id: str, outcome: str, cost_usd: float) -> dict:
+    """The attempt's turn is over: how it ended and what it cost, added to the task and the run."""
+    cost = max(0.0, float(cost_usd or 0))
+    with store.writing() as conn:
+        row = _attempt(conn, attempt_id)
+        if row["state"] != "running":
+            return {"ended": False, "finish_status": row["finish_status"]}
+        conn.execute("UPDATE attempt SET state = 'ended', outcome = ?, cost_usd = ?, ended_at = ? WHERE id = ?",
+                     (str(outcome)[:40], cost, now_iso(), attempt_id))
+        conn.execute("UPDATE task SET cost_usd = cost_usd + ? WHERE id = ?", (cost, row["task_id"]))
+        conn.execute("UPDATE run SET spent_usd = spent_usd + ?, updated_at = ? WHERE id = ?",
+                     (cost, now_iso(), row["run_id"]))
+        event(conn, row["run_id"], row["task_id"], "attempt_ended", {"outcome": outcome, "cost_usd": cost})
+    return {"ended": True, "finish_status": row["finish_status"]}
+
+
+def record_finish(attempt_id: str, status: str, payload: dict) -> dict:
+    """The worker's ``finish``, for exactly this attempt. Repeated: the first one stands. ``done`` while a
+    decision need of the task is open (this attempt's, or one a stopped attempt left) is refused with what to do
+    instead."""
+    if status not in FINISH_STATUSES:
+        raise PrismError(f'status is one of {", ".join(FINISH_STATUSES)}.', code="finish_invalid")
+    with store.writing() as conn:
+        row = _attempt(conn, attempt_id)
+        if row["finish_status"]:
+            return {"recorded": False, "status": row["finish_status"], "repeat": True}
+        if row["state"] != "running":
+            raise PrismError("This attempt has already ended.", code="attempt_ended", status_code=409)
+        if status == "done":
+            # Any open need of the task, not only this attempt's: a stopped attempt's question stays open.
+            open_need = conn.execute(
+                "SELECT id FROM decision_need WHERE task_id = ? AND state = 'open' LIMIT 1", (row["task_id"],)
+            ).fetchone()
+            if open_need:
+                raise PrismError(
+                    f'Decision {open_need["id"]} is open: finish with status "waiting".',
+                    code="finish_open_decision",
+                    status_code=409,
+                )
+        conn.execute("UPDATE attempt SET finish_status = ?, finish = ? WHERE id = ?",
+                     (status, _dump(payload), attempt_id))
+        event(conn, row["run_id"], row["task_id"], "finish", {"status": status})
+    return {"recorded": True, "status": status}
+
+
+def after_turn(task_id: str, lease: int, attempt_id: str) -> dict:
+    """Where a task goes once its attempt's turn has ended, read from that attempt's own ``finish``:
+    ``done`` → gating; ``deferred`` → finished (its own completion); ``waiting`` → waiting for a decision,
+    or straight back to the queue when every need is already answered (one statement: no lost answer);
+    no ``finish`` → another attempt, or a person after the last one."""
+    with store.writing() as conn:
+        row = _attempt(conn, attempt_id)
+        if row["task_id"] != task_id:
+            raise _not_found("attempt")
+        task = conn.execute("SELECT state, lease, attempts FROM task WHERE id = ?", (task_id,)).fetchone()
+        if task["lease"] != lease or task["state"] != "running":
+            return {"state": task["state"], "moved": False}
+        status, now = row["finish_status"], now_iso()
+        if status == "done":
+            to, fields = "gating", {}
+        elif status == "deferred":
+            to, fields = "finished", {"result": "deferred"}
+        elif status == "waiting" and conn.execute(
+            "SELECT 1 FROM decision_need WHERE task_id = ? AND state = 'open'", (task_id,)
+        ).fetchone():
+            to, fields = "waiting_for_decision", {}
+        elif status == "waiting" and _tries(conn, task_id) < MAX_ATTEMPTS:
+            # Every need is answered already: straight back to the queue, no answer lost.
+            to, fields = "queued", {}
+        elif status == "waiting":
+            to, fields = "needs_attention", {"note": "The worker waited without an open question, on every attempt."}
+        elif _tries(conn, task_id) >= MAX_ATTEMPTS:
+            to, fields = "needs_attention", {"note": "The worker ended without finishing, on every attempt."}
+        else:
+            to, fields = "queued", {"note": "The last attempt ended without finish."}
+        sets = "".join(f", {k} = ?" for k in fields)
+        conn.execute(f"UPDATE task SET state = ?, updated_at = ?{sets} WHERE id = ? AND lease = ? AND state = 'running'",
+                     (to, now, *fields.values(), task_id, lease))
+        event(conn, row["run_id"], task_id, to, fields or None)
+        return {"state": to, "moved": True}
+
+
+def gate_failed(task_id: str, lease: int, attempt_id: str, report: dict) -> dict:
+    """The gates said no: the report goes to the attempt, the task to another attempt or to a person."""
+    with store.writing() as conn:
+        row = _attempt(conn, attempt_id)
+        conn.execute("UPDATE attempt SET gate_report = ? WHERE id = ?", (_dump(report), attempt_id))
+        to = "needs_attention" if _tries(conn, task_id) >= MAX_ATTEMPTS else "queued"
+        note = report.get("first") if isinstance(report, dict) else None
+        moved = conn.execute(
+            "UPDATE task SET state = ?, note = ?, updated_at = ? WHERE id = ? AND lease = ? AND state = 'gating'",
+            (to, note, now_iso(), task_id, lease),
+        ).rowcount
+        if moved:
+            event(conn, row["run_id"], task_id, "gate_failed", report)
+    return {"state": to if moved else None, "moved": bool(moved)}
+
+
+def previous_attempt(task_id: str) -> dict | None:
+    """The last attempt of a task, for the next attempt's briefing: its finish, gate report, turn id and how
+    it ended, and the answers to the task's decision needs. A task that continues a model an earlier run
+    left incomplete, and has no attempt of its own yet, gets that run's last attempt on the model, marked
+    ``inherited``: it informs the briefing, and nothing of this task settles it."""
+    with store.reading() as conn:
+        if conn is None:
+            return None
+        row = conn.execute("SELECT * FROM attempt WHERE task_id = ? ORDER BY n DESC LIMIT 1", (task_id,)).fetchone()
+        inherited = row is None
+        if row is None:
+            row = conn.execute(
+                "SELECT a.* FROM attempt a JOIN task t ON t.id = a.task_id JOIN task me ON me.binding_id = t.binding_id "
+                "WHERE me.id = ? AND t.id != me.id ORDER BY a.started_at DESC LIMIT 1",
+                (task_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        answers = [
+            {"id": d["id"], "question": d["question"], "answer": d["answer"]}
+            for d in conn.execute(
+                "SELECT id, question, answer FROM decision_need WHERE task_id = ? AND state = 'answered'",
+                (row["task_id"],),
+            )
+        ]
+    return {
+        "id": row["id"], "n": row["n"], "turn_id": row["turn_id"], "state": row["state"], "outcome": row["outcome"],
+        "finish_status": row["finish_status"], "finish": _load(row["finish"]),
+        "gate_report": _load(row["gate_report"]), "answers": answers, "inherited": inherited,
+    }

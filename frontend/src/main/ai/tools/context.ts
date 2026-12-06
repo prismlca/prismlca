@@ -22,6 +22,7 @@ import type { ModelScope } from '../modelScope'
 import type { ScoredRecord } from './advice/scored'
 import type { WebRecord } from '../providers/types'
 import type { LegOutcome } from '../bomBalance'
+import type { Interaction } from '../unattended'
 
 export interface ToolCtx {
   /** Authenticated backend call; resolves the JSON body or throws a readable error. */
@@ -127,6 +128,11 @@ export interface ToolCtx {
    */
   appState?: () => Promise<Record<string, unknown> | null>
   /**
+   * A frozen skill list for this run: `get_skill` serves these and never asks the store, so every turn
+   * of a run reads the text it started with. Absent = the enabled skills, read when asked.
+   */
+  skills?: ReadonlyArray<{ id?: string; name: string; description: string; content: string }>
+  /**
    * The chat's plan — read the accepted revision, write the next one (persisted and shown by the
    * caller). Injected by the chat loop only; absent in an MCP session, where the external client
    * keeps its own task list, so the `plan` tool answers that it is not available. `explanation` is
@@ -191,6 +197,9 @@ export interface ToolCtx {
    * whose reasons this conversation has not seen.
    */
   chatId?: string
+  /** Who is there to answer (unattended.ts); absent = a chat. An unattended run needs its review on record:
+   *  `review_model` fails there when the log entry cannot be written, where a chat goes on without it. */
+  interaction?: Interaction
   /** The provider's web lookups inside this chat's replies, oldest first, as far as its carried rounds
    *  hold them (webLookups.ts) — the review dossier lists them. Absent in an MCP session, whose client
    *  runs its own searches. */
@@ -221,6 +230,12 @@ export interface Tool {
    */
   repeatable?: boolean
   /**
+   * What a call does, for a tool that reaches a session through its tool slot (`extraTools`) and so has
+   * no row in tools/effects.ts. Without it such a tool counts as irreversible, like any unknown name.
+   * Registry and MCP tools leave it out: their effects live in the one table the manifest reads.
+   */
+  effectOf?: (args: Record<string, unknown> | undefined) => 'read' | 'write' | 'irreversible'
+  /**
    * Returns a string result, {image} for a vision screenshot (with `result` when the text beside it says
    * more than that it was taken), {result, transcript} where
    * `transcript` is Markdown appended to the assistant's visible text (used by ask_user so the
@@ -236,5 +251,8 @@ export interface Tool {
     | { image: string; result?: string }
     | { result: string; transcript: string }
     | { result: string; notice: string }
+    /** Ends the run: the executor answers the rest of the model's reply with "not run", and the loop
+     *  stops after this result (agent.ts). For a tool whose call IS the end of the work. */
+    | { result: string; terminal: true }
   >
 }

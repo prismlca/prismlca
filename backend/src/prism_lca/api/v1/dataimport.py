@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from prism_lca import _log
 from prism_lca.api.v1.deps import require_token
-from prism_lca.engine import lca, library, locations, registry_writes
+from prism_lca.engine import lca, library, locations, registry_writes, reservation
 from prism_lca.engine.dataimport import session
 from prism_lca.engine.dataimport.detect import FORMAT_LABELS, detect
 from prism_lca.engine.dataimport.session import Unmatched
@@ -281,6 +281,8 @@ def commit(request: Request, body: CommitRequest) -> dict[str, Any]:
     # mark over arrays without the rows still to come. Brightway workaround: see engine/registry_writes.py.
     # The project lock an edit waits for stays free — seconds to minutes of writes; settled at the end instead.
     with lca._LCA_LOCK:
+        # The library is what models link to: while a batch run holds the workspace it stays as it is.
+        reservation.assert_may_write("importing into the library")
         try:
             with registry_writes.settled(), locations.recording() as rewritten:
                 result = session.commit(body.label.strip(), unmatched=body.unmatched)
@@ -337,6 +339,7 @@ def delete_batch(request: Request, body: DeleteRequest) -> dict[str, Any]:
     What identifies an import is the batch id every one of its datasets carries.
     """
     with lca._LCA_LOCK:  # see /commit
+        reservation.assert_may_write("removing an import from the library")
         try:
             with registry_writes.settled():
                 result = library.delete_batch(body.batch.strip(), force=body.force)

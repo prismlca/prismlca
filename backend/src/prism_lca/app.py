@@ -29,6 +29,7 @@ from prism_lca.engine.commands import (
     project_changed_error,
 )
 from prism_lca.engine.model_scope import CURRENT_MODEL_SCOPE
+from prism_lca.engine.reservation import CURRENT_RESERVATION
 from prism_lca.search.service import SearchService
 
 #: Requests that say nothing about work in progress, so they never count as "in flight" (the busy
@@ -103,6 +104,9 @@ class _AssistantTurnMiddleware:
 
     ``X-Prism-Model`` is the fourth, also a guard: the in-app chat names the model it runs in, and
     every write of the request must stay inside it (engine/model_scope.py).
+
+    ``X-Prism-Reservation`` is the fifth: a batch run's token, which lets its writes through while it
+    holds the workspace and refuses everyone else's (engine/reservation.py).
     """
 
     def __init__(self, app) -> None:  # noqa: ANN001 - ASGI app callable
@@ -115,6 +119,7 @@ class _AssistantTurnMiddleware:
         raw_client = ""
         raw_project: str | None = None
         raw_model: str | None = None
+        raw_reservation: str | None = None
         for key, value in scope.get("headers") or []:
             if key == b"x-prism-turn" and not raw:
                 raw = value.decode("latin-1")
@@ -126,6 +131,10 @@ class _AssistantTurnMiddleware:
                 # Percent-encoded by the sender: a header is Latin-1 on the wire, project names
                 # are not ("Müller", "研究").
                 raw_project = unquote(value.decode("latin-1"))
+            elif key == b"x-prism-reservation" and raw_reservation is None:
+                # A batch run's own request (engine/reservation.py). Kept as sent, however malformed:
+                # a wrong token must be refused as wrong, never read as "no token".
+                raw_reservation = value.decode("latin-1")
             elif key == b"x-prism-model" and raw_model is None:
                 # The in-app chat's model fence (engine/model_scope.py); percent-encoded like the
                 # project. Present but empty = a chat without a model, which may change none.
@@ -141,9 +150,11 @@ class _AssistantTurnMiddleware:
         client_token = CURRENT_CLIENT.set(raw_client if CLIENT_LABEL_RE.match(raw_client) else None)
         project_token = CURRENT_PROJECT.set(raw_project)
         model_token = CURRENT_MODEL_SCOPE.set(raw_model)
+        reservation_token = CURRENT_RESERVATION.set(raw_reservation)
         try:
             return await self.app(scope, receive, send)
         finally:
+            CURRENT_RESERVATION.reset(reservation_token)
             CURRENT_MODEL_SCOPE.reset(model_token)
             CURRENT_PROJECT.reset(project_token)
             CURRENT_CLIENT.reset(client_token)

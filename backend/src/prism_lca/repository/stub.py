@@ -15,6 +15,7 @@ class StubRepository(LcaRepository):
         self._projects: set[str] = {"default"}
         self._current = "default"
         self._dbs: dict[str, DatabaseInfo] = {}
+        self._births: dict[str, str] = {}
 
     def backend_info(self) -> BackendInfo:
         return BackendInfo(
@@ -70,11 +71,17 @@ class StubRepository(LcaRepository):
     def list_databases(self) -> list[DatabaseInfo]:
         return list(self._dbs.values())
 
-    def create_foreground_database(self, name: str) -> DatabaseInfo:
+    def create_foreground_database(self, name: str, birth: str | None = None) -> DatabaseInfo:
         name = (name or "foreground").strip()
         if name in self._dbs:
             raise PrismError(f"A model named '{name}' already exists.", code="database_exists",
                              status_code=409, hint="Choose another name.")
         info = DatabaseInfo(name=name, node_count=0, read_only=False, kind="foreground")
         self._dbs[name] = info
+        if birth:
+            self._births[birth] = name
         return info
+
+    def database_born(self, birth: str) -> str | None:
+        name = self._births.get(birth)
+        return name if name in self._dbs else None

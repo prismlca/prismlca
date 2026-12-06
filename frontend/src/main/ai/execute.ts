@@ -119,6 +119,8 @@ export type ToolOutcome =
       transcript?: string
       /** A line a data provider requires to be DISPLAYED (distances attribution). */
       notice?: string
+      /** The tool ended the run (`{terminal: true}`): nothing after this call runs. */
+      terminal?: boolean
       /** A writing tool ran and was not refused (effects table): the renderer's model-scoped caches
        *  — study, scenarios, audit — are stale. */
       mutated: boolean
@@ -251,6 +253,16 @@ export function withUnknownFields(message: string, rawArgs: string | undefined, 
 }
 
 /** `warnings` first in a JSON-object answer (the search answers' placement); a non-object answer gets it as a line on top. */
+/** A call's effect: the slot tool's own declaration when it brings one, else the table (tools/effects.ts). */
+function effectOfCall(
+  tool: Tool | undefined,
+  name: string,
+  args: Record<string, unknown> | undefined
+): ToolEffect {
+  if (tool?.effectOf && !Object.hasOwn(TOOL_BY_NAME, name)) return tool.effectOf(args)
+  return effectOf(name, args)
+}
+
 function withWarning(result: string, remark: string): string {
   try {
     const parsed = JSON.parse(result)
@@ -409,7 +421,7 @@ export function createToolSession(o: ToolSessionOpts): ToolSession {
         const outside = await scopeRefusal(name, args, ctx.activeDb, ctx.scope, kindsForOneCall())
         if (outside) throw new Error(outside)
       }
-      if (o.beforeRun) await o.beforeRun(name, args, effectOf(name, args))
+      if (o.beforeRun) await o.beforeRun(name, args, effectOfCall(tool, name, args))
       // The policy above may have waited minutes on a human; the session may be gone by now.
       if (signal?.aborted) throw new Error('Cancelled while waiting — the call did not run.')
       const out = await tool.run(args, ctx)
@@ -417,7 +429,11 @@ export function createToolSession(o: ToolSessionOpts): ToolSession {
       let image: string | undefined
       let transcript: string | undefined
       let notice: string | undefined
-      if (typeof out === 'object' && 'image' in out) {
+      let terminal: boolean | undefined
+      if (typeof out === 'object' && 'terminal' in out) {
+        result = out.result
+        terminal = out.terminal === true
+      } else if (typeof out === 'object' && 'image' in out) {
         result = out.result ?? 'Screenshot captured; see the image in the next message.'
         image = out.image
       } else if (typeof out === 'object' && 'transcript' in out) {
@@ -450,7 +466,7 @@ export function createToolSession(o: ToolSessionOpts): ToolSession {
       // A writing batch whose every item failed is refused, yet an item can fail after part of it was
       // written, so the caches are refreshed as after a write; only a real success lifts the repeat block.
       const itemsFailed = failedItems(result)
-      const writes = effectOf(name, args) !== 'read'
+      const writes = effectOfCall(tool, name, args) !== 'read'
       const mutated = writes && (!soft || itemsFailed !== undefined)
       if (writes && !soft) repeats.clear() // the model state moved on: re-reading the same thing is legitimate again
       repeats.answered(name, argText, soft)
@@ -462,6 +478,7 @@ export function createToolSession(o: ToolSessionOpts): ToolSession {
         image,
         transcript,
         notice,
+        ...(terminal ? { terminal } : {}),
         mutated,
         graph: mutated && MUTATING_TOOLS.has(name),
         structure: mutated && changesStructure(name, args),

@@ -1,7 +1,8 @@
 /**
- * What crosses the bridge between the orchestration page and the main process — the two calls that need
- * a model (classifying products, proposing a column mapping), and nothing else: everything the page reads
- * and writes otherwise goes to the backend's `/api/v1/orchestration` routes directly.
+ * What crosses the bridge between the orchestration page and the main process — the calls that need a
+ * model (classifying products, proposing a column mapping, a batch run building models), and nothing
+ * else: everything the page reads and writes otherwise goes to the backend's `/api/v1/orchestration`
+ * routes directly.
  */
 
 /** Where a classification run stands; sent as it goes (`orchestration:classify-progress`). */
@@ -24,6 +25,15 @@ export interface ClassifyEstimate {
   modelLabel: string
   /** Dollars, low to high; null when the model's price is not known here. */
   usd: { low: number; high: number } | null
+  error?: string
+}
+
+/** What starting or resuming a batch run answers. */
+export interface RunStart {
+  runId?: string
+  /** Products left out: their model is already built, waiting for review or accepted. */
+  skipped?: number
+  /** Why it did not start (the run may exist and wait, interrupted, for a resume). */
   error?: string
 }
 

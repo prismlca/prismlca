@@ -39,6 +39,8 @@ export interface PrismOverrides {
   news?: Record<string, unknown>
   /** The manual update check (`updates.*`). Default: a dev build, the check unavailable. */
   updates?: Record<string, unknown>
+  /** The orchestration mode's batch runs (`orchestration.*`). Default: no run works. */
+  orchestration?: Record<string, unknown>
   /** The MCP server for external agents (`mcp.*`). Default: off, nothing connected. */
   mcp?: Record<string, unknown>
   /** How this instance was started (`prism.bridge.*`). Default: by a person, claimed. Named
@@ -302,7 +304,18 @@ export function makePrism(routes: Routes = {}, overrides: PrismOverrides = {}): 
       uiResult: () => undefined,
       skills: async () => ({ skills: [] }),
       attach: async () => [],
+      /** Nobody but this panel drives a chat, unless a test says a batch run does. */
+      driverOf: async () => null,
+      takeOver: async () => ({ ok: true }),
       ...(overrides.ai ?? {})
+    },
+    orchestration: {
+      activeRun: async () => null,
+      startRun: async () => ({ error: 'not in tests' }),
+      resumeRun: async () => ({ error: 'not in tests' }),
+      stopRun: async () => ({}),
+      onRunChanged: () => () => undefined,
+      ...(overrides.orchestration ?? {})
     },
     bridge: {
       state: async () => ({ launchedBy: 'human', claimed: true, idleMinutes: 10 }),

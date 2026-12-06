@@ -110,7 +110,7 @@ describe('review_model and the previous review', () => {
     const outside = await run(undefined)
     expect(outside.dossier).not.toContain('PREVIOUS REVIEW')
     expect(outside.gets.some((p) => p.startsWith('/api/v1/provenance/review'))).toBe(false)
-    expect(outside.posts[0].body.chat).toBeUndefined()
+    expect(outside.posts.find((p) => p.path === '/api/v1/provenance/review')?.body.chat).toBeUndefined()
   })
 
   it('says it is no ISO critical review and when to run it again', async () => {
@@ -145,6 +145,6 @@ describe('review_model and the previous review', () => {
     expect(out.review).toBeNull()
     expect(out.review_failed).toBe('timeout')
     expect(out.note).toMatch(/^The review timed out — continue without it and tell the user/)
-    expect(posts).toHaveLength(0) // nothing to log
+    expect(posts.filter((p) => p.path.startsWith('/api/v1/provenance/'))).toHaveLength(0) // nothing to log
   })
 })

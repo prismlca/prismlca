@@ -52,6 +52,7 @@ vi.mock('../ai/client', () => ({ transcribeAudio: async () => '' }))
 
 const { registerCore } = await import('../coreIpc')
 const { registerChatIpc } = await import('./chat')
+const { RunHost } = await import('../ai/runHost')
 const { UiBridge } = await import('./uiBridge')
 const { attachGrants } = await import('../attachGrants')
 const { NOT_HANDED_OVER } = await import('../ai/attachments')
@@ -82,7 +83,7 @@ beforeEach(() => {
   registerCore({ apiRequest, getStatus: () => ({}), getBackendExit: () => null })
   registerChatIpc(
     { apiRequest, getWindow: () => null },
-    new Map(),
+    new RunHost(new Map()),
     new UiBridge({ getWindow: () => null, emit: () => {} })
   )
 })

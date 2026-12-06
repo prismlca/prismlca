@@ -27,7 +27,14 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from prism_lca.engine import lca, lca_generation, lca_inputs, left_workspace, registry_writes
+from prism_lca.engine import (
+    lca,
+    lca_generation,
+    lca_inputs,
+    left_workspace,
+    registry_writes,
+    reservation,
+)
 from prism_lca.engine._store import now_iso
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.model import get_activity
@@ -130,7 +137,11 @@ def start(
         _JOBS[job.id] = job
     if run_in_thread:
         threading.Thread(
-            target=left_workspace.reader(_run), args=(job, compute), daemon=True, name=f"calc-job-{job.id}"
+            # The thread keeps the request's reservation token: a batch run's job stays the run's.
+            target=left_workspace.reader(reservation.carried(_run)),
+            args=(job, compute),
+            daemon=True,
+            name=f"calc-job-{job.id}",
         ).start()
     else:
         _run(job, compute)

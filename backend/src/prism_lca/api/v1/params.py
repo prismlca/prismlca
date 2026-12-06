@@ -8,7 +8,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from prism_lca.api.v1.deps import require_token
-from prism_lca.engine import commands, lca, param_rules, params
+from prism_lca.engine import commands, lca, param_rules, params, reservation
 from prism_lca.engine.model import resolve_db_name
 
 router = APIRouter(prefix="/params", tags=["parameters"], dependencies=[Depends(require_token)])
@@ -281,6 +281,9 @@ def evaluate_formula(body: EvaluateFormulaRequest) -> dict:
 @router.post("/recalculate", summary="Recalculate all parameters and parameterised exchanges")
 async def recalculate(request: Request, database: str | None = None) -> dict:
     def work() -> list[dict]:
+        # A recalculation rewrites amounts outside the command bus; while a batch run holds the
+        # workspace only the run may (engine/reservation.py). Checked under the parameter lock.
+        reservation.assert_may_write("recalculating parameters")
         # One model when the caller names it; the whole project only on the explicit, unscoped call.
         if database:
             params.recalc_database(database)

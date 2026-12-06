@@ -50,6 +50,8 @@ export interface ProductRow {
   revisions: number
   revised_at: string | null
   source: string
+  /** The model a batch run built for the product, and where it stands; null before any run. */
+  model: { database: string; state: string } | null
 }
 
 export interface FieldChange {

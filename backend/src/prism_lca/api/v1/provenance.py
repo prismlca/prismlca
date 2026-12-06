@@ -15,7 +15,7 @@ from prism_lca.api.v1.deps import require_token
 from prism_lca.engine import commands, lca, model_scope
 from prism_lca.engine.research_log import ResearchLogStore
 from prism_lca.engine.review_lag import review_lag
-from prism_lca.engine.review_log import ReviewLogStore
+from prism_lca.engine.review_log import ReviewLogStore, gate_evidence
 
 router = APIRouter(prefix="/provenance", tags=["provenance"], dependencies=[Depends(require_token)])
 
@@ -42,11 +42,20 @@ def record_research(body: ResearchLogRequest) -> dict:
 class ReviewLogRequest(BaseModel):
     database: str
     review: str
+    #: Parts of the dossier that are missing: not collected, or not analysed.
     gaps: list[str] = []
+    #: Parts shortened to fit, each named. Not missing: a second review of the same model cuts them alike.
+    cuts: list[str] = []
     #: The in-app chat that ran the review; absent from an external client.
     chat: str | None = None
     #: The reviewer was stopped at its deadline and this is what it had written by then.
     partial: bool = False
+    #: The model state the reviewer saw, as ``POST /model/fingerprint`` hashed it without methods before
+    #: the dossier was read, and that hash's schema; absent when the hash could not be had.
+    model_fingerprint: str | None = None
+    fp_schema: int | None = None
+    #: Whether every part of the dossier reached the reviewer; absent = yes unless ``gaps`` names a part.
+    complete: bool | None = None
 
 
 class ResolutionsRequest(BaseModel):
@@ -68,6 +77,12 @@ def get_review_lag(database: str) -> dict:
     return review_lag(database)
 
 
+@router.get("/review/{database}/evidence", summary="What a gate reads about a model's latest review; null without one")
+def get_review_evidence(database: str) -> dict | None:
+    # A plain `def`: it reads the log file, which belongs in the thread pool, not on the event loop.
+    return gate_evidence(database)
+
+
 @router.post("/review", summary="Record an internal review, stamped with the current model generation")
 @edit_lane.route
 def record_review(body: ReviewLogRequest) -> dict:
@@ -79,9 +94,13 @@ def record_review(body: ReviewLogRequest) -> dict:
             body.database,
             body.review,
             gaps=body.gaps,
+            cuts=body.cuts,
             generation=lca.model_generation(),
             chat=body.chat,
             partial=body.partial,
+            model_fingerprint=body.model_fingerprint,
+            fp_schema=body.fp_schema,
+            complete=body.complete,
         )
 
 

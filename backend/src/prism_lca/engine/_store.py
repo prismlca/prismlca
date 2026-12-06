@@ -165,6 +165,7 @@ def per_model_stores() -> list[ModelScopedStore]:
     from prism_lca.engine.tag_groups import TagGroupStore
     from prism_lca.engine.tags import TagStore
     from prism_lca.engine.view_store import ViewStore
+    from prism_lca.orchestration import bindings as orchestration_bindings
 
     def of(name: str, store: Any) -> ModelScopedStore:
         return ModelScopedStore(
@@ -190,5 +191,15 @@ def per_model_stores() -> list[ModelScopedStore]:
             model_folders.forget_database,
             model_folders.snapshot_database,
             model_folders.restore_database,
+        ),
+        # A product's binding to the model built for it (orchestration mode). It follows a rename, keeps a
+        # tombstone on deletion and comes back when the deletion is taken back; with no orchestration data
+        # in the workspace each move is a no-op that creates nothing.
+        ModelScopedStore(
+            "orchestration_bindings",
+            orchestration_bindings.rename_database,
+            orchestration_bindings.remove_database,
+            orchestration_bindings.snapshot_database,
+            orchestration_bindings.restore_database,
         ),
     ]

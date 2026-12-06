@@ -36,6 +36,8 @@ import ChatComposer from './chat/ChatComposer'
 import { usePlanState } from './chat/usePlanState'
 import { useStickToBottom } from './chat/useStickToBottom'
 import OtherRuns, { type OtherRun } from './chat/OtherRuns'
+import RunDriverBanner from './chat/RunDriverBanner'
+import { useDriver } from './chat/useDriver'
 import { dropTurn, onChatEvent, startTurn, turnOf, useTurnFeed, useTurnView } from './chat/turnView'
 import { leaveChat, shownChat, withLiveTail } from './chat/shownChats'
 import { useRunAdoption } from './chat/useRunAdoption'
@@ -327,6 +329,8 @@ export default function CanvasChat({
 
   // Whether the chat now on screen is running, its questions and queue — once it is on screen.
   useRunAdoption({ chatId, chatIdRef, activeDbRef, askRef, markRunning, setQueued, setAsk })
+  // Something else drives it (a batch run): the input is locked, Stop pauses the driver (chat/useDriver.ts).
+  const driver = useDriver(chatId)
 
   // "Go to chat" from a question banner. Opens the panel now; the chat itself is opened now if it is
   // among the loaded chats, else by the model-switch effect above once they are (the request usually
@@ -1125,6 +1129,7 @@ export default function CanvasChat({
       ) : (
         (aboveBar ?? null)
       )}
+      {driver && chatId ? <RunDriverBanner chatId={chatId} driver={driver} /> : null}
       <ChatComposer
         activeDb={activeDb}
         prefs={prefs}
@@ -1133,6 +1138,7 @@ export default function CanvasChat({
         backgroundDbs={backgroundDbs}
         libraryDbs={libraryDbs}
         busy={busy}
+        driven={driver?.label ?? null}
         askPending={askPending}
         queued={queued}
         onUnsteer={(i) => {
@@ -1142,7 +1148,11 @@ export default function CanvasChat({
         voice={voice}
         onToggleMic={() => void toggleMic()}
         onSend={() => void send()}
-        onStop={stop}
+        onStop={() => {
+          // A driven chat between its turns has nothing running here: Stop still pauses its driver.
+          if (driver && chatIdRef.current && !busy) void aiCancel(chatIdRef.current)
+          else stop()
+        }}
         onOpen={() => setOpen(true)}
         onPickComparison={() => setPickingComparison(true)}
         onOpenSettings={onOpenSettings}

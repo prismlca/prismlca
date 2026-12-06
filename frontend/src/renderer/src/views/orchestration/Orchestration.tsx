@@ -191,7 +191,7 @@ export default function Orchestration({ project }: { project: string }): JSX.Ele
           <p>
             A portfolio holds a product list from a spreadsheet: every product with its data, sorted into a
             tree and into product families that are modelled alike. Importing the list again shows what
-            changed since. Nothing here changes a model.
+            changed since. Models are built only when you choose Build models.
           </p>
           <button className="btn primary ico-label" onClick={() => setNaming({ id: null, name: '' })}>
             <AddIcon /> Create a portfolio

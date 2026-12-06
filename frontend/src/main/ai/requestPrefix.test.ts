@@ -29,7 +29,8 @@ vi.mock('./client', async () => {
   }
 })
 
-const { runAgent, forgetTranscript } = await import('./agent')
+const { runAgent } = await import('./agent')
+const { forgetTranscript } = await import('./transcriptCarry')
 
 /** A background search answer of realistic size — the kind of result after which the next round grew from
  *  about 26k to about 40k tokens in the measured runs. */
