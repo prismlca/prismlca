@@ -1,14 +1,31 @@
 """Custom LCIA method management (project-scoped). Shipped methods are read-only; users duplicate
-them into editable copies, tweak factors/flows, and organise them into named families."""
+them into editable copies, tweak factors/flows, and organise them into named families.
+
+A write of a method waits for a running calculation (``lcia_methods._writing``), so the writing routes run it in
+the thread pool and not in the edit lane, where every edit behind it would wait as well. Each one is still written
+into the workspace the request arrived in (:func:`_write`)."""
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from fastapi import APIRouter, Depends
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
+from prism_lca.api import edit_lane
 from prism_lca.api.v1.deps import require_token
-from prism_lca.engine import lcia_methods, reservation
+from prism_lca.engine import lcia_methods
 
 router = APIRouter(prefix="/lcia", tags=["lcia"], dependencies=[Depends(require_token)])
+
+
+async def _write[**P, T](fn: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """Run a write of ``lcia_methods`` in the thread pool, pinned to the workspace active when the request arrived:
+    when a switch lands while it waits — for a free thread or for the locks — it is refused (409) instead of
+    changing a method of the same name in the other workspace. Pinned here, on the event loop, because a plain
+    ``def`` route would only pin once a thread is free."""
+    with edit_lane.in_starting_workspace():
+        return await run_in_threadpool(fn, *args, **kwargs)
 
 
 class DuplicateRequest(BaseModel):
@@ -56,15 +73,13 @@ def method_flows(body: MethodRequest) -> dict:
 
 
 @router.post("/duplicate", summary="Duplicate a method into an editable copy")
-def duplicate(body: DuplicateRequest) -> dict:
-    with reservation.checked_write("changing an impact method"):
-        return lcia_methods.duplicate_method(body.src, body.family, body.name, body.description)
+async def duplicate(body: DuplicateRequest) -> dict:
+    return await _write(lcia_methods.duplicate_method, body.src, body.family, body.name, body.description)
 
 
 @router.post("/method", summary="Create an empty custom method")
-def new_method(body: NewMethodRequest) -> dict:
-    with reservation.checked_write("changing an impact method"):
-        return lcia_methods.create_method(body.family, body.name, body.unit, body.description)
+async def new_method(body: NewMethodRequest) -> dict:
+    return await _write(lcia_methods.create_method, body.family, body.name, body.unit, body.description)
 
 
 class RenameMethodRequest(BaseModel):
@@ -73,33 +88,28 @@ class RenameMethodRequest(BaseModel):
 
 
 @router.post("/method/rename", summary="Rename a custom method")
-def rename_method(body: RenameMethodRequest) -> dict:
-    with reservation.checked_write("changing an impact method"):
-        return lcia_methods.rename_method(body.method, body.name)
+async def rename_method(body: RenameMethodRequest) -> dict:
+    return await _write(lcia_methods.rename_method, body.method, body.name)
 
 
 @router.post("/factor", summary="Set (or add) a flow's factor in a custom method")
-def factor(body: FactorRequest) -> dict:
-    with reservation.checked_write("changing an impact method"):
-        return lcia_methods.set_factor(body.method, body.ref, body.cf)
+async def factor(body: FactorRequest) -> dict:
+    return await _write(lcia_methods.set_factor, body.method, body.ref, body.cf)
 
 
 @router.post("/flow/remove", summary="Remove a flow from a custom method")
-def remove_flow(body: RemoveFlowRequest) -> dict:
-    with reservation.checked_write("changing an impact method"):
-        return lcia_methods.remove_flow(body.method, body.ref)
+async def remove_flow(body: RemoveFlowRequest) -> dict:
+    return await _write(lcia_methods.remove_flow, body.method, body.ref)
 
 
 @router.post("/delete", summary="Delete a custom method")
-def delete(body: MethodRequest) -> dict:
-    with reservation.checked_write("changing an impact method"):
-        return lcia_methods.delete_method(body.method)
+async def delete(body: MethodRequest) -> dict:
+    return await _write(lcia_methods.delete_method, body.method)
 
 
 @router.post("/family", summary="Create or update a family's description")
-def family(body: FamilyRequest) -> dict:
-    with reservation.checked_write("changing an impact method"):
-        return lcia_methods.set_family(body.family, body.description)
+async def family(body: FamilyRequest) -> dict:
+    return await _write(lcia_methods.set_family, body.family, body.description)
 
 
 class FamilyNameRequest(BaseModel):
@@ -113,15 +123,13 @@ class EditFamilyRequest(BaseModel):
 
 
 @router.post("/family/edit", summary="Rename a custom family and/or set its description")
-def edit_family(body: EditFamilyRequest) -> dict:
-    with reservation.checked_write("changing an impact method"):
-        return lcia_methods.edit_family(body.old, body.name, body.description)
+async def edit_family(body: EditFamilyRequest) -> dict:
+    return await _write(lcia_methods.edit_family, body.old, body.name, body.description)
 
 
 @router.post("/family/delete", summary="Delete a custom family and its methods")
-def delete_family(body: FamilyNameRequest) -> dict:
-    with reservation.checked_write("changing an impact method"):
-        return lcia_methods.delete_family(body.family)
+async def delete_family(body: FamilyNameRequest) -> dict:
+    return await _write(lcia_methods.delete_family, body.family)
 
 
 @router.get("/flow-search", summary="Search biosphere flows (add-flow autocomplete)")

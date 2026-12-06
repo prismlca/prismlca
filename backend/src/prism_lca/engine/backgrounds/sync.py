@@ -266,6 +266,33 @@ def replace_bundled_methods() -> int:
     return removed
 
 
+def _trim_method(name: tuple, doomed_ids: set[int]) -> bool:
+    """Drop a method's factors on ``doomed_ids``; whether it had any. One step under both locks a write of a custom
+    method holds (``engine/lcia_methods.py``): the load → filter → write would otherwise put an older snapshot over a
+    factor the user set in between, and bw2data rewrites the method's processed file in place, under a calculation
+    that may be reading it. The cached systems are dropped before the locks are released."""
+    from prism_lca.engine import lca
+
+    with lca._LCA_LOCK, registry_writes.held():
+        bd = get_bd()
+        if name not in bd.methods:  # renamed or deleted since the list was taken
+            return False
+        method = bd.Method(name)
+        try:
+            cfs = method.load()
+        except Exception as exc:  # noqa: BLE001 - a method that cannot load has no factors to trim
+            _log.swallowed(exc, "prune_orphans.load")
+            return False
+        kept = [cf for cf in cfs if not (isinstance(cf[0], int) and cf[0] in doomed_ids)]
+        if len(kept) == len(cfs):
+            return False
+        try:
+            method.write(kept)
+        finally:
+            lca.invalidate_lca_cache()
+        return True
+
+
 def prune_orphans(target: TargetBiosphere) -> dict:
     """Delete bundled or BAFU-created flows the release lacks and nothing points at; drop the
     factors of remaining (custom) methods that sat on them."""
@@ -289,17 +316,7 @@ def prune_orphans(target: TargetBiosphere) -> dict:
     doomed_ids = {n.id for n in doomed}
     trimmed_methods = 0
     if doomed_ids:
-        for name in list(bd.methods):
-            method = bd.Method(name)
-            try:
-                cfs = method.load()
-            except Exception as exc:  # noqa: BLE001 - a method that cannot load has no factors to trim
-                _log.swallowed(exc, "prune_orphans.load")
-                continue
-            kept = [cf for cf in cfs if not (isinstance(cf[0], int) and cf[0] in doomed_ids)]
-            if len(kept) != len(cfs):
-                method.write(kept)
-                trimmed_methods += 1
+        trimmed_methods = sum(_trim_method(name, doomed_ids) for name in list(bd.methods))
         for node in doomed:
             node.delete()
         bd.databases[BIOSPHERE_DB]["prism_biosphere_flows"] = len(bd.Database(BIOSPHERE_DB))

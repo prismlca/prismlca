@@ -18,9 +18,9 @@ queued behind a long parameter change do not starve a calculation's abort, and a
 keep an edit out.
 
 Only routes that change the workspace through the bus or under the project lock belong here. A route that only
-reads under the lock is a plain ``def`` in the shared pool. The parameter, scenario and workspace routes keep
-their own arrangement: they take ``lca._LCA_LOCK`` first, and waiting for a calculation here would hold up every
-short edit behind it. ``engine/off_loop_lock.py`` notes a route that takes the lock on the loop after all.
+reads under the lock is a plain ``def`` in the shared pool. The parameter, scenario, workspace and custom-method
+routes keep their own arrangement: they take ``lca._LCA_LOCK`` first, and waiting for a calculation here would hold
+up every short edit behind it. ``engine/off_loop_lock.py`` notes a route that takes the lock on the loop after all.
 
 An edit is written into the workspace it was admitted in. A switch of workspace does not wait in the lane, so it
 may land while an edit waits; the edit then finds another workspace active when it gets the project lock, and is
