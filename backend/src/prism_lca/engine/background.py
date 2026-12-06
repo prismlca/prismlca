@@ -39,7 +39,7 @@ def expand(
         # Scored expand: reuse the shared factorised LCA (building a fresh one re-factorises the
         # whole technosphere — seconds per click) and hold the lock for the whole scoring pass.
         m = resolve_method(method)
-        with _LCA_LOCK:
+        with _LCA_LOCK.reading():
             # Demand-sign normalisation for treatment roots (see engine.lca._demand_sign).
             sign = _demand_sign(root)
             lca = get_lca({root.id: amount * sign}, m)

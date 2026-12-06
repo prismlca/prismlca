@@ -151,8 +151,11 @@ def open_window(
     # The window writes parameter values for a moment, and every reader in between sees them: while a
     # batch run holds the workspace, only the run's own windows open (engine/reservation.py).
     from prism_lca.engine import reservation
+    from prism_lca.engine.lca import _LCA_LOCK
 
     reservation.assert_may_write("a scenario, sensitivity or uncertainty calculation", [database] if database else None)
+    # It writes the model outside the project lock: never beside the split path's processing (engine/lca_lock.py).
+    _LCA_LOCK.refuse_reading("A parameter window was opened")
     frame = {
         "kind": kind,
         "label": label or "",

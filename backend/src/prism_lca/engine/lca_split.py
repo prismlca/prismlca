@@ -40,11 +40,14 @@ logged once per workspace and reason, so a fallback is never silent.
 path does not wait for them when it does not have to: when nothing in its hull needs processing and no window is
 open on it, it reads under ``PROJECT_LOCK`` only (``registry_writes.held()``: no edit, no processing and no
 workspace switch meanwhile) — the processed arrays, the registry marks, the foreground. When something needs
-processing it takes ``_LCA_LOCK`` first, like the full path: the long writers that run without ``PROJECT_LOCK``
-(a parameter recalculation, the library import, a scenario window) hold ``_LCA_LOCK`` so that no calculation
-processes a model under them. A background is built outside both locks from packages opened under them, and kept
-only if its databases did not change meanwhile. Lock order: ``_LCA_LOCK`` → ``PROJECT_LOCK`` → ``_CACHE_LOCK``;
-a background's own lock and ``_BUILD_LOCK`` are taken with none of the first two held.
+processing — after every edit — it must not process in the middle of a long writer that runs without
+``PROJECT_LOCK`` (a parameter recalculation, the library import, a scenario window); those hold ``_LCA_LOCK`` for
+writing. So it processes through the lock's side door (``engine/lca_lock.py``): under ``PROJECT_LOCK``, beside a
+holder that only reads — a contribution tree, a hotspot matrix, an inventory — and without waiting for it. Only
+while a writer holds the lock or waits for it does it take a reading hold itself and wait. A background is built
+outside both locks from packages opened under them, and kept only if its databases did not change meanwhile. Lock
+order: ``_LCA_LOCK`` → ``PROJECT_LOCK`` → ``_CACHE_LOCK``; a background's own lock and ``_BUILD_LOCK`` are taken
+with none of the first two held.
 """
 from __future__ import annotations
 
@@ -516,8 +519,9 @@ _NEEDS_PROCESSING = object()
 
 
 def _snapshot(demand_of: Callable[[], dict[int, float]], methods: list[tuple], *, process: bool):
-    """Everything the calculation reads, read under ``PROJECT_LOCK`` (and, with ``process``, ``_LCA_LOCK``).
-    Without ``process`` answers ``_NEEDS_PROCESSING`` when a database of the hull is marked changed."""
+    """Everything the calculation reads, read under ``PROJECT_LOCK`` (and, with ``process``, with no writer of
+    ``_LCA_LOCK`` under way: :func:`_processed_snapshot`). Without ``process`` answers ``_NEEDS_PROCESSING`` when a
+    database of the hull is marked changed."""
     bd = get_bd()
     project = str(bd.projects.current)
     switches = left_workspace.switch_count()
@@ -630,14 +634,23 @@ def _solve(bg: Background, fg: Foreground | None, demand: dict[int, float], meth
     return [float(s) for s in scores], None if direct is None else [float(d) for d in direct]
 
 
-def _compute(demand_of: Callable[[], dict[int, float]], methods: list[tuple], direct_of) -> Result:
+def _processed_snapshot(demand_of: Callable[[], dict[int, float]], methods: list[tuple]) -> _Snapshot:
+    """The snapshot of a hull that needs processing: through the LCA lock's side door beside a holder that only
+    reads, else — a writer holds the lock or waits for it — after waiting for a reading hold of our own."""
     from prism_lca.engine.lca import _LCA_LOCK
 
+    with registry_writes.held(), _LCA_LOCK.processing() as admitted:
+        if admitted:
+            return _snapshot(demand_of, methods, process=True)
+    with _LCA_LOCK.reading(), registry_writes.held():
+        return _snapshot(demand_of, methods, process=True)
+
+
+def _compute(demand_of: Callable[[], dict[int, float]], methods: list[tuple], direct_of) -> Result:
     with registry_writes.held():
         snap = _snapshot(demand_of, methods, process=False)
     if snap is _NEEDS_PROCESSING:
-        with _LCA_LOCK, registry_writes.held():
-            snap = _snapshot(demand_of, methods, process=True)
+        snap = _processed_snapshot(demand_of, methods)
     bg = _background_of(snap)
     with bg.lock:
         # The snapshot's factors join the background only while nothing they were read from has changed: a

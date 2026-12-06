@@ -40,8 +40,8 @@ def run(database: str, code: str, method, iterations: int = 1000, amount: float 
 
     # Hold the shared LCA lock: scenario/compare paths mutate GLOBAL parameter state inside
     # their apply→restore windows — an unlocked MC sampling run could otherwise observe another
-    # request's perturbed technosphere mid-run.
-    with _LCA_LOCK:
+    # request's perturbed technosphere mid-run. Reading only: the sampling writes nothing.
+    with _LCA_LOCK.reading():
         # Demand-sign normalisation for treatment activities (see engine.lca._demand_sign).
         lca = _sampling_lca({act.id: amount * _demand_sign(act)}, m)
         with explaining_an_empty_system():

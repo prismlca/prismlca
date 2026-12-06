@@ -881,8 +881,11 @@ Format of each ADR: **Context · Decision · Alternatives · Consequences**.
     unexpected error) the calculation takes the full path, and the reason is counted (`GET /calc/split`) and logged
     once per workspace. `PRISM_LCA_SPLIT=0` switches the split off.
   - **Locks**: a model whose state is already processed is read under the project lock only, so a score does not wait
-    behind a long full-path calculation of another model; one that needs processing takes the calculation lock first,
-    as the full path does.
+    behind a long full-path calculation of another model. One that needs processing — after every edit — is processed
+    under the project lock beside a full-path calculation that only reads (a contribution tree, a hotspot matrix:
+    a reading hold of the calculation lock, `engine/lca_lock.py`), and waits only for a holder that may write: a
+    parameter recalculation, the library import, a scenario or sensitivity window. Every hold that does not say it
+    only reads counts as one that may write.
 - **Alternatives**: bw2calc 4's `FastScoresOnlyMultiLCA` (fast over many demands and methods on one system, but it
   builds and factorises that system per instance, so nothing survives a model switch or an edit) and
   `PartitionedMonteCarloLCA` (pre-solves a static background per interface product, within one Monte Carlo run);

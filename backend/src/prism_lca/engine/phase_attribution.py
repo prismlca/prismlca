@@ -271,7 +271,7 @@ def phase_flows(database: str, code: str, method, dimension: str, value: str, am
     m = resolve_method(method)
     root = get_activity(database, code)
     target = None if value == UNTAGGED else value
-    with _lca._LCA_LOCK:
+    with _lca._LCA_LOCK.reading():
         lca = _lca.get_lca({root.id: 1.0}, m)
         cf = np.asarray(lca.characterization_matrix.sum(axis=0)).ravel()
         unit_all = _lca._adjoint_unit_impacts(lca, [(m, cf)])
