@@ -52,7 +52,8 @@ def test_a_request_is_booked_live_and_once(client, project):
 def test_the_run_names_its_limits_and_the_dearest_request_of_the_portfolio(client, project):
     pid, ids = _setup(client)
     run = _run(client, pid, ids[:1])
-    assert _run_of(client, run["id"])["limits"] == {"workers": 4, "budget_usd": 50.0, "cap_usd": 4.0}
+    assert _run_of(client, run["id"])["limits"] == {"workers": 4, "budget_usd": 50.0, "cap_usd": 4.0,
+                                                 "follower_cap_usd": 1.5}
     attempt = _attempt(client, _take(client, run["id"]))
     _book(client, attempt["id"], "r1", 0.12)
     _book(client, attempt["id"], "r2", 0.31)

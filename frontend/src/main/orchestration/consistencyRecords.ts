@@ -1,0 +1,126 @@
+/**
+ * The records that keep a batch consistent across its products, through the mode's own routes (backend
+ * orchestration/knowledge_routes.py): a worker's knowledge entries and claims, the pilot wave and its
+ * release, and the precedents a follower starts from. A refusal of the knowledge base comes back as an
+ * answer (`refused`, with the entries to read), never as an error: the worker acts on it.
+ */
+import type { PilotSummary, ReleaseDecision } from '../../shared/orchestration'
+import { call, type Transport } from './coreCalls'
+import type { AssumptionTarget, TaskRecord } from './runRecords'
+
+const enc = encodeURIComponent
+const R = '/api/v1/orchestration'
+
+export interface KnowledgeEntry {
+  id: string
+  version: number
+  topic: string
+  statement: string
+  scope: Record<string, string>
+  key?: string | null
+  value?: number | null
+  unit?: string | null
+  estimated?: boolean
+  basis?: string
+}
+
+export type Refused = { refused: string; code: string; entries: KnowledgeEntry[] }
+
+/** A released model of the family a follower learns from, with what the orchestration knows of it. */
+export interface Precedent {
+  binding_id: string
+  database: string
+  product: string | null
+  family: string
+  state: string
+  near_duplicate: boolean
+  assumptions?: Array<{ marker: string; statement: string; value?: number; unit?: string; basis?: string }>
+  knowledge?: Array<{ id: string; version: number; topic: string; current: boolean }>
+}
+
+/** How a task's model starts, decided once (backend precedents.start_of). */
+export interface TaskStart {
+  strategy: 'new' | 'copy'
+  reason: string
+  precedent?: Precedent
+}
+
+export const knowledge = {
+  write: (api: Transport, attemptId: string, entry: Record<string, unknown>, distinctFrom: string[]) =>
+    call<{ entry: KnowledgeEntry } | Refused>(api, 'POST', `${R}/attempts/${enc(attemptId)}/knowledge`, {
+      entry,
+      distinct_from: distinctFrom
+    }),
+  replace: (
+    api: Transport,
+    attemptId: string,
+    id: string,
+    version: number,
+    entry: Record<string, unknown>,
+    reason: string
+  ) =>
+    call<{ entry: KnowledgeEntry; affected: Array<{ database: string; state: string }> } | Refused>(
+      api,
+      'POST',
+      `${R}/attempts/${enc(attemptId)}/knowledge/${enc(id)}/replace`,
+      { version, entry, reason }
+    ),
+  apply: (api: Transport, attemptId: string, id: string, version: number, how: string) =>
+    call<{ applied: { id: string; version: number } } | Refused>(
+      api,
+      'POST',
+      `${R}/attempts/${enc(attemptId)}/knowledge/${enc(id)}/apply`,
+      { version, how }
+    ),
+  claim: (api: Transport, attemptId: string, topic: string, scope?: Record<string, unknown>) =>
+    call<Record<string, unknown>>(api, 'POST', `${R}/attempts/${enc(attemptId)}/claims`, {
+      topic,
+      ...(scope ? { scope } : {})
+    }),
+  /** An inherited assumption does not hold for this product: recorded, and its target named. */
+  drop: (api: Transport, attemptId: string, marker: string, reason: string) =>
+    call<{ dropped: { marker: string; target: AssumptionTarget; statement: string } }>(
+      api,
+      'POST',
+      `${R}/attempts/${enc(attemptId)}/assumptions/drop`,
+      { marker, reason }
+    )
+}
+
+export const pilots = {
+  plan: (api: Transport, portfolioId: string, productIds: string[]) =>
+    call<{
+      pilots: Array<{ product_id: string; product: string | null; family: string | null; reason: string }>
+      followers: number
+      pilots_per_family: number
+    }>(api, 'POST', `${R}/portfolios/${enc(portfolioId)}/runs/plan`, { product_ids: productIds }),
+  summary: (api: Transport, runId: string) =>
+    call<PilotSummary>(api, 'GET', `${R}/runs/${enc(runId)}/pilots`),
+  release: (api: Transport, runId: string, decisions: ReleaseDecision[]) =>
+    call<{ released: string[]; left_out: string[] }>(api, 'POST', `${R}/runs/${enc(runId)}/release`, {
+      decisions
+    })
+}
+
+export const precedents = {
+  start: (api: Transport, taskId: string) => call<TaskStart>(api, 'POST', `${R}/tasks/${enc(taskId)}/start`),
+  inherit: (
+    api: Transport,
+    task: Pick<TaskRecord, 'id' | 'lease'>,
+    mapping: { processes: Record<string, string>; exchanges: Record<string, string> },
+    markers: string[]
+  ) =>
+    call<{ assumptions: number; knowledge: number }>(api, 'POST', `${R}/tasks/${enc(task.id)}/inherit`, {
+      lease: task.lease,
+      mapping,
+      markers
+    }),
+  list: async (api: Transport, taskId: string, query?: string) =>
+    (
+      await call<{ precedents: Precedent[] }>(
+        api,
+        'GET',
+        `${R}/tasks/${enc(taskId)}/precedents${query ? `?query=${enc(query)}` : ''}`
+      )
+    ).precedents
+}

@@ -5,14 +5,12 @@
  * only while the mode is switched on.
  *
  * Text a model reads, so English, and tested on a model before it changed (with the case where a rule
- * would be wrong). Knowledge writing, precedents and claims come with later stages of the mode and are not
- * mentioned until the tool can do them: a rule that names an action the tool refuses sends the worker on a
- * detour.
+ * would be wrong). A rule names only actions the tool can do: one it refuses sends the worker on a detour.
  */
 import type { UnattendedPolicy } from '../ai/unattended'
 import { orchestrationTool, type ToolDeps } from './tool'
 
-export const BATCH_RULES = `- **Unattended run.** Nobody answers during this run: there is no ask_user, no confirmation card,
+const RULES = `- **Unattended run.** Nobody answers during this run: there is no ask_user, no confirmation card,
   and no one reads your text before the run ends. Never stop to ask or to wait for approval.
 - **Where a value or a choice comes from, in this order:** the fixed rules and the profile's method
   settings (binding); the product's own data; the profile's defaults; the knowledge base (most specific
@@ -25,11 +23,28 @@ export const BATCH_RULES = `- **Unattended run.** Nobody answers during this run
   itself, or it fits products that would be modelled very differently) and that moves the result
   noticeably; then model everything that does not depend on it. "deferred" with a reason is a valid
   result; a model built on made-up data is not.
-- **This model only, and forward only.** You cannot create, copy or open other models, and there is no
-  undo in this run: a step that was wrong is corrected by the next one.
+`
+
+const SHARE = `- **Share what the other products will need.** A decision that holds beyond this product (a material, a
+  typical share, a transport route, a dataset choice) goes into the knowledge base with
+  \`knowledge_write\`, so the next product does not settle it again, or differently. \`apply\` every entry
+  you rely on. A fact about this product alone is an assumption, not an entry.
+`
+
+const ONLY = (
+  read: boolean
+): string => `- **This model only, and forward only.** You cannot create, copy or change other models${
+  read ? '; the released models of your family you read with `precedents`' : ''
+}. There is no undo in this run: a step that was wrong is corrected by the next one.
 - **End with \`orchestration\` action \`finish\`**, exactly once: the run ends with that call.`
+
+/** The rules of one attempt: knowledge sharing only where the profile allows the knowledge base, and the
+ *  released models only where it shares them. */
+export function batchRules(deps: Pick<ToolDeps, 'knowledge' | 'sharePrecedents'>): string {
+  return RULES + (deps.knowledge ? SHARE : '') + ONLY(deps.sharePrecedents)
+}
 
 /** The policy of one attempt: the rules, and the tool bound to that attempt's records. */
 export function batchPolicy(deps: ToolDeps): UnattendedPolicy {
-  return { rules: BATCH_RULES, tools: { orchestration: orchestrationTool(deps) } }
+  return { rules: batchRules(deps), tools: { orchestration: orchestrationTool(deps) } }
 }

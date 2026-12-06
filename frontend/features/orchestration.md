@@ -2,8 +2,9 @@
 
 The Orchestration page (experimental, behind a switch): portfolios of a workspace — a product list imported
 from Excel or CSV, its tree of categories and product families, the classification of its products, and the
-profile and fixed rules its products will be modelled by. "Build models" starts a batch run that builds a
-model for each chosen product without anyone at the window; nothing else on this page writes a model.
+profile and fixed rules its products will be modelled by, and the knowledge its batch runs gathered. "Build
+models" starts a batch run that builds a model for each chosen product without anyone at the window; nothing
+else on this page writes a model.
 
 ## Sub-features
 
@@ -23,13 +24,15 @@ model for each chosen product without anyone at the window; nothing else on this
   products" bar ("Move to node", "Family" + "Set family", "Confirm", "Unclassifiable", "Back to
   pending", "Build models"); a row opens the "Product" panel (data with the column each value came from,
   family and why, deliveries). The table's "Model" column says where a product's model stands ("Being
-  built", "Ready for review", "Accepted", "Outdated").
+  built", "Ready for review", "Accepted", "Outdated", with what changed in its title).
 - "Build models" first asks: how many products are built at a time, each product's cap, the budget, and
   how far over its budget the run can end at most ("At worst it ends $x over its budget, as long as no
-  request costs more than $y"); "Build models" in that dialog starts it.
+  request costs more than $y"), and which pilots it builds first ("Pilots first: …, then N products
+  follow"); "Build models" in that dialog starts it.
 - The batch run strip ("Batch run", above the tree): the run working now, else the latest paused one,
   else the latest, with its state, products finished, money spent; "Pause batch run" while it works,
-  "Resume batch run" when it is paused, "Open run board" opens the Runs tab.
+  "Resume batch run" when it is paused ("Review the pilots" instead when its pilots wait for their
+  release), "Open run board" opens the Runs tab.
 - Runs tab ("Run board"): the head with "Batch run shown" (more than one run), the state ("Working",
   "Pausing", "Stopping", "Paused" with the reason it waits), products finished, "Run cost" (spent, of the
   budget, held back, at most how much over), how many products at a time (fewer after the provider was
@@ -38,8 +41,15 @@ model for each chosen product without anyone at the window; nothing else on this
   lists each product in hand with its step, time and cost: "Open the chat of <product>" opens the model
   with the worker's chat, "Take over <product>" (asks first) stops that product and hands its model to you
   while the others go on. "Batch health" shows checks that failed repeatedly, open questions many
-  products ask, and "Cost per part of a turn". "Products of the batch run" lists every product (state,
-  model, attempts, cost, note) with "Open the chat of …" and "Take over …".
+  products ask, and "Cost per part of a turn". "Products of the batch run" lists every product (role —
+  "Pilot", "Follower" or "Follower, copy", why in its title —, state, model, attempts, cost, note) with
+  "Open the chat of …" and "Take over …".
+- Pilot release ("Pilot release" on the run board, while a run waits with "Pilots built" instead of
+  Resume): each family as a group ("Family Shampoo") with its pilots ("Open the pilot <product>", cost,
+  the worker's own score, its summary), "Knowledge from the pilots of <family>", "Release <family>" or
+  "Leave out <family>", and "Playbook for <family>" (optional, becomes the family's knowledge entry);
+  "Followers forecast" says what the followers are expected to cost and at most; "Release the chosen
+  families" lets the run go on with the released ones and cancels the followers of the others.
 - While a run works, each model it builds has its chat driven by the run (see chat.md: "Take over").
 - The import sheet ("Import product list"): file → mapping table ("Field for <column>", "Unit for
   <column>", "Category level for <column>"; the reason of each proposal next to the column name),
@@ -48,9 +58,17 @@ model for each chosen product without anyone at the window; nothing else on this
 - Profile tab: every field applies when it is left and makes a new revision ("Revision N" and its local time
   at the top). Rows with several controls are named groups ("Allowed sources", "Indicators", "Distribution"):
   `"role=group:Allowed sources >> role=checkbox:web research"`. "Products at a time" (1 to 8, 4 at first) sets
-  how many products a batch run builds side by side.
-- Rules tab: the user's own skills as tick boxes (frozen when ticked; "Take the new text" after an edit in
-  Settings), and rules of the portfolio ("Rule R1", "Remove rule R1", "Rule" with the plus).
+  how many products a batch run builds side by side. "Cost cap per pilot in USD"; under "Pilots and
+  followers": "Pilots per family" (0 to 3, 2 at first), "Learn from released models", "Followers start" ("as a
+  copy" or "new"), "Cost cap per follower in USD".
+- Knowledge tab: the fixed rules — the user's own skills as tick boxes (frozen when ticked; "Take the new
+  text" after an edit in Settings), and rules of the portfolio ("Rule R1", "Remove rule R1", "Rule" with the
+  plus) — above the "Knowledge base": "Search knowledge", "Knowledge shown" ("All", "New from followers (n)"
+  with "Mark all as seen" and "Mark K-… as seen"), "New knowledge entry" (topic, statement, basis, family;
+  "Add entry"), and the table "Knowledge entries" ("Open knowledge entry K-…"). An open entry ("Knowledge
+  entry K-…") shows its value, scope, basis, the models that used it and its history; "Correct the entry"
+  and "Withdraw the entry" ask for a reason ("Why it was wrong", "Why it no longer holds") and answer with
+  "Models affected" ("Open the model <name>").
 
 ## How to get there
 
@@ -103,7 +121,7 @@ node scripts/control-prism.mjs click "css=.orch-tree-row >> has-text=Hair care"
 node scripts/control-prism.mjs click "Rename node"
 node scripts/control-prism.mjs type "Node name" "Hair" --enter
 node scripts/control-prism.mjs wait text "Product tree" "Hair"
-node scripts/control-prism.mjs click "role=tab:Rules"
+node scripts/control-prism.mjs click "role=tab:Knowledge"
 node scripts/control-prism.mjs click "role=button:Rule"
 node scripts/control-prism.mjs type "role=textbox:/^Rule 1$/" "Electricity: German consumption mix" --commit
 node scripts/control-prism.mjs wait visible "role=textbox:/^Rule R1$/"
@@ -134,7 +152,11 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   works, `"role=region:Batch run"` shows it, `"role=button:Open run board"` opens `"role=region:Run board"`,
   and `"role=button:Pause batch run"` or `"role=button:Stop batch run now"` halts it.
 - Product names in the board's buttons come from data: `"role=button:/^Take over /"`,
-  `"role=button:/^Open the chat of /"`.
+  `"role=button:/^Open the chat of /"`, `"role=button:/^Open the pilot /"`; families in the release too:
+  `"role=group:/^Family / >> role=button:/^Leave out /"`.
+- Knowledge entries are named by their id, matched as a pattern: `"role=button:/^Open knowledge entry /"`;
+  the correction's fields by their purpose (`"Corrected statement"`, `"Why it was wrong"`, then
+  `"role=button:Save correction"`); the answer is `"role=status:Models affected"`.
 
 ## Gotchas
 
@@ -164,3 +186,10 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   whose model an earlier run left "Being built" keeps that model: the new run continues it, no "(2)".
 - An attempt ended by "Stop batch run now", a product's own Stop or Take over, or by the provider's
   failure does not count against the three a product gets.
+- A run builds its pilots first only for families not released before (by an earlier run, or with an
+  accepted model); with "Pilots per family" 0 every product starts at once. A product without a family is
+  built like a pilot and needs no release.
+- A follower built as a copy keeps the assumptions it came with, marked as inherited; the run does not finish
+  it while one stands unchanged in the model. The model of a copy is named like any other model.
+- Correcting or withdrawing a knowledge entry marks the models ready for review or accepted that used an
+  older version "Outdated"; models still being built see the new version when they publish.

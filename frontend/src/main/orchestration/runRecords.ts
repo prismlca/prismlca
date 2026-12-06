@@ -4,6 +4,7 @@
  * decision needs. Every move names the lease the worker holds; a move that finds another lease or state
  * does nothing, and says so.
  */
+import type { TaskStart } from './consistencyRecords'
 import { call, type Transport } from './coreCalls'
 
 const enc = encodeURIComponent
@@ -23,6 +24,11 @@ export interface TaskRecord {
   binding_state: string | null
   cost_usd: number
   note: string | null
+  /** Pilot (built first in its family) or follower; a task of an earlier build has none. */
+  role?: 'pilot' | 'follower' | null
+  family?: string | null
+  plan?: { why?: string; start?: TaskStart } | null
+  stale_reason?: string | null
 }
 
 export interface RunRecord {
@@ -34,8 +40,10 @@ export interface RunRecord {
   spent_usd: number
   note: string | null
   pause_rule?: PauseRule | null
+  /** Pilots first (the wave), then the series. */
+  phase?: 'pilots' | 'series'
   /** What the run was started under, frozen with its profile revision. */
-  limits?: { workers: number; budget_usd: number; cap_usd: number }
+  limits?: { workers: number; budget_usd: number; cap_usd: number; follower_cap_usd?: number }
   /** The dearest request the portfolio's runs have booked, and how many they booked. */
   dearest_request_usd?: number
   ledger_requests?: number
@@ -52,6 +60,7 @@ export type PauseRule =
   | 'restart'
   | 'off'
   | 'error'
+  | 'pilots'
 
 /** The run's records read for its rules: whether one says it should pause now. */
 export interface RunHealth {
@@ -110,6 +119,9 @@ export interface Briefing {
   family: { key: string | null; path: string[] }
   knowledge: Array<Record<string, unknown>>
   previous_attempt: PreviousAttempt | null
+  role?: 'pilot' | 'follower'
+  /** How the model started (precedents.py); with the precedent's records when it has one. */
+  start?: TaskStart | null
 }
 
 /** The processing profile as the backend validates it (orchestration/profile.py). */
@@ -129,6 +141,9 @@ export interface Profile {
   roles?: Record<string, string>
   budget_usd?: number
   cost_cap_per_product_usd?: { pilot?: number; follower?: number }
+  pilots_per_family?: number
+  followers_start?: 'copy' | 'new'
+  share_precedents?: boolean
   done?: { methods_computed?: string; health_errors?: number; review?: string }
 }
 
@@ -139,6 +154,9 @@ export interface Assumption {
   statement: string
   body: Record<string, unknown>
   state: string
+  /** Came with a copied model: its block carries the original's marker until it is adapted or dropped. */
+  inherited_from?: string | null
+  marker?: string
 }
 
 export type AssumptionTarget =
@@ -296,12 +314,12 @@ export const attempts = {
       body
     ),
   assume: (api: Transport, attemptId: string, body: Record<string, unknown>) =>
-    call<{ id: string; state: string; created: boolean }>(
-      api,
-      'POST',
-      `${R}/attempts/${enc(attemptId)}/assumptions`,
-      body
-    ),
+    call<{
+      id: string
+      state: string
+      created: boolean
+      adapts?: { marker: string; target: AssumptionTarget; statement: string }
+    }>(api, 'POST', `${R}/attempts/${enc(attemptId)}/assumptions`, body),
   rendered: (api: Transport, assumptionId: string) =>
     call<{ rendered: boolean }>(api, 'POST', `${R}/assumptions/${enc(assumptionId)}/rendered`),
   needDecision: (api: Transport, attemptId: string, body: Record<string, unknown>) =>

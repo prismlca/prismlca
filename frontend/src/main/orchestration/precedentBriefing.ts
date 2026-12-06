@@ -1,0 +1,68 @@
+/**
+ * The parts of a follower's briefing that come from its precedent: the `<start>` of a model that is a copy
+ * of a released model, with the assumptions it inherited to check, and the `<precedent>` a model built new
+ * reads beside its own data. Both say which model it is and how it came to be chosen, so the worker knows
+ * what it learns from (and the record of the run says the same).
+ *
+ * Text a model reads, so English, and tested on a model before it changed.
+ */
+import type { Precedent, TaskStart } from './consistencyRecords'
+
+const MAX_ITEMS = 30
+
+function origin(p: Precedent): string {
+  const who = p.product ? `the model of “${p.product}”` : 'a model'
+  const how = p.state === 'accepted' ? 'accepted by a person' : 'a pilot a person released'
+  return `“${p.database}”, ${who} in your family (${how}${p.near_duplicate ? '; a near duplicate of this product' : ''})`
+}
+
+function usedLines(p: Precedent): string[] {
+  const used = (p.knowledge ?? []).slice(0, MAX_ITEMS)
+  return used.length
+    ? [
+        'Knowledge entries it used:',
+        ...used.map(
+          (k) => `- ${k.id} v${k.version}: ${k.topic}${k.current ? '' : ' (corrected since: search again)'}`
+        )
+      ]
+    : []
+}
+
+/** `<start>` for a model that began as a copy: what it is, and every inherited assumption to check. */
+export function copyStartBlock(model: string, start: TaskStart): string {
+  const p = start.precedent!
+  const inherited = (p.assumptions ?? []).slice(0, MAX_ITEMS)
+  return [
+    '<start kind="copy">',
+    `The model “${model}” is a copy of ${origin(p)}. It holds that model's processes, exchanges, parameters`,
+    "and study. Adapt it to THIS product: check every amount, material and dataset against this product's",
+    'data and change what differs; keep what holds. Processes and exchanges have new codes in the copy.',
+    ...(inherited.length
+      ? [
+          'Assumptions it came with, each to check for this product (assume with adapts: the marker, or adapts',
+          'with drop: true): the run does not finish while one stands unchanged.',
+          ...inherited.map(
+            (a) =>
+              `- [${a.marker}] ${a.statement}${a.value != null ? ` Value: ${a.value}${a.unit ? ` ${a.unit}` : ''}.` : ''}`
+          )
+        ]
+      : ['It came with no recorded assumptions.']),
+    ...usedLines(p),
+    '</start>'
+  ].join('\n')
+}
+
+/** `<precedent>` for a model built new: the released model to read beside the product's own data. */
+export function precedentBlock(start: TaskStart, brief: string): string {
+  const p = start.precedent!
+  const assumptions = (p.assumptions ?? []).slice(0, MAX_ITEMS)
+  return [
+    `<precedent database="${p.database}">`,
+    `How ${origin(p)} is built: an example to learn from, not a template. This product's own data wins;`,
+    "do not take a number from it where this product's data says something else.",
+    brief.replace(/^# .*\n/, '').trim(),
+    ...(assumptions.length ? ['Its assumptions:', ...assumptions.map((a) => `- ${a.statement}`)] : []),
+    ...usedLines(p),
+    '</precedent>'
+  ].join('\n')
+}

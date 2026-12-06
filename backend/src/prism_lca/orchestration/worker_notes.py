@@ -6,6 +6,11 @@ a stable identity: the same call of the same attempt (target and statement) is t
 marker ``[A-…]`` is what the gate looks for in the model. A row stays ``pending`` until the block is
 written; the gate reads the model, not the flag, and also finds markers no row explains.
 
+**Inherited assumptions** came with a model copied from a precedent (precedents.py ``inherit``): each is
+the follower's to check, and its block still carries the original's marker until it is adapted — recorded
+again with ``adapts`` (the same or this product's value; the new block replaces the old line) or dropped as
+not applying (the old line goes). The gate fails while an inherited marker stands unchanged in the model.
+
 **Decision needs** are choices the worker could not defend alone. They do not end its attempt; an attempt
 that leaves one open finishes with ``waiting``.
 """
@@ -19,7 +24,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import store
+from prism_lca.orchestration import knowledge, store, worker_knowledge
 from prism_lca.orchestration.runs import event
 
 TARGET_KINDS = ("exchange", "process", "parameter")
@@ -74,21 +79,47 @@ def clean_target(target: Any) -> dict:
     return out
 
 
+def _inherited(conn: sqlite3.Connection, task_id: str, marker: str) -> sqlite3.Row:
+    """The inherited assumption ``marker`` names on the task's model, or a refusal the worker can act on."""
+    row = conn.execute(
+        "SELECT a.* FROM assumption a JOIN task t ON t.id = a.task_id JOIN task me ON me.id = ? "
+        "WHERE a.inherited_from IS NOT NULL AND a.marker = ? AND (a.task_id = me.id OR "
+        "(me.binding_id IS NOT NULL AND t.binding_id = me.binding_id)) ORDER BY a.created_at DESC LIMIT 1",
+        (task_id, marker),
+    ).fetchone()
+    if row is None:
+        raise _bad(f"No assumption [{marker}] came with this model: adapts names a marker of the copied model.")
+    return row
+
+
+def _inherited_out(row: sqlite3.Row) -> dict:
+    return {"marker": row["marker"], "target": json.loads(row["target"]), "statement": row["statement"]}
+
+
 def add_assumption(attempt_id: str, target: Any, statement: Any, body: dict) -> dict:
-    """The assumption's row (pending), or the existing one when the same attempt made the same call."""
+    """The assumption's row (pending), or the existing one when the same attempt made the same call. With
+    ``body.adapts`` it replaces an inherited one: the answer names that one's target, whose old line goes."""
     clean = clean_target(target)
     text = _text(statement, "statement")
     key = hashlib.sha256(json.dumps([attempt_id, clean, text], sort_keys=True).encode()).hexdigest()
     with store.writing() as conn:
         attempt = _running_attempt(conn, attempt_id)
+        adapts = _inherited_out(_inherited(conn, attempt["task_id"], body["adapts"])) if body.get("adapts") else None
+        extra = {"adapts": adapts} if adapts else {}
         row = conn.execute("SELECT id, state, body FROM assumption WHERE key = ?", (key,)).fetchone()
+        stored = json.dumps(body, ensure_ascii=False)
+        if row is not None and row["body"] == stored:
+            # The same call again: what it used stays at the version it used then.
+            return {"id": row["id"], "state": row["state"], "created": False, **extra}
+        if body.get("knowledge_id"):
+            try:
+                worker_knowledge.note_use(conn, attempt_id, str(body["knowledge_id"]))
+            except knowledge.Refusal as r:
+                raise PrismError(r.message, code=r.code, status_code=400) from None
         if row is not None:
-            stored = json.dumps(body, ensure_ascii=False)
-            if row["body"] == stored:
-                return {"id": row["id"], "state": row["state"], "created": False}
             # The same assumption with a corrected value or basis: the record follows what goes into the model.
             conn.execute("UPDATE assumption SET body = ?, state = 'pending' WHERE id = ?", (stored, row["id"]))
-            return {"id": row["id"], "state": "pending", "created": False}
+            return {"id": row["id"], "state": "pending", "created": False, **extra}
         aid = _fresh_id(conn, "assumption", "A-")
         conn.execute(
             "INSERT INTO assumption (id, key, task_id, attempt_id, target, statement, body, state, created_at) "
@@ -97,14 +128,37 @@ def add_assumption(attempt_id: str, target: Any, statement: Any, body: dict) -> 
              json.dumps(body, ensure_ascii=False), now_iso()),
         )
         event(conn, attempt["run_id"], attempt["task_id"], "assumption", {"id": aid})
-    return {"id": aid, "state": "pending", "created": True}
+    return {"id": aid, "state": "pending", "created": True, **extra}
 
 
 def mark_rendered(assumption_id: str) -> dict:
+    """The block is in the model; an inherited assumption it adapts is settled with it."""
     with store.writing() as conn:
+        row = conn.execute("SELECT task_id, body FROM assumption WHERE id = ?", (assumption_id,)).fetchone()
         moved = conn.execute("UPDATE assumption SET state = 'rendered' WHERE id = ? AND state = 'pending'",
                              (assumption_id,)).rowcount
+        marker = (json.loads(row["body"]) if row else {}).get("adapts")
+        if marker:
+            _settle(conn, _inherited(conn, row["task_id"], marker)["id"], {"adapted_as": assumption_id})
     return {"rendered": bool(moved)}
+
+
+def _settle(conn: sqlite3.Connection, inherited_id: str, note: dict) -> None:
+    body = json.loads(conn.execute("SELECT body FROM assumption WHERE id = ?", (inherited_id,)).fetchone()["body"])
+    conn.execute("UPDATE assumption SET state = 'rendered', body = ? WHERE id = ?",
+                 (json.dumps({**body, **note}, ensure_ascii=False), inherited_id))
+
+
+def drop_inherited(attempt_id: str, marker: Any, reason: Any) -> dict:
+    """An inherited assumption does not hold for this product: recorded as dropped, with why; the caller
+    removes its line from the model (the answer names the target)."""
+    why = _text(reason, "statement (why it does not hold for this product)")
+    with store.writing() as conn:
+        attempt = _running_attempt(conn, attempt_id)
+        row = _inherited(conn, attempt["task_id"], _text(marker, "adapts"))
+        _settle(conn, row["id"], {"dropped": why})
+        event(conn, attempt["run_id"], attempt["task_id"], "assumption_dropped", {"marker": row["marker"]})
+    return {"dropped": _inherited_out(row)}
 
 
 def assumptions_of_task(task_id: str) -> list[dict]:
@@ -121,7 +175,9 @@ def assumptions_of_task(task_id: str) -> list[dict]:
         ).fetchall()
     return [
         {"id": r["id"], "attempt_id": r["attempt_id"], "target": json.loads(r["target"]),
-         "statement": r["statement"], "body": json.loads(r["body"]), "state": r["state"]}
+         "statement": r["statement"], "body": json.loads(r["body"]), "state": r["state"],
+         # Inherited: the marker its block carries is the original's, and it is to be adapted or dropped.
+         "inherited_from": r["inherited_from"], "marker": r["marker"] or r["id"]}
         for r in rows
     ]
 

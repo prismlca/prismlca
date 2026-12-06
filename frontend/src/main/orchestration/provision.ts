@@ -8,10 +8,28 @@
  * born with its birth id is the task's model, whatever it is called by now; only when there is none is it
  * created. The study prefill and the binding are set-to-a-value steps, safe to repeat. A model that was
  * bound and has since been deleted is a conflict a person decides.
+ *
+ * A follower whose start is a copy (precedents.py) gets its model as a copy of the released model, under the
+ * same journal: the copy carries the birth id and is marked pending until it is whole, so a copy cut off is
+ * found half made, deleted and made again. Once bound, what the copy came with is recorded for the follower
+ * — its assumptions, moved to the copy's codes, and its knowledge uses — before its first attempt.
  */
 import { randomUUID } from 'node:crypto'
 
-import { CoreError, createModel, databases, modelBorn, setStudy, type Transport } from './coreCalls'
+import { modelMarkers } from './assumptions'
+import { precedents } from './consistencyRecords'
+import {
+  bornState,
+  copyMap,
+  copyModel,
+  CoreError,
+  createModel,
+  databases,
+  deleteModel,
+  modelBorn,
+  setStudy,
+  type Transport
+} from './coreCalls'
 import { tasks, type Briefing, type TaskRecord } from './runRecords'
 
 export type Provisioned = { database: string } | { conflict: string }
@@ -52,7 +70,34 @@ export function studyPrefill(profile: Briefing['profile']['body']): Record<strin
   return Object.fromEntries(Object.entries(fields).filter(([, v]) => v.trim()))
 }
 
+/** Record what the copy came with, once, before the follower's first attempt (safe to repeat). */
+async function inherit(api: Transport, task: TaskRecord, database: string): Promise<void> {
+  const mapping = await copyMap(api, database)
+  await precedents.inherit(api, task, mapping, [...(await modelMarkers(api, database))])
+}
+
+/** Make the copy, or find the one made before an interruption; a half-made one is deleted and made again. */
+async function makeCopy(api: Transport, source: string, target: { name: string; birth: string }, op: string) {
+  const before = await bornState(api, target.birth)
+  if (before.database && !before.pending) return before.database
+  if (before.database) await deleteModel(api, before.database, op)
+  const name = modelName(
+    target.name,
+    (await databases(api)).map((d) => d.name)
+  )
+  try {
+    await copyModel(api, source, name, target.birth, op)
+  } catch (e) {
+    // A copy whose answer was lost may still have finished: the birth id tells.
+    const made = await bornState(api, target.birth).catch(() => null)
+    if (made?.database && !made.pending) return made.database
+    throw e
+  }
+  return name
+}
+
 export async function provision(api: Transport, task: TaskRecord, briefing: Briefing): Promise<Provisioned> {
+  const copyOf = briefing.start?.strategy === 'copy' ? briefing.start.precedent?.database : undefined
   const bound = await tasks.binding(api, task.id)
   if (bound) {
     const now = await modelBorn(api, bound.birth)
@@ -61,6 +106,8 @@ export async function provision(api: Transport, task: TaskRecord, briefing: Brie
         conflict: `The model this product was built in (“${bound.database}”) is gone; whether to build it anew is a person's call.`
       }
     await tasks.bind(api, task, now, bound.birth)
+    // Bound, but stopped before what the copy came with was recorded: before the first attempt, again.
+    if (copyOf && !task.attempts) await inherit(api, task, now)
     return { database: now }
   }
   const product =
@@ -70,11 +117,33 @@ export async function provision(api: Transport, task: TaskRecord, briefing: Brie
       product,
       (await databases(api)).map((d) => d.name)
     ),
-    birth: birthId()
+    birth: birthId(),
+    ...(copyOf ? { copy_of: copyOf } : {})
   })
-  const target = planned.target as { name: string; birth: string }
-  let database = await modelBorn(api, target.birth)
-  if (!database) {
+  const target = planned.target as { name: string; birth: string; copy_of?: string }
+  if (target.copy_of && !copyOf) {
+    // Planned as a copy, but the start was decided again since (its precedent deleted or outdated during a
+    // pause): never the journaled name, which another model may carry now. The step is planned anew.
+    const made = await bornState(api, target.birth).catch(() => null)
+    if (!made?.database || made.pending) {
+      if (made?.database) await deleteModel(api, made.database, planned.id)
+      await tasks.closeOperation(api, planned.id, 'conflict', 'Its precedent is no longer a released model.')
+      return provision(api, task, briefing)
+    }
+  }
+  let database = target.copy_of ? null : await modelBorn(api, target.birth)
+  if (target.copy_of) {
+    // The source as its binding names it now (the briefing's start follows renames), not the name journaled
+    // when the step was planned: a model may have taken that name since.
+    const source = copyOf ?? target.copy_of
+    try {
+      database = await makeCopy(api, source, target, planned.id)
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e)
+      await tasks.closeOperation(api, planned.id, 'conflict', why)
+      return { conflict: `The model “${source}” could not be copied as this product's start: ${why}` }
+    }
+  } else if (!database) {
     // The name was free when the step was planned; taken since by someone else's model, the birth id
     // still tells ours apart, so the step takes the next free name instead of stopping.
     database = modelName(
@@ -104,6 +173,7 @@ export async function provision(api: Transport, task: TaskRecord, briefing: Brie
     }
     throw e
   }
+  if (target.copy_of) await inherit(api, task, database)
   await tasks.closeOperation(api, planned.id, 'done')
   return { database }
 }

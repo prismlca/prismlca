@@ -1,0 +1,146 @@
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+
+import { renderWithPrism } from '../../test/render'
+import KnowledgeBase from './KnowledgeBase'
+
+/**
+ * The knowledge base on the Knowledge tab: its entries, the followers' new ones in a group of their own
+ * until marked as seen, an entry with its history and the models that used it, and a correction that
+ * names the version it read and answers with the models built on an older one — each opens with its chat.
+ */
+const B = '/api/v1/orchestration'
+
+const entry = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  version: 1,
+  state: 'active',
+  topic: 'Bottle material',
+  statement: 'Shampoo bottles are HDPE.',
+  scope: { family: 'Shampoo' },
+  key: null,
+  value: null,
+  unit: null,
+  estimated: true,
+  basis: 'Typical for the category.',
+  author: { kind: 'worker', role: 'pilot', label: 'pilot · Shampoo Repair' },
+  family: 'Shampoo',
+  seen: true,
+  uses: 2,
+  created_at: '2026-12-05T18:00:00Z',
+  updated_at: '2026-12-05T18:00:00Z',
+  ...extra
+})
+
+const fresh = entry('K-0002', {
+  topic: 'Cap material',
+  statement: 'Caps are PP.',
+  seen: false,
+  author: { kind: 'worker', role: 'follower', label: 'follower · Shampoo Volume' }
+})
+
+const model = {
+  binding_id: 'b1',
+  database: 'Shampoo Repair',
+  state: 'stale',
+  version: 1,
+  inherited: 0,
+  product_name: 'Shampoo Repair',
+  chat_id: 'chat-1'
+}
+
+function mount() {
+  const replace = vi.fn((body: unknown, _path: string) => ({
+    entry: { ...entry('K-0001'), version: 2, ...(body as { entry: object }).entry },
+    affected: [model]
+  }))
+  const seen = vi.fn((_body: unknown, _path: string) => ({ seen: 1 }))
+  const onGoToChat = vi.fn()
+  renderWithPrism(<KnowledgeBase portfolioId="pf" onGoToChat={onGoToChat} />, {
+    routes: {
+      [`GET ${B}/portfolios/pf/knowledge`]: (_b: unknown, path: string) => ({
+        entries: path.includes('group=followers') ? [fresh] : [entry('K-0001'), fresh]
+      }),
+      [`POST ${B}/portfolios/pf/knowledge/seen`]: seen,
+      [`GET ${B}/knowledge/K-0001`]: {
+        ...entry('K-0001'),
+        history: [{ version: 1, reason: null, created_at: '2026-12-05T18:00:00Z' }],
+        models: [{ ...model, state: 'accepted' }]
+      },
+      [`POST ${B}/knowledge/K-0001/replace`]: replace
+    }
+  })
+  return { replace, seen, onGoToChat }
+}
+
+describe('the knowledge base', () => {
+  it('keeps the followers’ new entries in a group of their own until they are seen', async () => {
+    const { seen } = mount()
+    const base = await screen.findByRole('region', { name: 'Knowledge base' })
+    const table = await within(base).findByRole('table', { name: 'Knowledge entries' })
+    expect(within(table).getByRole('button', { name: 'Open knowledge entry K-0001' })).toBeTruthy()
+    fireEvent.click(await within(base).findByRole('button', { name: 'New from followers (1)' }))
+    await waitFor(() =>
+      expect(within(base).queryByRole('button', { name: 'Open knowledge entry K-0001' })).toBeNull()
+    )
+    fireEvent.click(within(base).getByRole('button', { name: 'Mark K-0002 as seen' }))
+    await waitFor(() => expect(seen).toHaveBeenCalledWith({ ids: ['K-0002'] }, expect.any(String)))
+  })
+
+  it('corrects an entry and names the models built on the old version', async () => {
+    const { replace, onGoToChat } = mount()
+    const base = await screen.findByRole('region', { name: 'Knowledge base' })
+    fireEvent.click(await within(base).findByRole('button', { name: 'Open knowledge entry K-0001' }))
+    const panel = await screen.findByRole('region', { name: 'Knowledge entry K-0001' })
+    await within(panel).findByText('Shampoo bottles are HDPE.')
+    fireEvent.click(within(panel).getByRole('button', { name: 'Correct the entry' }))
+    fireEvent.change(within(panel).getByLabelText('Corrected statement'), {
+      target: { value: 'Shampoo bottles are PET.' }
+    })
+    fireEvent.change(within(panel).getByLabelText('Why it was wrong'), {
+      target: { value: 'The supplier sheet says PET.' }
+    })
+    fireEvent.click(within(panel).getByRole('button', { name: 'Save correction' }))
+    await waitFor(() => expect(replace).toHaveBeenCalled())
+    const sent = replace.mock.calls[0][0] as { version: number; reason: string; entry: { statement: string } }
+    expect(sent.version).toBe(1)
+    expect(sent.reason).toBe('The supplier sheet says PET.')
+    expect(sent.entry.statement).toBe('Shampoo bottles are PET.')
+    const affected = await within(panel).findByRole('status', { name: 'Models affected' })
+    expect(affected.textContent).toContain('1 model used an earlier version')
+    fireEvent.click(within(affected).getByRole('button', { name: 'Open the model Shampoo Repair' }))
+    expect(onGoToChat).toHaveBeenCalledWith('Shampoo Repair', 'chat-1')
+  })
+
+  it('asks for a reason before it corrects', async () => {
+    const { replace } = mount()
+    fireEvent.click(await screen.findByRole('button', { name: 'Open knowledge entry K-0001' }))
+    const panel = await screen.findByRole('region', { name: 'Knowledge entry K-0001' })
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Correct the entry' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Save correction' }))
+    expect(await within(panel).findByText(/Say why, in a sentence/)).toBeTruthy()
+    expect(replace).not.toHaveBeenCalled()
+  })
+  it('shows the entry opened last, though an earlier one answers late', async () => {
+    let late: (v: unknown) => void = () => {}
+    const replace = vi.fn((_body: unknown, _path: string) => ({ entry: fresh, affected: [] }))
+    renderWithPrism(<KnowledgeBase portfolioId="pf" onGoToChat={() => {}} />, {
+      routes: {
+        [`GET ${B}/portfolios/pf/knowledge`]: { entries: [entry('K-0001'), fresh] },
+        [`GET ${B}/knowledge/K-0001`]: () => new Promise((r) => (late = r)),
+        [`GET ${B}/knowledge/K-0002`]: { ...fresh, version: 3, history: [], models: [] },
+        [`POST ${B}/knowledge/K-0002/replace`]: replace
+      }
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Open knowledge entry K-0001' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open knowledge entry K-0002' }))
+    const panel = await screen.findByRole('region', { name: 'Knowledge entry K-0002' })
+    await within(panel).findByText('Caps are PP.')
+    late({ ...entry('K-0001'), history: [], models: [] })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(within(panel).queryByText('Shampoo bottles are HDPE.')).toBeNull()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Withdraw the entry' }))
+    fireEvent.change(within(panel).getByLabelText('Why it no longer holds'), { target: { value: 'Gone.' } })
+    expect(within(panel).getByText('Caps are PP.')).toBeTruthy()
+  })
+})

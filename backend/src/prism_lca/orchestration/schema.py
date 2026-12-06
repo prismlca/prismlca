@@ -276,6 +276,61 @@ MIGRATIONS: list[str] = [
     CREATE INDEX ledger_run ON ledger(run_id);
     CREATE INDEX ledger_attempt ON ledger(attempt_id);
     """,
+    # 4 — consistency across products: knowledge entries with a typed key and a scope, each unique among the
+    # active ones; who wrote an entry and whether a person has seen it; claims on a question; the pilot wave
+    # and its release; how a follower starts (a copy of an earlier model, or new) and what it inherits.
+    """
+    ALTER TABLE knowledge ADD COLUMN key_sig TEXT;       -- typed key + scope, normalized: one active entry each
+    ALTER TABLE knowledge ADD COLUMN topic_sig TEXT;     -- topic + scope, normalized: one active entry each
+    ALTER TABLE knowledge ADD COLUMN author_role TEXT;   -- pilot, follower, person
+    ALTER TABLE knowledge ADD COLUMN author_task_id TEXT;
+    ALTER TABLE knowledge ADD COLUMN run_id TEXT;
+    ALTER TABLE knowledge ADD COLUMN seen_at TEXT;       -- a person has seen it (a pilot release, or marked seen)
+    ALTER TABLE knowledge ADD COLUMN updated_at TEXT;
+    CREATE UNIQUE INDEX knowledge_key_live ON knowledge(portfolio_id, key_sig)
+      WHERE state = 'active' AND key_sig IS NOT NULL;
+    CREATE UNIQUE INDEX knowledge_topic_live ON knowledge(portfolio_id, topic_sig)
+      WHERE state = 'active' AND topic_sig IS NOT NULL;
+
+    ALTER TABLE knowledge_use ADD COLUMN task_id TEXT;
+    ALTER TABLE knowledge_use ADD COLUMN inherited INTEGER NOT NULL DEFAULT 0;  -- came with a copied model
+    ALTER TABLE knowledge_use ADD COLUMN at TEXT;
+    CREATE INDEX knowledge_use_binding ON knowledge_use(binding_id);
+
+    CREATE TABLE claim (                    -- one worker researches a question the family will need
+      portfolio_id TEXT NOT NULL REFERENCES portfolio(id),
+      key TEXT NOT NULL,                    -- topic + scope, normalized like knowledge.topic_sig
+      topic TEXT NOT NULL,
+      scope TEXT NOT NULL,                  -- JSON
+      run_id TEXT NOT NULL,
+      task_id TEXT NOT NULL,
+      attempt_id TEXT NOT NULL,
+      until TEXT NOT NULL,
+      resolved_knowledge_id TEXT,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (portfolio_id, key)
+    );
+
+    ALTER TABLE run ADD COLUMN phase TEXT;               -- pilots, series; NULL: a run from before the pilot wave
+    ALTER TABLE task ADD COLUMN role TEXT;               -- pilot, follower; NULL: built like a pilot
+    ALTER TABLE task ADD COLUMN family_key TEXT;         -- the product's family when the run was created
+    ALTER TABLE task ADD COLUMN plan TEXT;               -- JSON: why this role; how it starts, once provisioned
+
+    CREATE TABLE pilot_release (            -- a person has seen a family's pilots and let its followers go
+      portfolio_id TEXT NOT NULL REFERENCES portfolio(id),
+      family_key TEXT NOT NULL,
+      run_id TEXT NOT NULL REFERENCES run(id),
+      released_at TEXT NOT NULL,
+      released_by TEXT NOT NULL,
+      PRIMARY KEY (portfolio_id, family_key, run_id)
+    );
+
+    ALTER TABLE binding ADD COLUMN stale_reason TEXT;    -- why it is stale, said where it is listed
+    ALTER TABLE binding ADD COLUMN cloned_from TEXT;     -- JSON: the binding, model and product it was copied from
+
+    ALTER TABLE assumption ADD COLUMN inherited_from TEXT;  -- the precedent's assumption it came with
+    ALTER TABLE assumption ADD COLUMN marker TEXT;          -- the marker in the model when not its own id
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

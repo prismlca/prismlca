@@ -54,7 +54,86 @@ export interface RunPreview {
    *  without any, a tenth of the cap. */
   dearestUsd: number
   requests: number
+  /** The pilots built first, per family not released before, and how many products follow them. */
+  pilots?: Array<{ product_id: string; product: string | null; family: string | null; reason: string }>
+  followers?: number
+  /** A follower's cost cap (the profile's, else a pilot's). */
+  followerCapUsd?: number
   error?: string
+}
+
+/** A knowledge entry as the pilot release shows it (backend orchestration/knowledge.py `entry_of`). */
+export interface PilotEntry {
+  id: string
+  version: number
+  topic: string
+  statement: string
+  scope: Record<string, string>
+  key?: string | null
+  value?: number | null
+  unit?: string | null
+  estimated?: boolean
+  basis?: string
+}
+
+/** A run's pilots per family, with what they wrote: what a person sees before releasing a family. */
+export interface PilotSummary {
+  run_id: string
+  phase: string
+  state: string
+  waiting_for_release: boolean
+  spent_usd: number
+  /** The roles' models of the run's own profile (frozen when the run was created). */
+  roles?: { pilot?: string; follower?: string; review?: string }
+  families: Array<{
+    family: string | null
+    released: boolean
+    followers: number
+    knowledge: PilotEntry[]
+    pilots: Array<{
+      task_id: string
+      product: string | null
+      state: string
+      result: string | null
+      note: string | null
+      database: string | null
+      chat_id: string | null
+      binding_state: string | null
+      cost_usd: number
+      models: string[]
+      /** The worker's own requests, for the forecast; the main process keeps them to itself. */
+      main_requests?: Array<{
+        model: string
+        prompt: number
+        cached: number
+        completion: number
+        cost_usd: number
+      }>
+      reason: string | null
+      finish_status: string | null
+      self_score: number | null
+      summary: string | null
+    }>
+  }>
+}
+
+/** What the followers would cost, read from what the pilots cost (main/orchestration/forecast.ts). */
+export interface RunForecast {
+  families: Array<{ family: string | null; followers: number; perFollowerUsd: number | null }>
+  /** What the followers are expected to cost; null when the pilots' costs cannot be carried over. */
+  expectedUsd: number | null
+  /** What they may cost at most: each at its cap. */
+  worstUsd: number
+  /** What the run's budget has left; null when it has none. */
+  leftUsd: number | null
+  /** One sentence on how the expectation was made, or why there is none. */
+  basis: string
+}
+
+export interface ReleaseDecision {
+  family: string | null
+  release: boolean
+  playbook?: string
 }
 
 /** Where a product in work stands, as the run's board shows it. */

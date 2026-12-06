@@ -1,7 +1,8 @@
 /**
  * The orchestration page: a workspace's portfolios — product lists brought in from a file, sorted into
  * a tree and into product families — with the profile and the fixed rules a portfolio will be modelled
- * by. Experimental, behind its switch (Settings → General); nothing here writes a model.
+ * by, and the knowledge its batch runs have gathered. Experimental, behind its switch (Settings →
+ * General); nothing here writes a model.
  */
 import { useCallback, useEffect, useState } from 'react'
 
@@ -9,12 +10,13 @@ import { useAppSettings } from '../../lib/appSettings'
 import { AddIcon, PencilIcon, TrashIcon } from '../../components/icons'
 import ConfirmDialog, { type ConfirmSpec } from '../ConfirmDialog'
 import { orch, type Portfolio } from './api'
+import KnowledgeBase from './KnowledgeBase'
 import PortfolioTab from './PortfolioTab'
 import ProfileTab from './ProfileTab'
 import RulesTab from './RulesTab'
 import RunsTab from './RunsTab'
 
-type Tab = 'products' | 'runs' | 'profile' | 'rules'
+type Tab = 'products' | 'runs' | 'profile' | 'knowledge'
 
 /** The portfolio last open, kept while the app runs so another page and back lands on it again. */
 let lastOpen: string | null = null
@@ -213,7 +215,7 @@ export default function Orchestration({
                 ['products', 'Products'],
                 ['runs', 'Runs'],
                 ['profile', 'Profile'],
-                ['rules', 'Rules']
+                ['knowledge', 'Knowledge']
               ] as const
             ).map(([key, label]) => (
               <button
@@ -239,7 +241,10 @@ export default function Orchestration({
           ) : tab === 'profile' ? (
             <ProfileTab key={open.id} portfolioId={open.id} />
           ) : (
-            <RulesTab key={open.id} portfolioId={open.id} />
+            <div className="orch-knowledge-tab" key={open.id}>
+              <RulesTab portfolioId={open.id} />
+              <KnowledgeBase portfolioId={open.id} onGoToChat={onGoToChat} />
+            </div>
           )}
         </>
       )}

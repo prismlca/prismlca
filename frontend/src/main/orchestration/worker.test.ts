@@ -124,6 +124,28 @@ describe('the assumptions gate', () => {
     expect((await checkAssumptions(api, 'Shampoo', rows)).ok).toBe(true)
   })
 
+  it('fails on one the copy came with while it stands as it was, or is gone without a word why', async () => {
+    const came = (marker: string, state: string): Assumption => ({
+      ...row(`A-${marker}`, `Came as ${marker}`),
+      state,
+      inherited_from: `A-${marker}`,
+      marker: `A-${marker}`
+    })
+    const { api } = modelBackend({ u1: '[A-aaaaaa] Cap is PP\n[A-111111] Came as 111111' })
+    const rows = [row('A-aaaaaa', 'Cap is PP'), came('111111', 'pending'), came('222222', 'pending')]
+    const r = await checkAssumptions(api, 'Shampoo', rows)
+    expect(r.ok).toBe(false)
+    expect(r.detail).toMatch(/\[A-111111\] \(“Came as 111111”\) came with the copied model and still stand/)
+    expect(r.detail).toMatch(
+      /\[A-222222\] \(“Came as 222222”\) came with the copied model and are no longer in it/
+    )
+    // Settled ones (adapted or dropped) are not asked about again.
+    const settled = [row('A-aaaaaa', 'Cap is PP'), came('222222', 'rendered')]
+    expect((await checkAssumptions(api, 'Shampoo', settled)).ok).toBe(false) // [A-111111] stands, unexplained
+    const { api: clean } = modelBackend({ u1: '[A-aaaaaa] Cap is PP' })
+    expect((await checkAssumptions(clean, 'Shampoo', settled)).ok).toBe(true)
+  })
+
   it('fails on a marker no assumption explains', async () => {
     const { api } = modelBackend({ u1: '[A-aaaaaa] Cap is PP' }, '[A-cccccc] hand-written')
     const r = await checkAssumptions(api, 'Shampoo', [row('A-aaaaaa', 'Cap is PP')])
@@ -338,6 +360,33 @@ describe('providing the model', () => {
     expect(close.map((s) => (s.body as { state: string }).state)).toEqual(['done'])
   })
 
+  it('a copy planned before its precedent stopped being one is planned anew, never made from the old name', async () => {
+    let ops = 0
+    const { api, seen } = fakeBackend({
+      'GET /api/v1/orchestration/tasks/t-1/binding': () => ({ binding: null }),
+      'POST /api/v1/orchestration/tasks/t-1/operations': (b) =>
+        ops++
+          ? { id: 'op-2', target: b.target, state: 'planned', resumed: false }
+          : {
+              id: 'op-1',
+              target: { name: 'Shampoo 250 ml', birth: 'orc-abc', copy_of: 'Pilot' },
+              state: 'planned'
+            },
+      'GET /api/v1/databases': () => [],
+      'GET /api/v1/databases/born/': () => ({ database: null }),
+      'POST /api/v1/databases/foreground': () => ({}),
+      'POST /api/v1/study': () => ({}),
+      'POST /api/v1/orchestration/tasks/t-1/bind': () => ({ id: 'b-1', created: true }),
+      'POST /api/v1/orchestration/operations/op-1/close': () => ({ closed: true }),
+      'POST /api/v1/orchestration/operations/op-2/close': () => ({ closed: true })
+    })
+    // The start was decided again: built new, as the briefing says now.
+    expect(await provision(api, task, briefing())).toEqual({ database: 'Shampoo 250 ml' })
+    expect(seen.find((s) => s.path.endsWith('/op-1/close'))?.body).toMatchObject({ state: 'conflict' })
+    expect(seen.some((s) => s.path.includes('/duplicate'))).toBe(false)
+    expect(seen.some((s) => s.path === '/api/v1/databases/foreground')).toBe(true)
+  })
+
   it('a bound model that is gone is a conflict, not a new model', async () => {
     const { api, seen } = fakeBackend({
       'GET /api/v1/orchestration/tasks/t-1/binding': () => ({
@@ -427,7 +476,8 @@ describe('the briefing', () => {
       attemptId: 'a-1',
       rules: b.rules,
       family: null,
-      knowledge: false
+      knowledge: false,
+      sharePrecedents: true
     })
     const ctx = { activeDb: 'Shampoo', api: vi.fn() } as unknown as ToolCtx
     expect(await tool.run({ action: 'knowledge_search', query: 'cap mass' }, ctx)).toMatch(
@@ -450,7 +500,8 @@ describe('the orchestration tool', () => {
       attemptId: 'a-1',
       rules: briefing().rules,
       family: null,
-      knowledge: true
+      knowledge: true,
+      sharePrecedents: true
     })
     const out = await tool.run(
       { action: 'finish', status: 'done', summary: 'Built.', self_score: 70, self_reason: 'ok' },
@@ -474,7 +525,8 @@ describe('the orchestration tool', () => {
       attemptId: 'a-1',
       rules: briefing().rules,
       family: null,
-      knowledge: true
+      knowledge: true,
+      sharePrecedents: true
     })
     await expect(
       tool.run({ action: 'finish', status: 'done', summary: 'Built.', self_score: 70 }, ctx)
@@ -489,7 +541,8 @@ describe('the orchestration tool', () => {
       attemptId: 'a-1',
       rules: briefing().rules,
       family: null,
-      knowledge: true
+      knowledge: true,
+      sharePrecedents: true
     })
     expect(await tool.run({ action: 'finish', status: 'complete' }, ctx)).toMatch(
       /"done", "deferred" or "waiting"/
@@ -538,7 +591,8 @@ describe('the orchestration tool', () => {
       attemptId: 'a-1',
       rules: briefing().rules,
       family: null,
-      knowledge: true
+      knowledge: true,
+      sharePrecedents: true
     })
     const out = JSON.parse(
       String(
@@ -564,5 +618,97 @@ describe('the orchestration tool', () => {
       '/api/v1/orchestration/attempts/a-1/assumptions',
       '/api/v1/orchestration/assumptions/A-123abc/rendered'
     ])
+  })
+  it('adapts an inherited assumption where it stands, and drops one that does not apply', async () => {
+    const inherited = {
+      id: 'A-new001',
+      attempt_id: 'a-0',
+      target: { kind: 'exchange', database: 'Shampoo Repair', code: 'bottle', exchange: 'u1' },
+      statement: 'Bottle mass 32 g.',
+      body: {},
+      state: 'pending',
+      inherited_from: 'A-1f3c9e',
+      marker: 'A-1f3c9e'
+    }
+    const { api, seen } = fakeBackend({
+      'GET /api/v1/orchestration/tasks/t-1/assumptions': () => ({ assumptions: [inherited] }),
+      'POST /api/v1/orchestration/attempts/a-1/assumptions': () => ({
+        id: 'A-222bbb',
+        state: 'pending',
+        created: true,
+        adapts: { marker: 'A-1f3c9e', target: inherited.target, statement: inherited.statement }
+      }),
+      'POST /api/v1/orchestration/assumptions/A-222bbb/rendered': () => ({ rendered: true }),
+      'POST /api/v1/orchestration/attempts/a-1/assumptions/drop': () => ({
+        dropped: { marker: 'A-77ab01', target: { kind: 'process', database: 'Shampoo', code: 'mix' } }
+      })
+    })
+    const comments: Record<string, string> = {
+      bottle: 'Supplier note.\n[A-1f3c9e] Bottle mass 32 g. Value: 32 g. Basis: typical.',
+      mix: 'Recipe.\n[A-77ab01] Water share 85 %. Basis: INCI order.'
+    }
+    const writes: Array<[string, unknown]> = []
+    const turnCtx = {
+      activeDb: 'Shampoo',
+      api: async (method: string, path: string, body?: unknown) => {
+        if (method === 'GET' && path.startsWith('/api/v1/model/activity')) {
+          const code = new URL(path, 'http://x').searchParams.get('code') ?? ''
+          return {
+            activity: { comment: comments[code] ?? '' },
+            exchanges: [{ uid: 'u1', comment: comments[code] ?? '' }]
+          }
+        }
+        writes.push([path, body])
+        return {}
+      }
+    } as unknown as ToolCtx
+    const tool = orchestrationTool({
+      api,
+      taskId: 't-1',
+      attemptId: 'a-1',
+      rules: briefing().rules,
+      family: null,
+      knowledge: true,
+      sharePrecedents: true
+    })
+    const adapted = JSON.parse(
+      String(
+        await tool.run(
+          {
+            action: 'assume',
+            adapts: 'A-1f3c9e',
+            target: { kind: 'exchange' },
+            statement: 'Bottle mass 45 g for 500 ml.',
+            value: 45,
+            unit: 'g',
+            basis: 'scaled by volume'
+          },
+          turnCtx
+        )
+      )
+    )
+    expect(adapted).toMatchObject({ id: 'A-222bbb', replaces: 'A-1f3c9e' })
+    const sent = seen.find((x) => x.path === '/api/v1/orchestration/attempts/a-1/assumptions')!
+    expect(sent.body).toMatchObject({
+      adapts: 'A-1f3c9e',
+      target: { kind: 'exchange', database: 'Shampoo', code: 'bottle', exchange: 'u1' }
+    })
+    const bottle = writes.find(([p]) => p === '/api/v1/model/exchanges/comment')!
+    expect((bottle[1] as { comment: string }).comment).toBe(
+      'Supplier note.\n[A-222bbb] Bottle mass 45 g for 500 ml. Value: 45 g. Basis: scaled by volume.'
+    )
+
+    const dropped = JSON.parse(
+      String(
+        await tool.run(
+          { action: 'assume', adapts: 'A-77ab01', drop: true, statement: 'The data gives the water share.' },
+          turnCtx
+        )
+      )
+    )
+    expect(dropped.dropped).toBe('A-77ab01')
+    const mix = writes.find(([p]) => p !== '/api/v1/model/exchanges/comment')!
+    expect(JSON.stringify(mix[1])).not.toContain('A-77ab01')
+    expect(JSON.stringify(mix[1])).toContain('Recipe.')
   })
 })

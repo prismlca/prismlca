@@ -17,11 +17,13 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import ledger, run_health, store
+from prism_lca.orchestration import claims, ledger, pilots, run_health, store
 from prism_lca.orchestration.portfolios import check_portfolio
 
 #: Task states a worker is in the middle of; a restart finds them interrupted.
 ACTIVE = ("provisioning", "running", "gating", "publishing")
+#: Why a run in its pilot wave waits once its pilots are built.
+PILOTS_NOTE = "The pilots are built. Look at them and release their families; the followers start then."
 #: Task states nothing more happens in without a person.
 FINAL = ("finished", "taken_over", "failed", "cancelled", "needs_attention")
 #: How many attempts a task gets before a person has to look at it.
@@ -62,7 +64,7 @@ def create_run(portfolio_id: str, product_ids: list[str], title: str, settings: 
     with store.writing() as conn:
         portfolio = check_portfolio(conn, portfolio_id)
         profile = conn.execute(
-            "SELECT id FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1", (portfolio_id,)
+            "SELECT id, body FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1", (portfolio_id,)
         ).fetchone()
         if profile is None:
             raise PrismError(
@@ -117,7 +119,9 @@ def create_run(portfolio_id: str, product_ids: list[str], title: str, settings: 
                 code="run_nothing_to_do",
                 status_code=409,
             )
-        event(conn, run_id, None, "created", {"products": len(taken), "skipped": skipped})
+        # Pilots first where a family has not been released before (pilots.py).
+        phase = pilots.assign(conn, run_id, portfolio_id, _load(profile["body"]) or {})
+        event(conn, run_id, None, "created", {"products": len(taken), "skipped": skipped, "phase": phase})
     return {"run": get_run(run_id), "skipped": skipped}
 
 
@@ -126,12 +130,13 @@ def _task_row(r: sqlite3.Row) -> dict:
         "id": r["id"], "product_id": r["product_id"], "product_name": r["product_name"], "state": r["state"],
         "result": r["result"], "attempts": r["attempts"], "lease": r["lease"], "chat_id": r["chat_id"],
         "database": r["database"], "binding_state": r["binding_state"], "cost_usd": r["cost_usd"],
-        "note": r["note"], "updated_at": r["updated_at"],
+        "note": r["note"], "updated_at": r["updated_at"], "role": r["role"], "family": r["family_key"],
+        "plan": _load(r["plan"]), "stale_reason": r["stale_reason"],
     }
 
 
 _TASKS = """
-    SELECT t.*, b.database AS database, b.state AS binding_state,
+    SELECT t.*, b.database AS database, b.state AS binding_state, b.stale_reason AS stale_reason,
            json_extract(pr.normalized, '$.name') AS product_name
     FROM task t
     LEFT JOIN binding b ON b.id = t.binding_id
@@ -147,15 +152,18 @@ def get_run(run_id: str) -> dict:
         tasks = [_task_row(t) for t in conn.execute(_TASKS + " WHERE t.run_id = ? ORDER BY t.sort", (run_id,))]
         profile = conn.execute("SELECT body FROM profile_revision WHERE id = ?", (row["profile_revision_id"],)).fetchone()
         dearest, requests = ledger.dearest_request(conn, row["portfolio_id"])
+        waiting = pilots.waiting_for_release(conn, run_id)
     body = _load(profile["body"]) if profile else {}
     caps = body.get("cost_cap_per_product_usd") or {}
     return {
         "id": row["id"], "portfolio_id": row["portfolio_id"], "title": row["title"], "state": row["state"],
         "settings": _load(row["settings"]), "spent_usd": row["spent_usd"], "note": row["note"],
         "pause_rule": row["pause_rule"], "created_at": row["created_at"], "updated_at": row["updated_at"],
+        "phase": row["phase"] or "series", "waiting_for_release": waiting,
         # What the run was started under, frozen with its profile revision: the board's limits.
         "limits": {"workers": int(body.get("concurrency") or 1), "budget_usd": float(body.get("budget_usd") or 0),
-                   "cap_usd": float(caps.get("pilot") or 0)},
+                   "cap_usd": float(caps.get("pilot") or 0),
+                   "follower_cap_usd": float(caps.get("follower") or caps.get("pilot") or 0)},
         "dearest_request_usd": dearest, "ledger_requests": requests, "tasks": tasks,
     }
 
@@ -177,7 +185,7 @@ def list_runs(portfolio_id: str) -> list[dict]:
 
 #: Why a run waits (``run.pause_rule``): a person; its budget; too many red products early in a family; the
 #: same gate failing again and again; its provider failing; a restart; the mode switched off; an error.
-PAUSE_RULES = ("user", "budget", "family_red", "same_gate", "provider", "restart", "off", "error")
+PAUSE_RULES = ("user", "budget", "family_red", "same_gate", "provider", "restart", "off", "error", "pilots")
 
 
 def set_run_state(run_id: str, to: str, note: str | None = None, rule: str | None = None) -> dict:
@@ -199,7 +207,14 @@ def set_run_state(run_id: str, to: str, note: str | None = None, rule: str | Non
             return get_run_inside(conn, run_id)
         if row["state"] not in moves[to]:
             raise PrismError(f"The run is {row['state']}; it cannot become {to}.", code="run_state", status_code=409)
+        if to == "running" and pilots.waiting_for_release(conn, run_id):
+            raise PrismError(
+                "The pilots are built: look at them on the run board and release their families; the followers "
+                "start with the release.", code="run_pilots_waiting", status_code=409)
         paused_for = (rule or "user") if to == "interrupted" else None
+        if paused_for and pilots.waiting_for_release(conn, run_id):
+            # Paused (or stopped) as the last pilots ended: what it waits for now is their release.
+            paused_for, note = "pilots", PILOTS_NOTE
         conn.execute("UPDATE run SET state = ?, note = ?, pause_rule = ?, updated_at = ? WHERE id = ?",
                      (to, note, paused_for, now_iso(), run_id))
         if to == "running":
@@ -241,10 +256,15 @@ def sweep_after_restart() -> dict:
         conn.execute("UPDATE attempt SET state = 'interrupted', ended_at = ? WHERE state = 'running'", (now,))
         tasks += conn.execute("UPDATE task SET state = 'interrupted', updated_at = ? WHERE state = 'queued' AND run_id "
                               "IN (SELECT id FROM run WHERE state = 'running')", (now,)).rowcount
+        were = [r[0] for r in conn.execute("SELECT id FROM run WHERE state = 'running'")]
         runs = conn.execute(
             "UPDATE run SET state = 'interrupted', pause_rule = 'restart', note = 'The app was closed while the run "
             "worked.', updated_at = ? WHERE state = 'running'", (now,)
         ).rowcount
+        for run_id in were:
+            # Closed as the last pilots ended: what the run waits for is their release, not Resume.
+            if pilots.waiting_for_release(conn, run_id):
+                conn.execute("UPDATE run SET pause_rule = 'pilots', note = ? WHERE id = ?", (PILOTS_NOTE, run_id))
     return {"tasks": tasks, "runs": runs}
 
 
@@ -253,13 +273,18 @@ def take_next(run_id: str) -> dict | None:
     """The next queued task of a running run, now the caller's: provisioning, lease raised. None: nothing
     is queued (the run is then done if nothing else is under way)."""
     with store.writing() as conn:
-        run = conn.execute("SELECT state FROM run WHERE id = ?", (run_id,)).fetchone()
+        run = conn.execute("SELECT state, phase FROM run WHERE id = ?", (run_id,)).fetchone()
         if run is None:
             raise _not_found("run")
         if run["state"] != "running":
             return None
+        # In the pilot wave the pilots are taken first, and followers only of families that wait for no
+        # release; the others wait for it.
+        wave = run["phase"] == "pilots"
         row = conn.execute(
-            "SELECT id, lease FROM task WHERE run_id = ? AND state = 'queued' ORDER BY sort LIMIT 1", (run_id,)
+            "SELECT t.id, t.lease FROM task t WHERE t.run_id = ? AND t.state = 'queued'"
+            + (f" AND {pilots.IN_WAVE} ORDER BY COALESCE(t.role, 'pilot') = 'pilot' DESC, t.sort" if wave
+               else " ORDER BY t.sort") + " LIMIT 1", (run_id,)
         ).fetchone()
         if row is None:
             busy = conn.execute(
@@ -269,8 +294,16 @@ def take_next(run_id: str) -> dict | None:
                 return None
             # A product stopped on its own (Stop in its chat) still waits: the run waits with it, not done.
             waiting = conn.execute(
-                "SELECT COUNT(*) FROM task WHERE run_id = ? AND state = 'interrupted'", (run_id,)
+                "SELECT COUNT(*) FROM task t WHERE t.run_id = ? AND t.state = 'interrupted'"
+                + (f" AND {pilots.IN_WAVE}" if wave else ""), (run_id,)
             ).fetchone()[0]
+            if not waiting and wave and pilots.waiting_for_release(conn, run_id):
+                conn.execute("UPDATE run SET state = 'interrupted', pause_rule = 'pilots', note = ?, updated_at = ? "
+                             "WHERE id = ?", (PILOTS_NOTE, now_iso(), run_id))
+                conn.execute("UPDATE task SET state = 'interrupted', updated_at = ? WHERE run_id = ? AND state = "
+                             "'queued'", (now_iso(), run_id))
+                event(conn, run_id, None, "interrupted", {"note": PILOTS_NOTE, "rule": "pilots"})
+                return None
             if waiting:
                 note = ("A product stopped on its own waits for Resume." if waiting == 1
                         else f"{waiting} products stopped on their own wait for Resume.")
@@ -424,6 +457,7 @@ def end_attempt(attempt_id: str, outcome: str, cost_usd: float) -> dict:
         conn.execute("UPDATE task SET cost_usd = cost_usd + ? WHERE id = ?", (extra, row["task_id"]))
         conn.execute("UPDATE run SET spent_usd = spent_usd + ?, updated_at = ? WHERE id = ?",
                      (extra, now_iso(), row["run_id"]))
+        claims.release_attempt(conn, attempt_id)
         event(conn, row["run_id"], row["task_id"], "attempt_ended", {"outcome": outcome, "cost_usd": max(cost, booked)})
     return {"ended": True, "finish_status": row["finish_status"]}
 

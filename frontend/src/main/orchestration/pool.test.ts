@@ -448,8 +448,19 @@ describe('the window’s handle on runs', () => {
       '/api/v1/orchestration/portfolios/pf/profile': {
         body: { concurrency: 4, budget_usd: 50, cost_cap_per_product_usd: { pilot: 4 } }
       },
-      '/api/v1/orchestration/portfolios/pf/runs': { runs: [], dearest_request_usd: 0.31, ledger_requests: 40 }
+      '/api/v1/orchestration/portfolios/pf/runs': {
+        runs: [],
+        dearest_request_usd: 0.31,
+        ledger_requests: 40
+      },
+      '/api/v1/orchestration/portfolios/pf/runs/plan': {
+        pilots: [
+          { product_id: 'p0', product: 'Shampoo Repair', family: 'Shampoo', reason: 'Most complete.' }
+        ],
+        followers: 11
+      }
     }
+    const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `p${i}`)
     registerRunIpc(
       {
         apiRequest: async (_m: string, path: string) => ({ status: 200, body: answers[path] }),
@@ -457,17 +468,20 @@ describe('the window’s handle on runs', () => {
       } as unknown as Parameters<typeof registerRunIpc>[0],
       host
     )
-    const preview = await handlers.get('orchestration:run:preview')!(null, 'pf', 12)
+    const preview = await handlers.get('orchestration:run:preview')!(null, 'pf', ids(12))
     // Four at a time, each holding back three requests as dear as the dearest so far.
     expect(preview).toMatchObject({
       workers: 4,
       budgetUsd: 50,
       capUsd: 4,
       surchargeUsd: 0.93,
-      overrunUsd: 3.72
+      overrunUsd: 3.72,
+      followers: 11,
+      followerCapUsd: 4
     })
+    expect((preview as { pilots: unknown[] }).pilots).toHaveLength(1)
     // Fewer products than workers: only as many work at once.
-    expect(await handlers.get('orchestration:run:preview')!(null, 'pf', 2)).toMatchObject({
+    expect(await handlers.get('orchestration:run:preview')!(null, 'pf', ids(2))).toMatchObject({
       workers: 2,
       overrunUsd: 1.86
     })

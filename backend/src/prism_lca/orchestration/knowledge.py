@@ -1,0 +1,470 @@
+"""The knowledge base of a portfolio: decisions that hold for many products, written by workers and people,
+valid the moment they are written, and versioned — an entry is replaced by naming the version that was read,
+never overwritten by whoever saves last.
+
+**One entry per question.** An entry has a topic, a scope (family, material, process, region, period; an
+empty part means "any") and, when it carries a number, a typed key (``composition.water_fraction``). Among
+the active entries of a portfolio, topic + scope and key + scope are each unique — checked in the write
+transaction and held by a unique index, so two products writing at once cannot both get through. A new
+entry that only resembles an existing one in an overlapping scope (most of the topic's words) is refused
+too, with the candidates, until the writer says it is a different matter (``distinct_from``): two entries
+that contradict each other never stand side by side unnoticed.
+
+**Uses.** Applying an entry records which version a model used (``knowledge_use``, one row per entry and
+model). Correcting or withdrawing an entry names every model that used an older version, and the models
+already published or accepted on it become ``stale`` with the reason. A model still being built is checked
+when it is published (bindings.py).
+
+Agent-facing refusals are answered, not raised (:class:`Refusal`): the worker reads the sentence and the
+entries it names, and acts on them.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import unicodedata
+from typing import Any
+
+from prism_lca.engine._store import now_iso
+from prism_lca.errors import PrismError
+from prism_lca.orchestration import store
+
+SCOPE_FIELDS = ("family", "material", "process", "region", "period")
+#: Said for a scope part that is empty: the entry holds for any.
+ANY = ""
+#: Words of a topic shorter than this do not count when topics are compared.
+MIN_WORD = 4
+#: Share of the shorter topic's words another topic must have for the two to be "similar".
+SIMILAR = 0.6
+MAX_TEXT = 2000
+MAX_HITS = 12
+
+
+class Refusal(Exception):
+    """A write the knowledge base does not take, with the entries the writer has to read first."""
+
+    def __init__(self, message: str, entries: list[dict] | None = None, code: str = "knowledge_refused"):
+        super().__init__(message)
+        self.message = message
+        self.entries = entries or []
+        self.code = code
+
+    def as_error(self) -> PrismError:
+        return PrismError(self.message, code=self.code, status_code=409)
+
+
+def _dump(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def norm(text: Any) -> str:
+    """Lower case, accents and punctuation gone, single spaces: what two spellings of one topic share."""
+    s = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", s.lower()).split())
+
+
+def norm_key(key: Any) -> str:
+    s = unicodedata.normalize("NFKD", str(key or "")).encode("ascii", "ignore").decode().lower()
+    return ".".join(p for p in re.sub(r"[^a-z0-9_.]+", "_", s).split(".") if p.strip("_"))
+
+
+def _text(value: Any, name: str, required: bool = True, limit: int = MAX_TEXT) -> str:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        if required:
+            raise Refusal(f"{name} is required.", code="knowledge_invalid")
+        return ""
+    if not isinstance(value, str):
+        raise Refusal(f"{name} must be text.", code="knowledge_invalid")
+    return " ".join(value.split())[:limit] if limit <= 200 else value.strip()[:limit]
+
+
+def _num(value: Any, name: str) -> float | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float) or value != value:
+        raise Refusal(f"{name} must be a number.", code="knowledge_invalid")
+    return float(value)
+
+
+def clean_scope(raw: Any, default_family: str | None) -> dict:
+    """The scope as stored: each part a short text or empty. A family left out is the writer's own family;
+    ``"all"`` (or ``"*"``) widens the entry to every family of the portfolio."""
+    raw = raw if isinstance(raw, dict) else {}
+    out = {}
+    for part in SCOPE_FIELDS:
+        value = raw.get(part)
+        if part == "family" and value is None:
+            value = default_family or ANY
+        text = " ".join(str(value or "").split())[:120]
+        out[part] = ANY if text.lower() in ("all", "*", "any") else text
+    return out
+
+
+def scope_sig(scope: dict) -> str:
+    return "|".join(norm(scope.get(p)) for p in SCOPE_FIELDS)
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in norm(text).split() if len(w) >= MIN_WORD}
+
+
+def _overlaps(a: dict, b: dict) -> bool:
+    """Whether two scopes can meet one product: each part equal, or empty on one side."""
+    return all(not norm(a.get(p)) or not norm(b.get(p)) or norm(a.get(p)) == norm(b.get(p)) for p in SCOPE_FIELDS)
+
+
+def entry_of(row: sqlite3.Row, uses: int | None = None) -> dict:
+    body = json.loads(row["body"])
+    out = {
+        "id": row["id"], "version": row["version"], "state": row["state"],
+        "topic": body.get("topic"), "statement": body.get("statement"), "scope": body.get("scope") or {},
+        "key": body.get("key"), "value": body.get("value"), "unit": body.get("unit"),
+        "low": body.get("low"), "high": body.get("high"), "estimated": body.get("estimated"),
+        "basis": body.get("basis"), "author": body.get("author") or {},
+        "family": row["family_key"], "seen": bool(row["seen_at"]) or (body.get("author") or {}).get("kind") == "person",
+        "created_at": row["created_at"], "updated_at": row["updated_at"] or row["created_at"],
+    }
+    if uses is not None:
+        out["uses"] = uses
+    return out
+
+
+def _brief(row: sqlite3.Row) -> dict:
+    """An entry as a refusal names it: enough to apply it, or to replace it with its version."""
+    e = entry_of(row)
+    return {k: e[k] for k in ("id", "version", "topic", "statement", "scope", "key", "value", "unit", "estimated")}
+
+
+def _next_id(conn: sqlite3.Connection) -> str:
+    top = 0
+    for (kid,) in conn.execute("SELECT id FROM knowledge WHERE id LIKE 'K-%'"):
+        if kid[2:].isdigit():
+            top = max(top, int(kid[2:]))
+    return f"K-{top + 1:04d}"
+
+
+# -- what a write must hold ------------------------------------------------------------------------------
+def _fields(raw: dict, default_family: str | None, base: dict | None = None) -> dict:
+    """The entry's content from a write or a replacement (``base``: the version replaced; what the
+    replacement leaves out stays as it was)."""
+    base = base or {}
+
+    def pick(name: str) -> Any:
+        return raw[name] if name in raw and raw[name] is not None else base.get(name)
+
+    out = {
+        "topic": _text(pick("topic"), "topic", limit=200),
+        "statement": _text(pick("statement"), "statement"),
+        "basis": _text(pick("basis"), "basis (why it holds, and where it comes from)"),
+        "key": norm_key(pick("key")) or None,
+        "value": _num(pick("value"), "value"),
+        "unit": _text(pick("unit"), "unit", required=False, limit=40) or None,
+        "low": _num(pick("low"), "low"),
+        "high": _num(pick("high"), "high"),
+        "scope": clean_scope(raw["scope"] if "scope" in raw else base.get("scope"), default_family),
+    }
+    estimated = pick("estimated")
+    if not isinstance(estimated, bool):
+        raise Refusal(
+            "estimated is required: true when the value or choice is an estimate, false when a source states it.",
+            code="knowledge_invalid",
+        )
+    out["estimated"] = estimated
+    if out["value"] is not None and not out["key"]:
+        raise Refusal(
+            "A number needs a key, so that no two entries can give two numbers for one quantity: name the quantity "
+            'in key (for example "composition.water_fraction"), and the unit in unit.',
+            code="knowledge_invalid",
+        )
+    if out["low"] is not None and out["high"] is not None and out["low"] > out["high"]:
+        raise Refusal("low is above high.", code="knowledge_invalid")
+    return out
+
+
+def _known_family(conn: sqlite3.Connection, portfolio_id: str, fields: dict, *, own: str | None,
+                  before: str | None = None) -> None:
+    """The family a scope names is one of the portfolio's, in its spelling: an entry for a family no product
+    has holds for none. A family the entry had already (``before``) stays, though its products moved on.
+    ``own``: the writer's family, which a scope without one takes."""
+    named = fields["scope"]["family"]
+    if not named or named == before:
+        return
+    families = sorted({r[0] for r in conn.execute(
+        "SELECT DISTINCT family_key FROM product WHERE portfolio_id = ? AND family_key IS NOT NULL", (portfolio_id,))})
+    match = next((f for f in families if norm(f) == norm(named)), None)
+    if match is not None:
+        fields["scope"]["family"] = match
+        return
+    listed = ", ".join(f'"{f}"' for f in families) or "none"
+    raise Refusal(
+        f'No family of this portfolio is called "{named}", so the entry would hold for no product. Its families: '
+        f'{listed}. ' + ('Name one of them, "all" for every family, or leave family out for your own.' if own else
+                          "Name one of them, or none for every family."),
+        code="knowledge_invalid")
+
+
+def _product_specific(fields: dict, product: dict | None) -> bool:
+    if not product:
+        return False
+    text = norm(f"{fields['topic']} {fields['statement']}")
+    marks = [product.get("name"), product.get("article_no"), product.get("gtin"), product.get("key")]
+    return any(len(norm(m)) >= 5 and f" {norm(m)} " in f" {text} " for m in marks if m)
+
+
+def _check_unique(conn: sqlite3.Connection, portfolio_id: str, fields: dict, skip: str | None,
+                  distinct_from: list[str]) -> tuple[str, str | None]:
+    """The entry's signatures, after checking that no other active entry already answers its question."""
+    sig = scope_sig(fields["scope"])
+    topic_sig = f"{norm(fields['topic'])}@{sig}"
+    key_sig = f"{fields['key']}@{sig}" if fields["key"] else None
+    others = [r for r in conn.execute(
+        "SELECT * FROM knowledge WHERE portfolio_id = ? AND state = 'active' AND id IS NOT ?", (portfolio_id, skip)
+    )]
+    for r in others:
+        if key_sig and r["key_sig"] == key_sig:
+            raise Refusal(
+                f"{r['id']} (v{r['version']}) already gives {fields['key']} for this scope. Use apply with it, "
+                "or knowledge_replace naming its version and the reason it is wrong.", [_brief(r)], "knowledge_exists")
+        if r["topic_sig"] == topic_sig:
+            raise Refusal(
+                f"{r['id']} (v{r['version']}) already settles this topic for this scope. Use apply with it, "
+                "or knowledge_replace naming its version and the reason it is wrong.", [_brief(r)], "knowledge_exists")
+    mine = _words(fields["topic"])
+    similar = []
+    for r in others:
+        if r["id"] in distinct_from:
+            continue
+        body = json.loads(r["body"])
+        theirs = _words(body.get("topic") or "")
+        shared = len(mine & theirs) / max(1, min(len(mine), len(theirs)))
+        same_key = fields["key"] and body.get("key") == fields["key"]
+        if (same_key or (mine and theirs and shared >= SIMILAR)) and _overlaps(fields["scope"], body.get("scope") or {}):
+            similar.append(_brief(r))
+    if similar:
+        ids = ", ".join(e["id"] for e in similar)
+        raise Refusal(
+            f"Similar entries exist for an overlapping scope: {ids}. If one of them settles your question, use "
+            "apply with it (or knowledge_replace it with a reason). If yours is a different matter, write it again "
+            f"with distinct_from: [{ids}].", similar, "knowledge_similar")
+    return topic_sig, key_sig
+
+
+def _insert_version(conn: sqlite3.Connection, kid: str, version: int, body: dict, reason: str | None) -> None:
+    conn.execute(
+        "INSERT INTO knowledge_version (knowledge_id, version, body, reason, created_at) VALUES (?, ?, ?, ?, ?)",
+        (kid, version, _dump(body), reason, now_iso()),
+    )
+
+
+def write(conn: sqlite3.Connection, portfolio_id: str, raw: dict, author: dict, *,
+          default_family: str | None, product: dict | None = None, distinct_from: list[str] | None = None) -> dict:
+    """A new entry, valid at once. Raises :class:`Refusal` with what to do instead."""
+    fields = _fields(raw, default_family)
+    _known_family(conn, portfolio_id, fields, own=default_family)
+    if _product_specific(fields, product):
+        raise Refusal(
+            "That names this product: a fact about one product is an assumption, recorded with assume. The "
+            "knowledge base holds what other products will need too.", code="knowledge_product_specific")
+    topic_sig, key_sig = _check_unique(conn, portfolio_id, fields, None, list(distinct_from or []))
+    kid, now = _next_id(conn), now_iso()
+    body = {**fields, "author": author}
+    family = fields["scope"]["family"] or None
+    conn.execute(
+        "INSERT INTO knowledge (id, portfolio_id, family_key, version, state, body, created_at, created_by, key_sig, "
+        "topic_sig, author_role, author_task_id, run_id, seen_at, updated_at) "
+        "VALUES (?, ?, ?, 1, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (kid, portfolio_id, family, _dump(body), now, author.get("label") or author.get("kind") or "",
+         key_sig, topic_sig, author.get("role"), author.get("task_id"), author.get("run_id"),
+         now if author.get("kind") == "person" else None, now),
+    )
+    _insert_version(conn, kid, 1, body, None)
+    return entry_of(conn.execute("SELECT * FROM knowledge WHERE id = ?", (kid,)).fetchone())
+
+
+def _current(conn: sqlite3.Connection, kid: str, portfolio_id: str | None = None) -> sqlite3.Row:
+    """The entry; with ``portfolio_id``, only one of that portfolio (a worker reaches no other's)."""
+    row = conn.execute("SELECT * FROM knowledge WHERE id = ?", (kid,)).fetchone()
+    if row is None or (portfolio_id is not None and row["portfolio_id"] != portfolio_id):
+        raise Refusal(f"There is no knowledge entry {kid} in this portfolio.", code="knowledge_not_found")
+    return row
+
+
+def _moved_on(row: sqlite3.Row, version: Any) -> Refusal | None:
+    if row["state"] != "active":
+        why = (json.loads(row["body"]).get("withdrawn") or {}).get("reason") or "no reason given"
+        return Refusal(f"{row['id']} was withdrawn ({why}): it holds for no product any more.", [_brief(row)],
+                       "knowledge_withdrawn")
+    if version != row["version"]:
+        return Refusal(
+            f"{row['id']} is at v{row['version']} now, not v{version}: read it below. Name v{row['version']} if it "
+            "still has to change.", [_brief(row)], "knowledge_moved_on")
+    return None
+
+
+def affected(conn: sqlite3.Connection, kid: str, below: int | None) -> list[dict]:
+    """The models that used the entry — every one, or (``below``) those on a version older than that."""
+    rows = conn.execute(
+        "SELECT u.version, u.inherited, b.id AS binding_id, b.database, b.state, "
+        "json_extract(pr.normalized, '$.name') AS product_name, b.product_id, "
+        "(SELECT t.chat_id FROM task t WHERE t.id = b.task_id) AS chat_id "
+        "FROM knowledge_use u JOIN binding b ON b.id = u.binding_id "
+        "LEFT JOIN product p ON p.id = b.product_id LEFT JOIN product_revision pr ON pr.id = p.current_revision_id "
+        "WHERE u.knowledge_id = ? AND b.state != 'deleted'" + (" AND u.version < ?" if below else "")
+        + " ORDER BY product_name",
+        (kid, below) if below else (kid,),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def _make_stale(conn: sqlite3.Connection, models: list[dict], reason: str) -> None:
+    for m in models:
+        if m["state"] in ("needs_review", "accepted"):
+            conn.execute("UPDATE binding SET state = 'stale', stale_reason = ?, updated_at = ? WHERE id = ? "
+                         "AND state IN ('needs_review','accepted')", (reason[:500], now_iso(), m["binding_id"]))
+            m["state"] = "stale"
+
+
+def replace(conn: sqlite3.Connection, kid: str, version: Any, raw: dict, reason: Any, author: dict, *,
+            portfolio_id: str | None = None) -> dict:
+    """The entry's next version, if ``version`` is the one the writer read. Answers the new entry and the
+    models that used an older version (now stale where they were published)."""
+    row = _current(conn, kid, portfolio_id)
+    if refusal := _moved_on(row, version):
+        raise refusal
+    why = _text(reason, "reason (why the entry was wrong)")
+    old = json.loads(row["body"])
+    fields = _fields(raw, old.get("scope", {}).get("family") or None, base=old)
+    _known_family(conn, row["portfolio_id"], fields, own=old.get("scope", {}).get("family") or None,
+                  before=old.get("scope", {}).get("family"))
+    topic_sig, key_sig = _check_unique(conn, row["portfolio_id"], fields, kid, [kid])
+    body = {**fields, "author": author}
+    new_version = row["version"] + 1
+    # The writer of the version in force: a pilot's correction shows at its family's release, a follower's
+    # among the followers' new entries, as a new entry of theirs would.
+    conn.execute(
+        "UPDATE knowledge SET version = ?, body = ?, key_sig = ?, topic_sig = ?, family_key = ?, updated_at = ?, "
+        "seen_at = ?, author_role = ?, author_task_id = ?, run_id = ? WHERE id = ? AND version = ?",
+        (new_version, _dump(body), key_sig, topic_sig, fields["scope"]["family"] or None, now_iso(),
+         now_iso() if author.get("kind") == "person" else None, author.get("role"), author.get("task_id"),
+         author.get("run_id"), kid, row["version"]),
+    )
+    _insert_version(conn, kid, new_version, body, why)
+    models = affected(conn, kid, new_version)
+    _make_stale(conn, models, f"{kid} was corrected to v{new_version}: {why}")
+    return {"entry": entry_of(_current(conn, kid)), "affected": models}
+
+
+def withdraw(conn: sqlite3.Connection, kid: str, version: Any, reason: Any, author: dict) -> dict:
+    row = _current(conn, kid)
+    if refusal := _moved_on(row, version if version is not None else row["version"]):
+        raise refusal
+    why = _text(reason, "reason (why the entry no longer holds)")
+    body = {**json.loads(row["body"]), "withdrawn": {"reason": why, "by": author, "at": now_iso()}}
+    conn.execute("UPDATE knowledge SET state = 'withdrawn', body = ?, updated_at = ? WHERE id = ?",
+                 (_dump(body), now_iso(), kid))
+    _insert_version(conn, kid, row["version"] + 1, body, f"withdrawn: {why}")
+    conn.execute("UPDATE knowledge SET version = ? WHERE id = ?", (row["version"] + 1, kid))
+    models = affected(conn, kid, None)
+    _make_stale(conn, models, f"{kid} was withdrawn: {why}")
+    return {"entry": entry_of(_current(conn, kid)), "affected": models}
+
+
+def apply(conn: sqlite3.Connection, kid: str, version: Any, binding_id: str, task_id: str, attempt_id: str,
+          how: str, *, inherited: bool = False, portfolio_id: str | None = None) -> dict:
+    row = _current(conn, kid, portfolio_id)
+    if refusal := _moved_on(row, version):
+        raise refusal
+    conn.execute(
+        "INSERT INTO knowledge_use (knowledge_id, version, binding_id, attempt_id, how, task_id, inherited, at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (knowledge_id, binding_id) DO UPDATE SET version = excluded.version, "
+        "attempt_id = excluded.attempt_id, how = excluded.how, task_id = excluded.task_id, "
+        "inherited = excluded.inherited, at = excluded.at",
+        (kid, row["version"], binding_id, attempt_id, how[:500], task_id, int(inherited), now_iso()),
+    )
+    return {"id": kid, "version": row["version"]}
+
+
+def uses_of_binding(conn: sqlite3.Connection, binding_id: str) -> list[dict]:
+    """What the model used, and whether each entry still stands at that version: for its dependency vector."""
+    rows = conn.execute(
+        "SELECT u.knowledge_id, u.version, k.version AS now, k.state FROM knowledge_use u "
+        "JOIN knowledge k ON k.id = u.knowledge_id WHERE u.binding_id = ? ORDER BY u.knowledge_id", (binding_id,)
+    ).fetchall()
+    return [{"id": r["knowledge_id"], "version": r["version"],
+             "current": r["state"] == "active" and r["version"] == r["now"]} for r in rows]
+
+
+# -- reading ---------------------------------------------------------------------------------------------
+def _uses(conn: sqlite3.Connection, portfolio_id: str) -> dict[str, int]:
+    return {
+        r["knowledge_id"]: r["n"] for r in conn.execute(
+            "SELECT u.knowledge_id, COUNT(*) AS n FROM knowledge_use u JOIN knowledge k ON k.id = u.knowledge_id "
+            "JOIN binding b ON b.id = u.binding_id WHERE k.portfolio_id = ? AND b.state != 'deleted' "
+            "GROUP BY u.knowledge_id", (portfolio_id,))
+    }
+
+
+def search(conn: sqlite3.Connection, portfolio_id: str, family: str | None, query: str | None,
+           limit: int = MAX_HITS) -> list[dict]:
+    """Active entries for a product of ``family``: the family's own before the general ones, the closest to
+    the query first. Without a query, all that apply."""
+    words = _words(query or "") or {w for w in norm(query or "").split() if len(w) > 2}
+    out = []
+    for r in conn.execute("SELECT * FROM knowledge WHERE portfolio_id = ? AND state = 'active' "
+                          "AND (family_key IS NULL OR family_key = ?)", (portfolio_id, family or "")):
+        e = entry_of(r)
+        text = norm(" ".join(str(e.get(k) or "") for k in ("topic", "statement", "key", "basis"))
+                    + " " + " ".join(str(v) for v in e["scope"].values()))
+        hits = sum(1 for w in words if w in text)
+        if words and not hits:
+            continue
+        out.append((0 if r["family_key"] else 1, -hits, r["created_at"], e))
+    return [e for *_, e in sorted(out, key=lambda t: t[:3])][:limit]
+
+
+def listing(portfolio_id: str, query: str | None = None, group: str | None = None) -> list[dict]:
+    """Every entry of the portfolio with how many models use it; ``group='followers'``: entries workers
+    wrote after their family's pilots, not seen by a person yet."""
+    with store.reading() as conn:
+        if conn is None:
+            return []
+        uses = _uses(conn, portfolio_id)
+        sql = "SELECT * FROM knowledge WHERE portfolio_id = ?"
+        if group == "followers":
+            sql += " AND state = 'active' AND author_role = 'follower' AND seen_at IS NULL"
+        rows = conn.execute(sql + " ORDER BY state = 'withdrawn', family_key IS NULL, family_key, id", (portfolio_id,))
+        words = [w for w in norm(query or "").split() if len(w) > 1]
+        out = []
+        for r in rows:
+            e = entry_of(r, uses.get(r["id"], 0))
+            if words and not all(w in norm(json.dumps(e, ensure_ascii=False)) for w in words):
+                continue
+            out.append(e)
+    return out
+
+
+def detail(kid: str) -> dict:
+    with store.reading() as conn:
+        if conn is None:
+            raise PrismError("No such knowledge entry.", code="orchestration_not_found", status_code=404)
+        try:
+            row = _current(conn, kid)
+        except Refusal as r:
+            raise PrismError(r.message, code=r.code, status_code=404) from None
+        history = [
+            {"version": v["version"], "reason": v["reason"], "created_at": v["created_at"], **json.loads(v["body"])}
+            for v in conn.execute("SELECT * FROM knowledge_version WHERE knowledge_id = ? ORDER BY version DESC", (kid,))
+        ]
+        models = affected(conn, kid, None)
+        return {**entry_of(row, len(models)), "history": history, "models": models}
+
+
+def mark_seen(portfolio_id: str, ids: list[str] | None) -> dict:
+    with store.writing() as conn:
+        sql = "UPDATE knowledge SET seen_at = ? WHERE portfolio_id = ? AND seen_at IS NULL"
+        args: list[Any] = [now_iso(), portfolio_id]
+        if ids is not None:
+            sql += f" AND id IN ({','.join('?' * len(ids))})"
+            args += ids
+        return {"seen": conn.execute(sql, args).rowcount}

@@ -19,6 +19,7 @@ export type PauseRule =
   | 'restart'
   | 'off'
   | 'error'
+  | 'pilots'
 
 export interface RunSummary {
   id: string
@@ -45,14 +46,36 @@ export interface RunTask {
   binding_state: string | null
   cost_usd: number
   note: string | null
+  /** A pilot is built first in its family; a follower after the family is released. */
+  role?: 'pilot' | 'follower' | null
+  family?: string | null
+  /** Why it got its role, and how its model started (a copy of, or new beside, a released model). */
+  plan?: {
+    why?: string
+    start?: {
+      strategy: 'new' | 'copy'
+      reason: string
+      precedent?: { database: string; product?: string | null }
+    }
+  } | null
+  /** Why its model is outdated: what changed while it was built, or later. */
+  stale_reason?: string | null
 }
 
 export interface RunDetail extends Omit<RunSummary, 'tasks' | 'finished'> {
   note: string | null
   /** What the run was started under, frozen with its profile revision. */
-  limits?: { workers: number; budget_usd: number; cap_usd: number }
+  limits?: { workers: number; budget_usd: number; cap_usd: number; follower_cap_usd?: number }
+  /** Pilots first, then the series once a person has released their families. */
+  phase?: 'pilots' | 'series' | null
+  /** Its pilots are built and their families wait for a person's release (whatever paused it). */
+  waiting_for_release?: boolean
   tasks: RunTask[]
 }
+
+/** A paused run whose pilots wait for their release: it goes on by the release, not by Resume. */
+export const waitsForRelease = (run: RunDetail): boolean =>
+  run.state === 'interrupted' && (run.waiting_for_release ?? run.pause_rule === 'pilots')
 
 /** The board's "Batch health" of a run (backend orchestration/run_health.py). */
 export interface RunHealth {
@@ -81,7 +104,8 @@ export const PAUSE_RULE_LABEL: Record<PauseRule, string> = {
   provider: 'Provider trouble',
   restart: 'App was closed',
   off: 'Mode switched off',
-  error: 'Error'
+  error: 'Error',
+  pilots: 'Pilots built'
 }
 
 /** Why a paused run waits: the rule's label before the run's own sentence — except where the sentence says
