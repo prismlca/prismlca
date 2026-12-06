@@ -467,28 +467,26 @@ def _import_lcia(xlsx: Path) -> str:
     for method, data in cfs.items():
         if not data:
             continue
-        bw_method = bd.Method(method)
         meta = {
             "unit": units.get(method, ""),
             "description": "ecoinvent LCIA implementation",
             "filepath": str(xlsx),
         }
-        # ``register`` is a no-op for a name that already exists (bw2data keeps the old metadata),
-        # so a re-import — or the workbook replacing a bundled 3.9 method of the same name —
-        # must set the metadata itself; otherwise the method would still say "bundled".
-        bw_method.register(**meta)
-        current = dict(bd.methods[method])  # keeps bw2data's own keys (abbreviation)
-        current.update(meta)
-        current.pop("prism_bundled", None)
-        bd.methods[method] = current
-        bw_method.write(list(data.items()))
+        # A re-import rewrites methods a calculation may be reading, and `get_lca` reuses the
+        # characterisation matrix by key: each method is written under the calculations' locks, and the
+        # cached systems are dropped before they are released (registry_writes.writing_method).
+        with registry_writes.writing_method():
+            bw_method = bd.Method(method)
+            # ``register`` is a no-op for a name that already exists (bw2data keeps the old metadata),
+            # so a re-import — or the workbook replacing a bundled 3.9 method of the same name —
+            # must set the metadata itself; otherwise the method would still say "bundled".
+            bw_method.register(**meta)
+            current = dict(bd.methods[method])  # keeps bw2data's own keys (abbreviation)
+            current.update(meta)
+            current.pop("prism_bundled", None)
+            bd.methods[method] = current
+            bw_method.write(list(data.items()))
         written += 1
-    bd.methods.flush()
-    # The factors behind an already-cached method key changed; `get_lca` reuses the characterisation
-    # matrix by key, so without this the next score still used the old factors.
-    from prism_lca.engine.lca import invalidate_lca_cache
-
-    invalidate_lca_cache()
 
     return (
         f"Wrote {written} LCIA methods ({n_linked} characterisation factors of {n_rows} rows; "

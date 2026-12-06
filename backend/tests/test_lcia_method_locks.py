@@ -6,6 +6,9 @@ which a workspace backup or restore holds as well. Method writes used to take ne
 between two methods while a factor was written over and over, about half of them failed on the torn file
 (``BadZipFile``) within a few seconds.
 
+The background imports that write shipped methods — the LCIA workbook, BAFU's bundled methods — rewrite the same
+files, a re-import over methods a calculation may be using: they write each method under the same two locks.
+
 Nothing here decides on wall-clock time except the one-sided "has it finished yet?" while a lock is held: on
 broken code the write goes through at once, on fixed code it cannot finish before the lock is released.
 """
@@ -21,8 +24,9 @@ import anyio.to_thread
 import httpx
 import pytest
 from test_lcia_methods import _seed
+from test_setup import write_lcia_workbook
 
-from prism_lca.engine import commands, hygiene, lca, lca_generation, lcia_methods
+from prism_lca.engine import commands, ecoinvent, hygiene, lca, lca_generation, lcia_methods
 from prism_lca.engine.bootstrap import get_bd
 
 MINE = ["My methods", "GWP x2"]
@@ -259,6 +263,96 @@ def test_the_background_sync_trims_a_custom_method_only_under_both_locks(client,
     assert all(calculation_out and project_locked for _, calculation_out, project_locked in trims), trims
     assert [f["flow"] for f in _ok(client.post("/api/v1/lcia/method-flows", json={"method": MINE},
                                                headers=token))["flows"]] == ["Carbon dioxide"]
+
+
+# --------------------------------------------------------------------------- #
+# The background imports write shipped methods under the same two locks
+# --------------------------------------------------------------------------- #
+IMPORTED = [("Imported", "climate", "GWP"), ("Imported", "climate", "GWP x10")]
+
+
+def _workbook(path: Path, cf: float) -> Path:
+    """An LCIA workbook with the two IMPORTED methods on CO2, ``cf`` and ten times that."""
+    rows = [(*m, "Carbon dioxide", "air", "unspecified", cf * k)
+            for m, k in zip(IMPORTED, (1, 10), strict=True)]
+    return write_lcia_workbook(path, rows, [(*m, "kg CO2-Eq") for m in IMPORTED])
+
+
+def _biosphere3(origin: str | None = None) -> None:
+    flow = {"name": "Carbon dioxide", "type": "emission", "categories": ("air",), "unit": "kg"}
+    if origin:
+        flow["prism_origin"] = origin
+    get_bd().Database("biosphere3").write({("biosphere3", "co2"): flow})
+
+
+def _all_under_both_locks(seen: list[tuple[str, bool, bool]], methods: int) -> None:
+    files = [entry for entry in seen if entry[0] == "processed file"]
+    assert len(files) == methods, f"expected {methods} methods written — the test no longer exercises this path: {seen}"
+    assert any(entry[0] == "cache invalidation" for entry in seen), seen
+    unlocked = [what for what, calculation_out, project_locked in seen if not (calculation_out and project_locked)]
+    assert not unlocked, f"written without both locks: {unlocked} ({seen})"
+
+
+@pytest.mark.parametrize("run", ["first import", "re-import over the same methods"])
+def test_the_lcia_workbook_import_writes_each_method_only_under_both_locks(project, tmp_path, locks_at_each_write, run):
+    """A re-import rewrites methods a calculation may be using — also bundled 3.9 methods of the same name."""
+    _biosphere3()
+    if run.startswith("re-import"):
+        ecoinvent._import_lcia(_workbook(tmp_path / "before.xlsx", 1.0))
+    locks_at_each_write.clear()
+    assert "Wrote 2 LCIA methods" in ecoinvent._import_lcia(_workbook(tmp_path / "lcia.xlsx", 2.0))
+    _all_under_both_locks(locks_at_each_write, methods=2)
+
+
+def test_bafus_bundled_methods_are_registered_and_written_only_under_both_locks(project, tmp_path, monkeypatch,
+                                                                              locks_at_each_write):
+    """A method is listed from its registration on; a calculation must not open its file before it is whole."""
+    import json
+    import zipfile
+
+    from prism_lca.engine.backgrounds import bafu
+
+    _biosphere3(origin="bw2io")
+    sample = tmp_path / "lcia_sample.zip"
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr("data.json", json.dumps([
+            {"name": list(m), "unit": "kg CO2-Eq", "exchanges": [{"input": ["biosphere3", "co2"], "amount": k}]}
+            for m, k in zip(IMPORTED, (1.0, 10.0), strict=True)
+        ]))
+    monkeypatch.setattr(bafu, "BW2IO_METHODS_39", sample)  # absolute: bw2io_path keeps it as it is
+    locks_at_each_write.clear()
+    assert bafu.ensure_bundled_methods().startswith("Wrote 2 bundled LCIA methods")
+    _all_under_both_locks(locks_at_each_write, methods=2)
+
+
+@pytest.mark.parametrize("holder", ["a calculation (the LCA lock)", "a split calculation reading (the project lock)"])
+def test_a_reimport_does_not_rewrite_a_method_under_a_calculation(project, tmp_path, holder):
+    """The full path reads a method's file under the LCA lock, the split path (engine/lca_split.py) under the
+    project lock: the import's rewrite waits for both, and goes through once they are free."""
+    _biosphere3()
+    ecoinvent._import_lcia(_workbook(tmp_path / "before.xlsx", 1.0))
+    after = _workbook(tmp_path / "after.xlsx", 2.0)
+    path = Path(get_bd().Method(IMPORTED[0]).filepath_processed())
+    before = path.read_bytes()
+    lock = lca._LCA_LOCK if "LCA" in holder else commands.PROJECT_LOCK
+    errors: list[BaseException] = []
+
+    def reimport() -> None:
+        try:
+            ecoinvent._import_lcia(after)
+        except BaseException as exc:  # noqa: BLE001 - reported by the test, not lost in the thread
+            errors.append(exc)
+
+    with _held_elsewhere(lock) as release:
+        importer = threading.Thread(target=reimport, daemon=True)
+        importer.start()
+        importer.join(1.0)  # a tiny workbook: on broken code the import is long done by now
+        assert importer.is_alive(), f"the import went through while {holder} held its lock"
+        assert path.read_bytes() == before, f"a method's file was rewritten under {holder}"
+        release.set()
+    importer.join(HOLD_AT_MOST_S)
+    assert not importer.is_alive() and not errors, errors
+    assert dict(get_bd().Method(IMPORTED[0]).load()) == {get_bd().get_node(database="biosphere3", code="co2").id: 2.0}
 
 
 # --------------------------------------------------------------------------- #

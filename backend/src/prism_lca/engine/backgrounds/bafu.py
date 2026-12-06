@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from prism_lca import _log
+from prism_lca.engine import registry_writes
 from prism_lca.engine.backgrounds.common import (
     BIOSPHERE_DB,
     CITATIONS,
@@ -495,14 +496,17 @@ def ensure_bundled_methods() -> str:
             cfs.append((ids[key[1]], float(exc["amount"])))
         if not cfs:
             continue
-        method = bd.Method(name)
-        method.register(
-            unit=m.get("unit", ""),
-            description=BUNDLED_METHOD_DESCRIPTION,
-            filepath=source,
-            prism_bundled=BUNDLED_ORIGIN,
-        )
-        method.write(cfs)
+        # Registered and written in one step under the calculations' locks: a method is listed from its
+        # registration on, and a calculation must not open its file before it is whole.
+        with registry_writes.writing_method():
+            method = bd.Method(name)
+            method.register(
+                unit=m.get("unit", ""),
+                description=BUNDLED_METHOD_DESCRIPTION,
+                filepath=source,
+                prism_bundled=BUNDLED_ORIGIN,
+            )
+            method.write(cfs)
         written += 1
     return f"Wrote {written} bundled LCIA methods (ecoinvent 3.9 implementation via bw2io; {skipped_cfs} factors without a flow skipped)."
 
