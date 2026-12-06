@@ -188,15 +188,15 @@ def test_a_lifecycle_note_carries_the_requests_turn(client, token, project):
 def test_a_model_is_found_by_its_birth_id_after_a_rename_and_a_namesake_is_not(client, token, project):
     r = client.post("/api/v1/databases/foreground", json={"name": "Shampoo", "birth": "op-7"}, headers=token)
     assert r.status_code == 200, r.text
-    assert client.get("/api/v1/databases/born/op-7", headers=token).json() == {"database": "Shampoo"}
+    assert client.get("/api/v1/databases/born/op-7", headers=token).json() == {"database": "Shampoo", "pending": False}
     r = client.post("/api/v1/databases/foreground/rename", json={"database": "Shampoo", "name": "Shampoo 2"}, headers=token)
     assert r.status_code == 200, r.text
-    assert client.get("/api/v1/databases/born/op-7", headers=token).json() == {"database": "Shampoo 2"}
+    assert client.get("/api/v1/databases/born/op-7", headers=token).json() == {"database": "Shampoo 2", "pending": False}
     # A copy is born anew; a model deleted and recreated under the same name is not the run's.
     client.post("/api/v1/databases/foreground/duplicate", json={"source": "Shampoo 2", "name": "Copy"}, headers=token)
     client.post("/api/v1/databases/foreground/delete", json={"database": "Shampoo 2"}, headers=token)
     client.post("/api/v1/databases/foreground", json={"name": "Shampoo 2"}, headers=token)
-    assert client.get("/api/v1/databases/born/op-7", headers=token).json() == {"database": None}
+    assert client.get("/api/v1/databases/born/op-7", headers=token).json() == {"database": None, "pending": False}
     bad = client.post("/api/v1/databases/foreground", json={"name": "x", "birth": "no spaces"}, headers=token)
     assert bad.status_code == 422
 

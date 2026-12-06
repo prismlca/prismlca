@@ -1,7 +1,7 @@
 /**
  * The `orchestration` tool: what a batch worker has besides the chat's tools — the knowledge base to
- * search, the fixed rules to read again, its assumptions and decision needs to record, and `finish`, the
- * call that ends its attempt. Offered only to an unattended turn of a batch run, through the tool slot
+ * search, write and correct, claims and precedents (consistencyActions.ts), the fixed rules to read again,
+ * its assumptions and decision needs to record, and `finish`, the call that ends its attempt. Offered only to an unattended turn of a batch run, through the tool slot
  * (batchPolicy.ts): no catalogue entry, nothing for an MCP client, nothing in the chat.
  *
  * One tool, one action per call; each action checks what it needs and answers with what to do instead
@@ -11,6 +11,7 @@
 import type { Tool, ToolCtx } from '../ai/tools'
 import type { Transport } from './coreCalls'
 import { renderAssumption } from './assumptions'
+import { consistencyAction } from './consistencyActions'
 import { attempts, tasks, type Briefing } from './runRecords'
 
 export interface ToolDeps {
@@ -22,26 +23,63 @@ export interface ToolDeps {
   family: string | null
   /** Whether the profile allows the knowledge base as a source (allowed_sources). */
   knowledge: boolean
+  /** Whether the profile shows a product's model to the worker of another (share_precedents). */
+  sharePrecedents: boolean
 }
 
-const ACTIONS = ['knowledge_search', 'rules', 'assume', 'need_decision', 'finish'] as const
+const ACTIONS = [
+  'knowledge_search',
+  'apply',
+  'knowledge_write',
+  'knowledge_replace',
+  'claim',
+  'precedents',
+  'rules',
+  'assume',
+  'need_decision',
+  'finish'
+] as const
+const READS: ReadonlySet<string> = new Set(['knowledge_search', 'rules', 'precedents'])
 type Action = (typeof ACTIONS)[number]
 const STATUSES = ['done', 'deferred', 'waiting'] as const
 
 export const ORCHESTRATION_DESCRIPTION = `orchestration — the batch's shared memory and your way to finish. Only in orchestrated runs.
 
 Before you settle a value or a method choice that the product data, the profile and the fixed rules
-do not settle, search the knowledge base: other runs of this batch may have decided it already.
+do not settle, search the knowledge base: other products of this batch may have decided it already.
 
 Actions:
 - knowledge_search {query, family?}: entries that apply, most specific first. Read the scope: an entry
   for "shampoo" does not apply to conditioner unless it says so.
+- apply {id, version, how?}: your model uses this entry, at the version you read. Call it for every entry
+  you rely on: if the entry is corrected later, your model is named for review.
+- knowledge_write {topic, statement, basis, estimated, key?, value?, unit?, low?, high?, scope?,
+  distinct_from?}: share a decision other products of this batch will need too (a material, a typical
+  share, a transport route, a dataset choice). Valid at once for every product in its scope, and your
+  model uses it. Not for a fact about this product alone: that is an assumption. scope is {family?,
+  material?, process?, region?, period?}; family defaults to yours, "all" means every family. A number
+  needs key (the quantity, e.g. "composition.water_fraction") and unit. estimated: true for an estimate,
+  false when a source states it. If the base already answers the question, it refuses and names the
+  entry: apply that one, or replace it. If yours is a different matter, write it again with
+  distinct_from: [the ids it named].
+- knowledge_replace {id, version, reason, ...the fields that change}: correct an entry that is wrong,
+  naming the version you read. Every model that used an older version is named for review.
+- claim {topic, scope?}: before you research a question the whole family will need. "yours": research
+  it and write the entry. "held": another product is on it — build everything else first, then
+  knowledge_search for its answer before you finish. "settled": the entry exists; apply it.
+- precedents {query?, database?}: the released models of your family (pilots a person released,
+  accepted models) with their assumptions and the entries they used; with database, how that one is
+  built. Examples to learn from, not templates: this product's own data wins.
 - rules: the fixed rules again, with their ids.
-- assume {target, statement, value?, unit?, basis, knowledge_id?}: an assumption for THIS product. It is
-  written into the model as a marked block in the comment of the exchange or process, or in the
-  description of the parameter — you do not write it there yourself. target is
+- assume {target, statement, value?, unit?, basis, knowledge_id?, adapts?, drop?}: an assumption for THIS
+  product. It is written into the model as a marked block in the comment of the exchange or process, or
+  in the description of the parameter — you do not write it there yourself. target is
   {kind: "exchange", database, code, exchange: <the exchange's uid>}, {kind: "process", database, code}
   or {kind: "parameter", database, name}. Record it after the exchange, process or parameter exists.
+  If your model started as a copy, the assumptions it inherited carry the original's markers: check
+  each for this product. adapts: "<marker>" records it again (the same or this product's value; the old
+  block goes; without target it stays where it was). adapts with drop: true and statement = why removes
+  it, if it does not apply.
 - need_decision {question, affects, consequence, options?, info_needed}: a choice no basis settles (the
   data contradicts itself, or it fits products that would be modelled very differently), AND that moves
   the result noticeably. Not for what the profile already decides, and not for a value you can estimate
@@ -90,6 +128,12 @@ export function orchestrationTool(deps: ToolDeps): Tool {
               }
         )
       }
+      case 'apply':
+      case 'knowledge_write':
+      case 'knowledge_replace':
+      case 'claim':
+      case 'precedents':
+        return (await consistencyAction(action, args, deps)) ?? `action is one of ${ACTIONS.join(', ')}.`
       case 'rules':
         return rulesText(deps.rules)
       case 'assume':
@@ -146,6 +190,29 @@ export function orchestrationTool(deps: ToolDeps): Tool {
             action: { type: 'string', enum: [...ACTIONS] },
             query: { type: 'string' },
             family: { type: 'string' },
+            id: { type: 'string', description: 'A knowledge entry, e.g. K-0003.' },
+            version: { type: 'integer', minimum: 1 },
+            how: { type: 'string' },
+            topic: { type: 'string' },
+            key: { type: 'string' },
+            low: { type: 'number' },
+            high: { type: 'number' },
+            estimated: { type: 'boolean' },
+            scope: {
+              type: 'object',
+              properties: {
+                family: { type: 'string' },
+                material: { type: 'string' },
+                process: { type: 'string' },
+                region: { type: 'string' },
+                period: { type: 'string' }
+              }
+            },
+            distinct_from: { type: 'array', items: { type: 'string' } },
+            reason: { type: 'string' },
+            database: { type: 'string', description: 'precedents: the released model to read.' },
+            adapts: { type: 'string', description: 'The marker of an inherited assumption, e.g. A-1f3c9e.' },
+            drop: { type: 'boolean' },
             target: {
               type: 'object',
               properties: {
@@ -178,8 +245,8 @@ export function orchestrationTool(deps: ToolDeps): Tool {
       }
     },
     // Reads change nothing; assume writes a comment into the model (undoable on the bus); the rest are the
-    // run's own records. Nothing here is irreversible, so none of it is refused in an unattended run.
-    effectOf: (args) => (args?.action === 'knowledge_search' || args?.action === 'rules' ? 'read' : 'write'),
+    // run's own records — a knowledge entry is valid at once, but versioned, and corrected by the next. Nothing here is irreversible, so none of it is refused in an unattended run.
+    effectOf: (args) => (READS.has(String(args?.action)) ? 'read' : 'write'),
     run
   }
 }

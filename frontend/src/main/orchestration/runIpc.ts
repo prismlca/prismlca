@@ -1,6 +1,7 @@
 /**
- * The window's handle on batch runs: say what one would hold back, start it for chosen products, pause,
- * stop, cancel or resume it, take one of its products over, and ask how the working one stands now. The
+ * The window's handle on batch runs: say what one would hold back and which products it builds first,
+ * start it for chosen products, pause, stop, cancel or resume it, show its pilots with what the followers
+ * would cost and release them, take one of its products over, and ask how the working one stands now. The
  * run itself is scheduler.ts and batchRun.ts; this module checks what has to hold before one starts and
  * passes the scheduler what it needs from the app.
  *
@@ -10,15 +11,28 @@
  */
 import { ipcMain } from 'electron'
 
+import { getModels } from '../ai/models'
+import { getActiveProvider } from '../ai/providers/state'
 import type { Skill } from '../ai/systemPrompt'
 import type { RunHost } from '../ai/runHost'
 import { recordUsage } from '../ai/usage'
 import type { AiIpcDeps } from '../ipc/shared'
 import { getSettings } from '../settings'
-import type { RunLive, RunPreview, RunStart } from '../../shared/orchestration'
+import { PROVIDER_CAPS } from '../../shared/providerCaps'
+import type {
+  PilotSummary,
+  ReleaseDecision,
+  RunForecast,
+  RunLive,
+  RunPreview,
+  RunStart
+} from '../../shared/orchestration'
+import { pilots } from './consistencyRecords'
 import { CoreError, call } from './coreCalls'
-import { previewOf } from './costs'
+import { DEFAULT_CAP_USD, previewOf } from './costs'
+import { forecast, type Priced } from './forecast'
 import { runs, tasks, type Profile } from './runRecords'
+import { workerModel } from './taskWork'
 import { OFF } from './runs'
 import {
   activeRunId,
@@ -61,6 +75,39 @@ async function emptyFamily(
     : `The method family “${body.method_family}” has no indicators: choose another, or tick indicators, in the processing profile.`
 }
 
+/** A model's list prices where this computer keeps them; nothing from the network. */
+function listPrice(id: string): Priced {
+  const m = getModels().find((x) => x.id === id)
+  return m?.pricing && PROVIDER_CAPS[m.provider ?? 'openrouter'].pricing === 'list' ? m : null
+}
+
+/** The run's pilots, and what its followers would cost under the run's profile. */
+async function pilotView(
+  api: AiIpcDeps['apiRequest'],
+  runId: string
+): Promise<{ summary: PilotSummary; forecast: RunForecast }> {
+  const summary = await pilots.summary(api, runId)
+  const run = await runs.get(api, runId)
+  return {
+    // The requests serve the forecast; the window has no use for them.
+    summary: {
+      ...summary,
+      families: summary.families.map((f) => ({
+        ...f,
+        pilots: f.pilots.map(({ main_requests: _, ...p }) => p)
+      }))
+    },
+    forecast: forecast({
+      summary,
+      // The run's own profile, as its workers read it; the provider is the one the release resumes under.
+      followerModel: workerModel({ roles: summary.roles ?? {} } as Profile, getActiveProvider(), 'follower'),
+      priceOf: listPrice,
+      followerCapUsd: run.limits?.follower_cap_usd || run.limits?.cap_usd || DEFAULT_CAP_USD,
+      budgetUsd: run.limits?.budget_usd ?? 0
+    })
+  }
+}
+
 export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady: () => Promise<void> } {
   const getSkills = async (): Promise<Skill[]> => {
     const { status, body } = await deps.apiRequest('GET', '/api/v1/ai/skills?enabled=true')
@@ -78,8 +125,11 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
 
   ipcMain.handle(
     'orchestration:run:preview',
-    async (_e, portfolioId: string, products: number): Promise<RunPreview> => {
-      const n = Number.isFinite(products) ? Math.max(0, Math.floor(products)) : 0
+    async (_e, portfolioId: string, productIds: string[]): Promise<RunPreview> => {
+      const ids = Array.isArray(productIds)
+        ? productIds.filter((p) => typeof p === 'string').slice(0, 5000)
+        : []
+      const n = ids.length
       try {
         const profile = await call<{ body?: Profile & { concurrency?: number } }>(
           deps.apiRequest,
@@ -87,7 +137,14 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
           `/api/v1/orchestration/portfolios/${encodeURIComponent(portfolioId)}/profile`
         )
         const costs = await runs.list(deps.apiRequest, portfolioId)
-        return previewOf(profile.body ?? {}, n, costs.dearest_request_usd ?? 0, costs.ledger_requests ?? 0)
+        const body = profile.body ?? {}
+        const plan = n ? await pilots.plan(deps.apiRequest, portfolioId, ids) : null
+        const caps = body.cost_cap_per_product_usd
+        return {
+          ...previewOf(body, n, costs.dearest_request_usd ?? 0, costs.ledger_requests ?? 0),
+          ...(plan ? { pilots: plan.pilots, followers: plan.followers } : {}),
+          followerCapUsd: caps?.follower || caps?.pilot || DEFAULT_CAP_USD
+        }
       } catch (e) {
         return { ...previewOf({}, n, 0, 0), error: e instanceof CoreError ? e.message : message(e) }
       }
@@ -140,6 +197,39 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
       return { runId, error: message(e) }
     }
   })
+
+  /** The pilots of a run waiting for their release, and what the followers would cost. */
+  ipcMain.handle('orchestration:run:pilots', async (_e, runId: string) => {
+    try {
+      return await pilotView(deps.apiRequest, runId)
+    } catch (e) {
+      return { error: e instanceof CoreError ? e.message : message(e) }
+    }
+  })
+
+  /** Release the families a person lets go (the others are left out), and let the run go on with them. */
+  ipcMain.handle(
+    'orchestration:run:release',
+    async (_e, runId: string, decisions: ReleaseDecision[]): Promise<RunStart> => {
+      if (!getSettings().orchestrationEnabled) return { error: OFF }
+      try {
+        const clean = (Array.isArray(decisions) ? decisions : []).slice(0, 500).map((d) => ({
+          family: typeof d?.family === 'string' ? d.family : null,
+          release: d?.release !== false,
+          playbook: typeof d?.playbook === 'string' ? d.playbook.slice(0, 2000) : ''
+        }))
+        await pilots.release(deps.apiRequest, runId, clean)
+        const refused = await startRun(scheduler, runId)
+        if (refused) {
+          await runs.setState(deps.apiRequest, runId, 'interrupted', refused).catch(() => undefined)
+          return { runId, error: refused }
+        }
+        return { runId }
+      } catch (e) {
+        return { runId, error: e instanceof CoreError ? e.message : message(e) }
+      }
+    }
+  )
 
   /** Answers with an error sentence instead of throwing across the bridge. */
   const answer =

@@ -1,15 +1,17 @@
 /**
  * The Runs tab: the board of the portfolio's batch run — where it stands and what it costs, its operations,
- * the products being built now with a click into each one's chat, what its records say across products
- * (Batch health), and every product of the run.
+ * the products being built now with a click into each one's chat, the release of its pilots once they are
+ * built, what its records say across products (Batch health), and every product of the run.
  */
 import { useEffect, useState } from 'react'
 
 import ConfirmDialog, { type ConfirmSpec } from '../ConfirmDialog'
+import PilotRelease from './PilotRelease'
 import RunBoardHead from './RunBoardHead'
 import RunHealth from './RunHealth'
 import RunTasks from './RunTasks'
 import RunWorkers from './RunWorkers'
+import { waitsForRelease } from './runApi'
 import { useRunBoard } from './useRunBoard'
 
 interface Props {
@@ -77,6 +79,16 @@ export default function RunsTab({ portfolioId, onGoToChat }: Props): JSX.Element
         </div>
       ) : null}
       {live ? <RunWorkers live={live} now={now} onOpen={onGoToChat} onTakeOver={askTakeOver} /> : null}
+      {!working && waitsForRelease(run) ? (
+        <PilotRelease
+          runId={run.id}
+          updatedAt={run.updated_at}
+          busy={board.busy}
+          blocked={!!board.active}
+          onOpen={onGoToChat}
+          onRelease={(decisions) => void act(() => orchestration.releasePilots(run.id, decisions))}
+        />
+      ) : null}
       {board.health ? <RunHealth health={board.health} working={working} /> : null}
       <section className="orch-board-section">
         <h4>Products</h4>

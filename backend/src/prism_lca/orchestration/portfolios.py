@@ -105,6 +105,8 @@ def _delete_rows(folder: Path, portfolio_id: str) -> set[str]:
         conn.execute("DELETE FROM knowledge_version WHERE knowledge_id IN (SELECT id FROM knowledge WHERE "
                      "portfolio_id = ?)", (portfolio_id,))
         conn.execute("DELETE FROM knowledge WHERE portfolio_id = ?", (portfolio_id,))
+        conn.execute("DELETE FROM claim WHERE portfolio_id = ?", (portfolio_id,))
+        conn.execute("DELETE FROM pilot_release WHERE portfolio_id = ?", (portfolio_id,))
         conn.execute("UPDATE product SET near_duplicate_of = NULL WHERE portfolio_id = ?", (portfolio_id,))
         conn.execute(f"DELETE FROM product_revision WHERE product_id IN ({products})", (portfolio_id,))
         conn.execute("DELETE FROM product WHERE portfolio_id = ?", (portfolio_id,))
@@ -221,7 +223,8 @@ def products(portfolio_id: str, *, node: str | None = None, q: str | None = None
             f"(SELECT COUNT(*) FROM product_revision x WHERE x.product_id = p.id) AS revisions, "
             f"(SELECT label FROM source s WHERE s.id = p.source_id) AS source_label, "
             f"(SELECT b.database FROM binding b WHERE b.product_id = p.id AND b.state != 'deleted') AS model_db, "
-            f"(SELECT b.state FROM binding b WHERE b.product_id = p.id AND b.state != 'deleted') AS model_state {base} "
+            f"(SELECT b.state FROM binding b WHERE b.product_id = p.id AND b.state != 'deleted') AS model_state, "
+            f"(SELECT b.stale_reason FROM binding b WHERE b.product_id = p.id AND b.state = 'stale') AS model_why {base} "
             f"ORDER BY {order}, p.external_key LIMIT ? OFFSET ?",
             [*args, limit, max(0, offset)],
         ).fetchall()
@@ -249,7 +252,7 @@ def _row(r: sqlite3.Row) -> dict:
         "revised_at": r["revised_at"],
         "source": r["source_label"],
         # The model a batch run built for it, and where that model stands (orchestration/bindings.py).
-        "model": {"database": r["model_db"], "state": r["model_state"]}
+        "model": {"database": r["model_db"], "state": r["model_state"], "stale_reason": r["model_why"]}
         if "model_db" in r.keys() and r["model_db"] else None,
     }
 

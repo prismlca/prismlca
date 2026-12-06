@@ -39,7 +39,7 @@ export function useBuildRun(
   const ask = async (ids: string[]): Promise<void> => {
     setStarting(true)
     try {
-      const preview = await window.prism.orchestration.previewRun(portfolioId, ids.length)
+      const preview = await window.prism.orchestration.previewRun(portfolioId, ids)
       if (preview.error) throw new Error(preview.error)
       setConfirm({
         title: ids.length === 1 ? 'Build a model for 1 product?' : `Build models for ${ids.length} products?`,

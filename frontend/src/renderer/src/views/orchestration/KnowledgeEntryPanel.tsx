@@ -1,0 +1,270 @@
+/**
+ * One knowledge entry: what it says and rests on, every version with the reason it changed, and the models
+ * that used it. Correcting it names the version read (the backend refuses a stale one) and a reason; the
+ * answer lists the models built on an older version — those already ready for review or accepted are
+ * outdated from then on, and each opens with its chat. Withdrawing works the same way.
+ */
+import { useEffect, useRef, useState } from 'react'
+
+import { MODEL_STATE_LABEL } from './runApi'
+import {
+  isRefused,
+  knowledgeApi,
+  scopeText,
+  valueText,
+  type KnowledgeDetail,
+  type UsingModel
+} from './knowledgeApi'
+
+interface Props {
+  id: string
+  onChanged: () => void
+  onClose: () => void
+  onGoToChat: (database: string, chatId: string) => void
+}
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+function Models({ models, onGoToChat }: { models: UsingModel[]; onGoToChat: Props['onGoToChat'] }) {
+  if (!models.length) return <p className="hint-sm">No model has used it yet.</p>
+  return (
+    <ul className="orch-knowledge-models">
+      {models.map((m) => (
+        <li key={m.binding_id}>
+          {m.chat_id ? (
+            <button
+              className="link-btn"
+              aria-label={`Open the model ${m.database}`}
+              onClick={() => onGoToChat(m.database, m.chat_id!)}
+            >
+              {m.database}
+            </button>
+          ) : (
+            m.database
+          )}{' '}
+          <span className="hint-sm">
+            v{m.version}
+            {m.inherited ? ', came with its copy' : ''}
+          </span>
+          {MODEL_STATE_LABEL[m.state] ? (
+            <span className="orch-chip">{MODEL_STATE_LABEL[m.state]}</span>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export default function KnowledgeEntryPanel({ id, onChanged, onClose, onGoToChat }: Props): JSX.Element {
+  const [entry, setEntry] = useState<KnowledgeDetail | null>(null)
+  const [mode, setMode] = useState<'correct' | 'withdraw' | null>(null)
+  const [draft, setDraft] = useState({ statement: '', value: '', unit: '', basis: '', estimated: true })
+  const [reason, setReason] = useState('')
+  const [affected, setAffected] = useState<UsingModel[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  // The entry shown is the one asked for last: an answer for an entry opened before is dropped.
+  const asked = useRef(id)
+  const load = async (): Promise<void> => {
+    try {
+      const e = await knowledgeApi.detail(id)
+      if (asked.current !== id || e.id !== id) return
+      setEntry(e)
+      setDraft({
+        statement: e.statement ?? '',
+        value: e.value == null ? '' : String(e.value),
+        unit: e.unit ?? '',
+        basis: e.basis ?? '',
+        estimated: e.estimated !== false
+      })
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
+  useEffect(() => {
+    asked.current = id
+    setEntry(null)
+    setMode(null)
+    setAffected(null)
+    setError(null)
+    void load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id])
+
+  if (!entry || entry.id !== id) return <p className="empty">{error ?? 'Loading…'}</p>
+
+  const submit = async (): Promise<void> => {
+    if (!reason.trim()) return setError('Say why, in a sentence: it goes with the entry’s history.')
+    try {
+      // The entry and version read, never another the panel has switched to meanwhile.
+      const out =
+        mode === 'withdraw'
+          ? await knowledgeApi.withdraw(entry.id, entry.version, reason.trim())
+          : await knowledgeApi.replace(
+              entry.id,
+              entry.version,
+              {
+                statement: draft.statement,
+                value: draft.value.trim() === '' ? null : Number(draft.value),
+                unit: draft.unit,
+                basis: draft.basis,
+                estimated: draft.estimated
+              },
+              reason.trim()
+            )
+      onChanged()
+      if (asked.current !== entry.id) return
+      if (isRefused(out)) return setError(out.refused)
+      setAffected(out.affected)
+      setMode(null)
+      setReason('')
+      setError(null)
+      await load()
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
+  return (
+    <section className="orch-knowledge-entry" role="region" aria-label={`Knowledge entry ${id}`}>
+      <div className="orch-knowledge-entry-head">
+        <b>
+          {entry.id} · v{entry.version}
+        </b>
+        <span className="orch-knowledge-topic">{entry.topic}</span>
+        {entry.state === 'withdrawn' ? <span className="orch-chip">Withdrawn</span> : null}
+        <span className="spacer" />
+        <button className="link-btn" aria-label="Close the entry" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      <p>{entry.statement}</p>
+      <dl className="orch-knowledge-facts">
+        {valueText(entry) ? (
+          <>
+            <dt>Value</dt>
+            <dd>
+              {entry.key ? <code>{entry.key}</code> : null} {valueText(entry)}
+            </dd>
+          </>
+        ) : null}
+        <dt>Holds for</dt>
+        <dd>{scopeText(entry.scope)}</dd>
+        <dt>Basis</dt>
+        <dd>
+          {entry.basis} {entry.estimated ? <span className="orch-chip">Estimate</span> : null}
+        </dd>
+        <dt>Written by</dt>
+        <dd>{entry.author.label ?? entry.author.kind ?? ''}</dd>
+      </dl>
+      {error ? (
+        <div className="wb-error" onClick={() => setError(null)}>
+          {error}
+        </div>
+      ) : null}
+      {entry.state === 'active' && !mode ? (
+        <div className="orch-knowledge-actions">
+          <button className="btn sm" aria-label="Correct the entry" onClick={() => setMode('correct')}>
+            Correct…
+          </button>
+          <button className="btn sm" aria-label="Withdraw the entry" onClick={() => setMode('withdraw')}>
+            Withdraw…
+          </button>
+        </div>
+      ) : null}
+      {mode === 'correct' ? (
+        <div className="orch-knowledge-form">
+          <label className="orch-field">
+            <span>Statement</span>
+            <textarea
+              className="orch-input wide"
+              aria-label="Corrected statement"
+              value={draft.statement}
+              onChange={(e) => setDraft({ ...draft, statement: e.target.value })}
+            />
+          </label>
+          {entry.key ? (
+            <label className="orch-field">
+              <span>Value</span>
+              <span className="orch-field-input">
+                <input
+                  className="orch-input num"
+                  aria-label="Corrected value"
+                  value={draft.value}
+                  onChange={(e) => setDraft({ ...draft, value: e.target.value })}
+                />
+                <input
+                  className="orch-input"
+                  aria-label="Corrected unit"
+                  value={draft.unit}
+                  onChange={(e) => setDraft({ ...draft, unit: e.target.value })}
+                />
+              </span>
+            </label>
+          ) : null}
+          <label className="orch-field">
+            <span>Basis</span>
+            <input
+              className="orch-input wide"
+              aria-label="Corrected basis"
+              value={draft.basis}
+              onChange={(e) => setDraft({ ...draft, basis: e.target.value })}
+            />
+          </label>
+          <label className="orch-toggle">
+            <input
+              type="checkbox"
+              checked={draft.estimated}
+              onChange={(e) => setDraft({ ...draft, estimated: e.target.checked })}
+            />{' '}
+            An estimate
+          </label>
+        </div>
+      ) : null}
+      {mode ? (
+        <div className="orch-knowledge-form">
+          <label className="orch-field">
+            <span>Why</span>
+            <input
+              className="orch-input wide"
+              aria-label={mode === 'withdraw' ? 'Why it no longer holds' : 'Why it was wrong'}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </label>
+          <p className="hint-sm">
+            Models ready for review or accepted that used it become outdated, and the list below names them.
+          </p>
+          <div className="orch-knowledge-actions">
+            <button className="btn sm primary" onClick={() => void submit()}>
+              {mode === 'withdraw' ? 'Withdraw entry' : 'Save correction'}
+            </button>
+            <button className="btn sm" onClick={() => setMode(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {affected ? (
+        <div className="wb-note" role="status" aria-label="Models affected">
+          {affected.length
+            ? `${affected.length} model${affected.length === 1 ? '' : 's'} used an earlier version:`
+            : 'No model used an earlier version.'}
+          <Models models={affected} onGoToChat={onGoToChat} />
+        </div>
+      ) : null}
+      <h5>Models that used it</h5>
+      <Models models={entry.models} onGoToChat={onGoToChat} />
+      <h5>History</h5>
+      <ol className="orch-knowledge-history">
+        {entry.history.map((h) => (
+          <li key={h.version}>
+            v{h.version} · {new Date(h.created_at).toLocaleString()}
+            {h.reason ? ` · ${h.reason}` : ' · written'}
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}

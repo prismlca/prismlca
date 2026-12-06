@@ -51,7 +51,7 @@ export interface ProductRow {
   revised_at: string | null
   source: string
   /** The model a batch run built for the product, and where it stands; null before any run. */
-  model: { database: string; state: string } | null
+  model: { database: string; state: string; stale_reason?: string | null } | null
 }
 
 export interface FieldChange {
@@ -166,6 +166,9 @@ export interface ProfileBody {
   concurrency: number
   budget_usd: number
   cost_cap_per_product_usd: { pilot: number; follower: number }
+  pilots_per_family?: number
+  followers_start?: 'copy' | 'new'
+  share_precedents?: boolean
   done: { methods_computed: string; health_errors: number; review: 'required' | 'optional' }
   [key: string]: unknown
 }

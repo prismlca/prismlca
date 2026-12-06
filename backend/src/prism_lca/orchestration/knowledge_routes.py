@@ -1,0 +1,184 @@
+"""``/api/v1/orchestration`` routes that keep a batch consistent across its products: the knowledge base
+(knowledge.py; a person's writes here, a worker's through its attempt, worker_knowledge.py), claims, the
+pilot wave and its release (pilots.py), and precedents (precedents.py).
+
+What the knowledge base refuses is answered, not raised — ``{refused, code, entries}`` — for a person as for
+a worker: both read the sentence and the entries it names. While a batch run holds the workspace, a person's
+write is refused like every other change of the orchestration data (deps.py).
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Query, Request
+from pydantic import BaseModel, Field
+
+from prism_lca.orchestration import knowledge, pilots, precedents, store, worker_knowledge
+from prism_lca.orchestration.deps import DEPENDENCIES
+from prism_lca.orchestration.portfolios import check_portfolio
+
+router = APIRouter(prefix="/orchestration", tags=["orchestration"], dependencies=DEPENDENCIES)
+
+PERSON = {"kind": "person", "role": "person", "label": "you"}
+
+
+class WriteBody(BaseModel):
+    entry: dict[str, Any]
+    distinct_from: list[str] = Field(default_factory=list, max_length=20)
+
+
+class ReplaceBody(BaseModel):
+    version: int
+    entry: dict[str, Any]
+    reason: str = Field(default="", max_length=2000)
+
+
+class WithdrawBody(BaseModel):
+    version: int
+    reason: str = Field(default="", max_length=2000)
+
+
+class ApplyBody(BaseModel):
+    version: int
+    how: str = Field(default="", max_length=500)
+
+
+class ClaimBody(BaseModel):
+    topic: str = Field(min_length=1, max_length=200)
+    scope: dict[str, Any] | None = None
+
+
+class SeenBody(BaseModel):
+    ids: list[str] | None = Field(default=None, max_length=500)  # none: every entry not seen yet
+
+
+class PlanBody(BaseModel):
+    product_ids: list[str] = Field(min_length=1, max_length=5000)
+
+
+class ReleaseDecision(BaseModel):
+    family: str | None = Field(default=None, max_length=200)
+    release: bool = True
+    playbook: str = Field(default="", max_length=2000)
+
+
+class ReleaseBody(BaseModel):
+    decisions: list[ReleaseDecision] = Field(default_factory=list, max_length=500)
+
+
+class InheritBody(BaseModel):
+    lease: int
+    # The copy map of the core's duplicate: original code -> the copy's, for processes and exchanges.
+    mapping: dict[str, dict[str, str]] = Field(default_factory=dict)
+    # The markers that stand in the copy: an assumption of the original whose block is gone is not inherited.
+    markers: list[str] | None = Field(default=None, max_length=5000)
+
+
+def _refused(r: knowledge.Refusal) -> dict:
+    return {"refused": r.message, "code": r.code, "entries": r.entries}
+
+
+# -- a person's knowledge base ----------------------------------------------------------------------------
+@router.get("/portfolios/{portfolio_id}/knowledge", summary="The portfolio's knowledge entries")
+def list_knowledge(portfolio_id: str, query: str | None = Query(default=None, max_length=300),
+                   group: str | None = Query(default=None, pattern="^followers$")) -> dict:
+    return {"entries": knowledge.listing(portfolio_id, query, group)}
+
+
+@router.post("/portfolios/{portfolio_id}/knowledge", summary="Write a knowledge entry by hand")
+def write_knowledge(portfolio_id: str, body: WriteBody) -> dict:
+    with store.writing() as conn:
+        check_portfolio(conn, portfolio_id)
+        try:
+            entry = knowledge.write(conn, portfolio_id, body.entry, PERSON, default_family=None,
+                                    distinct_from=body.distinct_from)
+        except knowledge.Refusal as r:
+            return _refused(r)
+    return {"entry": entry}
+
+
+@router.get("/knowledge/{kid}", summary="A knowledge entry with its history and the models that used it")
+def knowledge_detail(kid: str) -> dict:
+    return knowledge.detail(kid)
+
+
+@router.post("/knowledge/{kid}/replace", summary="Correct a knowledge entry (names the models it leaves behind)")
+def replace_knowledge(kid: str, body: ReplaceBody) -> dict:
+    with store.writing() as conn:
+        try:
+            return knowledge.replace(conn, kid, body.version, body.entry, body.reason, PERSON)
+        except knowledge.Refusal as r:
+            return _refused(r)
+
+
+@router.post("/knowledge/{kid}/withdraw", summary="Withdraw a knowledge entry (names the models that used it)")
+def withdraw_knowledge(kid: str, body: WithdrawBody) -> dict:
+    with store.writing() as conn:
+        try:
+            return knowledge.withdraw(conn, kid, body.version, body.reason, PERSON)
+        except knowledge.Refusal as r:
+            return _refused(r)
+
+
+@router.post("/portfolios/{portfolio_id}/knowledge/seen", summary="Mark workers' entries as read by a person")
+def knowledge_seen(portfolio_id: str, body: SeenBody) -> dict:
+    return knowledge.mark_seen(portfolio_id, body.ids)
+
+
+# -- a worker's knowledge base and claims -----------------------------------------------------------------
+@router.post("/attempts/{attempt_id}/knowledge", summary="The worker writes a knowledge entry")
+def worker_write(attempt_id: str, body: WriteBody) -> dict:
+    return worker_knowledge.write(attempt_id, body.entry, body.distinct_from)
+
+
+@router.post("/attempts/{attempt_id}/knowledge/{kid}/replace", summary="The worker corrects a knowledge entry")
+def worker_replace(attempt_id: str, kid: str, body: ReplaceBody) -> dict:
+    return worker_knowledge.replace(attempt_id, kid, body.version, body.entry, body.reason)
+
+
+@router.post("/attempts/{attempt_id}/knowledge/{kid}/apply", summary="The worker's model uses this entry")
+def worker_apply(attempt_id: str, kid: str, body: ApplyBody) -> dict:
+    return worker_knowledge.apply(attempt_id, kid, body.version, body.how or "applied")
+
+
+@router.post("/attempts/{attempt_id}/claims", summary="The worker claims a question the family will need")
+def worker_claim(attempt_id: str, body: ClaimBody) -> dict:
+    return worker_knowledge.claim(attempt_id, body.topic, body.scope)
+
+
+# -- the pilot wave ---------------------------------------------------------------------------------------
+@router.post("/portfolios/{portfolio_id}/runs/plan", summary="Which products a run would build first as pilots")
+def plan_run(portfolio_id: str, body: PlanBody) -> dict:
+    return pilots.preview(portfolio_id, body.product_ids, None)
+
+
+@router.get("/runs/{run_id}/pilots", summary="The run's pilots per family, for their release")
+def run_pilots(run_id: str) -> dict:
+    return pilots.summary(run_id)
+
+
+@router.post("/runs/{run_id}/release", summary="Release the families whose pilots a person has seen")
+def release_pilots(run_id: str, body: ReleaseBody) -> dict:
+    return pilots.release(run_id, [d.model_dump() for d in body.decisions])
+
+
+# -- precedents -------------------------------------------------------------------------------------------
+@router.post("/tasks/{task_id}/start", summary="How the task's model starts (decided once, then kept)")
+def task_start(request: Request, task_id: str) -> dict:
+    repo = request.app.state.repository
+
+    def made(birth: str) -> bool:
+        name = repo.database_born(birth)
+        return bool(name) and not repo.database_pending(name)
+
+    return precedents.start_of(task_id, made)
+
+
+@router.post("/tasks/{task_id}/inherit", summary="Record what the task's copied model came with")
+def task_inherit(task_id: str, body: InheritBody) -> dict:
+    return precedents.inherit(task_id, body.lease, body.mapping, body.markers)
+
+
+@router.get("/tasks/{task_id}/precedents", summary="Released models of the product's family, with their records")
+def task_precedents(task_id: str, query: str | None = Query(default=None, max_length=300)) -> dict:
+    return {"precedents": precedents.for_tool(task_id, query)}

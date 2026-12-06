@@ -26,8 +26,9 @@ import { getSettings } from '../settings'
 import { defaultChatModelFor } from '../../shared/aiDefaults'
 import type { WorkerStep } from '../../shared/orchestration'
 import { batchPolicy } from './batchPolicy'
+import { precedents } from './consistencyRecords'
 import { allowedSources, auditLines, briefingText, readModelNow } from './briefing'
-import { chatMessages, createChat, ownChat, type Transport } from './coreCalls'
+import { chatMessages, createChat, modelBrief, ownChat, type Transport } from './coreCalls'
 import { DEFAULT_CAP_USD, MIN_ATTEMPT_USD, usd, type Admission } from './costs'
 import { runGates } from './gates'
 import { provision } from './provision'
@@ -62,15 +63,22 @@ export interface TaskEnv {
   settled: (totalUsd: number) => void
 }
 
-/** The product's cap. In this stage every product is built like a pilot: nothing earlier in the batch
- *  has settled anything for it. */
-export const capOf = (profile: Profile): number => profile.cost_cap_per_product_usd?.pilot || DEFAULT_CAP_USD
+/** The product's cap: a pilot's, or a follower's — one that starts from what its family's pilots settled,
+ *  so the profile gives it less (a follower without a cap of its own gets a pilot's). */
+export const capOf = (profile: Profile, role?: string | null): number => {
+  const caps = profile.cost_cap_per_product_usd
+  return (role === 'follower' ? caps?.follower || caps?.pilot : caps?.pilot) || DEFAULT_CAP_USD
+}
 
 const turnId = (): string => `orc-${randomUUID().replace(/-/g, '').slice(0, 24)}`
 
-/** The worker's chat model: the profile's pilot model, else the chat's, else the provider's default. */
-const workerModel = (profile: Profile, provider: ProviderId): string =>
-  modelForActive(profile.roles?.pilot) || modelForActive(getSettings().model) || defaultChatModelFor(provider)
+/** The worker's chat model: the profile's model for its role (a follower without one takes the pilots'),
+ *  else the chat's, else the provider's default. */
+export const workerModel = (profile: Profile, provider: ProviderId, role?: string | null): string =>
+  (role === 'follower' ? modelForActive(profile.roles?.follower) : '') ||
+  modelForActive(profile.roles?.pilot) ||
+  modelForActive(getSettings().model) ||
+  defaultChatModelFor(provider)
 
 /** Settle what a restart left of the previous attempt. True when nothing more is to be done now. */
 async function settlePrevious(env: TaskEnv, task: TaskRecord, b: Briefing, db: string): Promise<boolean> {
@@ -141,8 +149,11 @@ const OK: TaskOutcome = { kind: 'ok' }
 export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutcome> {
   const { api } = env
   env.step('provisioning')
+  // How the model starts is decided once, before the first briefing (a copy of a released model, or new).
+  await precedents.start(api, task.id)
   const b = await tasks.briefing(api, task.id)
   const profile = b.profile.body
+  const cap = capOf(profile, b.role)
   const provided = await provision(api, task, b)
   if ('conflict' in provided) {
     await tasks.move(api, task, ['provisioning'], 'needs_attention', { note: provided.conflict })
@@ -160,10 +171,10 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
   // The window lists the model and its chat from now on, not only after the worker's first edit.
   env.emit({ chatId, type: 'refresh', database: db, graph: false })
   if (await settlePrevious(env, task, b, db)) return OK
-  const left = capOf(profile) - (task.cost_usd || 0)
+  const left = cap - (task.cost_usd || 0)
   if (left <= MIN_ATTEMPT_USD) {
     await tasks.move(api, task, ['provisioning'], 'needs_attention', {
-      note: `The product's cost cap of ${usd(capOf(profile))} is spent.`
+      note: `The product's cost cap of ${usd(cap)} is spent.`
     })
     return OK
   }
@@ -182,9 +193,13 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
   let total = 0
   try {
     const prev = b.previous_attempt
+    const learnFrom = b.start?.strategy === 'new' ? b.start.precedent : undefined
     const text = briefingText(b, {
       model: db,
       capUsd: left,
+      ...(learnFrom && !prev
+        ? { precedentBrief: await modelBrief(api, learnFrom.database).catch(() => '') }
+        : {}),
       ...(prev ? { modelNow: await readModelNow(api, db), audit: await auditLines(api, prev.turn_id) } : {})
     })
     const skills = frozenSkills(await env.liveSkills(), b.rules.skills)
@@ -208,7 +223,8 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
         attemptId: attempt.id,
         rules: b.rules,
         family: b.family.key,
-        knowledge: allowedSources(profile).includes('knowledge base')
+        knowledge: allowedSources(profile).includes('knowledge base'),
+        sharePrecedents: profile.share_precedents !== false
       }),
       skills,
       preferredBackground: profile.background?.database || undefined
@@ -216,7 +232,7 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
     const web = profile.web_research === true && getSettings().webSearchEnabled
     // Resolved under the run's provider, not the one Settings has switched to since the run started.
     const roles = await runWithProvider(env.provider, async () => ({
-      model: workerModel(profile, env.provider),
+      model: workerModel(profile, env.provider, b.role),
       // The profile's review model runs review_model; without one (or one of another provider), Settings'.
       review: modelForActive(profile.roles?.review) || undefined
     }))

@@ -1,12 +1,12 @@
 """Database endpoints (of the active project)."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
 from prism_lca.api import edit_lane
 from prism_lca.api.v1.deps import require_token
-from prism_lca.engine import commands, lca, model_folders, model_names, model_scope
+from prism_lca.engine import commands, copy_map, lca, model_folders, model_names, model_scope
 from prism_lca.repository.base import DatabaseInfo
 
 router = APIRouter(prefix="/databases", tags=["databases"], dependencies=[Depends(require_token)])
@@ -22,6 +22,9 @@ class CreateForegroundRequest(BaseModel):
 class DuplicateForegroundRequest(BaseModel):
     source: str
     name: str
+    #: As for a new model (CreateForegroundRequest): the copy is found by it later, and a copy whose
+    #: copying was cut off is told apart as half made (``pending`` at ``/born``).
+    birth: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
 
 
 class RenameForegroundRequest(BaseModel):
@@ -84,7 +87,15 @@ def assign_folder(body: FolderAssignRequest) -> dict:
 
 @router.get("/born/{birth}", summary="The model created with this birth id, if it still exists")
 def born(request: Request, birth: str) -> dict:
-    return {"database": request.app.state.repository.database_born(birth)}
+    repo = request.app.state.repository
+    name = repo.database_born(birth)
+    # A copy whose copying never finished is half made: its creator deletes it and copies again.
+    return {"database": name, "pending": bool(name and repo.database_pending(name))}
+
+
+@router.get("/copy-map", summary="Which codes of a copied model are which codes of its original")
+def get_copy_map(database: str = Query(..., max_length=200)) -> dict:
+    return copy_map.copy_map(database)
 
 
 @router.get("", response_model=list[DatabaseInfo], summary="List databases with read-only status")
@@ -120,7 +131,7 @@ def duplicate_foreground(request: Request, body: DuplicateForegroundRequest) -> 
     model_scope.assert_no_new_model("copy a model")
     model_names.assert_allowed(body.name)
     with commands.project_guard():
-        info = request.app.state.repository.duplicate_foreground_database(body.source, body.name)
+        info = request.app.state.repository.duplicate_foreground_database(body.source, body.name, birth=body.birth)
     # The new model starts with one line and looks like it came from nothing, while all of its
     # substance came from `source`. `related` is what lets its history say so.
     # A copy lands beside its original, which is where the person who made it will look for it.

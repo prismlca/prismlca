@@ -1,11 +1,20 @@
 /**
  * The head of the run board: which run, where it stands, what it has spent against its budget and holds
  * back now, and its operations — Pause, Stop now and Cancel remaining while it works, Resume and Cancel
- * remaining while it waits.
+ * remaining while it waits. A run that waits for its pilots' release goes on by the release below, not by
+ * Resume.
  */
 import { StopIcon } from '../../components/icons'
 import type { RunLive } from '../../../../shared/orchestration'
-import { pauseReason, RUN_STATE_LABEL, TASK_STATE, usd, type RunDetail, type RunSummary } from './runApi'
+import {
+  pauseReason,
+  RUN_STATE_LABEL,
+  TASK_STATE,
+  usd,
+  waitsForRelease,
+  type RunDetail,
+  type RunSummary
+} from './runApi'
 
 const PHASE_LABEL: Record<RunLive['phase'], string> = {
   working: 'Working',
@@ -89,7 +98,7 @@ export default function RunBoardHead(p: Props): JSX.Element {
               <StopIcon /> Stop now
             </button>
           </>
-        ) : run.state === 'interrupted' ? (
+        ) : run.state === 'interrupted' && !waitsForRelease(run) ? (
           <button
             className="btn sm primary"
             aria-label="Resume batch run"

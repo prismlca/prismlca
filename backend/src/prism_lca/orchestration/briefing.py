@@ -1,6 +1,7 @@
 """The material a worker's attempt is briefed with, read in one go: the run, the product revision the task
 was queued with, the profile and the fixed rules the run started under (skills with their frozen text),
-the product's place in the tree, the previous attempt, and the knowledge base's entries for its family.
+the product's place in the tree, the previous attempt, the knowledge base's entries for its family, and
+the task's role and start (pilot or follower; new or a copy of a precedent).
 
 Data only. The words the worker reads are written in the main process, next to the rest of the batch
 policy; this module decides nothing about them. Searching the knowledge base is here as well: it is the
@@ -13,11 +14,10 @@ import sqlite3
 from typing import Any
 
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import store
+from prism_lca.orchestration import knowledge, store
+from prism_lca.orchestration.precedents import package_records
 from prism_lca.orchestration.profile import indicators
 from prism_lca.orchestration.runs import previous_attempt
-
-MAX_HITS = 12
 
 
 def _family_path(conn: sqlite3.Connection, node_id: str | None) -> list[str]:
@@ -31,24 +31,6 @@ def _family_path(conn: sqlite3.Connection, node_id: str | None) -> list[str]:
         names.append(row["name"])
         node_id = row["parent_id"]
     return names[::-1]
-
-
-def _knowledge(conn: sqlite3.Connection, portfolio_id: str, family: str | None, query: str | None) -> list[dict]:
-    """Active entries, the family's own first, then the portfolio's general ones; ``query`` narrows by words."""
-    rows = conn.execute(
-        "SELECT id, family_key, version, body FROM knowledge WHERE portfolio_id = ? AND state = 'active' "
-        "AND (family_key IS NULL OR family_key = ?) ORDER BY family_key IS NULL, created_at",
-        (portfolio_id, family),
-    ).fetchall()
-    words = [w for w in (query or "").lower().split() if len(w) > 2]
-    out = []
-    for r in rows:
-        body = json.loads(r["body"])
-        text = json.dumps(body, ensure_ascii=False).lower()
-        if words and not any(w in text for w in words):
-            continue
-        out.append({"id": r["id"], "version": r["version"], "family": r["family_key"], **body})
-    return out[:MAX_HITS]
 
 
 def for_task(task_id: str) -> dict:
@@ -69,7 +51,9 @@ def for_task(task_id: str) -> dict:
                                (task["profile_revision_id"],)).fetchone()
         rules = conn.execute("SELECT rev, skills, rules FROM rule_revision WHERE id = ?",
                              (task["rule_revision_id"],)).fetchone() if task["rule_revision_id"] else None
-        family = product["family_key"] if product else None
+        # The family the run was planned with (pilots, release, precedents); a product moved to another
+        # family since is built there by a later run.
+        family = task["family_key"] or (product["family_key"] if product else None)
         out: dict[str, Any] = {
             "run": {"id": task["run_id"], "title": task["title"], "settings": json.loads(task["settings"])},
             "task": {"id": task_id, "attempts": task["attempts"], "chat_id": task["chat_id"]},
@@ -90,9 +74,17 @@ def for_task(task_id: str) -> dict:
                 ],
             },
             "family": {"key": family, "path": _family_path(conn, product["node_id"] if product else None)},
-            "knowledge": _knowledge(conn, task["portfolio_id"], family, None),
+            "knowledge": knowledge.search(conn, task["portfolio_id"], family, None),
+            # Pilot or follower, and how its model started (precedents.start_of decides it before the
+            # first briefing; a retry is briefed with the same precedent).
+            "role": task["role"] or "pilot",
+            "start": (json.loads(task["plan"]) if task["plan"] else {}).get("start"),
         }
     out["previous_attempt"] = previous_attempt(task_id)
+    # The precedent's records (its model's structure and results come from the core, in the main process).
+    precedent = (out["start"] or {}).get("precedent")
+    if precedent:
+        out["start"]["precedent"] = {**precedent, **package_records(precedent["binding_id"])}
     # The run, its gates and the published fingerprint work on the indicators themselves, not on "all of
     # the family".
     out["profile"]["body"]["methods"] = indicators(out["profile"]["body"])
@@ -104,9 +96,9 @@ def search_knowledge(task_id: str, query: str | None, family: str | None = None)
         if conn is None:
             return []
         row = conn.execute(
-            "SELECT r.portfolio_id, p.family_key FROM task t JOIN run r ON r.id = t.run_id "
-            "JOIN product p ON p.id = t.product_id WHERE t.id = ?", (task_id,)
+            "SELECT r.portfolio_id, COALESCE(t.family_key, p.family_key) AS family_key FROM task t "
+            "JOIN run r ON r.id = t.run_id JOIN product p ON p.id = t.product_id WHERE t.id = ?", (task_id,)
         ).fetchone()
         if row is None:
             raise PrismError("No such task.", code="orchestration_not_found", status_code=404)
-        return _knowledge(conn, row["portfolio_id"], family or row["family_key"], query)
+        return knowledge.search(conn, row["portfolio_id"], family or row["family_key"], query)

@@ -8,6 +8,7 @@
  * Text a model reads, so English, and tested on a model before it changed.
  */
 import { auditOfTurn, graph, parameters, referenceCandidates, type Transport } from './coreCalls'
+import { copyStartBlock, precedentBlock } from './precedentBriefing'
 import type { Briefing, PreviousAttempt, Profile } from './runRecords'
 
 /** What the scheduler read from the model just before a follow-up attempt. */
@@ -102,9 +103,12 @@ function productData(b: Briefing['product']): string {
 
 function familyBlock(b: Briefing): string {
   const path = b.family.path.length ? b.family.path.join(' › ') : '(no family)'
-  const entries = b.knowledge.map((k) => {
+  // The family's playbook, written by a person at the pilots' release, is read first.
+  const playbook = b.knowledge.filter((k) => k.topic === 'Playbook')
+  const entries = [...playbook, ...b.knowledge.filter((k) => k.topic !== 'Playbook')].map((k) => {
     const statement = k.statement ?? k.topic ?? JSON.stringify(k)
-    return `${String(k.id)} (v${String(k.version ?? 1)}): ${String(statement)}`
+    const label = k.topic === 'Playbook' ? 'Playbook of this family, read it first' : String(k.topic ?? '')
+    return `${String(k.id)} (v${String(k.version ?? 1)}) ${label}: ${String(statement)}`
   })
   const knowledge = !allowedSources(b.profile.body).includes('knowledge base')
     ? ['The knowledge base is not an allowed source for this portfolio.']
@@ -167,13 +171,47 @@ export interface BriefingExtras {
   modelNow?: ModelNow
   /** The previous attempt's audit lines. */
   audit?: string[]
+  /** How the precedent of a model built new is built (its brief), when it has one. */
+  precedentBrief?: string
+}
+
+/** One sentence on the product's place in its family's wave. */
+function roleLine(b: Briefing): string[] {
+  if (b.role === 'follower')
+    return b.start?.precedent
+      ? [
+          'Earlier models of its family were released or accepted by a person: what they settled is in <family> below.'
+        ]
+      : []
+  if (b.role === 'pilot' && b.family.key)
+    return [
+      "It is a pilot of its family: the family's other products are built after a person has looked at it,",
+      allowedSources(b.profile.body).includes('knowledge base')
+        ? 'from what it settles. Write what they will need into the knowledge base (knowledge_write).'
+        : 'from what it settles.'
+    ]
+  return []
+}
+
+function startBlocks(b: Briefing, x: BriefingExtras): string[] {
+  const prev = b.previous_attempt
+  if (prev && x.modelNow) return [modelNowBlock(x.model, x.modelNow), '', previousBlock(prev, x.audit ?? [])]
+  if (b.start?.strategy === 'copy' && b.start.precedent) return [copyStartBlock(x.model, b.start)]
+  const empty = [
+    '<start>',
+    `The model “${x.model}” is empty except for its study, which the run filled in from the profile.`,
+    '</start>'
+  ]
+  return b.start?.precedent && x.precedentBrief
+    ? [...empty, '', precedentBlock(b.start, x.precedentBrief)]
+    : empty
 }
 
 export function briefingText(b: Briefing, x: BriefingExtras): string {
-  const prev = b.previous_attempt
   return [
     `You are building the life-cycle model of ONE product as part of an orchestrated batch: ${b.run.title}.`,
     `This model is yours (“${x.model}”); nobody is watching this run, and nobody can answer a question before it ends.`,
+    ...roleLine(b),
     '',
     profileBlock(b.profile.rev, b.profile.body),
     '',
@@ -188,13 +226,7 @@ export function briefingText(b: Briefing, x: BriefingExtras): string {
     '',
     familyBlock(b),
     '',
-    ...(prev && x.modelNow
-      ? [modelNowBlock(x.model, x.modelNow), '', previousBlock(prev, x.audit ?? [])]
-      : [
-          '<start>',
-          `The model “${x.model}” is empty except for its study, which the run filled in from the profile.`,
-          '</start>'
-        ]),
+    ...startBlocks(b, x),
     '',
     '<done_when>',
     'The run checks this itself after you finish: one reference process with the functional unit above;',
