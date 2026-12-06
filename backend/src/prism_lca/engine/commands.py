@@ -66,6 +66,7 @@ CURRENT_PROJECT: ContextVar[str | None] = ContextVar("prism_current_project", de
 #: Never waited for on the API's event loop: whoever holds it may hold it for seconds (a parameter change
 #: recalculates the model under it), and the loop answers every other request. The routes that take it run in
 #: the edit lane (``api/edit_lane.py``) or in the thread pool; ``OffLoopLock`` notes a route that does not.
+#: A workspace backup holds it for minutes, while the archive is written (``project_backup.workspace_quiet``).
 PROJECT_LOCK = OffLoopLock("project lock")
 
 

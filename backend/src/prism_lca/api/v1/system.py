@@ -170,11 +170,10 @@ def backup_estimate() -> dict:
     summary="Write a full workspace backup to disk (contains licensed background data — do not share)",
 )
 def backup(payload: BackupRequest) -> dict:
-    from prism_lca.engine import lca, project_backup
+    from prism_lca.engine import project_backup
 
-    # Like /projects/backup: an archive taken inside a scenario window would hold the overrides.
-    with lca._LCA_LOCK:
-        return project_backup.write(payload.directory)
+    # Holds every writer back while the archive is written (project_backup.workspace_quiet).
+    return project_backup.write(payload.directory)
 
 
 @router.get(

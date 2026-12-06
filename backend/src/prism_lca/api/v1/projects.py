@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from prism_lca import _log
 from prism_lca.api.v1.deps import require_token
-from prism_lca.engine import audit_store, commands, ecoinvent, lca, maintenance
+from prism_lca.engine import audit_store, commands, ecoinvent, lca, maintenance, project_backup
 from prism_lca.repository.base import ProjectInfo
 
 router = APIRouter(prefix="/projects", tags=["projects"], dependencies=[Depends(require_token)])
@@ -99,10 +99,9 @@ def create_project(request: Request, body: CreateProjectRequest) -> ProjectInfo:
 @router.post("/backup", summary="Snapshot the active project to a tar.gz")
 def backup_project(body: BackupRequest) -> dict:
     # Read-only as far as the active project is concerned: nothing is switched and nothing is
-    # written into it, so the stacks still describe the project the caller is standing in. The lock
-    # is still needed: a backup taken inside a scenario window would archive the overridden model.
-    with lca._LCA_LOCK:
-        return maintenance.backup_project(body.dir_backup)
+    # written into it, so the stacks still describe the project the caller is standing in. The
+    # locks the archive is taken under are project_backup's (workspace_quiet).
+    return project_backup.write(body.dir_backup)
 
 
 @router.post("/restore", summary="Restore a project from a backup tar.gz")
