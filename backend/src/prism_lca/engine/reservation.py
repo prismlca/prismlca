@@ -176,9 +176,10 @@ def owner_tag() -> str | None:
 
 @contextmanager
 def checked_write(what: str) -> Iterator[None]:
-    """A write with no lock of its own (custom impact methods), checked where :func:`acquire` cannot slip
-    in between the check and the write: under the LCA lock, the first one ``acquire`` takes. A run that
-    starts meanwhile waits for the write to finish, and a write that comes after it is refused."""
+    """A write checked where :func:`acquire` cannot slip in between the check and the write: under the LCA
+    lock, the first one ``acquire`` takes (the orchestration data, which has no lock of its own; custom impact
+    methods, which take the project lock inside it). A run that starts meanwhile waits for the write to
+    finish, and a write that comes after it is refused."""
     from prism_lca.engine import lca
 
     with lca._LCA_LOCK:
