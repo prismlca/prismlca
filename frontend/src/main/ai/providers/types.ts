@@ -378,6 +378,13 @@ export interface ChatTransport<S> {
   /** End-of-stream events of a COMPLETED reply: assembled tool calls, a synthesized usage, … May be
    *  async: Google's citation links are redirects that are resolved here, once the stream has ended. */
   finish(state: S): StreamEvent[] | Promise<StreamEvent[]>
+  /** The usage of a request whose stream ended without the provider's report — stopped, cut off, failed
+   *  mid-reply — where the transport knows more than the engine's estimate (unreportedUsage.ts): Anthropic
+   *  states the prompt when the reply begins. Undefined: the engine estimates. */
+  unreported?(state: S): Extract<StreamEvent, { type: 'usage' }>['usage'] | undefined
+  /** The multiple of the catalogue's list price a request is billed at where its endpoint adds to it
+   *  (Mistral's EU endpoint). Read by the list-price estimate of a request left unreported; absent: 1. */
+  listPriceFactor?(opts: StreamChatOpts): number
   /** Error text for a fetch that never reached the service at all. */
   unreachable: string
 }

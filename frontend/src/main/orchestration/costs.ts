@@ -7,7 +7,9 @@
  * once (the main loop and its research legs), so an attempt can end above its cap by what those requests
  * cost. Each attempt therefore holds back its cap's rest plus a surcharge for them (`surchargeOf`), and an
  * attempt starts only when the budget still holds that beside everything the other workers hold back. The
- * budget's hard line is the spend itself: once it is reached, the run stops every turn at once.
+ * budget's hard line is the spend itself: once it is reached, the run stops every turn at once. A request
+ * that ends without the provider's report — stopped by the trip, or failed — is booked with its estimated
+ * cost (ai/providers/unreportedUsage.ts), so the money an attempt held back is not released with it unpaid.
  *
  * What one request costs comes from the ledger (backend orchestration/ledger.py): the dearest request the
  * portfolio's runs have booked so far. That is a measure, not a limit — no request is refused for its
@@ -22,7 +24,11 @@ export const DEFAULT_CAP_USD = 4
 export const MIN_ATTEMPT_USD = 0.05
 /** Products built at a time at most: the profile's 1 to 8 (backend orchestration/profile.py). */
 export const MAX_WORKERS = 8
-/** Requests one attempt may have in flight at once: the main loop and two research legs. */
+/** Requests in flight per product being built, counted over the whole run: the run admits at most workers ×
+ *  this many at once with the provider (batchRun.ts, `setLimit`). One product's turn can hold more of them
+ *  than three — research calls run side by side, and `research_bom` sends a leg per component at once — while
+ *  the others hold fewer. So the run's worst overrun (`worstOverrun`) holds as long as no request costs more
+ *  than the surcharge assumes, but a single product can end further above its own cap than one surcharge. */
 export const LEGS_AT_ONCE = 3
 /** The surcharge before the ledger knows a request: this share of the cap. */
 const SURCHARGE_SHARE = 0.1

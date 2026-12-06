@@ -187,7 +187,8 @@ export class BatchRun {
 
   async run(): Promise<void> {
     const unsubscribe = onOverload(this.overloaded)
-    // The main loop and its research legs per worker; a single chat beside the run keeps the default.
+    // Three requests per worker, shared by all of them — the bound the run's budget is held against
+    // (costs.ts, LEGS_AT_ONCE); a single chat beside the run keeps the default.
     setLimit(this.provider, this.workers * LEGS_AT_ONCE)
     try {
       await Promise.all(Array.from({ length: this.workers }, (_, n) => this.worker(n)))

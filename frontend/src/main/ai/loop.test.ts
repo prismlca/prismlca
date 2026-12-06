@@ -1936,3 +1936,17 @@ describe('web lookups by the provider', () => {
     expect(res.trace.some((t) => t.name === 'web_lookups')).toBe(false)
   })
 })
+
+describe('runAgent — a reply that repeats itself', () => {
+  it('ends its request and still books what the request cost', async () => {
+    // The stream used to be left on the spot, before the provider's usage arrived: the request was paid
+    // and nowhere counted. Ending it through its signal lets the engine bring the booking.
+    chat.rounds = [{ text: 'Now let me fix the signs.' + '. Let me go'.repeat(367), usage: { cost: 0.4 } }]
+    let booked = 0
+    const d = deps({ recordUsage: (_m: string, u: { cost?: number }) => (booked += u.cost ?? 0) })
+    const res = await runAgent(request(), d.deps)
+    expect(res.outcome).toBe('repetition')
+    expect(chat.seen[0].signal?.aborted).toBe(true)
+    expect(booked).toBeCloseTo(0.4, 9)
+  })
+})

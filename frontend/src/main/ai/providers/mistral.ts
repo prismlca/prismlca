@@ -34,6 +34,7 @@
  * error bodies, PDFs as `document_url`).
  */
 import { clampMaxTokens } from '../../../shared/aiDefaults'
+import { MISTRAL_EU_PRICE_FACTOR } from '../directModels'
 import { logUnsendableArguments, sendableArguments } from '../toolArguments'
 import { searchNote } from './searchNote'
 import type { AccumTool, ChatMessage, ChatTransport, StreamChatOpts, StreamEvent } from './types'
@@ -174,15 +175,20 @@ function interpretChat(parsed: any, state: ChatState): StreamEvent[] {
   return events
 }
 
+/** A research leg's web search goes to the global endpoint (Conversations); everything else to the EU one. */
+const searchesGlobally = (opts: StreamChatOpts): boolean => !!opts.webSearch && !opts.tools?.length
+
 export const mistralTransport: ChatTransport<MistralState> = {
   name: 'mistral',
   unreachable: 'Mistral unreachable — check your internet connection.',
   translateStatus,
   retryable: (status) => RETRYABLE.has(status),
+  // The EU endpoint bills the list price plus its share; the global one, the list price (mistralUsage).
+  listPriceFactor: (opts) => (searchesGlobally(opts) ? 1 : MISTRAL_EU_PRICE_FACTOR),
 
   buildRequest(opts: StreamChatOpts, key: string) {
     const headers = { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }
-    if (opts.webSearch && !opts.tools?.length)
+    if (searchesGlobally(opts))
       return { url: `${MISTRAL_GLOBAL_URL}/conversations`, headers, body: buildSearchRequest(opts) }
     // Chat Completions has no web search: a request with tools that asks for it goes without (the chat
     // offers its research tools instead, PROVIDER_CAPS.mistral.searchBesideTools).

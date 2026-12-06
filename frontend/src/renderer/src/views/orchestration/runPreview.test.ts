@@ -26,6 +26,16 @@ describe('the run preview', () => {
     )
   })
 
+  it('says the requests in flight are limited for the run, not for each product', () => {
+    // One product's research legs can run side by side beyond three; the run's limit is workers × three.
+    expect(previewText(base)).toContain(
+      'three requests per product being built run at once, shared by all of them: one product can have more'
+    )
+    expect(previewText({ ...base, budgetUsd: 0 })).toContain('shared by all of them')
+    // With one product at a time the run's limit is that product's own.
+    expect(previewText({ ...base, workers: 1 })).not.toContain('shared by all of them')
+  })
+
   it('says the margin is a guess before any request was booked', () => {
     const text = previewText({ ...base, surchargeUsd: 0.4, overrunUsd: 1.6, dearestUsd: 0, requests: 0 })
     expect(text).toContain('a tenth of the cap, until runs of this portfolio have shown what a request costs')

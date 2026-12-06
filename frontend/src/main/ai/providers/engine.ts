@@ -16,6 +16,7 @@ import {
   tlsFailure
 } from './retryPolicy'
 import { parseEventData, SseFramer } from './sse'
+import { estimateUnreported, learnFrom } from './unreportedUsage'
 import { logRetriedError } from '../providerErrorLog'
 import {
   AiProviderError,
@@ -151,6 +152,8 @@ const BUDGET_SPENT = 'The cost limit for this run was reached before the request
  * all: four correction calls appeared in the dialog and three in `ai-usage.json` (V166). It hits the
  * empty answers hardest — exactly the calls worth counting, because they are the ones that cost money
  * for nothing. A request refused with an HTTP error before streaming was not billed and books nothing.
+ * One that streamed and then ended without the provider's report (stopped, cut off, failed) is booked
+ * with what is known or estimated of its cost (unreportedUsage.ts), not as a call that cost nothing.
  */
 export async function* runChatStream<S>(
   transport: ChatTransport<S>,
@@ -283,6 +286,7 @@ async function* sendOnce<S>(
   let sentUsage = false // exactly one per request — see the doc block above
   let sawDone = false // the `[DONE]` sentinel, for transports whose end-of-reply is that line
   let delivered = false // part of the reply has reached the caller: no second attempt from here on
+  let outputChars = 0 // what has streamed of the reply, for the estimate of a request left unreported
   // The stop reason is held back until this attempt has finished: one that failed after stating it would
   // otherwise leave its reason with the caller (a `pause_turn`, a `length`) beside the retry's own.
   const finishes: StreamEvent[] = []
@@ -306,6 +310,8 @@ async function* sendOnce<S>(
   // so one more is a transport bug to see in the log, not a cost to count.
   const keep = (ev: StreamEvent): boolean => {
     if (DELIVERS.has(ev.type)) delivered = true
+    if (ev.type === 'delta') outputChars += ev.text.length
+    else if (ev.type === 'reasoning') outputChars += ev.chars
     if (ev.type === 'finish') {
       finishes.push(ev)
       return false
@@ -316,8 +322,21 @@ async function* sendOnce<S>(
       return false
     }
     sentUsage = true
+    learnFrom(transport.name, opts.model, ev.usage)
     return true
   }
+  // The booking of a request whose stream ended without the provider's report: the transport's figures where
+  // it has them, else an estimate — for a request that was stopped while the provider worked on it, or whose
+  // reply had begun (`ran`). One that failed before a word of its reply arrived keeps no cost: the provider
+  // may never have run it (an overload reported as the stream's first event), and every retry of it would
+  // book the prompt once more. Never passed to `learnFrom` — an estimate is no rate.
+  const unreported = (ran: boolean): StreamEvent =>
+    stamp({
+      type: 'usage',
+      usage:
+        transport.unreported?.(state) ??
+        (ran ? estimateUnreported(transport.name, opts, outputChars, transport.listPriceFactor?.(opts)) : {})
+    })
 
   // A read that never resolves is what a hung provider looks like from here: the socket stays open, so
   // neither `fetch` nor the reader ever gives up. Racing each read against a timer is the only place
@@ -388,7 +407,7 @@ async function* sendOnce<S>(
       // already completed (the stop came from a spend ceiling tripping on its own usage report) keeps its
       // finish: without it a whole answer reads as cut off.
       if (transport.completed(state, sawDone)) for (const f of finishes) yield f
-      if (!sentUsage) yield stamp({ type: 'usage', usage: {} })
+      if (!sentUsage) yield unreported(true)
       return { again: false }
     }
     if (!transport.completed(state, sawDone))
@@ -398,7 +417,7 @@ async function* sendOnce<S>(
         true
       )
     const rest = await transport.finish(state)
-    if (!sentUsage && !rest.some((ev) => ev.type === 'usage')) yield stamp({ type: 'usage', usage: {} })
+    if (!sentUsage && !rest.some((ev) => ev.type === 'usage')) yield unreported(true)
     // The finished attempt's stop reason first, then what the transport assembled at the end — a caller
     // reads the reason before the calls (client.ts tells a paused reply by it).
     for (const ev of rest) if (ev.type === 'finish') finishes.push(ev)
@@ -406,11 +425,11 @@ async function* sendOnce<S>(
     for (const ev of rest) if (ev.type !== 'finish' && keep(ev)) yield stamp(ev)
     return { again: false }
   } catch (e) {
-    // Failed after the stream began: the provider billed what it generated until then. Booked with the
-    // cost unknown, before the error goes on, so the ledger and the cost limit count the call.
+    // Failed after the stream began: the provider billed the prompt and what it generated until then.
+    // Booked before the error goes on, so the ledger and the cost limit count the call and its cost.
     if (!sentUsage) {
       sentUsage = true
-      yield stamp({ type: 'usage', usage: {} })
+      yield unreported(delivered || outputChars > 0 || !!opts.signal?.aborted)
     }
     // Nothing of the reply reached the caller, and a second request may clear it: send it again.
     if (e instanceof AiProviderError && e.retryable && !delivered && !opts.signal?.aborted)

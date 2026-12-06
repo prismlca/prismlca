@@ -510,7 +510,11 @@ const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v)
  *  makes a pass the same way; it has no fee of its own, its text is priced as input. An estimate, like
  *  every figure here, not checked against an invoice. The first pass is also the size of the
  *  conversation as sent (`context_tokens`): the sum is several copies of it. */
-export function usageEvent(model: string, usage: Record<string, unknown>, firstPrompt?: number): StreamEvent {
+export function usageEvent(
+  model: string,
+  usage: Record<string, unknown>,
+  firstPrompt?: number
+): Extract<StreamEvent, { type: 'usage' }> {
   const input = num(usage.input_tokens)
   const written = num(usage.cache_creation_input_tokens)
   const read = num(usage.cache_read_input_tokens)
@@ -558,10 +562,34 @@ export function usageEvent(model: string, usage: Record<string, unknown>, firstP
   }
 }
 
-function sendUsage(state: AnthropicState): StreamEvent[] {
+function sendUsage(state: AnthropicState, usage: Record<string, unknown> = state.usage): StreamEvent[] {
   if (state.sentUsage) return []
   state.sentUsage = true
-  return [usageEvent(state.model, state.usage, state.firstPrompt)]
+  return [usageEvent(state.model, usage, state.firstPrompt)]
+}
+
+/**
+ * The usage of a reply that ended before its closing report: the prompt as `message_start` stated it, which
+ * is billed whether the reply finishes or not, and the output counted from what arrived — the report brings
+ * the output count only at the end (`message_delta`). Four characters a token, the thinking by its summary,
+ * which is shorter than what was billed: a floor, not the bill. The searches are counted by their results.
+ */
+function usageSoFar(state: AnthropicState): Record<string, unknown> {
+  let chars = 0
+  let searches = 0
+  for (const block of state.blocks.values()) {
+    if (typeof block.text === 'string') chars += block.text.length
+    if (typeof block.thinking === 'string') chars += block.thinking.length
+    // A failed search answers with an error object in place of its results, and is not billed.
+    if (block.type === 'web_search_tool_result' && Array.isArray(block.content)) searches++
+  }
+  for (const json of state.json.values()) chars += json.length
+  const lookups = isObj(state.usage.server_tool_use) ? state.usage.server_tool_use : {}
+  return {
+    ...state.usage,
+    output_tokens: Math.max(num(state.usage.output_tokens), Math.round(chars / 4)),
+    server_tool_use: { ...lookups, web_search_requests: Math.max(num(lookups.web_search_requests), searches) }
+  }
 }
 
 export const anthropicTransport: ChatTransport<AnthropicState> = {
@@ -719,7 +747,7 @@ export const anthropicTransport: ChatTransport<AnthropicState> = {
         const err = isObj(parsed.error) ? parsed.error : {}
         // Billed all the same: the usage so far is booked first, the error raised from `finish`.
         state.failure = streamError(String(err.type ?? ''), String(err.message ?? ''))
-        events.push(...sendUsage(state))
+        events.push(...sendUsage(state, usageSoFar(state)))
         break
       }
     }
@@ -728,6 +756,13 @@ export const anthropicTransport: ChatTransport<AnthropicState> = {
 
   // A cut-off reply never reaches `finish`: the engine raises it and releases none of its calls.
   completed: (state) => state.stopped || !!state.failure,
+
+  // Stopped or cut off before the closing report: what `message_start` stated, with the output so far.
+  // Before it arrived nothing is known here, and the engine estimates.
+  unreported: (state) =>
+    typeof state.usage.input_tokens === 'number'
+      ? usageEvent(state.model, usageSoFar(state), state.firstPrompt).usage
+      : undefined,
 
   finish(state: AnthropicState): StreamEvent[] {
     if (state.failure) throw state.failure
