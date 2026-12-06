@@ -221,17 +221,27 @@ def checked_write(what: str) -> Iterator[None]:
 
 
 @contextmanager
-def boundary() -> Iterator[None]:
-    """The run's commit boundary: inside the block nothing can change the workspace (the LCA lock, then
-    the project lock, the order every writer takes them in), and the request is the current holder's.
-
-    A run publishes its result inside it: what it read there is what it records, with no change between
-    the check and the write. Store locks may be taken inside, never the other way round.
-    """
+def still() -> Iterator[None]:
+    """Inside the block nothing can change the workspace: the LCA lock, then the project lock, the order every
+    writer takes them in. For a check followed by a record that writes no model — accepting a model compares
+    its fingerprint here — whoever holds the workspace. Store locks may be taken inside, never the other way
+    round."""
     from prism_lca.engine import lca
     from prism_lca.engine.commands import PROJECT_LOCK
 
     with lca._LCA_LOCK, PROJECT_LOCK:
+        yield
+
+
+@contextmanager
+def boundary() -> Iterator[None]:
+    """The run's commit boundary: inside the block nothing can change the workspace (:func:`still`), and the
+    request is the current holder's.
+
+    A run publishes its result inside it: what it read there is what it records, with no change between
+    the check and the write.
+    """
+    with still():
         if _current_is_holder() is not True:
             raise _stale_error()
         yield

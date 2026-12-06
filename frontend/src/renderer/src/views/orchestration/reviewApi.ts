@@ -1,0 +1,239 @@
+/**
+ * The review of a portfolio as the page reads it (backend orchestration/review_routes.py): the review queue
+ * with each product's priority and why, accepting models, answering decisions that several products wait
+ * for, canary references, and the results with their export. Like every orchestration change, accepting and
+ * answering are refused while a batch run holds the workspace: a person pauses the run first.
+ */
+import { api } from '../../lib/api'
+
+const BASE = '/api/v1/orchestration'
+const pf = (id: string): string => `${BASE}/portfolios/${encodeURIComponent(id)}`
+/** The most models one accept request may name (the backend's accepting.MAX_AT_ONCE). */
+export const ACCEPT_AT_ONCE = 1000
+
+export type Light = 'red' | 'yellow' | 'green'
+
+/** One part of the review priority: which signal, its points and what it saw. */
+export interface Reason {
+  signal: string
+  points: number
+  detail: string
+}
+
+export interface Thresholds {
+  red: number
+  yellow: number
+}
+
+export interface Canary {
+  method: string[]
+  value: number
+  unit: string
+  tolerance: number
+  source: string
+}
+
+export interface CanaryCheck {
+  state: 'within' | 'off' | 'no_result' | 'not_built'
+  detail: string
+  off?: number
+}
+
+/** A product as the queue shows it. */
+export interface ReviewItem {
+  product_id: string
+  key: string
+  name: string | null
+  family: string | null
+  binding_id: string | null
+  model: string | null
+  state: string | null
+  /** published: a model waits for review or was accepted; attention: the checks gave up; deferred: the
+   *  worker said it cannot be modelled responsibly yet. */
+  kind: 'published' | 'attention' | 'deferred' | null
+  priority: number | null
+  light: Light | null
+  reasons: Reason[] | null
+  self_score: number | null
+  self_reason: string | null
+  summary: string | null
+  stale_reason: string | null
+  chat_id: string | null
+  note: string | null
+  lead_result: { score: number | null; unit: string } | null
+  per_quantity: { value: number; basis: 'kg' | 'l' } | null
+  canary: Canary | null
+  canary_check: CanaryCheck | null
+  accepted_at: string | null
+  /** In the red group: the worker trusted it, the signals do not. */
+  confident_but_odd?: boolean
+  /** In the sample: drawn at random, or a green one the worker doubted. */
+  sampled?: 'drawn' | 'doubted' | null
+}
+
+export interface DecisionGroup {
+  group_id: string
+  question: string
+  family: string | null
+  affects: string[]
+  consequences: string[]
+  options: string[]
+  info_needed: string[]
+  products: Array<{ id: string; key: string; name: string | null }>
+  needs: string[]
+  runs: number
+}
+
+export type QueueGroup = 'red' | 'odd' | 'canaries' | 'sample' | 'yellow' | 'deferred' | 'stale'
+
+export interface ReviewQueue {
+  thresholds: Thresholds
+  lead: string[] | null
+  groups: Record<QueueGroup, ReviewItem[]>
+  decisions: DecisionGroup[]
+  /** Runs whose pilots wait for their release on the run board. */
+  pilots: Array<{ run_id: string; title: string; updated_at: string }>
+  /** The green models waiting for review: what "Accept all green" accepts. */
+  green_waiting: string[]
+  counts: Record<QueueGroup | 'decisions' | 'pilots' | 'waiting' | 'green', number>
+}
+
+export interface ProductScore {
+  priority: number | null
+  light: Light | null
+  self_score: number | null
+  reasons: Reason[]
+  binding_id: string | null
+  state: string | null
+  canary: Canary | null
+  canary_check: CanaryCheck | null
+}
+
+export interface Scores {
+  scores: Record<string, ProductScore>
+  thresholds?: Thresholds
+  /** The indicators a canary reference can be given for: the profile's, or the lead one. */
+  methods: string[][]
+}
+
+export interface AcceptOutcome {
+  binding_id: string
+  accepted: boolean
+  why?: string
+  stale?: boolean
+  model?: string
+}
+
+export interface ResultValue {
+  score: number | null
+  unit: string | null
+  origin: 'accepted' | 'published'
+}
+
+export interface ResultRow {
+  product_id: string
+  key: string
+  name: string | null
+  family: string | null
+  model: string | null
+  state: string
+  light: Light | null
+  priority: number | null
+  self_score: number | null
+  reference: string | null
+  chat_id: string | null
+  values: Record<string, ResultValue>
+  /** Why the product has no result at all. */
+  empty: string | null
+}
+
+export interface Spread {
+  n: number
+  min: number
+  median: number
+  max: number
+}
+
+export interface FamilySpread {
+  family: string | null
+  products: number
+  with_result: number
+  unit: string | null
+  per_piece: Spread | null
+  per_kg: Spread | null
+  per_l: Spread | null
+}
+
+export interface ResultsTable {
+  methods: string[][]
+  method_keys: string[]
+  rows: ResultRow[]
+  families: FamilySpread[]
+  lead: string[] | null
+  background: string
+}
+
+export const reviewApi = {
+  queue: (portfolioId: string) => api<ReviewQueue>('GET', `${pf(portfolioId)}/review`),
+  scores: (portfolioId: string) => api<Scores>('GET', `${pf(portfolioId)}/scores`),
+  setThresholds: (portfolioId: string, t: Thresholds) =>
+    api<{ thresholds: Thresholds }>('PUT', `${pf(portfolioId)}/review-settings`, t),
+  /** In requests of at most ACCEPT_AT_ONCE, one after the other; the outcomes add up. */
+  accept: async (portfolioId: string, bindingIds: string[], onlyGreen = false) => {
+    const out: { results: AcceptOutcome[]; accepted: number } = { results: [], accepted: 0 }
+    for (let i = 0; i < bindingIds.length; i += ACCEPT_AT_ONCE) {
+      const part = await api<{ results: AcceptOutcome[]; accepted: number }>(
+        'POST',
+        `${pf(portfolioId)}/accept`,
+        { binding_ids: bindingIds.slice(i, i + ACCEPT_AT_ONCE), only_green: onlyGreen }
+      )
+      out.results.push(...part.results)
+      out.accepted += part.accepted
+    }
+    return out
+  },
+  answer: (portfolioId: string, groupId: string, answer: string, saveAsKnowledge: boolean) =>
+    api<{ answered: string[]; became: string; knowledge: { id: string } | null }>(
+      'POST',
+      `${pf(portfolioId)}/decisions/${encodeURIComponent(groupId)}/answer`,
+      { answer, save_as_knowledge: saveAsKnowledge }
+    ),
+  setCanary: (productId: string, canary: Canary) =>
+    api<{ canary: Canary }>('PUT', `${BASE}/products/${encodeURIComponent(productId)}/canary`, canary),
+  clearCanary: (productId: string) =>
+    api<{ canary: null }>('DELETE', `${BASE}/products/${encodeURIComponent(productId)}/canary`),
+  results: (portfolioId: string) => api<ResultsTable>('GET', `${pf(portfolioId)}/results`),
+  exportResults: (portfolioId: string, format: 'xlsx' | 'csv') =>
+    api<{ filename: string; base64: string; mime: string }>(
+      'GET',
+      `${pf(portfolioId)}/results/export?format=${format}`
+    )
+}
+
+/** A method as the page names it: its last two parts, the whole in the title. */
+export const methodName = (m: string[] | null | undefined): string =>
+  m && m.length ? m.slice(-2).join(' › ') : ''
+
+/** A result in three significant digits, small and large ones in exponent form. */
+export function resultText(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '—'
+  const a = Math.abs(v)
+  if (a !== 0 && (a < 1e-3 || a >= 1e5)) return v.toExponential(2)
+  return Number(v.toPrecision(3)).toString()
+}
+
+export const LIGHT_LABEL: Record<Light, string> = { red: 'Red', yellow: 'Yellow', green: 'Green' }
+
+/** The signals of the review priority, in a person's words. */
+export const SIGNAL_LABEL: Record<string, string> = {
+  gates: 'Checks gave up',
+  health: 'Model health',
+  review: 'Review findings left open',
+  assumptions: 'Assumptions',
+  mass: 'No product size',
+  deviation: 'Deviations from the profile',
+  run: 'How the build went',
+  outlier: 'Outlier in its family',
+  near_duplicate: 'Apart from its variant',
+  note: 'Note'
+}

@@ -331,6 +331,50 @@ MIGRATIONS: list[str] = [
     ALTER TABLE assumption ADD COLUMN inherited_from TEXT;  -- the precedent's assumption it came with
     ALTER TABLE assumption ADD COLUMN marker TEXT;          -- the marker in the model when not its own id
     """,
+    # 5 — review: the results a published model gave, what a person accepted (never changed afterwards), the
+    # signals its review priority is scored from, canary references, and decision needs asked as one group.
+    """
+    CREATE TABLE idx_result (               -- a model's current results; keyed by the model, not the product
+      model TEXT NOT NULL,                  -- the model's name now; follows renames (bindings.py)
+      scenario TEXT NOT NULL DEFAULT '',
+      demand TEXT NOT NULL,                 -- JSON: reference process code and amount
+      method TEXT NOT NULL,                 -- JSON: the method tuple
+      score REAL,
+      unit TEXT,
+      fingerprint TEXT NOT NULL,
+      computed_at TEXT NOT NULL,
+      PRIMARY KEY (model, scenario, demand, method)
+    );
+
+    CREATE TABLE accepted_result (          -- what a person accepted, as it was then; never changed
+      id TEXT PRIMARY KEY,
+      product_id TEXT NOT NULL REFERENCES product(id),
+      binding_id TEXT NOT NULL,
+      model TEXT NOT NULL,
+      scenario TEXT NOT NULL DEFAULT '',
+      demand TEXT NOT NULL,
+      method TEXT NOT NULL,
+      score REAL,
+      unit TEXT,
+      dependency TEXT NOT NULL,             -- JSON: the dependency vector it was accepted against
+      accepted_at TEXT NOT NULL,
+      accepted_by TEXT NOT NULL
+    );
+    CREATE INDEX accepted_result_product ON accepted_result(product_id, accepted_at);
+
+    ALTER TABLE binding ADD COLUMN signals TEXT;         -- JSON: what the review priority is scored from
+    ALTER TABLE binding ADD COLUMN accepted_at TEXT;
+    ALTER TABLE binding ADD COLUMN accepted_by TEXT;
+
+    ALTER TABLE product ADD COLUMN canary TEXT;          -- JSON: a known reference result; never in a briefing
+
+    ALTER TABLE decision_need ADD COLUMN group_id TEXT;  -- the need of the group it was asked first as
+    ALTER TABLE decision_need ADD COLUMN answered_by TEXT;
+    ALTER TABLE decision_need ADD COLUMN became TEXT;    -- knowledge:K-…, or once
+
+    -- JSON: the review thresholds. Not in the profile: changing how models are shown must not outdate them.
+    ALTER TABLE portfolio ADD COLUMN review_settings TEXT;
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

@@ -22,7 +22,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import knowledge, store
+from prism_lca.orchestration import knowledge, review, store
 from prism_lca.orchestration.runs import event
 
 
@@ -113,13 +113,17 @@ def binding_of_task(task_id: str) -> dict | None:
     return out
 
 
-def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_report: dict) -> dict:
+def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_report: dict,
+            signals: dict | None = None) -> dict:
     """Publish the task's model for review, if everything it was built against still holds.
 
     The caller holds the workspace (engine/reservation.py ``boundary``): the fingerprint it passes was
     computed inside that boundary, and nothing can change the model before this write. Here the other half
     of the dependency vector is checked — product, profile and rule revisions — in the same transaction as
     the write. A change there publishes the model as ``stale``; the task is finished either way.
+
+    ``signals`` are what the gates measured on the model as published (review.py ``clean_signals``): its
+    results go to ``idx_result`` under the fingerprint, the rest is what its review priority is scored from.
     """
     with store.writing() as conn:
         task = conn.execute(
@@ -163,13 +167,18 @@ def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_r
             "knowledge": [{"id": u["id"], "version": u["version"]} for u in uses],
         }
         state = "stale" if changed else "needs_review"
+        kept = review.clean_signals(conn, signals, task["binding_id"])
+        # A model rebuilt for changed product data is now built from the task's revision, not the first one.
         conn.execute(
             "UPDATE binding SET state = ?, stale_reason = ?, attempt_id = ?, fingerprint = ?, fp_schema = ?, "
-            "dependency = ?, gate_report = ?, updated_at = ? WHERE id = ? AND state IN ('incomplete','stale')",
+            "dependency = ?, gate_report = ?, signals = ?, product_revision_id = ?, updated_at = ? WHERE id = ? "
+            "AND state IN ('incomplete','stale')",
             (state, f"Changed while it was built: {', '.join(changed)}." if changed else None, attempt_id,
              fingerprint.get("fingerprint"), fingerprint.get("schema"), _dump(dependency), _dump(gate_report),
-             now_iso(), task["binding_id"]),
+             _dump(kept), task["product_revision_id"], now_iso(), task["binding_id"]),
         )
+        database = conn.execute("SELECT database FROM binding WHERE id = ?", (task["binding_id"],)).fetchone()
+        review.store_results(conn, database["database"], kept, fingerprint.get("fingerprint"))
         conn.execute("UPDATE attempt SET gate_report = ? WHERE id = ?", (_dump(gate_report), attempt_id))
         note = f"Changed while it was built: {', '.join(changed)}." if changed else None
         conn.execute(
@@ -187,6 +196,7 @@ def rename_database(old: str, new: str) -> None:
     with store.writing() as conn:
         conn.execute("UPDATE binding SET database = ?, updated_at = ? WHERE database = ? AND state != 'deleted'",
                      (new, now_iso(), old))
+        conn.execute("UPDATE idx_result SET model = ? WHERE model = ?", (new, old))
 
 
 def remove_database(name: str) -> None:

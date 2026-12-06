@@ -12,7 +12,9 @@ import { plainFromMarkdown } from './markdownPlain'
  * panel reports which chat it has on screen, and a turn that ends there needs no notice.
  *
  * Questions are not kept here: `usePendingAsks` already gives every unseen question its own banner,
- * and a second row for the same question would only say it twice.
+ * and a second row for the same question would only say it twice. Nor are the chats a driver works in (a
+ * batch run): nobody waits for any one of them, the run reports its own progress, and a run of a hundred
+ * products would fill the screen with rows. Once a person takes such a chat over, its turns count again.
  */
 export interface ChatNotice {
   chatId: string
@@ -30,6 +32,8 @@ let notices: ChatNotice[] = []
 let visibleChat: string | null = null
 // done/error carry no model, so it is learnt from the events that do and from the panel's sends.
 const chatModels = new Map<string, string>()
+// The chats a driver (a batch run) works in now, learnt from the run records and driver changes.
+const driven = new Set<string>()
 const listeners = new Set<() => void>()
 
 function publish(next: ChatNotice[]): void {
@@ -71,8 +75,12 @@ export function dismissChatNotice(chatId: string): void {
 export function handleChatEvent(ev: AiEvent, now: number = Date.now()): void {
   if (ev.type === 'refresh') noteChatModel(ev.chatId, ev.database)
   else if (ev.type === 'ask') noteChatModel(ev.chatId, ev.ask.database)
-  else if (ev.type === 'done' || ev.type === 'error') {
-    if (ev.chatId === visibleChat) return
+  else if (ev.type === 'run' || ev.type === 'driver') {
+    const driver = ev.type === 'run' ? ev.run.driver : ev.driver
+    if (driver) driven.add(ev.chatId)
+    else driven.delete(ev.chatId)
+  } else if (ev.type === 'done' || ev.type === 'error') {
+    if (ev.chatId === visibleChat || driven.has(ev.chatId)) return
     const notice: ChatNotice = {
       chatId: ev.chatId,
       database: chatModels.get(ev.chatId) ?? null,
@@ -109,5 +117,6 @@ export function resetChatNotices(): void {
   notices = []
   visibleChat = null
   chatModels.clear()
+  driven.clear()
   for (const fn of listeners) fn()
 }

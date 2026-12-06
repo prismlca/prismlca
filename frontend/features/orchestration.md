@@ -50,7 +50,27 @@ else on this page writes a model.
   "Leave out <family>", and "Playbook for <family>" (optional, becomes the family's knowledge entry);
   "Followers forecast" says what the followers are expected to cost and at most; "Release the chosen
   families" lets the run go on with the released ones and cancels the followers of the others.
-- While a run works, each model it builds has its chat driven by the run (see chat.md: "Take over").
+- While a run works, each model it builds has its chat driven by the run (see chat.md: "Take over"). Those
+  chats put no "Assistant finished in …" row above the views; a chat taken over does again.
+- Review queue tab ("Review queue (n)": models waiting for review, decisions to answer, pilots to release):
+  "Review thresholds" ("Yellow from", "Red from"; a value applies when its field is left, and outdates no
+  model); "Accept selected (n)" and "Accept all green (n)" (asks first, "Accept n"); each accepting says how
+  many were accepted and why each other one was not (changed since it was published, no longer green). Its
+  groups are regions: "Pilots to release" ("Review the pilots" opens the run board), "Decisions" (each a
+  group "Decision D-1" with what waits, the options as buttons, "Answer to D-1", "Save the answer to D-1 as
+  knowledge", "Answer D-1"), "Needs a look" (red, and products the checks gave up on; "confident but odd"
+  when the worker trusted it), "Confident but odd", "Canaries", "Sample" (a fixed draw per family, and green
+  ones the worker doubted), "Other yellow models", "Deferred", "Outdated". A product's row: the priority in
+  its colour, "Why <product> has its priority" (opens the reasons, "Why this priority"), the lead result,
+  the worker's own score, "Open the model <product>", "Accept <product>", "Select <product> for accepting".
+- Results tab: "Spread per family" (median, lowest and highest of the lead indicator, per piece as built,
+  per kg and per l) and "Results per product" (each indicator; a product without a result says why),
+  "Export XLSX" and "Export CSV" (one row per product and indicator).
+- The product table's "Review" column shows the priority in its colour, "Own score" the worker's. The
+  "Product" panel's "Review" part shows why, with "Accept this model" while it waits; its "Canary" part
+  "Make it a canary" ("Canary reference": "Canary indicator", "Canary value", "Canary unit", "Canary
+  tolerance", "Canary source", "Set the canary reference"), "Change the reference", "No canary", and how far
+  the model is off the reference.
 - The import sheet ("Import product list"): file → mapping table ("Field for <column>", "Unit for
   <column>", "Category level for <column>"; the reason of each proposal next to the column name),
   "Identify a product by", "Suggest with AI" (one paid request) → "Show changes" (new, changed with each
@@ -127,6 +147,15 @@ node scripts/control-prism.mjs type "role=textbox:/^Rule 1$/" "Electricity: Germ
 node scripts/control-prism.mjs wait visible "role=textbox:/^Rule R1$/"
 ```
 
+Open the review and the results (empty until a run has published models):
+
+```sh
+node scripts/control-prism.mjs click "role=tab:/^Review queue/"
+node scripts/control-prism.mjs wait visible "role=group:Review thresholds"
+node scripts/control-prism.mjs click "role=tab:Results"
+node scripts/control-prism.mjs wait visible "role=table:Spread per family"
+```
+
 Switch it off, see the models untouched, and remove the data:
 
 ```sh
@@ -154,6 +183,9 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
 - Product names in the board's buttons come from data: `"role=button:/^Take over /"`,
   `"role=button:/^Open the chat of /"`, `"role=button:/^Open the pilot /"`; families in the release too:
   `"role=group:/^Family / >> role=button:/^Leave out /"`.
+- The review's buttons carry counts and product names: `"role=button:/^Accept all green/"`,
+  `"role=button:/^Accept selected/"`, `"role=button:/^Why .* has its priority$/"`; decisions by their id,
+  `"role=group:/^Decision D-/ >> role=button:/^Answer D-/"`.
 - Knowledge entries are named by their id, matched as a pattern: `"role=button:/^Open knowledge entry /"`;
   the correction's fields by their purpose (`"Corrected statement"`, `"Why it was wrong"`, then
   `"role=button:Save correction"`); the answer is `"role=status:Models affected"`.
@@ -193,3 +225,10 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   it while one stands unchanged in the model. The model of a copy is named like any other model.
 - Correcting or withdrawing a knowledge entry marks the models ready for review or accepted that used an
   older version "Outdated"; models still being built see the new version when they publish.
+- Accepting, answering a decision, the thresholds and a canary change orchestration data, so they are
+  refused while a batch run works; pause it first. An answered decision lets its products go on when the
+  run is resumed ("Decisions answered" on the board); nothing resumes by itself.
+- A model is accepted only if it still is what was published: one changed since is marked "Outdated" with
+  what changed, and the next run rebuilds it.
+- The canary's reference is never shown to the worker; it is per piece as sold, like the model's reference.
+- Results of a model waiting for review are those it was published with; once accepted, those accepted.

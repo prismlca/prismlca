@@ -76,8 +76,19 @@ async function inherit(api: Transport, task: TaskRecord, database: string): Prom
   await precedents.inherit(api, task, mapping, [...(await modelMarkers(api, database))])
 }
 
+/** How long a copy refused with "database is locked" waits before it is made again. Another worker's write
+ *  can hold the store longer than its own wait; a step that is safe to repeat should not end a product. */
+export const LOCKED_WAITS_MS = [2_000, 5_000, 10_000]
+const locked = (e: unknown): boolean => /database is locked/i.test(e instanceof Error ? e.message : String(e))
+
 /** Make the copy, or find the one made before an interruption; a half-made one is deleted and made again. */
-async function makeCopy(api: Transport, source: string, target: { name: string; birth: string }, op: string) {
+async function makeCopy(
+  api: Transport,
+  source: string,
+  target: { name: string; birth: string },
+  op: string,
+  tried = 0
+): Promise<string> {
   const before = await bornState(api, target.birth)
   if (before.database && !before.pending) return before.database
   if (before.database) await deleteModel(api, before.database, op)
@@ -91,6 +102,10 @@ async function makeCopy(api: Transport, source: string, target: { name: string; 
     // A copy whose answer was lost may still have finished: the birth id tells.
     const made = await bornState(api, target.birth).catch(() => null)
     if (made?.database && !made.pending) return made.database
+    if (locked(e) && tried < LOCKED_WAITS_MS.length) {
+      await new Promise((r) => setTimeout(r, LOCKED_WAITS_MS[tried]))
+      return makeCopy(api, source, target, op, tried + 1)
+    }
     throw e
   }
   return name

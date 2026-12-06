@@ -1,12 +1,14 @@
 /**
- * One product: its fields with the column each came from, its family and why, and every delivery that
- * changed it.
+ * One product: its family and why, the review of its model and its canary, its fields with the column each
+ * came from, and every delivery that changed it.
  */
 import { useEffect, useState } from 'react'
 
 import { PRODUCT_FIELDS } from '../../../../shared/orchestration'
 import { localTime, orch, quantityText, type ProductDetail as Detail, type Quantity } from './api'
+import ProductReview from './ProductReview'
 import { STATE_LABEL } from './ProductTable'
+import type { Scores } from './reviewApi'
 
 const LABEL = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.label]))
 
@@ -28,11 +30,15 @@ interface Props {
   productId: string
   /** Bumped by the page when products change, so an open product shows its new state. */
   rev: number
+  /** The review of every product (priority, canary), and a way to read it again after a change here. */
+  scores: Scores
+  onScoresChanged: () => void
   onClose: () => void
   onOpen: (id: string) => void
 }
 
-export default function ProductDetail({ portfolioId, productId, rev, onClose, onOpen }: Props): JSX.Element {
+export default function ProductDetail(props: Props): JSX.Element {
+  const { portfolioId, productId, rev, onClose, onOpen } = props
   const [p, setP] = useState<Detail | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -95,6 +101,14 @@ export default function ProductDetail({ portfolioId, productId, rev, onClose, on
           </button>
         </p>
       ) : null}
+
+      <ProductReview
+        portfolioId={portfolioId}
+        productId={productId}
+        score={props.scores.scores[productId] ?? null}
+        methods={props.scores.methods}
+        onChanged={props.onScoresChanged}
+      />
 
       <div className="subj-subhead">Data</div>
       <table className="orch-kv">

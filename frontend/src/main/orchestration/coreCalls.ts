@@ -188,6 +188,33 @@ export const computeMethods = (
 ): Promise<{ results: MethodScore[]; not_computed?: Array<{ method: unknown; reason?: string }> }> =>
   call(api, 'POST', '/api/v1/calc/lcia', { database: db, code, methods, partial: true })
 
+/** One contribution analysis of the lead method, for the share each standing assumption's input has. */
+export const contribution = <T>(
+  api: Transport,
+  db: string,
+  code: string,
+  method: string[],
+  cutoff: number
+): Promise<T> => call(api, 'POST', '/api/v1/calc/contribution', { database: db, code, method, cutoff })
+
+/** A one-at-a-time sensitivity run over the named parameters of the model, for the share of the lead result
+ *  each standing parameter assumption carries. */
+export const tornado = <T>(
+  api: Transport,
+  db: string,
+  code: string,
+  method: string[],
+  params: string[],
+  delta: number
+): Promise<T> =>
+  call(api, 'POST', '/api/v1/calc/sensitivity/tornado', {
+    database: db,
+    code,
+    methods: [method],
+    delta,
+    params
+  })
+
 export const study = (api: Transport, db: string): Promise<Record<string, unknown>> =>
   call(api, 'GET', `/api/v1/study?database=${enc(db)}`)
 

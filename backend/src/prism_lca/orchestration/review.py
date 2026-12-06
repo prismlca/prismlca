@@ -1,0 +1,478 @@
+"""What a person reviews after a batch run: every product's review priority with its reasons, and the review
+queue built from them.
+
+**Signals** are recorded when a model is published (bindings.py ``publish``): the main process measured them
+on the model as it passed its gates — health counts, the review findings left open, its results, and each
+assumption standing in the model with its input's share of the lead result. Its results go to
+``idx_result`` under the published fingerprint; a row whose fingerprint is not the binding's is someone
+else's (a namesake model) and never read as this model's.
+
+**Scores** are computed when they are read (scoring.py): a model's own components from its signals and its
+attempts, the comparing ones (outlier in the family, near-duplicate apart) from the other models of the
+portfolio as they are now.
+
+**The queue** (concept §9): every red model (also the products the gates gave up on); confident but odd
+(the worker's own score high, the priority too); every canary; a stratified sample of the rest — 5 % of each
+family, at least one — drawn by a fixed hash over all published models of the family, accepted ones
+included, so accepting a sampled model does not pull in another; green models the worker itself doubted;
+products the worker deferred; and models that went stale. Decision needs and pilot releases are listed with it
+(decisions.py, pilots.py).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import sqlite3
+from typing import Any
+
+from prism_lca.engine._store import now_iso
+from prism_lca.errors import PrismError
+from prism_lca.orchestration import profile as profiles
+from prism_lca.orchestration import scoring, store
+from prism_lca.orchestration.portfolios import check_portfolio
+
+#: Share of each family's yellow and green models in the sample, at least one.
+SAMPLE_SHARE = 0.05
+#: The worker's own score at or above this, with a priority at or above ODD_PRIORITY: confident but odd.
+CONFIDENT = 80
+ODD_PRIORITY = 50
+#: A green model whose worker gave itself this or less goes into the sample.
+DOUBTFUL = 40
+#: Binding states that carry a published model (with results and signals).
+PUBLISHED = ("needs_review", "accepted", "stale")
+MAX_ITEMS = 200
+MAX_TEXT = 300
+
+
+def _load(text: str | None) -> Any:
+    return json.loads(text) if text else None
+
+
+def _num(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(value) else None
+
+
+def method_key(method: Any) -> str:
+    return json.dumps([str(p) for p in method] if isinstance(method, (list, tuple)) else [str(method)],
+                      ensure_ascii=False)
+
+
+# -- recorded at publication ---------------------------------------------------------------------------
+def clean_signals(conn: sqlite3.Connection, raw: Any, binding_id: str | None = None) -> dict:
+    """The signals as they are kept: known fields with their types, sizes bounded. Each assumption is checked
+    against the records (it must be one of them) and marked ``sourced`` when it rests on a knowledge entry
+    that is not an estimate — the half weight of the priority's A."""
+    raw = raw if isinstance(raw, dict) else {}
+    out: dict[str, Any] = {}
+    h = raw.get("health") if isinstance(raw.get("health"), dict) else {}
+    out["health"] = {"errors": int(_num(h.get("errors")) or 0), "warnings": int(_num(h.get("warnings")) or 0)}
+    r = raw.get("review") if isinstance(raw.get("review"), dict) else {}
+    out["review"] = {
+        "findings": int(_num(r.get("findings")) or 0),
+        "open": [{"id": str(f.get("id") or "")[:40], "finding": str(f.get("finding") or "")[:MAX_TEXT]}
+                 for f in (r.get("open") or [])[:MAX_ITEMS] if isinstance(f, dict)],
+    }
+    ref = raw.get("reference") if isinstance(raw.get("reference"), dict) else {}
+    out["reference"] = {"code": str(ref.get("code") or "")[:200], "amount": _num(ref.get("amount")),
+                        "unit": str(ref.get("unit") or "")[:40], "name": str(ref.get("name") or "")[:MAX_TEXT]}
+    out["results"] = [
+        {"method": [str(p) for p in m["method"]][:6], "score": _num(m.get("score")), "unit": str(m.get("unit") or "")[:40]}
+        for m in (raw.get("results") or [])[:MAX_ITEMS]
+        if isinstance(m, dict) and isinstance(m.get("method"), list)
+    ]
+    out["lead"] = [str(p) for p in raw["lead"]][:6] if isinstance(raw.get("lead"), list) else None
+    out["deviations"] = [str(d)[:MAX_TEXT] for d in (raw.get("deviations") or [])[:10] if str(d).strip()]
+    assumptions = []
+    for a in (raw.get("assumptions") or [])[:MAX_ITEMS]:
+        if not isinstance(a, dict) or not a.get("id"):
+            continue
+        row = conn.execute("SELECT id, target, body FROM assumption WHERE id = ?", (str(a["id"]),)).fetchone()
+        if row is None:
+            continue
+        target, body = _load(row["target"]) or {}, _load(row["body"]) or {}
+        share = _num(a.get("share"))
+        assumptions.append({
+            "id": row["id"],
+            "input": "|".join(str(target.get(k) or "") for k in ("kind", "code", "exchange", "name")),
+            "share": share,
+            "share_basis": str(a.get("share_basis") or "")[:40],
+            "sourced": _sourced(conn, body.get("knowledge_id"), binding_id),
+        })
+    out["assumptions"] = assumptions
+    return out
+
+
+def _sourced(conn: sqlite3.Connection, ref: Any, binding_id: str | None) -> bool:
+    """Whether the entry an assumption rests on was, at the version this model used, more than an estimate:
+    a value with its basis."""
+    if not ref:
+        return False
+    kid = str(ref).split()[0].upper()
+    used = conn.execute("SELECT version FROM knowledge_use WHERE knowledge_id = ? AND binding_id = ?",
+                        (kid, binding_id)).fetchone() if binding_id else None
+    if used is None:
+        used = conn.execute("SELECT version FROM knowledge WHERE id = ?", (kid,)).fetchone()
+    if used is None:
+        return False
+    row = conn.execute("SELECT body FROM knowledge_version WHERE knowledge_id = ? AND version = ?",
+                       (kid, used["version"])).fetchone()
+    body = (_load(row["body"]) if row else None) or {}
+    return not body.get("estimated") and bool(str(body.get("basis") or "").strip())
+
+
+def store_results(conn: sqlite3.Connection, model: str, signals: dict, fingerprint: str | None) -> None:
+    """The model's results as published replace its earlier ones (idx_result holds the current state)."""
+    if not fingerprint:
+        return
+    ref = signals.get("reference") or {}
+    demand = json.dumps({"code": ref.get("code") or "", "amount": ref.get("amount")}, ensure_ascii=False)
+    conn.execute("DELETE FROM idx_result WHERE model = ? AND scenario = ''", (model,))
+    now = now_iso()
+    for r in signals.get("results") or []:
+        conn.execute(
+            "INSERT OR REPLACE INTO idx_result (model, scenario, demand, method, score, unit, fingerprint, computed_at) "
+            "VALUES (?, '', ?, ?, ?, ?, ?, ?)",
+            (model, demand, method_key(r["method"]), r.get("score"), r.get("unit"), fingerprint, now),
+        )
+
+
+def results_of(conn: sqlite3.Connection, model: str, fingerprint: str | None) -> dict[str, dict]:
+    """The model's results under exactly this fingerprint, by method key."""
+    if not fingerprint:
+        return {}
+    rows = conn.execute("SELECT method, score, unit, demand FROM idx_result WHERE model = ? AND fingerprint = ? "
+                        "AND scenario = ''", (model, fingerprint))
+    return {r["method"]: {"score": r["score"], "unit": r["unit"], "demand": _load(r["demand"])} for r in rows}
+
+
+# -- what each product stands at -----------------------------------------------------------------------
+_PRODUCTS = (
+    "SELECT p.id, p.external_key, p.family_key, p.near_duplicate_of, p.canary, p.current_revision_id, "
+    "json_extract(rv.normalized, '$.name') AS name FROM product p "
+    "LEFT JOIN product_revision rv ON rv.id = p.current_revision_id WHERE p.portfolio_id = ?"
+)
+
+
+def _quantities(conn: sqlite3.Connection, revision_id: str | None) -> dict[str, float]:
+    """The product's net mass (kg) and volume (l), as far as its data gave them."""
+    if not revision_id:
+        return {}
+    row = conn.execute("SELECT normalized FROM product_revision WHERE id = ?", (revision_id,)).fetchone()
+    data = _load(row["normalized"]) if row else None
+    out = {}
+    for field in ("mass_net", "volume"):
+        q = (data or {}).get(field)
+        if isinstance(q, dict) and _num(q.get("value")) and q.get("unit") in ("kg", "l"):
+            out[q["unit"]] = float(q["value"])
+    return out
+
+
+def _quantity(quantities: dict[str, float]) -> dict | None:
+    """The quantity a result is put per: the mass, or without one the volume."""
+    for unit in ("kg", "l"):
+        if unit in quantities:
+            return {"value": quantities[unit], "unit": unit}
+    return None
+
+
+def _latest_task(conn: sqlite3.Connection, product_id: str) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT t.*, r.title AS run_title FROM task t JOIN run r ON r.id = t.run_id WHERE t.product_id = ? "
+        "ORDER BY r.created_at DESC, t.updated_at DESC LIMIT 1", (product_id,)).fetchone()
+
+
+def _attempt_facts(conn: sqlite3.Connection, task_id: str | None) -> tuple[int, bool]:
+    """Failed gate rounds and whether the cost cap stopped an attempt, for the task that published."""
+    if not task_id:
+        return 0, False
+    rounds, capped = 0, False
+    for a in conn.execute("SELECT outcome, gate_report FROM attempt WHERE task_id = ?", (task_id,)):
+        report = _load(a["gate_report"])
+        if isinstance(report, dict) and report.get("passed") is False:
+            rounds += 1
+        if a["outcome"] == "cost":
+            capped = True
+    return rounds, capped
+
+
+def _finish(conn: sqlite3.Connection, attempt_id: str | None) -> dict:
+    if not attempt_id:
+        return {}
+    row = conn.execute("SELECT finish FROM attempt WHERE id = ?", (attempt_id,)).fetchone()
+    return (_load(row["finish"]) if row else None) or {}
+
+
+def _lead_method(profile_body: dict, entries: list[dict]) -> list[str] | None:
+    ticked = [list(m) for m in profile_body.get("methods") or [] if m]
+    if ticked:
+        return [str(p) for p in ticked[0]]
+    counts: dict[str, int] = {}
+    for e in entries:
+        lead = (e.get("signals") or {}).get("lead")
+        if lead:
+            counts[method_key(lead)] = counts.get(method_key(lead), 0) + 1
+    return json.loads(max(counts, key=lambda k: counts[k])) if counts else None
+
+
+def evaluate(conn: sqlite3.Connection, portfolio_id: str) -> dict:
+    """Every product of the portfolio with what a person reviews of it: published models with their priority,
+    products the gates gave up on, deferred ones, and canaries — plus the lead method and thresholds used."""
+    profile = conn.execute("SELECT body FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
+                           (portfolio_id,)).fetchone()
+    body = (_load(profile["body"]) if profile else None) or {}
+    settings = conn.execute("SELECT review_settings FROM portfolio WHERE id = ?", (portfolio_id,)).fetchone()
+    limits = scoring.thresholds(_load(settings["review_settings"]) if settings else None)
+    entries: list[dict] = []
+    for p in conn.execute(_PRODUCTS, (portfolio_id,)).fetchall():
+        e: dict[str, Any] = {
+            "product_id": p["id"], "key": p["external_key"], "name": p["name"], "family": p["family_key"],
+            "near_duplicate_of": p["near_duplicate_of"], "canary": _load(p["canary"]), "kind": None,
+        }
+        binding = conn.execute("SELECT * FROM binding WHERE product_id = ? AND state != 'deleted'",
+                               (p["id"],)).fetchone()
+        task = _latest_task(conn, p["id"])
+        if binding is not None:
+            e.update(binding_id=binding["id"], model=binding["database"], state=binding["state"],
+                     stale_reason=binding["stale_reason"], accepted_at=binding["accepted_at"])
+        if binding is not None and binding["state"] in PUBLISHED and binding["signals"]:
+            finish = _finish(conn, binding["attempt_id"])
+            rounds, capped = _attempt_facts(conn, binding["task_id"])
+            chat = conn.execute("SELECT chat_id FROM task WHERE id = ?", (binding["task_id"],)).fetchone()
+            e.update(kind="published", signals=_load(binding["signals"]) or {}, gate_rounds=rounds, capped=capped,
+                     self_score=finish.get("self_score"), self_reason=finish.get("self_reason"),
+                     summary=finish.get("summary"), chat_id=chat["chat_id"] if chat else None,
+                     task_id=binding["task_id"],
+                     quantities=_quantities(conn, binding["product_revision_id"]),
+                     results=results_of(conn, binding["database"], binding["fingerprint"]))
+        elif task is not None and task["state"] in ("needs_attention", "failed"):
+            e.update(kind="attention", task_id=task["id"], chat_id=task["chat_id"], note=task["note"],
+                     task_state=task["state"], run_title=task["run_title"])
+        elif task is not None and task["state"] == "finished" and task["result"] == "deferred":
+            last = conn.execute("SELECT finish FROM attempt WHERE task_id = ? ORDER BY n DESC LIMIT 1",
+                                (task["id"],)).fetchone()
+            finish = (_load(last["finish"]) if last else None) or {}
+            e.update(kind="deferred", task_id=task["id"], chat_id=task["chat_id"], summary=finish.get("summary"),
+                     self_score=finish.get("self_score"), self_reason=finish.get("self_reason"))
+        entries.append(e)
+    for e in entries:
+        if "quantities" in e:
+            e["quantity"] = _quantity(e["quantities"])
+    lead = _lead_method(body, [e for e in entries if e["kind"] == "published"])
+    _score_all(entries, lead, limits)
+    return {"entries": entries, "lead": lead, "thresholds": limits}
+
+
+def _score_all(entries: list[dict], lead: list[str] | None, limits: dict) -> None:
+    lead_key = method_key(lead) if lead else None
+    published = [e for e in entries if e["kind"] == "published"]
+    for e in published:
+        result = (e.get("results") or {}).get(lead_key) if lead_key else None
+        e["lead_result"] = result
+        per, basis = scoring.per_quantity(result.get("score") if result else None, e.get("quantity"),
+                                          (e.get("signals") or {}).get("reference"))
+        e["per_quantity"] = {"value": per, "basis": basis} if per is not None else None
+    # Family medians per basis (kg or l), over the models that have one.
+    family_values: dict[tuple, list[float]] = {}
+    for e in published:
+        if e["per_quantity"] and e["family"]:
+            family_values.setdefault((e["family"], e["per_quantity"]["basis"]), []).append(e["per_quantity"]["value"])
+    by_product = {e["product_id"]: e for e in entries}
+    partners: dict[str, set[str]] = {}
+    for e in entries:
+        if e["near_duplicate_of"] and e["near_duplicate_of"] in by_product:
+            partners.setdefault(e["product_id"], set()).add(e["near_duplicate_of"])
+            partners.setdefault(e["near_duplicate_of"], set()).add(e["product_id"])
+    for e in published:
+        s = e["signals"]
+        lines = [
+            scoring.health_points(s),
+            scoring.review_points(s),
+            scoring.assumption_points(s.get("assumptions") or []),
+            scoring.quantity_points(e["quantity"] is not None),
+            scoring.deviation_points(s),
+            scoring.run_points(e["gate_rounds"], e["capped"]),
+        ]
+        pq = e["per_quantity"]
+        if pq and e["family"]:
+            values = family_values.get((e["family"], pq["basis"]), [])
+            lines.append(scoring.outlier_points(pq["value"], scoring.median(values), len(values), pq["basis"]))
+        for pid in sorted(partners.get(e["product_id"], ())):
+            other = by_product[pid]
+            opq = other.get("per_quantity") if other["kind"] == "published" else None
+            if pq and opq and opq["basis"] == pq["basis"]:
+                line = scoring.near_duplicate_points(pq["value"], opq["value"], other["name"] or other["key"],
+                                                     pq["basis"])
+                if line:
+                    lines.append(line)
+                    break
+        e.update(scoring.score(lines, gate_failed=False, limits=limits))
+    for e in entries:
+        if e["kind"] == "attention":
+            scored = scoring.score([], gate_failed=True, limits=limits)
+            if e.get("note"):
+                scored["reasons"].append({"signal": "note", "points": 0, "detail": e["note"]})
+            e.update(scored)
+        if e["canary"]:
+            e["canary_check"] = _canary_check(e)
+
+
+def _per_piece(score: float, reference: dict, quantities: dict[str, float]) -> tuple[float | None, str]:
+    """The model's result for one piece as sold, the basis of a canary's value: a model of a mass or volume
+    (1 kg, 250 ml) is scaled by the product data's quantity in the same basis, a model of n pieces divided by
+    n. None with the reason when the product data cannot convert it."""
+    unit = str(reference.get("unit") or "").strip().lower()
+    amount = reference.get("amount")
+    if unit in scoring.MASS_UNITS or unit in scoring.VOLUME_UNITS:
+        per, basis = scoring.per_quantity(score, None, reference)
+        if per is None or not quantities.get(basis or ""):
+            what = "net mass" if basis == "kg" else "volume"
+            return None, (f"The model is for {amount:g} {reference.get('unit')} and the product data give no "
+                          f"{what} to scale it to one piece." if isinstance(amount, (int, float)) else
+                          "The model's reference amount is not known.")
+        return per * quantities[basis], ""
+    pieces = amount if isinstance(amount, (int, float)) and not isinstance(amount, bool) and amount > 0 else 1.0
+    return score / float(pieces), ""
+
+
+def _canary_check(e: dict) -> dict:
+    """A canary's built result for one piece as sold against its reference: off by how much, within its
+    tolerance or not."""
+    ref = e["canary"]
+    if e["kind"] != "published":
+        return {"state": "not_built", "detail": "Not built yet."}
+    result = (e.get("results") or {}).get(method_key(ref.get("method") or []))
+    if not result or _num(result.get("score")) is None:
+        return {"state": "no_result", "detail": "The model has no result for the canary's method."}
+    value = _num(ref.get("value"))
+    if not value:
+        return {"state": "no_result", "detail": "The canary has no reference value."}
+    built, why = _per_piece(float(result["score"]), (e.get("signals") or {}).get("reference") or {},
+                            e.get("quantities") or {})
+    if built is None:
+        return {"state": "no_result", "detail": f"Not comparable: {why}"}
+    off = built / value - 1
+    tolerance = float(ref.get("tolerance") or 0)
+    unit_note = ""
+    if ref.get("unit") and result.get("unit") and str(ref["unit"]).strip() != str(result["unit"]).strip():
+        unit_note = f" Units differ: the reference is in {ref['unit']}, the model in {result['unit']}."
+    state = "within" if abs(off) <= tolerance else "off"
+    return {"state": state, "built": built, "reference": value, "off": off, "tolerance": tolerance,
+            "detail": f"{built:.3g} against the reference {value:.3g} ({off:+.0%}, tolerance ±{tolerance:.0%}).{unit_note}"}
+
+
+# -- the queue -----------------------------------------------------------------------------------------
+def _item(e: dict) -> dict:
+    keys = ("product_id", "key", "name", "family", "binding_id", "model", "state", "kind", "priority", "light",
+            "reasons", "self_score", "self_reason", "summary", "stale_reason", "chat_id", "task_id", "note",
+            "lead_result", "per_quantity", "canary", "canary_check", "accepted_at", "task_state", "run_title")
+    return {k: e.get(k) for k in keys}
+
+
+def _rank(e: dict) -> str:
+    return hashlib.sha256(f"{e['product_id']}".encode()).hexdigest()
+
+
+def queue(portfolio_id: str) -> dict:
+    with store.reading() as conn:
+        if conn is None:
+            raise PrismError("No orchestration data in this workspace.", code="orchestration_not_found",
+                             status_code=404)
+        check_portfolio(conn, portfolio_id)
+        ev = evaluate(conn, portfolio_id)
+        decisions = _decision_groups(conn, portfolio_id)
+        pilots = _pilot_runs(conn, portfolio_id)
+    entries = ev["entries"]
+    waiting = [e for e in entries if e["kind"] == "published" and e.get("state") == "needs_review"]
+    red = [e for e in entries if e["kind"] == "attention"] + [e for e in waiting if e["light"] == "red"]
+    for e in red:
+        e["confident_but_odd"] = (e.get("self_score") or 0) >= CONFIDENT and e["kind"] == "published"
+    red.sort(key=lambda e: (not e.get("confident_but_odd"), -(e.get("priority") or 0)))
+    odd = [e for e in waiting if e["light"] != "red" and (e.get("self_score") or 0) >= CONFIDENT
+           and (e.get("priority") or 0) >= ODD_PRIORITY]
+    odd.sort(key=lambda e: -(e.get("priority") or 0))
+    canaries = [e for e in entries if e["canary"]]
+    canaries.sort(key=lambda e: {"off": 0, "no_result": 1, "within": 2, "not_built": 3}.get(e["canary_check"]["state"], 4))
+    shown = {e["product_id"] for e in red + odd + canaries}
+    sample: list[dict] = []
+    families: dict[str | None, list[dict]] = {}
+    for e in entries:
+        if e["kind"] == "published" and e.get("state") in ("needs_review", "accepted") and e["light"] != "red":
+            families.setdefault(e["family"], []).append(e)
+    for members in families.values():
+        n = max(1, math.ceil(SAMPLE_SHARE * len(members)))
+        for e in sorted(members, key=_rank)[:n]:
+            if e.get("state") == "needs_review" and e["product_id"] not in shown:
+                e["sampled"] = "drawn"
+                sample.append(e)
+                shown.add(e["product_id"])
+    for e in waiting:
+        if e["light"] == "green" and e.get("self_score") is not None and e["self_score"] <= DOUBTFUL \
+                and e["product_id"] not in shown:
+            e["sampled"] = "doubted"
+            sample.append(e)
+            shown.add(e["product_id"])
+    # Every other yellow model waiting, so none is out of sight: weightiest first.
+    yellow = sorted((e for e in waiting if e["light"] == "yellow" and e["product_id"] not in shown),
+                    key=lambda e: -(e.get("priority") or 0))
+    deferred = [e for e in entries if e["kind"] == "deferred"]
+    stale = [e for e in entries if e["kind"] == "published" and e.get("state") == "stale"]
+    groups = {
+        "red": [_item(e) | {"confident_but_odd": e.get("confident_but_odd", False)} for e in red],
+        "odd": [_item(e) for e in odd],
+        "canaries": [_item(e) for e in canaries],
+        "sample": [_item(e) | {"sampled": e.get("sampled")} for e in sample],
+        "yellow": [_item(e) for e in yellow],
+        "deferred": [_item(e) for e in deferred],
+        "stale": [_item(e) for e in stale],
+    }
+    green = [_item(e) for e in waiting if e["light"] == "green"]
+    return {
+        "thresholds": ev["thresholds"], "lead": ev["lead"], "groups": groups, "decisions": decisions,
+        "pilots": pilots, "green_waiting": [g["binding_id"] for g in green],
+        "counts": {k: len(v) for k, v in groups.items()} | {"decisions": len(decisions), "pilots": len(pilots),
+                                                            "waiting": len(waiting), "green": len(green)},
+    }
+
+
+def scores(portfolio_id: str) -> dict:
+    """Each product's priority, light and the worker's own score, for the product table and panel; with its
+    model, state and canary, and the indicators a canary reference can be given for."""
+    with store.reading() as conn:
+        if conn is None:
+            return {"scores": {}, "methods": []}
+        check_portfolio(conn, portfolio_id)
+        ev = evaluate(conn, portfolio_id)
+        profile = conn.execute("SELECT body FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
+                               (portfolio_id,)).fetchone()
+    # What the run computes: the ticked indicators, or with none ticked every one of the chosen family.
+    computed = profiles.indicators((_load(profile["body"]) if profile else None) or {})
+    out = {}
+    for e in ev["entries"]:
+        if e["kind"] in ("published", "attention") or e["canary"]:
+            out[e["product_id"]] = {"priority": e.get("priority"), "light": e.get("light"),
+                                    "self_score": e.get("self_score"), "reasons": e.get("reasons") or [],
+                                    "lead_result": e.get("lead_result"), "per_quantity": e.get("per_quantity"),
+                                    "binding_id": e.get("binding_id"), "state": e.get("state"),
+                                    "canary": e["canary"], "canary_check": e.get("canary_check")}
+    methods = computed or ([ev["lead"]] if ev["lead"] else [])
+    return {"scores": out, "thresholds": ev["thresholds"], "lead": ev["lead"], "methods": methods}
+
+
+def _pilot_runs(conn: sqlite3.Connection, portfolio_id: str) -> list[dict]:
+    from prism_lca.orchestration import pilots
+
+    out = []
+    for r in conn.execute("SELECT id, title, updated_at FROM run WHERE portfolio_id = ? AND state = 'interrupted' "
+                          "AND phase = 'pilots' ORDER BY created_at", (portfolio_id,)):
+        if pilots.waiting_for_release(conn, r["id"]):
+            out.append({"run_id": r["id"], "title": r["title"], "updated_at": r["updated_at"]})
+    return out
+
+
+def _decision_groups(conn: sqlite3.Connection, portfolio_id: str) -> list[dict]:
+    from prism_lca.orchestration import decisions
+
+    return decisions.open_groups(conn, portfolio_id)

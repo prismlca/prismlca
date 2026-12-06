@@ -332,7 +332,7 @@ export const reviewTools: Tool[] = [
                   'findings it had not reached are missing.'
               }
             : {}),
-          note: afterReviewNote(who)
+          note: afterReviewNote(who, ctx.interaction === 'unattended')
         })
       }
       return S(reviewFailed(subject, [...gaps, ...cuts], review))

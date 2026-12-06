@@ -16,6 +16,17 @@ const done = (chatId: string, text = 'Done.'): AiEvent => ({ chatId, type: 'done
 afterEach(resetChatNotices)
 
 describe('chatNotices', () => {
+  it('leaves out the chats a batch run works in, until a person takes one over', () => {
+    const driver = { kind: 'batch-run', id: 'r1', label: 'the batch run “Autumn”' }
+    handleChatEvent({ chatId: 'w', type: 'run', run: { runId: 'x', state: 'running', driver } } as AiEvent)
+    handleChatEvent(done('w'))
+    handleChatEvent({ chatId: 'w', type: 'error', message: 'Provider timed out' })
+    expect(chatNotices()).toEqual([])
+    handleChatEvent({ chatId: 'w', type: 'driver', driver: null })
+    handleChatEvent(done('w', 'Taken over and answered'))
+    expect(chatNotices().map((n) => n.excerpt)).toEqual(['Taken over and answered'])
+  })
+
   it('keeps one notice per chat, newest first, with the model learnt from the panel or the events', () => {
     noteChatModel('a', 'pet-bottle')
     handleChatEvent({ chatId: 'b', type: 'refresh', database: 'hose-cart' })

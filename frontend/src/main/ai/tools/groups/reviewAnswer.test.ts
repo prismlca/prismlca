@@ -21,6 +21,12 @@ describe('who reviewed', () => {
     expect(afterReviewNote({})).toContain('second opinion from an AI reviewer')
     for (const n of [self, other]) expect(n).toContain('[{id, finding, resolution')
   })
+
+  it('tells an unattended run that any edit after the review needs another one', () => {
+    const run = afterReviewNote({ reviewer: 'vendor/m2', self_review: false }, true)
+    expect(run).toContain('even to a comment or a study field, call review_model again without "resolutions"')
+    expect(afterReviewNote({ reviewer: 'vendor/m2', self_review: false })).not.toContain('unattended')
+  })
 })
 
 describe('the answer to recorded outcomes', () => {

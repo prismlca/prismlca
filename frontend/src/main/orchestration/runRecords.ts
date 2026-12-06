@@ -6,6 +6,7 @@
  */
 import type { TaskStart } from './consistencyRecords'
 import { call, type Transport } from './coreCalls'
+import type { ReviewSignals } from './reviewSignals'
 
 const enc = encodeURIComponent
 const R = '/api/v1/orchestration'
@@ -61,6 +62,7 @@ export type PauseRule =
   | 'off'
   | 'error'
   | 'pilots'
+  | 'decisions'
 
 /** The run's records read for its rules: whether one says it should pause now. */
 export interface RunHealth {
@@ -91,6 +93,8 @@ export interface PreviousAttempt {
   /** The last attempt of an earlier run on the same model, for a task that continues it: it informs the
    *  briefing, and this task never settles it. */
   inherited?: boolean
+  /** Decision needs the task took over from an earlier run's task, still waiting for a person. */
+  open?: Array<{ id: string; question: string }>
 }
 
 /** The gates' verdict on an attempt: every gate's line, the first failure first. */
@@ -258,12 +262,18 @@ export const tasks = {
       attempt_id: attemptId,
       report
     }),
-  publish: (api: Transport, task: Pick<TaskRecord, 'id' | 'lease'>, attemptId: string, report: GateReport) =>
+  publish: (
+    api: Transport,
+    task: Pick<TaskRecord, 'id' | 'lease'>,
+    attemptId: string,
+    report: GateReport,
+    signals?: ReviewSignals
+  ) =>
     call<{ binding_state: string; changed: string[]; fingerprint?: string }>(
       api,
       'POST',
       `${R}/tasks/${enc(task.id)}/publish`,
-      { lease: task.lease, attempt_id: attemptId, report }
+      { lease: task.lease, attempt_id: attemptId, report, signals }
     ),
   planOperation: (api: Transport, taskId: string, target: Record<string, unknown>) =>
     call<{ id: string; target: Record<string, unknown>; state: string; resumed: boolean }>(
@@ -323,5 +333,10 @@ export const attempts = {
   rendered: (api: Transport, assumptionId: string) =>
     call<{ rendered: boolean }>(api, 'POST', `${R}/assumptions/${enc(assumptionId)}/rendered`),
   needDecision: (api: Transport, attemptId: string, body: Record<string, unknown>) =>
-    call<{ id: string; created: boolean }>(api, 'POST', `${R}/attempts/${enc(attemptId)}/decisions`, body)
+    call<{ id: string; created: boolean; group_id?: string }>(
+      api,
+      'POST',
+      `${R}/attempts/${enc(attemptId)}/decisions`,
+      body
+    )
 }
