@@ -63,6 +63,12 @@ def _let_go(_sender: object, **_kwargs: object) -> None:
     gc.collect()
 
 
+def switch_count() -> int:
+    """How many switches this process has made so far: a reader that compares it before and after its read knows
+    whether a switch fell into it."""
+    return _switches
+
+
 @contextmanager
 def reading() -> Iterator[None]:
     """Bracket work that touches Brightway: a switch inside it that it did not make is let go of at its end."""

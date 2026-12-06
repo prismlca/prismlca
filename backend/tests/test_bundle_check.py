@@ -101,13 +101,24 @@ def test_the_calculation_probe_computes_the_known_score_and_leaves_no_project_be
     assert set(bd.projects) == projects
 
 
+def test_the_calculation_probe_reports_a_split_path_that_steps_aside(monkeypatch):
+    from prism_lca.engine import lca_split
+
+    monkeypatch.setattr(lca_split, "ENABLED", False)
+    assert bundle_check._calculation_failures() == [
+        "calculation: the split path stepped aside (switched off (PRISM_LCA_SPLIT=0))"
+    ]
+
+
 def test_the_calculation_probe_reports_a_wrong_score(monkeypatch):
     from prism_lca.engine import lca
     from prism_lca.engine.bootstrap import get_bd
 
     monkeypatch.setattr(lca, "compute_lcia", lambda *_a, **_k: {"score": 1.0, "direct": 0.1})
     assert bundle_check._calculation_failures() == [
-        "calculation: score 1.0, direct 0.1; expected 1.1, 0.1"
+        "calculation (split path): score 1.0, direct 0.1; expected 1.1, 0.1",
+        "calculation (full path): score 1.0, direct 0.1; expected 1.1, 0.1",
+        "calculation: the split path stepped aside (no reason)",
     ]
     before = get_bd().projects.current
 

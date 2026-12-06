@@ -37,6 +37,7 @@ LAZY_IMPORTS: tuple[str, ...] = (
     "asteval",
     "bw2calc",
     "bw2calc.errors",
+    "bw2calc.utils",
     "bw2data",
     "bw2data.backends",
     "bw2data.backends.schema",
@@ -55,14 +56,17 @@ LAZY_IMPORTS: tuple[str, ...] = (
     "bw2io.strategies",
     "bw2parameters",
     "bw2parameters.errors",
+    "bw_processing",
     "bw_processing.filesystem",
     "bw_processing.utils",
     "fastembed",
+    "fsspec.implementations.zip",
     "huggingface_hub",
     "huggingface_hub.file_download",
     "lxml",
     "lxml.etree",
     "markitdown",
+    "matrix_utils",
     "matrix_utils.aggregation",
     "numpy",
     "openai",
@@ -72,6 +76,7 @@ LAZY_IMPORTS: tuple[str, ...] = (
     "pdfminer.pdfpage",
     "peewee",
     "pypardiso",
+    "pypardiso.pardiso_wrapper",
     "scipy.sparse",
     "scipy.sparse.linalg",
     "searoute",
@@ -234,36 +239,45 @@ def _write_probe_system(bd) -> None:
             }
         }
     )
-    bd.Database("probe").write(
+    # A background and a model on it, as a workspace has them: the model is computed both on the split path
+    # (engine/lca_split.py, its own solver instance) and on the full one.
+    bd.Database("probe-background").write(
         {
-            ("probe", "elec"): {
+            ("probe-background", "elec"): {
                 "name": "electricity",
                 "unit": "kWh",
                 "reference product": "electricity",
                 "exchanges": [
-                    {"input": ("probe", "elec"), "amount": 1, "type": "production"},
+                    {"input": ("probe-background", "elec"), "amount": 1, "type": "production"},
                     {"input": ("probe-biosphere", "co2"), "amount": 0.5, "type": "biosphere"},
                 ],
             },
+        }
+    )
+    bd.databases["probe-background"]["prism_read_only"] = True
+    bd.Database("probe").write(
+        {
             ("probe", "bottle"): {
                 "name": "bottle",
                 "unit": "unit",
                 "reference product": "bottle",
                 "exchanges": [
                     {"input": ("probe", "bottle"), "amount": 1, "type": "production"},
-                    {"input": ("probe", "elec"), "amount": 2, "type": "technosphere"},
+                    {"input": ("probe-background", "elec"), "amount": 2, "type": "technosphere"},
                     {"input": ("probe-biosphere", "co2"), "amount": 0.1, "type": "biosphere"},
                 ],
             },
         }
     )
+    bd.databases["probe"]["prism_read_only"] = False
+    bd.databases.flush()
     bd.Method(("probe", "gwp")).write([(("probe-biosphere", "co2"), 1.0)])
 
 
 def _calculation_failures() -> list[str]:
-    """One LCA of a two-process system in a project of its own, which is deleted afterwards, and the
-    project that was current before made current again."""
-    from prism_lca.engine import lca, lca_cache
+    """One LCA of a two-process system in a project of its own, on the split path and on the full one; the project
+    is deleted afterwards, and the project that was current before made current again."""
+    from prism_lca.engine import lca, lca_cache, lca_split
     from prism_lca.engine.bootstrap import get_bd
 
     bd = get_bd()
@@ -272,17 +286,28 @@ def _calculation_failures() -> list[str]:
     bd.projects.set_current(name)
     try:
         _write_probe_system(bd)
-        result = lca.compute_lcia("probe", "bottle", ["probe", "gwp"], direct_split=True)
+        split_before, full_before = lca_split.stats()["split"], dict(lca_split.stats()["full"])
+        split = lca.compute_lcia("probe", "bottle", ["probe", "gwp"], direct_split=True)
+        stepped_aside = {k: v for k, v in lca_split.stats()["full"].items() if full_before.get(k) != v}
+        taken = lca_split.stats()["split"] > split_before
+        full = lca.compute_lcia("probe", "bottle", ["probe", "gwp"], direct_split=True, observe=lambda *_: None)
     finally:
         bd.projects.set_current(before)
         # The cached LCA keeps the project's processed ZIP files open; Windows would refuse to delete them.
         lca_cache.release_cached(name)
+        lca_split.release(name)
         bd.projects.delete_project(name, delete_dir=True)
-    got = (result["score"], result["direct"])
-    # Brightway's matrices hold float32: 1.1 comes back as 1.1000000015.
-    if abs(got[0] - _PROBE_SCORE) < 1e-6 and abs(got[1] - _PROBE_DIRECT) < 1e-6:
-        return []
-    return [f"calculation: score {got[0]}, direct {got[1]}; expected {_PROBE_SCORE}, {_PROBE_DIRECT}"]
+    failures = []
+    for path, result in (("split", split), ("full", full)):
+        got = (result["score"], result["direct"])
+        # Brightway's matrices hold float32: 1.1 comes back as 1.1000000015.
+        if abs(got[0] - _PROBE_SCORE) >= 1e-6 or abs(got[1] - _PROBE_DIRECT) >= 1e-6:
+            failures.append(
+                f"calculation ({path} path): score {got[0]}, direct {got[1]}; expected {_PROBE_SCORE}, {_PROBE_DIRECT}"
+            )
+    if not taken:
+        failures.append(f"calculation: the split path stepped aside ({', '.join(stepped_aside) or 'no reason'})")
+    return failures
 
 
 def run() -> int:

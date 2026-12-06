@@ -37,6 +37,7 @@ from prism_lca.engine import (
 )
 from prism_lca.engine._store import now_iso
 from prism_lca.engine.bootstrap import get_bd
+from prism_lca.engine.method_lookup import resolve_method
 from prism_lca.engine.model import get_activity
 from prism_lca.errors import PrismError
 
@@ -150,6 +151,10 @@ def start(
 
 def _run(job: CalcJob, compute: Compute) -> None:
     try:
+        # The split path (engine/lca_split.py) computes the whole family in milliseconds and waits for no full
+        # calculation; only a compute a caller swapped in, or a family the split cannot vouch for, goes on below.
+        if compute is _COMPUTE_LCIA and _run_split(job):
+            return
         # The family under the LCA lock as one unit (see the module): a project switch cannot land between
         # "still the same model?" and a solve, and no other calculation between two methods. The lock is
         # re-entrant; compute takes it again inside. A cancel and an edit of the job's own model are still
@@ -177,6 +182,37 @@ def _run(job: CalcJob, compute: Compute) -> None:
         job.error = str(exc) or exc.__class__.__name__
     finally:
         job.finished_at = now_iso()
+
+
+#: The engine's own compute, as imported: a compute a caller or a test swapped in for ``lca.compute_lcia`` (see
+#: ``start``) is what the job runs, and the split path, which knows only the engine's, must not stand in for it.
+_COMPUTE_LCIA = lca.compute_lcia
+
+
+def _run_split(job: CalcJob) -> bool:
+    """The whole job on the split path, in one read; False when the full path has to compute it. Its scope and
+    model stamp are those of the read the scores come from."""
+    if job.cancel.is_set():
+        job.state = "cancelled"
+        return True
+    _assert_same_workspace(job)
+    act = get_activity(job.database, job.code)
+    split = lca.lcia_split(act, [resolve_method(m) for m in job.methods], job.amount, job.direct_split)
+    if split is None:
+        return False
+    if job.cancel.is_set():  # cancelled while it waited or computed: the scores are not published
+        job.state = "cancelled"
+        return True
+    results, read = split
+    if read.project != job.project:
+        raise JobInvalidated(
+            f'The active workspace changed while computing (started in "{job.project}", now "{read.project}").'
+        )
+    job.scope, job.model_stamp = read.hull | {act["database"]}, read.model_stamp
+    job.results = results
+    job.done = len(results)
+    job.state = "done"
+    return True
 
 
 def _scope(job: CalcJob) -> tuple[str, frozenset[str], tuple]:

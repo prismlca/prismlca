@@ -219,6 +219,15 @@ def start_job(body: LciaRequest) -> dict:
     return calc_jobs.snapshot(job)
 
 
+@router.get("/split", summary="Which path the calculations took, and why some took the full one")
+def split_path() -> dict:
+    """Scores come from the split path (a background factorised once) where it can vouch for them, else from the
+    full system; this counts both since the start, with the reason of each full one (engine/lca_split.py)."""
+    from prism_lca.engine import lca_split
+
+    return lca_split.stats()
+
+
 @router.get("/jobs/running", summary="How many calculation jobs are running right now")
 def jobs_running() -> dict:
     """For the app's own housekeeping: an instance the MCP bridge started asks this before it quits

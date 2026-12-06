@@ -1,5 +1,10 @@
 [
   {
+    "date": "2026-12-06",
+    "title": "Scores in milliseconds",
+    "details": "A score or a whole method family now comes back in a few milliseconds, straight after an edit and when you switch to another model: PrismLCA solves the background database once per session and keeps it, so each calculation only solves your own model against it. The first calculation of a session prepares the background; scenarios, contribution trees and stacked bars still calculate the whole system."
+  },
+  {
     "date": "2026-12-05",
     "title": "Large workspaces stay fast",
     "details": "Workspaces with a thousand models and more stay quick: a calculation processes only the models it draws on, an edit in one model no longer slows down or stops calculations in the others, and a method-family job runs to the end while other models are edited. Duplicating a model takes about half a second, a chat message is saved in a fraction of a second however many chats there are, and the Overview loads its model list in steps."
