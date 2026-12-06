@@ -24,6 +24,12 @@ them under ``commands.PROJECT_LOCK``. Everything else that makes bw2data write t
   where that is a database an edit can change — the sync re-maps models and the library — the processing is
   a short step under :func:`held`, because processing ends by clearing the mark as well.
 
+A method's factors are a file of their own besides ``methods.json``: bw2data rewrites ``processed/<method>.zip``
+in place (``ProcessedDataStore.process`` opens it with ``"wb"``), and calculations read it under one of the two
+locks — the full path under ``lca._LCA_LOCK``, the split path (``engine/lca_split.py``) under ``PROJECT_LOCK``. A
+long writer of methods (the LCIA workbook import, BAFU's bundled methods) therefore writes each method as a short
+step under both: :func:`writing_method`. A custom-method edit holds the same two (``engine/lcia_methods.py``).
+
 Lock order where both are held: ``lca._LCA_LOCK`` → ``PROJECT_LOCK``.
 
 Windows: a registry write is atomic only while nobody else has the file open. ``os.replace`` is refused there
@@ -67,6 +73,22 @@ def settle(project: str | None) -> None:
             bd.databases.flush(signal=False)
             bd.methods.flush(signal=False)
             bd.geomapping.flush(signal=False)
+
+
+@contextmanager
+def writing_method() -> Iterator[None]:
+    """One method of a long writer — its registration, metadata and processed file — as one step under
+    ``lca._LCA_LOCK`` and then :func:`held`, so that no calculation reads the file while it is rewritten. Per
+    method, not over the whole writer: a calculation or an edit waits for one method (milliseconds), not for the
+    import. The cached systems are dropped before the locks are released, also when the step fails half-way:
+    in between, a calculation would be served a system characterised with the factors from before."""
+    from prism_lca.engine import lca
+
+    with lca._LCA_LOCK, held():
+        try:
+            yield
+        finally:
+            lca.invalidate_lca_cache()
 
 
 @contextmanager
