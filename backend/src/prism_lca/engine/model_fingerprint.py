@@ -334,6 +334,11 @@ def _require_model(bd, database: str) -> str:
     return database
 
 
+def methods_digest(methods: list[tuple | list] | None) -> str | None:
+    """The ``methods`` part of :func:`compute` alone: what a check stamps when it relies on those methods."""
+    return _digest(_methods(get_bd(), methods)) if methods is not None else None
+
+
 def compute(database: str, methods: list[tuple | list] | None = None) -> dict:
     """The fingerprint of model ``database`` and, with ``methods``, of those LCIA methods.
 

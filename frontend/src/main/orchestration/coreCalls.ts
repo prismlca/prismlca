@@ -49,6 +49,16 @@ export const acquireWorkspace = (api: Transport, label: string): Promise<{ token
 export const releaseWorkspace = (api: Transport, token: string): Promise<{ released: boolean }> =>
   call(api, 'POST', '/api/v1/reservation/release', { token })
 
+/** Give one model of the held workspace to the person: their writes to it pass from now on, and its chat
+ *  is no longer the run's (engine/reservation.py `hand_over`). */
+export const handOver = (
+  api: Transport,
+  token: string,
+  database: string,
+  chatId: string | null
+): Promise<{ ok: boolean }> =>
+  call(api, 'POST', '/api/v1/reservation/hand-over', { token, database, chat_id: chatId })
+
 export const ownChat = (api: Transport, token: string, chatId: string): Promise<{ ok: boolean }> =>
   call(api, 'POST', '/api/v1/reservation/chats', { token, chat_id: chatId })
 

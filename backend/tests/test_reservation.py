@@ -206,3 +206,47 @@ def test_reading_a_fingerprint_stays_free_while_a_run_holds_the_workspace(client
     _acquire(client, token)
     r = client.post("/api/v1/model/fingerprint", json={"database": "m1"}, headers=token)
     assert r.status_code == 200, r.text
+
+
+def test_a_handed_over_model_is_the_persons_while_the_run_keeps_the_rest(client, token, project):
+    assert _model(client, token, "taken") == 200 and _model(client, token, "other") == 200
+    chat = client.post("/api/v1/ai/chats/taken", json={}, headers=token).json()["id"]
+    held = _acquire(client, token)
+    run = {"X-Prism-Reservation": held["token"]}
+    client.post("/api/v1/reservation/chats", json={"token": held["token"], "chat_id": chat}, headers=token)
+    assert _param(client, token, "taken", "mass", 1.0, run).status_code == 200  # the run's step in it
+    _refused(_param(client, token, "taken", "mass", 2.0))
+
+    # Only the holder hands a model over.
+    wrong = client.post("/api/v1/reservation/hand-over", json={"token": "nope", "database": "taken"}, headers=token)
+    assert wrong.json() == {"ok": False}
+    r = client.post("/api/v1/reservation/hand-over",
+                    json={"token": held["token"], "database": "taken", "chat_id": chat}, headers=token)
+    assert r.json() == {"ok": True}
+    assert client.get("/api/v1/reservation", headers=token).json()["reservation"]["handed"] == ["taken"]
+
+    # The person edits the handed model; the others, and anything workspace-wide, still wait for the run.
+    assert _param(client, token, "taken", "mass", 2.0).status_code == 200
+    _refused(_param(client, token, "other", "mass", 2.0))
+    _refused(client.post("/api/v1/databases/foreground", json={"name": "new"}, headers=token))
+    assert "recalculating parameters" in _refused(client.post("/api/v1/params/recalculate", headers=token))
+    assert client.post("/api/v1/params/recalculate?database=taken", headers=token).status_code == 200
+    reservation.assert_may_write("a scenario", ["taken"])  # the model's own windows pass the check
+    with pytest.raises(PrismError):
+        reservation.assert_may_write("a scenario", ["taken", "other"])
+    # Undo of the handed model's newest step (the person's own) passes; the run's model stays the run's.
+    undone = client.post("/api/v1/model/undo", json={"database": "taken"}, headers=token)
+    assert undone.status_code == 200, undone.text
+    assert client.post("/api/v1/model/undo", json={"database": "other"}, headers=token).status_code in (409, 423)
+    # Its chat is the person's again.
+    assert client.post(f"/api/v1/ai/chats/taken/{chat}/delete", headers=token).status_code == 200
+    # The run's own requests go on everywhere.
+    assert _param(client, token, "other", "mass", 3.0, run).status_code == 200
+    # A group is addressed by its id: one of the run's models is not reached through the handed model's name.
+    gid = client.post("/api/v1/params/groups", json={"database": "other", "name": "Bottle"},
+                      headers={**token, **run}).json()["group"]["id"]
+    for path, body in (("rename", {"name": "Mine"}), ("delete", {})):
+        r = client.post(f"/api/v1/params/groups/{path}", json={"database": "taken", "id": gid, **body}, headers=token)
+        assert r.status_code == 404 and r.json()["error"]["code"] == "group_not_found", r.text
+    groups = client.get("/api/v1/params/groups", params={"database": "other"}, headers=token).json()
+    assert [g["name"] for g in groups] == ["Bottle"]

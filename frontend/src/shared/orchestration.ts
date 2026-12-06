@@ -37,6 +37,65 @@ export interface RunStart {
   error?: string
 }
 
+/** What a run of the chosen products would hold back, said before it starts. */
+export interface RunPreview {
+  products: number
+  /** Products built at a time: the profile's, never more than there are products. */
+  workers: number
+  /** The profile's budget; 0 when it names none. */
+  budgetUsd: number
+  /** A product's cost cap. */
+  capUsd: number
+  /** What each product in work holds back beyond its cap, for requests still in flight when the cap trips. */
+  surchargeUsd: number
+  /** How far over its budget the run can end at most: every worker's surcharge at once. */
+  overrunUsd: number
+  /** Where the surcharge comes from: the dearest request the portfolio's runs have booked, from how many;
+   *  without any, a tenth of the cap. */
+  dearestUsd: number
+  requests: number
+  error?: string
+}
+
+/** Where a product in work stands, as the run's board shows it. */
+export type WorkerStep =
+  | 'provisioning'
+  | 'working'
+  | 'checking'
+  | 'publishing'
+  | 'waiting for budget'
+  | 'stopping'
+  | 'handing over'
+
+/** The run this process works on, as it is now — what the backend's records cannot say yet. */
+export interface RunLive {
+  runId: string
+  title: string
+  /** working: takes products; pausing: no new attempt, the ones in flight end; stopping: stopped now;
+   *  cancelling: what waits is cancelled, the ones in flight end. */
+  phase: 'working' | 'pausing' | 'stopping' | 'cancelling'
+  /** Why it pauses or stops, while it does. */
+  why: string | null
+  /** Products at a time: as started, and now (fewer after the provider was overloaded). */
+  workers: { started: number; now: number }
+  provider: string
+  /** How long requests to the provider wait now, after it refused one. */
+  providerPauseMs: number
+  budget: { usd: number; spent: number; heldBack: number; surcharge: number }
+  products: Array<{
+    taskId: string
+    product: string
+    chatId: string | null
+    database: string | null
+    step: WorkerStep
+    since: number
+    costUsd: number
+  }>
+  /** Products the budget sent back to the queue: each starts once the products being built leave room for
+   *  its cap and margin. */
+  waitingForBudget: string[]
+}
+
 export interface MappingColumnSpec {
   field: string
   unit?: string

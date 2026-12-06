@@ -4,33 +4,37 @@
  * and publish it for review, or send the gate report back to the queue.
  *
  * Every move of the task names the lease the run holds (runRecords.ts), so whatever a stopped or
- * taken-over run still tries to write lands nowhere. A run that is told to stop lets the turn end at the
- * abort and does not start the gates; the task waits as `interrupted` until the run is resumed.
+ * taken-over run still tries to write lands nowhere. Two ways to halt reach it from the run (batchRun.ts):
+ * stopped now (the run's Stop now, the product's own Stop or Take over, the mode switched off) aborts the
+ * turn and starts no gate — the task waits as `interrupted`; a pause only keeps the next attempt from
+ * starting, and the attempt in flight ends with its gates.
+ *
+ * An attempt starts only when the run's budget holds it beside what the other workers hold back
+ * (costs.ts); otherwise the task goes back to the queue and the worker waits, or the run pauses.
  */
 import { randomUUID } from 'node:crypto'
 
-import type { AgentDeps, AgentEvent } from '../ai/agent'
+import type { AgentEvent } from '../ai/agent'
 import { runChatTurn, type ChatTurnRequest, type ChatTurnResult } from '../ai/chatTurn'
 import { runWithProvider } from '../ai/providers/state'
 import type { ProviderId } from '../ai/providers/types'
 import type { RunHost } from '../ai/runHost'
+import type { CostSample } from '../ai/stream'
 import type { Skill } from '../ai/systemPrompt'
 import { modelForActive } from '../ipc/shared'
 import { getSettings } from '../settings'
 import { defaultChatModelFor } from '../../shared/aiDefaults'
+import type { WorkerStep } from '../../shared/orchestration'
 import { batchPolicy } from './batchPolicy'
 import { allowedSources, auditLines, briefingText, readModelNow } from './briefing'
 import { chatMessages, createChat, ownChat, type Transport } from './coreCalls'
+import { DEFAULT_CAP_USD, MIN_ATTEMPT_USD, usd, type Admission } from './costs'
 import { runGates } from './gates'
 import { provision } from './provision'
-import { attempts, runs, tasks, type Briefing, type Profile, type TaskRecord } from './runRecords'
+import { providerFault } from './providerFault'
+import { attempts, tasks, type Briefing, type Profile, type TaskRecord } from './runRecords'
 import { track } from './runs'
-import { frozenSkills, headlessContext } from './workerHost'
-
-/** A product's cost cap when the profile names none. */
-export const DEFAULT_CAP_USD = 4
-/** Below this, an attempt is not started: the cost guard reads a non-positive limit as "the setting's". */
-export const MIN_ATTEMPT_USD = 0.05
+import { attemptUsage, frozenSkills, headlessContext } from './workerHost'
 
 export interface TaskEnv {
   /** The run's transport, with its reservation token. */
@@ -39,12 +43,23 @@ export interface TaskEnv {
   host: RunHost
   provider: ProviderId
   emit: (ev: AgentEvent) => void
-  recordUsage: AgentDeps['recordUsage']
+  /** The month's usage ledger (ai/usage.ts); the run's own ledger is booked here. */
+  monthly: (modelId: string, u: CostSample) => void
   liveSkills: () => Promise<Skill[]>
-  /** Whether the run has been told to stop (or the mode was switched off). */
+  /** Stopped now: the turn is aborted, no gate starts, the task waits as `interrupted`. */
   halted: () => boolean
-  /** The chat this task drives now, or null when it is done with it. */
-  drive: (chatId: string | null, taskId: string) => void
+  /** Whether a new attempt may start — not when halted, nor while the run pauses. */
+  mayStart: () => boolean
+  /** The model and chat the task works in, once both are known: the run drives the chat from here on. */
+  inHand: (chatId: string, database: string) => void
+  /** Where the task stands, for the run's board. */
+  step: (step: WorkerStep) => void
+  /** Hold back in the run's budget what the attempt may spend (costs.ts `BudgetBook.admit`). */
+  admit: (capLeft: number) => Admission
+  /** A request of the attempt was booked: its cost, and the run's spend as the backend has it. */
+  booked: (cost: number, spentNow: number | null) => void
+  /** The attempt is over at this total (its own count): nothing is held back for it any more. */
+  settled: (totalUsd: number) => void
 }
 
 /** The product's cap. In this stage every product is built like a pilot: nothing earlier in the batch
@@ -104,21 +119,34 @@ async function gateAndPublish(
     await tasks.move(env.api, task, ['gating'], 'interrupted')
     return
   }
-  if (report.passed) await tasks.publish(env.api, task, attemptId, report)
-  else await tasks.gateFailed(env.api, task, attemptId, report)
+  if (report.passed) {
+    env.step('publishing')
+    await tasks.publish(env.api, task, attemptId, report)
+  } else await tasks.gateFailed(env.api, task, attemptId, report)
 }
 
-/** What the task's work leaves for the run: go on, or stop because the run's budget would be overspent. */
-export type TaskOutcome = 'ok' | 'budget'
+/**
+ * What the task's work leaves for the run: go on; wait until another worker's attempt has ended (the
+ * budget holds this one only then, and the task is queued again); pause, because the budget holds no
+ * further attempt at all or the provider failed it — with the reason.
+ */
+export type TaskOutcome =
+  | { kind: 'ok' }
+  | { kind: 'wait' }
+  | { kind: 'budget'; capLeft: number }
+  | { kind: 'provider'; note: string }
+
+const OK: TaskOutcome = { kind: 'ok' }
 
 export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutcome> {
   const { api } = env
+  env.step('provisioning')
   const b = await tasks.briefing(api, task.id)
   const profile = b.profile.body
   const provided = await provision(api, task, b)
   if ('conflict' in provided) {
     await tasks.move(api, task, ['provisioning'], 'needs_attention', { note: provided.conflict })
-    return 'ok'
+    return OK
   }
   const db = provided.database
   let chatId = task.chat_id
@@ -128,24 +156,31 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
     history = []
   }
   await ownChat(api, env.token, chatId)
-  env.drive(chatId, task.id)
+  env.inHand(chatId, db)
   // The window lists the model and its chat from now on, not only after the worker's first edit.
   env.emit({ chatId, type: 'refresh', database: db, graph: false })
+  if (await settlePrevious(env, task, b, db)) return OK
+  const left = capOf(profile) - (task.cost_usd || 0)
+  if (left <= MIN_ATTEMPT_USD) {
+    await tasks.move(api, task, ['provisioning'], 'needs_attention', {
+      note: `The product's cost cap of ${usd(capOf(profile))} is spent.`
+    })
+    return OK
+  }
+  // A pause or stop while the model was provisioned has no turn to abort yet: heard here, before
+  // anything is held back, and the task waits for the resume.
+  if (!env.mayStart()) {
+    await tasks.move(api, task, ['provisioning'], 'interrupted')
+    return OK
+  }
+  const admitted = env.admit(left)
+  if (admitted !== 'ok') {
+    env.step('waiting for budget')
+    await tasks.move(api, task, ['provisioning'], 'queued')
+    return admitted === 'wait' ? { kind: 'wait' } : { kind: 'budget', capLeft: left }
+  }
+  let total = 0
   try {
-    if (await settlePrevious(env, task, b, db)) return 'ok'
-    const left = capOf(profile) - (task.cost_usd || 0)
-    if (left <= MIN_ATTEMPT_USD) {
-      await tasks.move(api, task, ['provisioning'], 'needs_attention', {
-        note: `The product's cost cap of $${capOf(profile).toFixed(2)} is spent.`
-      })
-      return 'ok'
-    }
-    // Admission: an attempt starts only when the run's budget still holds its whole cap.
-    const budget = profile.budget_usd ?? 0
-    if (budget > 0 && (await runs.get(api, task.run_id)).spent_usd + left > budget) {
-      await tasks.move(api, task, ['provisioning'], 'queued')
-      return 'budget'
-    }
     const prev = b.previous_attempt
     const text = briefingText(b, {
       model: db,
@@ -153,18 +188,18 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
       ...(prev ? { modelNow: await readModelNow(api, db), audit: await auditLines(api, prev.turn_id) } : {})
     })
     const skills = frozenSkills(await env.liveSkills(), b.rules.skills)
-    // A Stop while the model was provisioned or the briefing read has no turn to abort yet: it is heard
-    // here, before an attempt exists, and the task waits for the resume.
-    if (env.halted()) {
+    // Heard again after the briefing was read: still before an attempt exists.
+    if (!env.mayStart()) {
       await tasks.move(api, task, ['provisioning'], 'interrupted')
-      return 'ok'
+      return OK
     }
     const turn = turnId()
     const attempt = await tasks.startAttempt(api, task, turn, chatId)
+    const usage = attemptUsage({ api, attemptId: attempt.id, monthly: env.monthly, onBooked: env.booked })
     const ctx = headlessContext({
       api,
       emit: env.emit,
-      recordUsage: env.recordUsage,
+      recordUsage: usage.record,
       driver: { kind: 'batch-run', id: task.run_id, label: `the batch run “${b.run.title}”` },
       turnId: turn,
       policy: batchPolicy({
@@ -197,6 +232,7 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
       webSearchAllowed: web
     }
     const chat = chatId
+    env.step('working')
     const out = await env.host.start(
       chat,
       async (controller) => {
@@ -212,23 +248,35 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
       (): ChatTurnResult => ({ ok: false, persisted: false })
     )
     const result = out.result
-    // A turn that never ran because of a stop ended as a stop would have ended it: it does not count as one
-    // of the worker's attempts.
-    const outcome = result?.outcome ?? (env.halted() ? 'cancelled' : 'stopped')
-    const ended = await attempts.end(api, attempt.id, outcome, result?.cost ?? 0)
+    const fault = providerFault(result)
+    // A turn that never ran because of a stop ended as a stop would have ended it, and one the provider
+    // cut off was not the worker's doing: neither counts as one of the worker's attempts.
+    const outcome = fault ? 'provider' : (result?.outcome ?? (env.halted() ? 'cancelled' : 'stopped'))
+    total = result?.cost ?? 0
+    await usage.flush()
+    const ended = await attempts.end(api, attempt.id, outcome, total)
+    env.settled(total)
     if (env.halted()) {
       // Stopped: a finish the attempt made still stands; without one, the task waits for the resume.
       if (ended.finish_status) {
         const after = await tasks.afterTurn(api, task, attempt.id)
         if (after.state === 'gating') await tasks.move(api, task, ['gating'], 'interrupted')
       } else await tasks.move(api, task, ['running'], 'interrupted')
-      return 'ok'
+      return OK
     }
     const after = await tasks.afterTurn(api, task, attempt.id)
-    if (after.state === 'gating') await gateAndPublish(env, task, db, profile, attempt.id)
-    return 'ok'
+    if (after.state === 'gating') {
+      env.step('checking')
+      await gateAndPublish(env, task, db, profile, attempt.id)
+    }
+    if (fault && !ended.finish_status)
+      return {
+        kind: 'provider',
+        note: `The provider failed a product’s turn: ${(result?.error ?? 'no answer').slice(0, 300)}`
+      }
+    return OK
   } finally {
-    // A stopped run keeps driving the chat until it has given the workspace back (scheduler.ts).
-    if (!env.halted()) env.drive(null, task.id)
+    // Whatever ended the attempt, nothing is held back for it any more.
+    env.settled(total)
   }
 }

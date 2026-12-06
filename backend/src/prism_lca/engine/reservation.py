@@ -19,13 +19,18 @@ workspace switch would send the rest of its writes elsewhere. So the run reserve
 What counts as a change is decided where the writes are: every check site calls
 :func:`assert_may_write`. Reads stay free — a person may look at the models and read their reports
 while the run works.
+
+**A model can be handed over** (:func:`hand_over`): a person who takes over one worker's model may change
+that model while the run goes on in the others. A write passes when the check site names the models it
+writes and every one of them is handed over; a write that names none (workspace-wide: methods, the
+library, a workspace switch, a model's name) still waits for the run.
 """
 from __future__ import annotations
 
 import secrets
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -46,6 +51,8 @@ class _Held:
     since: float
     #: Chats the run works in: deleting one would take away what the run resumes from.
     chats: set[str] = field(default_factory=set)
+    #: Models the run has handed to the person (taken over): their writes pass while the run goes on.
+    handed: set[str] = field(default_factory=set)
 
 
 _lock = threading.Lock()
@@ -115,7 +122,19 @@ def status() -> dict | None:
         held = _held
     if held is None:
         return None
-    return {"label": held.label, "since": held.since, "chats": sorted(held.chats)}
+    return {"label": held.label, "since": held.since, "chats": sorted(held.chats), "handed": sorted(held.handed)}
+
+
+def hand_over(token: str, database: str, chat_id: str | None = None) -> bool:
+    """The run gives one model to the person: from now on a write that touches only handed-over models
+    passes, and the model's chat is no longer the run's. Only the holder can; False otherwise."""
+    with _lock:
+        if _held is None or not secrets.compare_digest(_held.token, str(token or "")) or not database:
+            return False
+        _held.handed.add(str(database))
+        if chat_id:
+            _held.chats.discard(str(chat_id))
+        return True
 
 
 def own_chat(token: str, chat_id: str) -> bool:
@@ -138,10 +157,17 @@ def _current_is_holder() -> bool | None:
     return bool(held is not None and len(token) <= TOKEN_CHARS and secrets.compare_digest(held.token, token))
 
 
-def assert_may_write(what: str = "changing this workspace") -> None:
+def assert_may_write(
+    what: str = "changing this workspace",
+    databases: Iterable[str] | Callable[[], Iterable[str] | None] | None = None,
+) -> None:
     """Refuse a change the current request may not make: 423 while someone else holds the workspace,
     409 for a request whose run no longer holds it. ``what`` completes the sentence ("… so {what} has to
-    wait until it ends"). Cheap; call it where the write is decided, under the lock that write takes."""
+    wait until it ends"). Cheap; call it where the write is decided, under the lock that write takes.
+
+    ``databases``: the models the write changes, where the check site knows them before it writes (or a
+    function that says, asked only when it matters). A person's write that touches only models the run
+    has handed over passes (:func:`hand_over`); without them the write counts as workspace-wide."""
     holder = _current_is_holder()
     if holder is True:
         return
@@ -149,8 +175,15 @@ def assert_may_write(what: str = "changing this workspace") -> None:
         raise _stale_error()
     with _lock:
         held = _held
-    if held is not None:
-        raise _reserved_error(held.label, what)
+        handed = set(held.handed) if held is not None else set()
+    if held is None:
+        return
+    if handed:
+        named = databases() if callable(databases) else databases
+        targets = {str(d) for d in named or () if d}
+        if targets and targets <= handed:
+            return
+    raise _reserved_error(held.label, what)
 
 
 def assert_may_delete_chat(chat_id: str) -> None:

@@ -1047,7 +1047,11 @@ describe('the stream', () => {
       const events = await run
       expect(fetchMock).toHaveBeenCalledTimes(2)
       expect(events.some((e) => e.type === 'tool_calls')).toBe(true)
-      expect(events.filter((e) => e.type === 'usage')).toHaveLength(2)
+      const usages = events.filter((e) => e.type === 'usage')
+      expect(usages).toHaveLength(2)
+      // Each attempt is a request of its own and is billed under its own id: a ledger books both, once.
+      const ids = usages.map((e) => (e.type === 'usage' ? e.usage.request_id : undefined))
+      expect(ids.every(Boolean) && ids[0] !== ids[1]).toBe(true)
     } finally {
       vi.useRealTimers()
     }

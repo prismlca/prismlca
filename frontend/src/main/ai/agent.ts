@@ -20,6 +20,7 @@ import {
   AiProviderError,
   assistantToolTurn,
   type ChatMessage,
+  type ProviderErrorCode,
   type ProviderReplay,
   type StreamEvent,
   type WebRecord
@@ -60,7 +61,7 @@ import {
   type ChatApprovalMode
 } from './approval'
 import { routingSession } from './routingSession'
-import { costOf } from './stream'
+import { costOf, type CostSample, type UsageLeg } from './stream'
 import { summariseDropped, summaryTask } from './compactionSummary'
 import { CHAT_OFFLINE_MS } from './providers/retryPolicy'
 import { refusalNote } from './stopNotes'
@@ -284,12 +285,9 @@ export interface AgentDeps {
   emit: (ev: AgentEvent) => void
   /** Enabled skills to offer the model. */
   getSkills: () => Promise<Skill[]>
-  /** Record a real API cost sample (USD) for the ledger. Optional; must never throw. */
-  /** Book one request's usage. Called for every model a turn touches, side runs included. */
-  recordUsage?: (
-    modelId: string,
-    u: { cost?: number; prompt?: number; cached?: number; completion?: number }
-  ) => void
+  /** Book one request's usage. Called for every model a turn touches, side runs included, with the
+   *  request's id (when the transport named it) and the part of the turn it belonged to. Must never throw. */
+  recordUsage?: (modelId: string, u: CostSample, leg: UsageLeg) => void
   /** Measure transport legs (main/distance), bound by the chat IPC to the run's call budget and the
    *  user's keys. Absent when the feature is off for this chat — the tool is then not offered. */
   distances?: (mode: unknown, pairs: unknown) => Promise<unknown>
@@ -481,6 +479,11 @@ export interface AgentResult {
   /** Why a failed run failed, `<Status> — <Text>` (providerErrorLog.ts) — stored with the answer, so the
    *  reason is still there after the window's message is gone. Only on outcome 'error'. */
   error?: string
+  /** The provider's error code, when a provider's error ended the run (outcome 'error'). */
+  errorCode?: ProviderErrorCode
+  /** The HTTP status that error named, where it was one: a batch run tells an overloaded provider (529,
+   *  503) from a request of its own the provider refused. */
+  errorStatus?: number
 }
 
 export { withUnknownFields } from './execute'
@@ -631,7 +634,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
         model: req.reviewModel || undefined,
         signal: spendSignal,
         stop: req.signal,
-        onCost,
+        onCost: (m, u) => onCost(m, u, 'review'),
         onProgress: (detail) =>
           deps.emit({ chatId: req.chatId, type: 'tool', name: 'review_model', phase: 'progress', detail })
       }),
@@ -826,7 +829,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
         tally.usd += u.cost ?? 0
         tally.requests += 1
         researchCost += u.cost ?? 0
-        onCost(m, u)
+        onCost(m, u, 'research')
         if (u.cost) deps.emit({ chatId: req.chatId, type: 'research-cost', usd: researchCost })
       }
     }
@@ -872,12 +875,9 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
    * them: a research-heavy turn could blow through `maxCostUsd` unnoticed. Deliberately one shared
    * budget — a limit that only covers part of the spend is not a limit.
    */
-  const onCost = (
-    modelId: string,
-    u: { cost?: number; prompt?: number; cached?: number; completion?: number }
-  ): void => {
+  const onCost = (modelId: string, u: CostSample, leg: UsageLeg = 'main'): void => {
     // Record per round (not at the end) so aborted runs still account their spend.
-    deps.recordUsage?.(modelId, u)
+    deps.recordUsage?.(modelId, u, leg)
     // Counted HERE and not in `onUsage`, so the tokens cover exactly what the cost covers: the main
     // loop plus the side runs on their own models (the history summariser, the research sub-agent).
     // Booked against the main model would have been a lie; left out entirely, the chat header would
@@ -1022,7 +1022,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
     provider,
     signal: req.signal,
     budget: costStop.signal,
-    onCost
+    onCost: (m, u) => onCost(m, u, 'summary')
   })
   const costNote = (): void => {
     const note = `\n\n_Stopped: the cost limit of $${(req.maxCostUsd ?? 0).toFixed(2)} for this run was reached._`
@@ -1623,7 +1623,13 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
       message: e instanceof Error ? e.message : String(e),
       code
     })
-    return { ...(await finish('error', false)), error: storedError(e) }
+    const status = e instanceof AiProviderError ? e.status : undefined
+    return {
+      ...(await finish('error', false)),
+      error: storedError(e),
+      ...(code ? { errorCode: code } : {}),
+      ...(status ? { errorStatus: status } : {})
+    }
   }
 }
 

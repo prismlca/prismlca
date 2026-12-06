@@ -152,7 +152,7 @@ def open_window(
     # batch run holds the workspace, only the run's own windows open (engine/reservation.py).
     from prism_lca.engine import reservation
 
-    reservation.assert_may_write("a scenario, sensitivity or uncertainty calculation")
+    reservation.assert_may_write("a scenario, sensitivity or uncertainty calculation", [database] if database else None)
     frame = {
         "kind": kind,
         "label": label or "",

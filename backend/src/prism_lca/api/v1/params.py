@@ -283,7 +283,7 @@ async def recalculate(request: Request, database: str | None = None) -> dict:
     def work() -> list[dict]:
         # A recalculation rewrites amounts outside the command bus; while a batch run holds the
         # workspace only the run may (engine/reservation.py). Checked under the parameter lock.
-        reservation.assert_may_write("recalculating parameters")
+        reservation.assert_may_write("recalculating parameters", [database] if database else None)
         # One model when the caller names it; the whole project only on the explicit, unscoped call.
         if database:
             params.recalc_database(database)

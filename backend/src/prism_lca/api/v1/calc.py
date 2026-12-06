@@ -20,6 +20,7 @@ from prism_lca.engine import (
     scenarios,
 )
 from prism_lca.engine import compare as compare_engine
+from prism_lca.engine.commands import CURRENT_TURN
 from prism_lca.engine.scenarios import ScenarioStore
 from prism_lca.errors import PrismError
 
@@ -49,11 +50,15 @@ def _request_key(body, exclude=None) -> str:
 
 
 def _owned(channel: str) -> str:
-    """The channel a request computes on: a batch run's requests on their own (engine/reservation.py
-    `owner_tag`), so the Results page's Cancel and the same question asked by a person never stop the
-    run's calculation, and the run's never supersedes a person's."""
-    tag = reservation.owner_tag()
-    return f"{channel}@{tag}" if tag else channel
+    """The channel a request computes on, named after the one who asked: the window (the bare channel),
+    an assistant's turn (``X-Prism-Turn``: a chat, an MCP session, a batch worker's attempt), and a batch
+    run's turns under the run as well (engine/reservation.py `owner_tag`).
+
+    Cancel and superseding stay with the owner: the Results page's Cancel sweeps only the window's
+    calculations, never a worker's or an assistant's, and two workers asking the same question do not
+    stop each other."""
+    owner = [part for part in (reservation.owner_tag(), CURRENT_TURN.get()) if part]
+    return f"{channel}@{':'.join(owner)}" if owner else channel
 
 
 def _next_gen(channel: str, key: str = "") -> int:

@@ -284,7 +284,7 @@ export default function ProfileTab({ portfolioId }: { portfolioId: string }): JS
       </Row>
       <Row
         label="Budget (USD)"
-        hint="For one batch run: a product starts only while the budget still holds its whole cost cap."
+        hint="For one batch run: a product starts only while the budget still holds its whole cost cap, plus a margin for requests still in flight when the cap trips."
       >
         <input
           className="orch-input num"
@@ -293,6 +293,22 @@ export default function ProfileTab({ portfolioId }: { portfolioId: string }): JS
           aria-label="Budget in USD"
           value={draft.budget_usd}
           onChange={(e) => edit({ budget_usd: Number(e.target.value) })}
+          onBlur={() => void apply()}
+        />
+      </Row>
+      <Row
+        label="Products at a time"
+        hint="How many products a batch run builds side by side, 1 to 8. More is faster and spends faster."
+      >
+        <input
+          className="orch-input num"
+          type="number"
+          min={1}
+          max={8}
+          step={1}
+          aria-label="Products at a time"
+          value={draft.concurrency}
+          onChange={(e) => edit({ concurrency: Math.round(Number(e.target.value)) })}
           onBlur={() => void apply()}
         />
       </Row>

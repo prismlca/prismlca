@@ -82,11 +82,13 @@ const untilAborted = (controller: AbortController): Promise<ChatTurnResult> =>
   )
 
 interface World {
-  run: { state: string; note?: string; spent: number }
+  run: { state: string; note?: string; rule?: string; spent: number }
   task: { state: string; lease: number; attempts: number; chat_id: string | null; cost: number }
   finish: Record<string, string>
   binding: { database: string; birth: string; state: string } | null
   held: string | null
+  /** Models handed to the person while the run held the workspace: `database:chat`. */
+  handedOver: string[]
   /** Reading the briefing fails, as a backend error would. */
   failBriefing?: boolean
 }
@@ -97,7 +99,8 @@ function world() {
     task: { state: 'queued', lease: 0, attempts: 0, chat_id: null, cost: 0 },
     finish: {},
     binding: null,
-    held: null
+    held: null,
+    handedOver: []
   }
   const taskRecord = () => ({
     id: 't-1',
@@ -152,17 +155,24 @@ function world() {
     },
     'POST /api/v1/reservation/release': () => ({ released: !!(w.held = null) || true }),
     'POST /api/v1/reservation/chats': () => ({ ok: true }),
+    'POST /api/v1/reservation/hand-over': (b) => {
+      w.handedOver.push(`${b.database}:${b.chat_id}`)
+      return { ok: true }
+    },
     [`GET ${O}/runs/run-1`]: () => ({
       id: 'run-1',
       title: 'Build models',
       state: w.run.state,
       spent_usd: w.run.spent,
-      tasks: []
+      limits: { workers: 4, budget_usd: 0, cap_usd: 4 },
+      tasks: [taskRecord()]
     }),
+    [`GET ${O}/runs/run-1/health`]: () => ({ pause: null }),
     [`POST ${O}/runs/run-1/next`]: () => {
       if (w.run.state !== 'running' || w.task.state !== 'queued') {
+        // As the backend: a product stopped on its own keeps the run waiting, otherwise it is done.
         if (w.run.state === 'running' && !['provisioning', 'running', 'gating'].includes(w.task.state))
-          w.run.state = 'done'
+          w.run.state = w.task.state === 'interrupted' ? 'interrupted' : 'done'
         return { task: null }
       }
       w.task.state = 'provisioning'
@@ -172,6 +182,7 @@ function world() {
     [`POST ${O}/runs/run-1/state`]: (b) => {
       w.run.state = b.to
       w.run.note = b.note
+      w.run.rule = b.rule
       if (b.to === 'interrupted' && w.task.state === 'queued') w.task.state = 'interrupted'
       return { id: 'run-1', state: b.to }
     },
@@ -210,6 +221,7 @@ function world() {
     },
     [`POST ${O}/attempts/`]: (b, path) => {
       const id = path.split('/')[5]
+      if (path.endsWith('/ledger')) return { booked: true, spent_usd: w.run.spent }
       if (path.endsWith('/finish')) {
         w.finish[id] ??= b.status
         return { recorded: true, status: b.status }
@@ -346,23 +358,32 @@ describe('a batch run', () => {
     await vi.waitFor(() => expect(Object.keys(w.finish)).toHaveLength(1))
     await host.stop('chat-1')
     await settled()
-    // Finished with done, then stopped before the gates: it waits to be checked on resume.
+    // Finished with done, then stopped before the gates: it waits to be checked on resume, and the run
+    // waits with it instead of calling itself done.
     expect(w.task.state).toBe('interrupted')
+    expect(w.run.state).toBe('interrupted')
     expect(gated).toEqual([])
   })
 
-  it('Take over ends the task as taken over before the workspace is given back', async () => {
+  it('Take over drains the turn, then hands the model over while the run still holds the workspace', async () => {
     const { w, api, seen } = world()
     turn.script = (_req, controller) => untilAborted(controller)
     await start(api)
     await vi.waitFor(() => expect(host.driverOf('chat-1')).not.toBeNull())
     expect(await host.takeOver('chat-1')).toBe(true)
+    // Resolved only once the model is the person's: the attempt has ended, the task is taken over.
     expect(w.task.state).toBe('taken_over')
-    const order = seen.map((s) => s.path)
-    expect(order.indexOf('/api/v1/orchestration/tasks/t-1/take-over')).toBeLessThan(
-      order.indexOf('/api/v1/reservation/release')
-    )
+    expect(w.handedOver).toEqual([`${w.binding?.database}:chat-1`])
     expect(host.driverOf('chat-1')).toBeNull()
+    await settled()
+    const order = seen.map((s) => s.path)
+    const at = (path: string): number => order.indexOf(path)
+    expect(at('/api/v1/orchestration/attempts/a-1/end')).toBeLessThan(
+      at('/api/v1/orchestration/tasks/t-1/take-over')
+    )
+    expect(at('/api/v1/orchestration/tasks/t-1/take-over')).toBeLessThan(at('/api/v1/reservation/hand-over'))
+    expect(at('/api/v1/reservation/hand-over')).toBeLessThan(at('/api/v1/reservation/release'))
+    expect(w.run.state).toBe('done')
   })
 
   it('switching the mode off stops the run in its turn and gives the workspace back', async () => {
@@ -423,6 +444,7 @@ describe('a batch run', () => {
     expect(w.task.state).toBe('interrupted')
     expect(w.run.state).toBe('interrupted')
     expect(w.run.note).toContain('The briefing could not be read.')
+    expect(w.run.rule).toBe('error')
     expect(seen.filter((s) => s.path.endsWith('/run-1/next'))).toHaveLength(1)
     expect(turn.calls).toHaveLength(0)
     expect(w.held).toBeNull()

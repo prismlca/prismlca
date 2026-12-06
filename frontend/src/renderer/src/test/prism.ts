@@ -311,9 +311,14 @@ export function makePrism(routes: Routes = {}, overrides: PrismOverrides = {}): 
     },
     orchestration: {
       activeRun: async () => null,
+      liveRun: async () => null,
+      previewRun: async () => ({ error: 'not in tests' }),
       startRun: async () => ({ error: 'not in tests' }),
       resumeRun: async () => ({ error: 'not in tests' }),
       stopRun: async () => ({}),
+      pauseRun: async () => ({}),
+      cancelRun: async () => ({}),
+      takeOverTask: async () => ({}),
       onRunChanged: () => () => undefined,
       ...(overrides.orchestration ?? {})
     },

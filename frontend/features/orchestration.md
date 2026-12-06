@@ -24,19 +24,31 @@ model for each chosen product without anyone at the window; nothing else on this
   pending", "Build models"); a row opens the "Product" panel (data with the column each value came from,
   family and why, deliveries). The table's "Model" column says where a product's model stands ("Being
   built", "Ready for review", "Accepted", "Outdated").
+- "Build models" first asks: how many products are built at a time, each product's cap, the budget, and
+  how far over its budget the run can end at most ("At worst it ends $x over its budget, as long as no
+  request costs more than $y"); "Build models" in that dialog starts it.
 - The batch run strip ("Batch run", above the tree): the run working now, else the latest paused one,
-  else the latest, with its state, products finished, money spent; with more than one run, "Batch run
-  shown" chooses another; "Stop batch run" while it works, "Resume batch run" when it is paused,
-  "Show products" opens "Products of the batch run" (state, model, attempts, cost, and the note that says
-  why a product needs attention). While a run works, the model it builds has its chat driven by the run
-  (see chat.md: "Take over").
+  else the latest, with its state, products finished, money spent; "Pause batch run" while it works,
+  "Resume batch run" when it is paused, "Open run board" opens the Runs tab.
+- Runs tab ("Run board"): the head with "Batch run shown" (more than one run), the state ("Working",
+  "Pausing", "Stopping", "Paused" with the reason it waits), products finished, "Run cost" (spent, of the
+  budget, held back, at most how much over), how many products at a time (fewer after the provider was
+  overloaded); "Pause batch run" (no new attempt, the ones in flight end with their checks), "Stop batch
+  run now", "Cancel the rest of the batch run" (asks first), "Resume batch run". "Products being built"
+  lists each product in hand with its step, time and cost: "Open the chat of <product>" opens the model
+  with the worker's chat, "Take over <product>" (asks first) stops that product and hands its model to you
+  while the others go on. "Batch health" shows checks that failed repeatedly, open questions many
+  products ask, and "Cost per part of a turn". "Products of the batch run" lists every product (state,
+  model, attempts, cost, note) with "Open the chat of …" and "Take over …".
+- While a run works, each model it builds has its chat driven by the run (see chat.md: "Take over").
 - The import sheet ("Import product list"): file → mapping table ("Field for <column>", "Unit for
   <column>", "Category level for <column>"; the reason of each proposal next to the column name),
   "Identify a product by", "Suggest with AI" (one paid request) → "Show changes" (new, changed with each
   change, back again, missing, cannot be imported, warnings) → "Import".
 - Profile tab: every field applies when it is left and makes a new revision ("Revision N" and its local time
   at the top). Rows with several controls are named groups ("Allowed sources", "Indicators", "Distribution"):
-  `"role=group:Allowed sources >> role=checkbox:web research"`.
+  `"role=group:Allowed sources >> role=checkbox:web research"`. "Products at a time" (1 to 8, 4 at first) sets
+  how many products a batch run builds side by side.
 - Rules tab: the user's own skills as tick boxes (frozen when ticked; "Take the new text" after an edit in
   Settings), and rules of the portfolio ("Rule R1", "Remove rule R1", "Rule" with the plus).
 
@@ -116,10 +128,13 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
 - The family field offers the portfolio's families as you type (a datalist).
 - The classification bar's button names the count, the model and the estimate, so it is matched by its
   start: `"role=button:/^Propose families/"`. Clicking it costs money.
-- A batch run is started by ticking products and `"role=button:Build models"`; it costs money, like
-  the classification run. It needs a background database and methods in the profile, otherwise the page
-  says which is missing. Once it works, `"role=region:Batch run"` shows it and
-  `"role=button:Stop batch run"` pauses it.
+- A batch run is started by ticking products, `"role=button:Build models"` and the dialog's
+  `"role=dialog >> role=button:Build models"`; it costs money, like the classification run. It needs a
+  background database and methods in the profile, otherwise the page says which is missing. Once it
+  works, `"role=region:Batch run"` shows it, `"role=button:Open run board"` opens `"role=region:Run board"`,
+  and `"role=button:Pause batch run"` or `"role=button:Stop batch run now"` halts it.
+- Product names in the board's buttons come from data: `"role=button:/^Take over /"`,
+  `"role=button:/^Open the chat of /"`.
 
 ## Gotchas
 
@@ -136,9 +151,16 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   without one it names the model only.
 - The page keeps the open portfolio while the app runs; after a restart it opens the first.
 - While a batch run works it holds the workspace: edits from the window, MCP clients or another chat get
-  "reserved" refusals, and switching the workspace is refused, until the run is stopped or ends. After a
-  restart a run that was working is "Paused" and waits for "Resume batch run"; nothing resumes by itself.
+  "reserved" refusals, and switching the workspace is refused, until the run is stopped or ends — except
+  in a model taken over, which is yours at once. After a restart a run that was working is "Paused" and
+  waits for "Resume batch run"; nothing resumes by itself.
+- A run pauses by itself when its budget cannot hold another product, when what it spent reaches the
+  budget (then every product in hand stops at once), when its provider was overloaded three times within
+  five minutes or failed a turn, when more than three of a family's first ten products need attention, or
+  when the same check failed five times in a row with the same message. The board says which.
+- Pause lets the attempts in flight finish; the run shows "Pausing" until they have, which can take minutes.
 - A product whose model is ready for review or accepted is left out of a new run, and so is one that a
   run not ended yet (working or paused) still holds; the page says how many were left out. A product
   whose model an earlier run left "Being built" keeps that model: the new run continues it, no "(2)".
-- An attempt ended by "Stop batch run" does not count against the three a product gets.
+- An attempt ended by "Stop batch run now", a product's own Stop or Take over, or by the provider's
+  failure does not count against the three a product gets.

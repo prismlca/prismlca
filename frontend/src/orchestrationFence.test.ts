@@ -49,6 +49,8 @@ const CORE_CALLS: Record<string, string> = {
   'POST /api/v1/reservation/acquire': 'the run takes the workspace before its first task',
   'POST /api/v1/reservation/release': 'and gives it back when its work has settled',
   'POST /api/v1/reservation/chats': 'the chat a task works in cannot be deleted while it works',
+  'POST /api/v1/reservation/hand-over':
+    'a product taken over is the person’s to edit while the run works on the others',
   'GET /api/v1/databases': 'a free name for a new model; which databases are backgrounds (the profile gate)',
   'GET /api/v1/databases/born/': 'after an interruption, the model this task created, by its birth id',
   'POST /api/v1/databases/foreground': 'providing a task’s model (journaled, with a birth id)',

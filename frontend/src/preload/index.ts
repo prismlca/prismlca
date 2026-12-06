@@ -32,6 +32,8 @@ import type {
   ClassifyResult,
   MappingAdvice,
   MappingColumnSample,
+  RunLive,
+  RunPreview,
   RunStart
 } from '../shared/orchestration'
 
@@ -195,12 +197,24 @@ const api = {
     suggestMapping: (portfolioId: string, columns: MappingColumnSample[]) =>
       ipcRenderer.invoke('orchestration:suggest-mapping', portfolioId, columns) as Promise<MappingAdvice>,
     /** Batch runs (main/orchestration/runIpc.ts): build models for chosen products, unattended. */
+    previewRun: (portfolioId: string, products: number) =>
+      ipcRenderer.invoke('orchestration:run:preview', portfolioId, products) as Promise<RunPreview>,
     startRun: (portfolioId: string, productIds: string[]) =>
       ipcRenderer.invoke('orchestration:run:start', portfolioId, productIds) as Promise<RunStart>,
     resumeRun: (runId: string) => ipcRenderer.invoke('orchestration:run:resume', runId) as Promise<RunStart>,
+    /** Stop now: every product in hand stops where it is. */
     stopRun: (runId: string) =>
       ipcRenderer.invoke('orchestration:run:stop', runId) as Promise<{ error?: string }>,
+    /** No new attempt; the ones in flight end with their checks. */
+    pauseRun: (runId: string) =>
+      ipcRenderer.invoke('orchestration:run:pause', runId) as Promise<{ error?: string }>,
+    /** What waits is cancelled; the products in hand end their attempt. */
+    cancelRun: (runId: string) =>
+      ipcRenderer.invoke('orchestration:run:cancel', runId) as Promise<{ error?: string }>,
+    takeOverTask: (runId: string, taskId: string) =>
+      ipcRenderer.invoke('orchestration:run:take-over', runId, taskId) as Promise<{ error?: string }>,
     activeRun: () => ipcRenderer.invoke('orchestration:run:active') as Promise<string | null>,
+    liveRun: () => ipcRenderer.invoke('orchestration:run:live') as Promise<RunLive | null>,
     onRunChanged: (fn: (runId: string) => void) => {
       const listener = (_e: unknown, runId: string): void => fn(runId)
       ipcRenderer.on('orchestration:run-changed', listener)

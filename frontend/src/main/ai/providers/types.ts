@@ -247,6 +247,9 @@ export type StreamEvent =
          *  `estimated`). Everything downstream — the cost breaker, the ledger, the per-message cost
          *  — reads only this field and works the same either way. */
         cost?: number
+        /** The request this report is for (engine.ts gives every request sent its own): one booking per
+         *  request, so a ledger can drop a report it has already booked. */
+        request_id?: string
         prompt_tokens?: number
         /** The size of the prompt as sent, where `prompt_tokens` says more: in a reply that ran lookups
          *  on the provider's side it also counts what the model read after them, their results and further

@@ -418,7 +418,9 @@ describe('the event stream', () => {
         prompt_tokens: 1_100_000,
         completion_tokens: 200_000,
         prompt_tokens_details: { cached_tokens: 400_000 },
-        server_tool_use: { web_search_requests: 2 }
+        server_tool_use: { web_search_requests: 2 },
+        // The request it was billed for (engine.ts), so a ledger books a report sent twice once.
+        request_id: expect.any(String)
       }
     })
   })
