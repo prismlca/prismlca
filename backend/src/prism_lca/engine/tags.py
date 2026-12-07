@@ -85,10 +85,12 @@ class TagStore(JsonFileStore):
             uids = {str(row.get("prism_uid")) for (row,) in rows if isinstance(row, dict) and row.get("prism_uid")}
         return [key for key, (base, uid) in parts.items() if base in codes and (uid is None or uid in uids)]
 
-    def model_items(self, database: str) -> dict[str, list[dict]]:
+    def model_items(self, database: str, data: dict[str, list[dict]] | None = None) -> dict[str, list[dict]]:
         """``{key: tags}`` of this model's processes and inputs — what a change to the model's tag
-        vocabulary may touch, and nothing of any other model."""
-        data = self._load()
+        vocabulary may touch, and nothing of any other model. ``data``: the store's map, or the part of it
+        under the model's name, when the caller has read the file already — the fingerprint of many models
+        reads it once for all of them."""
+        data = self._load() if data is None else data
         return {key: data[key] for key in self._model_keys(data, database)}
 
     def carried(self, database: str) -> dict[str, list[str]]:

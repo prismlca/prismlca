@@ -43,6 +43,7 @@ LAZY_IMPORTS: tuple[str, ...] = (
     "bw2data.backends.schema",
     "bw2data.backends.utils",
     "bw2data.configuration",
+    "bw2data.errors",
     "bw2data.parameters",
     "bw2data.project",
     "bw2data.search",

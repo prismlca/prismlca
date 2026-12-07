@@ -43,7 +43,9 @@ CEILINGS: dict[str, int] = {
     # 1543, after the author's release of a chapter moved to report_release.py. `sources_of` stays whole here: it is
     # the one function that fingerprints every text a chapter read, and a second home would split that list.
     "prism_lca/engine/report_staleness.py": 1568,
-    "prism_lca/engine/params.py": 1298,  # 1273
+    # 1273, raised to its count: `list_params` takes the parameter groups a caller has read already (the fingerprint
+    # of many models reads the file once) — a keyword of the function itself, nothing that could live elsewhere.
+    "prism_lca/engine/params.py": 1301,
     "prism_lca/search/service.py": 1105,  # 1080, after the folding of regional variants moved to collapse.py
     "prism_lca/engine/backgrounds/flow_mapping.py": 1300,  # 1275
     "prism_lca/engine/dataimport/session.py": 1274,  # 1249

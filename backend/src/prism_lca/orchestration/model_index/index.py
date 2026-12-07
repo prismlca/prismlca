@@ -30,6 +30,7 @@ from prism_lca.engine import fingerprint_witness, model_fingerprint, reservation
 from prism_lca.engine._store import now_iso
 from prism_lca.engine.activity_classes import classify_activity
 from prism_lca.engine.bootstrap import get_bd
+from prism_lca.engine.store_files import StoreFiles
 from prism_lca.engine.tags import TagStore
 from prism_lca.orchestration import store
 from prism_lca.orchestration.model_index.materials import material_of
@@ -92,8 +93,9 @@ def _reference(database: str, acts: dict[tuple[str, str], dict], exchanges: list
     return sorted(roots, key=rank)[0]
 
 
-def read_rows(database: str) -> dict[str, Any]:
-    """The index rows of one model, read from the workspace (nothing written)."""
+def read_rows(database: str, tags: dict[str, list[dict]] | None = None) -> dict[str, Any]:
+    """The index rows of one model, read from the workspace (nothing written). ``tags``: the model's
+    ``TagStore.model_items``, when the caller has them already (``model_fingerprint.Reader.model_tags``)."""
     acts = _activities(database)
     exchanges = _exchanges(database)
     reference = _reference(database, acts, exchanges)
@@ -122,19 +124,19 @@ def read_rows(database: str) -> dict[str, Any]:
             "amount": float(amount) if isinstance(amount, (int, float)) else None,
             "formula": data.get("formula"), "unit": data.get("unit") or target.get("unit"),
         })
-    tags = []
+    process_tags = []
     store_ = TagStore()
     prefix = f"{database}/"
-    for key, items in store_.model_items(database).items():
+    for key, items in (store_.model_items(database) if tags is None else tags).items():
         code, uid = store_.split_code(key[len(prefix):])
         if uid is not None:
             continue  # a tag on one exchange, not on a process
         for t in items:
-            tags.append({"process_code": code, "dimension": t.get("dimension"), "value": t.get("value")})
+            process_tags.append({"process_code": code, "dimension": t.get("dimension"), "value": t.get("value")})
     ref = acts.get((database, reference)) if reference else None
     return {
         "reference_code": reference, "reference_unit": (ref or {}).get("unit"),
-        "processes": processes, "inputs": inputs, "tags": tags,
+        "processes": processes, "inputs": inputs, "tags": process_tags,
     }
 
 
@@ -198,8 +200,11 @@ def refresh(models: Iterable[str], *, budget_s: float | None = None, checked_sin
     First by the stamp (engine/fingerprint_witness.py): a model whose stamp is the one stored with its hash has
     the same hash, and is fresh without being read — a fraction of a millisecond, so ten thousand unchanged models
     take a few seconds rather than minutes. The rest is compared by the hash itself, models never indexed or marked
-    as changed first, then the ones compared longest ago. Both under ``reservation.still()``, in batches written in
-    one transaction each, so nothing changes between a comparison and its record. ``checked_since``: a model
+    as changed first, then the ones compared longest ago — with one ``model_fingerprint.Reader`` per hold, so what
+    the models share is read once, and their stamps taken in one pass; the tag, scenario and parameter-group files
+    are parsed once for the whole refresh while they stay unchanged (engine/store_files.py). Both under ``reservation.still()``, in
+    batches written in one transaction each, so nothing the app writes changes between a comparison and its record (a
+    background import writes without the hold: a hold that begins while one runs records no stamps). ``checked_since``: a model
     compared at or after this time is taken as it is — a dry run whose selection just compared them does not read
     them twice. ``budget_s``: stop starting new models once this much time has passed — what a preview does while a
     person types, so the index catches up over a few previews; the models left are counted under ``unchecked`` (the
@@ -209,7 +214,8 @@ def refresh(models: Iterable[str], *, budget_s: float | None = None, checked_sin
     wanted = list(dict.fromkeys(m for m in models if m))
     with store.reading() as conn:
         known = {r["model"]: r for r in _many(
-            conn, "SELECT model, stale, checked_at, stamp, reads FROM idx_model WHERE model IN ({})", wanted)} if conn else {}
+            conn, "SELECT model, fingerprint, stale, checked_at, stamp, reads FROM idx_model WHERE model IN ({})",
+            wanted)} if conn else {}
     if checked_since:
         wanted = [m for m in wanted
                   if not (m in known and not known[m]["stale"] and (known[m]["checked_at"] or "") >= checked_since)]
@@ -220,8 +226,9 @@ def refresh(models: Iterable[str], *, budget_s: float | None = None, checked_sin
         compared by its hash, below)."""
         return budget_s is not None and time.monotonic() - started >= budget_s
 
+    files = StoreFiles()  # the tag, scenario and parameter-group files: parsed once for every batch and hold
     stamped = [m for m in wanted if m in known and not known[m]["stale"] and known[m]["stamp"]]
-    fresh, moved, left = _confirm_by_stamp(stamped, known, over)
+    fresh, moved, left = _confirm_by_stamp(stamped, known, over, files)
     unchecked = len(left)
     settled = set(stamped).difference(moved)  # still the same by their stamp, or left for the next refresh
     todo = [m for m in wanted if m not in settled]
@@ -231,6 +238,8 @@ def refresh(models: Iterable[str], *, budget_s: float | None = None, checked_sin
     while done < len(todo) and not spent:
         outcomes = []
         with reservation.still():
+            importing = _importing()  # an import writes without the hold (_stamp)
+            reader = model_fingerprint.Reader(files)  # what the models share, read once per hold
             hold = None
             while done < len(todo):
                 now = time.monotonic()  # one look per model, for the budget and the hold alike
@@ -238,8 +247,10 @@ def refresh(models: Iterable[str], *, budget_s: float | None = None, checked_sin
                 if spent or (hold is not None and now - hold > _HOLD_S):
                     break
                 hold = now if hold is None else hold
-                outcomes.append(_compare(todo[done]))
+                indexed = known[todo[done]]["fingerprint"] if todo[done] in known else None
+                outcomes.append(_compare(todo[done], reader, indexed))
                 done += 1
+            _stamp(outcomes, files, importing)
             if outcomes:
                 with store.writing() as conn:
                     for outcome in outcomes:
@@ -254,8 +265,8 @@ def refresh(models: Iterable[str], *, budget_s: float | None = None, checked_sin
     return {"fresh": fresh, "reindexed": reindexed, "unchecked": unchecked, "failed": failed}
 
 
-def _confirm_by_stamp(models: list[str], known: dict[str, sqlite3.Row],
-                      over: Any) -> tuple[int, list[str], list[str]]:
+def _confirm_by_stamp(models: list[str], known: dict[str, sqlite3.Row], over: Any,
+                      files: StoreFiles) -> tuple[int, list[str], list[str]]:
     """Of ``models`` (each with a stored stamp), how many still have it — recorded as compared now —, which have
     another (compared by the hash next), and which were not looked at before the budget ran out.
 
@@ -270,7 +281,8 @@ def _confirm_by_stamp(models: list[str], known: dict[str, sqlite3.Row],
         chunk = models[start:start + _STAMP_BATCH]
         with reservation.still():
             try:
-                now = fingerprint_witness.stamps(chunk, {m: json.loads(known[m]["reads"] or "[]") for m in chunk})
+                now = fingerprint_witness.stamps(chunk, {m: json.loads(known[m]["reads"] or "[]") for m in chunk},
+                                                 files)
             except Exception as exc:  # noqa: BLE001 - the hash is the answer then, a stamp only spares reading it
                 _log.swallowed(exc, "model_index.refresh")
                 now = {}
@@ -291,24 +303,45 @@ def _confirm_by_stamp(models: list[str], known: dict[str, sqlite3.Row],
     return confirmed, moved, []
 
 
-def _compare(model: str) -> dict[str, Any]:
-    """One model read under the caller's hold: its hash, the databases the hash read, its stamp, and its rows."""
+def _compare(model: str, reader: model_fingerprint.Reader, indexed: str | None) -> dict[str, Any]:
+    """One model read under the caller's hold, with the hold's reader: its hash, the databases the hash read, and its
+    rows when the hash is not ``indexed`` — the one its row had when the refresh began; :func:`_record` compares with
+    the row as it is when it writes."""
     if model not in get_bd().databases:
         return {"model": model, "error": "the model does not exist"}
     try:
-        fingerprint, reads = model_fingerprint.model_hash_and_reads(model)
-        try:
-            stamp = fingerprint_witness.stamps([model], {model: reads})[model]
-        except Exception as exc:  # noqa: BLE001 - without a stamp the next refresh compares by the hash again
-            _log.swallowed(exc, "model_index.refresh")
-            stamp = None
-        with store.reading() as conn:
-            row = conn.execute("SELECT fingerprint FROM idx_model WHERE model = ?", (model,)).fetchone() if conn else None
-        rows = None if row is not None and row["fingerprint"] == fingerprint else read_rows(model)
+        fingerprint, reads = reader.model_hash_and_reads(model)
+        rows = None if indexed == fingerprint else read_rows(model, reader.model_tags(model))
     except Exception as exc:  # noqa: BLE001 - one unreadable model must not stop the others
         _log.swallowed(exc, "model_index.refresh")
         return {"model": model, "error": str(exc)[:200]}
-    return {"model": model, "fingerprint": fingerprint, "stamp": stamp, "reads": reads, "rows": rows}
+    return {"model": model, "fingerprint": fingerprint, "reads": reads, "rows": rows}
+
+
+def _importing() -> bool:
+    """Whether a background import runs. It is the one writer of Brightway that does not wait for
+    ``reservation.still()`` (engine/registry_writes.py: the other long writers hold ``lca._LCA_LOCK``), and none
+    starts while a hold lasts: an import is claimed under the project lock the hold keeps."""
+    from prism_lca.engine import ecoinvent
+
+    return ecoinvent.status().state == ecoinvent.JobState.running
+
+
+def _stamp(outcomes: list[dict[str, Any]], files: StoreFiles, importing: bool) -> None:
+    """Give every model read in this hold its stamp, taken in the same hold as its hash — one pass for all of them,
+    as the stamps of the unchanged models are taken. None for all of them while a background import runs
+    (``importing``, looked at when the hold began): it writes without the hold, so a stamp taken now could be newer
+    than a hash read before its write and would confirm that hash until the database changes again. The next refresh
+    compares them by the hash."""
+    read = {o["model"]: o["reads"] for o in outcomes if "error" not in o}
+    try:
+        now = fingerprint_witness.stamps(list(read), read, files) if read and not importing else {}
+    except Exception as exc:  # noqa: BLE001 - without a stamp the next refresh compares by the hash again
+        _log.swallowed(exc, "model_index.refresh")
+        now = {}
+    for outcome in outcomes:
+        if "error" not in outcome:
+            outcome["stamp"] = now.get(outcome["model"])
 
 
 def _record(conn: sqlite3.Connection, outcome: dict[str, Any]) -> str:

@@ -477,11 +477,15 @@ def unreachable_parameters(database: str) -> dict[str, list[str]]:
     return {n: termini(n) for n in names if not reaches(n)}
 
 
-def list_params(database: str, with_usage: bool = False) -> list[dict]:
+def list_params(database: str, with_usage: bool = False, *, groups: list[dict] | None = None) -> list[dict]:
+    """The model's parameters. ``groups``: the model's parameter groups as ``parameter_groups.list_groups`` gives
+    them, when the caller has read them already — the fingerprint of many models reads the file once."""
     DatabaseParameter, _parameters = _DB()
     from prism_lca.engine import parameter_groups
 
-    names = {g["id"]: g["name"] for g in parameter_groups.list_groups(database)}
+    if groups is None:
+        groups = parameter_groups.list_groups(database)
+    names = {g["id"]: g["name"] for g in groups}
     usage = formula_usage(database) if with_usage else {}
     param_usage = parameter_usage(database) if with_usage else {}
     out = []

@@ -68,13 +68,13 @@ def _compared(monkeypatch) -> list[str]:
     """The models compared with their index by the hash from here on, in order — not the ones a stamp took as they
     were."""
     seen: list[str] = []
-    real = model_fingerprint.model_hash_and_reads
+    real = model_fingerprint.Reader.model_hash_and_reads
 
-    def counting(database):
+    def counting(reader, database):
         seen.append(database)
-        return real(database)
+        return real(reader, database)
 
-    monkeypatch.setattr(model_fingerprint, "model_hash_and_reads", counting)
+    monkeypatch.setattr(model_fingerprint.Reader, "model_hash_and_reads", counting)
     return seen
 
 
