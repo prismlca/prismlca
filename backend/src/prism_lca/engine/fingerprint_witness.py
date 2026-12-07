@@ -31,17 +31,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from prism_lca.engine import model_fingerprint, parameter_groups
+from prism_lca.engine import model_fingerprint
 from prism_lca.engine._store import prism_meta_dir
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.guardrails import is_read_only
-from prism_lca.engine.scenarios import ScenarioStore
+from prism_lca.engine.store_files import StoreFiles, file_mark
 from prism_lca.engine.study import legacy_file_name, study_file_name
-from prism_lca.engine.tags import TagStore
 
 #: Bumped whenever what goes into a stamp changes, so a stamp of the old kind never matches by accident.
 SCHEMA = 1
@@ -103,32 +101,13 @@ def _project_parameters() -> str:
     return _hash(sorted((list(r) for r in rows), key=_dumps))
 
 
-def _by_prefix(keys: Iterable[str], names: set[str]) -> dict[str, list[str]]:
-    """The tag keys (``database/code``) under each of ``names``. A key goes under every name it starts with
-    followed by a slash — model names may hold a slash themselves, and one key too many only moves a stamp."""
-    out: dict[str, list[str]] = {}
-    for key in keys:
-        at = key.find("/")
-        while at != -1:
-            if key[:at] in names:
-                out.setdefault(key[:at], []).append(key)
-            at = key.find("/", at + 1)
-    return out
-
-
-def _file_mark(path: os.PathLike | str) -> list | None:
-    try:
-        st = os.stat(path)
-    except OSError:
-        return None
-    return [st.st_ino, st.st_size, st.st_mtime_ns]
-
-
-def stamps(models: Iterable[str], reads: Mapping[str, Iterable[str]]) -> dict[str, str | None]:
+def stamps(models: Iterable[str], reads: Mapping[str, Iterable[str]],
+           files: StoreFiles | None = None) -> dict[str, str | None]:
     """The stamp of each of ``models``, given the databases its fingerprint read besides it (``reads``, as
     stored with its last hash; a model missing there is taken to read nothing). None for a name that is not a
     model of the workspace now: there is nothing to compare, and the caller computes the hash, which says
-    why."""
+    why. ``files``: the store files of a pass that takes stamps several times (engine/store_files.py)."""
+    files = files or StoreFiles()
     bd = get_bd()
     registry = bd.databases.data
     names = list(dict.fromkeys(models))
@@ -136,10 +115,7 @@ def stamps(models: Iterable[str], reads: Mapping[str, Iterable[str]]) -> dict[st
     involved = set(names).union(*read_by.values()) if names else set()
 
     params = _parameter_rows(involved & set(registry))
-    groups: dict[str, list] = {}
-    for g in parameter_groups.list_all():
-        if g.get("database") in involved:
-            groups.setdefault(g["database"], []).append(g)
+    groups = files.parameter_groups_by_model()
 
     witnesses: dict[str, str] = {}
 
@@ -153,14 +129,10 @@ def stamps(models: Iterable[str], reads: Mapping[str, Iterable[str]]) -> dict[st
             ])
         return witnesses[name]
 
-    # One read of each store for every model: `ScenarioStore.list_all` and `TagStore.model_items` read the
-    # whole file per model.
-    scenarios: dict[str, list] = {}
-    for entry in ScenarioStore()._load().values():
-        if entry.get("database") in involved:
-            scenarios.setdefault(entry["database"], []).append(entry)
-    tag_data = TagStore().load_map()
-    tag_keys = _by_prefix(tag_data, set(names))
+    # One read of each store for every model (and for every call of a pass, while the file is unchanged):
+    # `ScenarioStore.list_all` and `TagStore.model_items` read the whole file per model.
+    scenarios = files.scenarios_by_model()
+    tag_data, tag_keys = files.tags()
     studies = prism_meta_dir() / "studies"
     project = _project_parameters()
 
@@ -178,8 +150,8 @@ def stamps(models: Iterable[str], reads: Mapping[str, Iterable[str]]) -> dict[st
             "scenarios": sorted(scenarios.get(name, []), key=_dumps),
             "tags": [[k, tag_data[k]] for k in sorted(tag_keys.get(name, []))],
             "study": [
-                _file_mark(studies / study_file_name(name)),
-                _file_mark(studies / legacy_file_name(name)),
+                file_mark(studies / study_file_name(name)),
+                file_mark(studies / legacy_file_name(name)),
             ],
         })
     return out

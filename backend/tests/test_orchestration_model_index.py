@@ -85,8 +85,9 @@ def test_a_model_that_is_gone_is_forgotten_with_a_reason(client, token, project)
 def _hashed(monkeypatch) -> list[str]:
     """The models whose hash a refresh computes from here on."""
     seen: list[str] = []
-    real = model_fingerprint.model_hash_and_reads
-    monkeypatch.setattr(model_fingerprint, "model_hash_and_reads", lambda m: seen.append(m) or real(m))
+    real = model_fingerprint.Reader.model_hash_and_reads
+    monkeypatch.setattr(model_fingerprint.Reader, "model_hash_and_reads",
+                        lambda reader, m: seen.append(m) or real(reader, m))
     return seen
 
 

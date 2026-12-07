@@ -41,7 +41,19 @@ def list_all() -> list[dict]:
 
 def list_groups(database: str) -> list[dict]:
     """Groups of one model, in display order — [{id, name, order, database}]."""
-    rows = [g for g in _load() if g.get("database") == database]
+    return _in_display_order(g for g in _load() if g.get("database") == database)
+
+
+def by_database(groups: list[dict]) -> dict[str | None, list[dict]]:
+    """Every model's groups of ``groups`` (the file, as :func:`list_all` gives it), each as :func:`list_groups` gives
+    them — one read of the file for many models."""
+    out: dict[str | None, list[dict]] = {}
+    for g in groups:
+        out.setdefault(g.get("database"), []).append(g)
+    return {database: _in_display_order(rows) for database, rows in out.items()}
+
+
+def _in_display_order(rows) -> list[dict]:
     return sorted(rows, key=lambda g: g.get("order", 0))
 
 
