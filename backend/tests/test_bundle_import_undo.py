@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import base64
 import gc
+from collections.abc import Callable, Iterator
 
 import pytest
 from test_bundle import _b64, _export, fill_source
 
 from prism_lca.engine import attachments, chat_store, chat_transcripts, model_folders
+from prism_lca.engine._store import prism_meta_dir
 from prism_lca.engine.chat_store import ChatStore
 from prism_lca.engine.report_store import ReportStore
 from prism_lca.engine.research_log import ResearchLogStore
@@ -93,13 +95,31 @@ def _redo(client, token):
     return client.post("/api/v1/model/redo", headers=token)
 
 
-def _live_set_asides() -> list:
-    gc.collect()
+@pytest.fixture
+def held(project) -> Iterator[Callable[[], list]]:
+    """The set-asides read in this test's workspace that something still holds.
+
+    Only this workspace's: every test works in one of its own, and the registry is the process's. A
+    set-aside of an earlier test can outlive it — conftest's freeze can keep its undo stack until the
+    next full collection, and a failed test's traceback keeps its own — and it was read in that test's
+    workspace. One such stranger is held here throughout, so that counting every set-aside in the
+    process fails every time rather than now and then."""
+    del project
+    here = prism_meta_dir()
+    stranger = chat_store.SetAsideChats([], {}, here.parent.with_name("an-earlier-test") / "prism_meta")
     with chat_store._SET_ASIDE_LOCK:
-        return list(chat_store._SET_ASIDE)
+        chat_store._SET_ASIDE.add(stranger)
+
+    def held_here() -> list:
+        gc.collect()
+        with chat_store._SET_ASIDE_LOCK:
+            return [a for a in chat_store._SET_ASIDE if a.where == here]
+
+    yield held_here
+    del stranger
 
 
-def test_undo_then_redo_brings_back_what_the_model_gathered(client, token, imported):
+def test_undo_then_redo_brings_back_what_the_model_gathered(client, token, imported, held):
     db = imported
     before = _gather(client, token, db)
     view = ViewStore().get(db)
@@ -131,16 +151,16 @@ def test_undo_then_redo_brings_back_what_the_model_gathered(client, token, impor
     assert StudyMetaStore().compared_with(db) == ["Partner"]
     assert StudyMetaStore().compared_with("Partner") == [db]
     # Put back once, then let go: nothing stays held after the redo.
-    assert _live_set_asides() == []
+    assert held() == []
 
 
-def test_the_set_aside_goes_with_the_undo_step(client, token, imported):
+def test_the_set_aside_goes_with_the_undo_step(client, token, imported, held):
     """A new change clears the redo stack: the set-aside is dropped with the step, and the files only
     it cited become ordinary unreferenced files again."""
     db = imported
     before = _gather(client, token, db)
     _undo(client, token)
-    assert len(_live_set_asides()) == 1
+    assert len(held()) == 1
 
     r = client.post("/api/v1/databases/foreground", json={"name": "Other"}, headers=token)
     assert r.status_code == 200, r.text
@@ -151,11 +171,11 @@ def test_the_set_aside_goes_with_the_undo_step(client, token, imported):
     )
     assert r.status_code == 200, r.text
     assert _redo(client, token).status_code == 409
-    assert _live_set_asides() == []
+    assert held() == []
     assert before["attachment"] in attachments.prune_unreferenced()
 
 
-def test_the_set_aside_never_reaches_another_workspace(client, token, imported):
+def test_the_set_aside_never_reaches_another_workspace(client, token, imported, held):
     db = imported
     _gather(client, token, db)
     _undo(client, token)
@@ -163,7 +183,8 @@ def test_the_set_aside_never_reaches_another_workspace(client, token, imported):
     r = client.post("/api/v1/projects", json={"name": "other-workspace"}, headers=token)
     assert r.status_code == 200, r.text
     assert _redo(client, token).status_code == 409
-    assert _live_set_asides() == []
+    # Counted in the workspace the undo read it in, which is no longer the active one.
+    assert held() == []
     r = client.post("/api/v1/databases/foreground", json={"name": db}, headers=token)
     assert r.status_code == 200, r.text
     assert ChatStore().list_chats(db) == []
