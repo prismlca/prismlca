@@ -37,7 +37,8 @@ const ALLOWLIST: Record<string, string> = {
   'main/ai/index.ts': 'registers the IPC handlers and counts a classification run and a batch run as work',
   'main/settingsMirror.ts': 'switching the mode off aborts its requests in flight',
   'preload/index.ts': 'the bridge to the classification run and the mapping proposal',
-  'renderer/src/Workbench.tsx': 'shows the page',
+  'renderer/src/Workbench.tsx':
+    'shows the page, and above the canvas the bar that says a change marks an accepted model outdated',
   'renderer/src/views/Settings.tsx': 'the switch and "Remove orchestration data" on the General page',
   'renderer/src/index.css': 'the stylesheet'
 }

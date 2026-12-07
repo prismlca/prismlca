@@ -332,6 +332,27 @@ def _as_published(binding: sqlite3.Row) -> bool:
     return fp["fingerprint"] == binding["fingerprint"] and fp["schema"] == binding["fp_schema"]
 
 
+def of_model(database: str) -> dict | None:
+    """Where a model stands in the portfolio a run built it for — its binding's state, the stale reason, the
+    portfolio and the product — for a person about to change it in the canvas: an edit there makes a model waiting
+    for review or accepted ``stale`` (:func:`edited`). None for a model no run built, or one whose binding is a
+    tombstone. Reads only; a workspace without orchestration data stays without it."""
+    if not database or not store.exists():
+        return None
+    with store.reading() as conn:
+        row = None if conn is None else conn.execute(
+            "SELECT b.state, b.stale_reason, p.id AS product_id, p.portfolio_id, f.name AS portfolio, "
+            "r.normalized FROM binding b JOIN product p ON p.id = b.product_id "
+            "JOIN portfolio f ON f.id = p.portfolio_id LEFT JOIN product_revision r ON r.id = p.current_revision_id "
+            "WHERE b.database = ? AND b.state != 'deleted' ORDER BY b.updated_at DESC LIMIT 1", (database,)).fetchone()
+    if row is None:
+        return None
+    fields = json.loads(row["normalized"]) if row["normalized"] else {}
+    return {"state": row["state"], "stale_reason": row["stale_reason"],
+            "portfolio": {"id": row["portfolio_id"], "name": row["portfolio"]},
+            "product": {"id": row["product_id"], "name": fields.get("name")}}
+
+
 def moved_on(conn: sqlite3.Connection, binding_id: str) -> list[str]:
     """What has moved on since the model was built of the things that make a reviewed model stale the moment they
     change — its product data (:func:`outdate`), the knowledge it used (knowledge.py) and what of the profile and

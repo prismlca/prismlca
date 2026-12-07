@@ -264,3 +264,12 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-wo-answer { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
 .orch-wo-main .orch-table td { vertical-align: top; white-space: normal; }
 .orch-wo-main .orch-table td .hint-sm { display: block; }
+
+/* The bar above the canvas while the open model is one a batch run built (ModelStandingBar.tsx): the same family
+   and place as .wb-ask, edged in the colour of the model's state in the product table (.orch-model). */
+.orch-standing { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 6px 16px; font-size: var(--fs-body);
+  background: var(--surface-2); color: var(--text); border-bottom: 1px solid var(--border); border-left: 3px solid var(--border-strong); }
+.orch-standing.accepted { border-left-color: var(--green-ink); }
+.orch-standing.needs_review { border-left-color: var(--purple); }
+.orch-standing.stale { background: var(--gold-soft); border-left-color: var(--wait); }
+.orch-standing-why { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sec); }

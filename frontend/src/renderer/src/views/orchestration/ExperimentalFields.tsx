@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react'
 import { setAS, useAppSettings } from '../../lib/appSettings'
 import ConfirmDialog, { type ConfirmSpec } from '../ConfirmDialog'
 import { orch } from './api'
+import { standingsChanged } from './ModelStandingBar'
 import StorageLine from './StorageLine'
 
 export function ExperimentalFields(): JSX.Element {
@@ -37,6 +38,7 @@ export function ExperimentalFields(): JSX.Element {
           .removeData()
           .then((r) => {
             setExists(false)
+            standingsChanged() // the bar over the canvas below names a portfolio that is gone
             setNote(
               r.removed
                 ? 'The orchestration data of this workspace was removed.'

@@ -295,6 +295,12 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   "My processes" marks the models that drew on it too. Undoing the change does not make the model current
   again. A change in what it draws on (a process in "My
   processes", a project parameter) shows when it is accepted or restored.
+- Before that change, the Model page says it: while the open model is ready for review or accepted, a bar above
+  the canvas ("Orchestration state of this model") reads "This model is accepted in portfolio “…”: a change here
+  marks it outdated, and a new run rebuilds it." ("waits for review" before acceptance). It asks nothing and
+  blocks nothing. After the change it reads "This model is outdated in portfolio “…”: a new run rebuilds it."
+  with the step, and so it does for any outdated model. Nothing shows with the mode off, for a model no run built
+  or one a run is building.
 - Accepting, answering a decision, the thresholds and a canary change orchestration data, so they are
   refused while a batch run works; pause it first. An answered decision lets its products go on
   when the run is resumed ("Decisions answered" on the board); nothing resumes by itself.

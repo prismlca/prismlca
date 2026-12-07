@@ -295,6 +295,38 @@ describe('Workbench full chrome', () => {
     expect(audits()).toBeGreaterThan(auditsBefore)
   })
 
+  it('reloads the page under the toolbar after an Undo even when its history cannot be read', async () => {
+    // The step was taken back whether or not its record could be read: every page that follows `modelRev`
+    // (and the bar over the canvas that says whether the model is still the one accepted) reads again.
+    const user = userEvent.setup()
+    const r = routes()
+    r['GET /api/v1/model/history'] = {
+      can_undo: true,
+      can_redo: false,
+      next_undo: 'Set parameter',
+      next_redo: null,
+      next_undo_turn: null,
+      next_redo_turn: null
+    }
+    r['POST /api/v1/model/undo'] = {}
+    r['GET /api/v1/params'] = []
+    r['GET /api/v1/params/groups'] = []
+    const { prism } = renderWithPrism(<Workbench />, { routes: r })
+    await screen.findByText('Workspace')
+    await user.click((await screen.findAllByText('Parameters'))[0])
+    const loads = (): number => prism.calls.filter((c) => c.path.startsWith('/api/v1/params?')).length
+    await waitFor(() => expect(loads()).toBe(1))
+    // The toolbar re-reads the log and the history after the step; the history fails here (the page's own
+    // load reads the log too, and a failure there is the page's to show).
+    prism.setRoute('GET /api/v1/model/history', {
+      status: 500,
+      body: { error: { code: 'x', message: 'Broken.' } }
+    })
+
+    await user.keyboard('{Control>}z{/Control}')
+    await waitFor(() => expect(loads()).toBe(2))
+  })
+
   it('restores a backup as a workspace of its own and asks for a name when that one is taken', async () => {
     const user = userEvent.setup()
     const r = routes()
