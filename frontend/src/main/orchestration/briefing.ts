@@ -10,6 +10,7 @@
 import { auditOfTurn, graph, parameters, referenceCandidates, type Transport } from './coreCalls'
 import { copyStartBlock, precedentBlock } from './precedentBriefing'
 import type { Briefing, PreviousAttempt, Profile } from './runRecords'
+import { workOrderBlock } from './workOrderBriefing'
 
 /** What the scheduler read from the model just before a follow-up attempt. */
 export interface ModelNow {
@@ -212,9 +213,22 @@ function startBlocks(b: Briefing, x: BriefingExtras): string[] {
     : empty
 }
 
-export function briefingText(b: Briefing, x: BriefingExtras): string {
+/** For a work order: the model as it is, the order, and what an earlier attempt left. */
+function workOrderBlocks(b: Briefing, x: BriefingExtras): string[] {
+  const prev = b.previous_attempt
   return [
-    `You are building the life-cycle model of ONE product as part of an orchestrated batch: ${b.run.title}.`,
+    ...(x.modelNow ? [modelNowBlock(x.model, x.modelNow), ''] : []),
+    workOrderBlock(b.work_order!, x.model),
+    ...(prev ? ['', previousBlock(prev, x.audit ?? [])] : [])
+  ]
+}
+
+export function briefingText(b: Briefing, x: BriefingExtras): string {
+  const intro = b.work_order
+    ? `You are changing the existing life-cycle model of ONE product for a work order: ${b.work_order.title}.`
+    : `You are building the life-cycle model of ONE product as part of an orchestrated batch: ${b.run.title}.`
+  return [
+    intro,
     `This model is yours (“${x.model}”); nobody is watching this run, and nobody can answer a question before it ends.`,
     ...roleLine(b),
     '',
@@ -231,12 +245,16 @@ export function briefingText(b: Briefing, x: BriefingExtras): string {
     '',
     familyBlock(b),
     '',
-    ...startBlocks(b, x),
+    ...(b.work_order ? workOrderBlocks(b, x) : startBlocks(b, x)),
     '',
     '<done_when>',
     'The run checks this itself after you finish: one reference process with the functional unit above;',
-    'all methods calculate; the health check shows no errors; the study matches the profile; every assumption',
-    'is written into the model; review_model reviewed the final state (with the reference process and a method)',
+    b.work_order
+      ? 'all methods calculate; the health check shows no errors; every assumption you made is written into the'
+      : 'all methods calculate; the health check shows no errors; the study matches the profile; every assumption',
+    b.work_order
+      ? 'model; review_model reviewed the final state (with the reference process and a method)'
+      : 'is written into the model; review_model reviewed the final state (with the reference process and a method)',
     'after your last edit — goal and limitations count as edits, and a call with "resolutions" only records —',
     'and each of its findings has an outcome on record. Then call orchestration with action "finish".',
     `Budget for this product: $${x.capUsd.toFixed(2)}.`,

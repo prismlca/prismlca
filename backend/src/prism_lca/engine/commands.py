@@ -1659,6 +1659,60 @@ class SetExchangeAmountCommand(Command):
         return f"Set amount of {where} to {_fmt(self.amount)}{unit}{was}"
 
 
+class ReplaceExchangeInputCommand(Command):
+    """Point an existing input at another supplier, in one step: the exchange keeps its uid, amount, formula,
+    comment, uncertainty and tags; only the dataset it draws from changes. The new supplier must be in the
+    same unit — the amount means the same then, and nothing is converted."""
+
+    action = "replace_exchange_input"
+    local_to_model = True
+    audit_attr = "activity_database"
+
+    def __init__(self, activity_database, activity_code, uid, input_database, input_code):
+        self.activity_database = activity_database
+        self.activity_code = activity_code
+        self.uid = uid
+        self.input_database = input_database
+        self.input_code = input_code
+        self._before: tuple[str, str] | None = None
+        self._names: tuple[str | None, str | None, str | None] = (None, None, None)
+
+    def execute(self) -> dict:
+        assert_writable(self.activity_database)
+        act = model.get_activity(self.activity_database, self.activity_code)
+        ex = model.find_exchange(act, self.uid)
+        if ex.get("type") not in ("technosphere", "substitution"):
+            raise PrismError("Only an input's supplier can be replaced.", code="not_an_input", status_code=409)
+        old = ex.input
+        new = model.get_activity(self.input_database, self.input_code)
+        if (new.get("unit") or "") != (old.get("unit") or ""):
+            raise PrismError(
+                f"'{_clip(new.get('name'), 50)}' is in {new.get('unit')!r}, the input it would replace in "
+                f"{old.get('unit')!r}. Nothing was changed.",
+                code="unit_mismatch", status_code=409,
+                hint="Choose a supplier in the same unit, or change the input by hand with its amount converted.",
+            )
+        if new.key == (self.activity_database, self.activity_code):
+            raise PrismError("A process cannot draw on itself.", code="invalid_value", status_code=409)
+        self._before = old.key
+        self._names = (act.get("name"), old.get("name"), new.get("name"))
+        ex["input"] = new.key
+        ex.save()
+        return {"exchange": model.exchange_info(ex)}
+
+    def undo(self) -> None:
+        if self._before is not None:
+            act = model.get_activity(self.activity_database, self.activity_code)
+            ex = model.find_exchange(act, self.uid)
+            ex["input"] = self._before
+            ex.save()
+
+    def summary(self) -> str:
+        act, old, new = self._names
+        return (f"Replace supplier '{_clip(old, 40)}' with '{_clip(new, 40)}' in '{_clip(act, 40)}'"
+                if act else f"Replace supplier of exchange {self.uid[:8]}")
+
+
 class RemoveExchangeCommand(Command):
     action = "remove_exchange"
     local_to_model = True

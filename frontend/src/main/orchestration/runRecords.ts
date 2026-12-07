@@ -7,6 +7,7 @@
 import type { TaskStart } from './consistencyRecords'
 import { call, type Transport } from './coreCalls'
 import type { ReviewSignals } from './reviewSignals'
+import type { WorkOrderBrief } from './workOrderBriefing'
 
 const enc = encodeURIComponent
 const R = '/api/v1/orchestration'
@@ -30,6 +31,11 @@ export interface TaskRecord {
   family?: string | null
   plan?: { why?: string; start?: TaskStart } | null
   stale_reason?: string | null
+  /** A work order's target: its plan carried out (`apply_plan`), by an AI worker (`agent`), or ended at once
+   *  (`skip`); a task that builds a model has none. */
+  strategy?: 'apply_plan' | 'agent' | 'skip' | null
+  /** What a work order's target came to: changed, unchanged, skipped, needs_decision or failed. */
+  outcome?: string | null
 }
 
 export interface RunRecord {
@@ -126,6 +132,8 @@ export interface Briefing {
   role?: 'pilot' | 'follower'
   /** How the model started (precedents.py); with the precedent's records when it has one. */
   start?: TaskStart | null
+  /** For an AI worker that changes an existing model: its work order (briefing.py `work_order_of`). */
+  work_order?: WorkOrderBrief | null
 }
 
 /** The processing profile as the backend validates it (orchestration/profile.py). */

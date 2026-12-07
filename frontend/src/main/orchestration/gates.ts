@@ -5,6 +5,9 @@
  * next attempt is told first.
  *
  * finished · reference · computed · health · profile · assumptions_in_model · review
+ *
+ * A work order's plan carried out without an AI worker passes only the gates that tell whether a change broke
+ * the model (`maintenanceGates`): the rest check a worker's build, which a plan's few steps never were.
  */
 import { checkAssumptions } from './assumptions'
 import {
@@ -30,6 +33,9 @@ export interface GateInput {
   assumptions: Assumption[]
   /** Filled with what the gates read on the way, for the review priority (reviewSignals.ts). */
   measured?: Measured
+  /** A model changed for a work order: the profile gate stays out, because the order asks for one change
+   *  and the model may predate the profile as it is now. */
+  workOrder?: boolean
 }
 
 type Line = GateReport['gates'][number]
@@ -234,12 +240,36 @@ export async function runGates(input: GateInput): Promise<GateReport> {
   gates.push(ref.line)
   gates.push(await computed(api, db, ref.code, methods, measured))
   gates.push(await healthy(api, db, profile.done?.health_errors ?? 0, measured))
-  gates.push(await matchesProfile(api, db, profile))
+  if (!input.workOrder) gates.push(await matchesProfile(api, db, profile))
   const a = await checkAssumptions(api, db, input.assumptions)
   gates.push({ gate: 'assumptions_in_model', ok: a.ok, detail: a.detail })
   // Every model passes review_model, whatever the profile says about a person reviewing it afterwards:
   // that setting decides what happens after publishing, not whether the run checks its own work.
   gates.push(await reviewed(api, db, measured))
+  const failed = gates.find((g) => !g.ok)
+  return { passed: !failed, first: failed ? `${failed.gate}: ${failed.detail}` : null, gates }
+}
+
+/**
+ * The gates after a plan was carried out on a model: one reference process, every method calculates, and no
+ * more health errors than the profile allows or the model had before the plan (a plan is not asked to repair
+ * what it did not touch).
+ */
+export async function maintenanceGates(input: {
+  api: Transport
+  database: string
+  profile: Profile
+  healthBefore: number
+  measured: Measured
+}): Promise<GateReport> {
+  const { api, database: db, profile, measured } = input
+  const ref = await reference(api, db, measured)
+  const allowed = Math.max(profile.done?.health_errors ?? 0, input.healthBefore)
+  const gates: Line[] = [
+    ref.line,
+    await computed(api, db, ref.code, profile.methods ?? [], measured),
+    await healthy(api, db, allowed, measured)
+  ]
   const failed = gates.find((g) => !g.ok)
   return { passed: !failed, first: failed ? `${failed.gate}: ${failed.detail}` : null, gates }
 }

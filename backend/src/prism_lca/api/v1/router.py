@@ -15,6 +15,7 @@ from prism_lca.api.v1 import (
     interop,
     lcia,
     model,
+    model_restore,
     params,
     projects,
     provenance,
@@ -38,12 +39,14 @@ from prism_lca.orchestration import knowledge_routes as orchestration_knowledge
 from prism_lca.orchestration import review_routes as orchestration_review
 from prism_lca.orchestration import router as orchestration
 from prism_lca.orchestration import run_routes as orchestration_runs
+from prism_lca.orchestration import work_order_routes as orchestration_work_orders
 
 api_router = APIRouter()
 api_router.include_router(system.router)
 api_router.include_router(projects.router)
 api_router.include_router(databases.router)
 api_router.include_router(model.router)
+api_router.include_router(model_restore.router)
 api_router.include_router(params.router)
 api_router.include_router(scenarios.router)
 api_router.include_router(study.router)
@@ -82,6 +85,7 @@ api_router.include_router(orchestration.router)
 # …and its runs that build models (tasks, attempts, bindings), under the same prefix.
 # …and what keeps a batch consistent: knowledge, claims, the pilot release, precedents.
 api_router.include_router(orchestration_runs.router)
+api_router.include_router(orchestration_work_orders.router)
 api_router.include_router(orchestration_knowledge.router)
 # …and the review of what was built: priorities, the queue, accepting, answers, results.
 api_router.include_router(orchestration_review.router)

@@ -223,3 +223,20 @@ export const IGNORE_FIELD = 'ignore'
 export const MASS_UNITS = ['mg', 'g', 'kg', 't', 'lb', 'oz'] as const
 export const VOLUME_UNITS = ['ml', 'cl', 'dl', 'l', 'm3'] as const
 export const MAX_CATEGORY_LEVELS = 6
+
+// -- work orders --------------------------------------------------------------------------------------------
+
+/** A proposed filter: the text for the editor, or why the description cannot be one. */
+export type FilterSuggestion =
+  | { filter: string; count?: number; note?: string }
+  | { none: string }
+  | { error: string }
+
+/** A proposed plan: the steps for the form, or why the change needs the AI worker in words. */
+export type PlanSuggestion =
+  | { plan: Record<string, unknown>; note?: string }
+  | { none: string }
+  | { error: string }
+
+/** What putting a backup back came to: the binding's state after it, or why it did not happen. */
+export type RestoreOutcome = { bindingState: string } | { error: string }

@@ -139,6 +139,12 @@ def _take_over_waiting(conn: sqlite3.Connection, product_id: str, task_id: str, 
         event(conn, old["run_id"], old["id"], "cancelled", {"continued_by": task_id})
 
 
+def maintenance_outcome(state: str, result: str | None, outcome: str | None, strategy: str | None) -> str | None:
+    from prism_lca.orchestration.maintenance import outcome_for
+
+    return outcome_for(state, result, outcome, strategy)
+
+
 def _task_row(r: sqlite3.Row) -> dict:
     return {
         "id": r["id"], "product_id": r["product_id"], "product_name": r["product_name"], "state": r["state"],
@@ -146,6 +152,9 @@ def _task_row(r: sqlite3.Row) -> dict:
         "database": r["database"], "binding_state": r["binding_state"], "cost_usd": r["cost_usd"],
         "note": r["note"], "updated_at": r["updated_at"], "role": r["role"], "family": r["family_key"],
         "plan": _load(r["plan"]), "stale_reason": r["stale_reason"],
+        # Maintenance (a work order's run): how the task works, and what it came to (maintenance.py).
+        "strategy": r["strategy"],
+        "outcome": maintenance_outcome(r["state"], r["result"], r["outcome"], r["strategy"]),
     }
 
 
@@ -174,6 +183,7 @@ def get_run(run_id: str) -> dict:
         "settings": _load(row["settings"]), "spent_usd": row["spent_usd"], "note": row["note"],
         "pause_rule": row["pause_rule"], "created_at": row["created_at"], "updated_at": row["updated_at"],
         "phase": row["phase"] or "series", "waiting_for_release": waiting,
+        "kind": row["kind"] or "build", "work_order_id": row["work_order_id"],
         # What the run was started under, frozen with its profile revision: the board's limits.
         "limits": {"workers": int(body.get("concurrency") or 1), "budget_usd": float(body.get("budget_usd") or 0),
                    "cap_usd": float(caps.get("pilot") or 0),
@@ -189,6 +199,7 @@ def list_runs(portfolio_id: str) -> list[dict]:
         check_portfolio(conn, portfolio_id)
         rows = conn.execute(
             "SELECT r.id, r.title, r.state, r.pause_rule, r.note, r.spent_usd, r.created_at, r.updated_at, "
+            "COALESCE(r.kind, 'build') AS kind, r.work_order_id, "
             "(SELECT COUNT(*) FROM task t WHERE t.run_id = r.id) AS tasks, "
             "(SELECT COUNT(*) FROM task t WHERE t.run_id = r.id AND t.state = 'finished') AS finished "
             "FROM run r WHERE r.portfolio_id = ? ORDER BY r.created_at DESC",

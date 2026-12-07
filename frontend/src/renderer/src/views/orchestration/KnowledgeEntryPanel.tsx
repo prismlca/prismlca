@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { MODEL_STATE_LABEL } from './runApi'
+import { filterString, type WorkOrderSeed } from './workOrderApi'
 import {
   isRefused,
   knowledgeApi,
@@ -21,9 +22,27 @@ interface Props {
   onChanged: () => void
   onClose: () => void
   onGoToChat: (database: string, chatId: string) => void
+  /** Start a work order over the models that used the entry, to bring them in line with it. */
+  onWorkOrder?: (seed: WorkOrderSeed) => void
 }
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+/** A work order over every model that applied the entry, saying in words what it now holds. */
+function followUp(entry: KnowledgeDetail): WorkOrderSeed {
+  const value = valueText(entry)
+  return {
+    title: `${entry.topic} (${entry.id} v${entry.version})`,
+    selection: `uses_knowledge(${filterString(entry.id)})`,
+    intent:
+      entry.state === 'withdrawn'
+        ? `Knowledge entry ${entry.id} (${entry.topic}) was withdrawn: it no longer holds. ` +
+          'Remove what the models took from it.'
+        : `Knowledge entry ${entry.id} (${entry.topic}) now reads: ${entry.statement}` +
+          (value ? ` Value: ${entry.key ? `${entry.key} = ` : ''}${value}.` : '') +
+          ' Bring every model in line with it.'
+  }
+}
 
 function Models({ models, onGoToChat }: { models: UsingModel[]; onGoToChat: Props['onGoToChat'] }) {
   if (!models.length) return <p className="hint-sm">No model has used it yet.</p>
@@ -55,7 +74,13 @@ function Models({ models, onGoToChat }: { models: UsingModel[]; onGoToChat: Prop
   )
 }
 
-export default function KnowledgeEntryPanel({ id, onChanged, onClose, onGoToChat }: Props): JSX.Element {
+export default function KnowledgeEntryPanel({
+  id,
+  onChanged,
+  onClose,
+  onGoToChat,
+  onWorkOrder
+}: Props): JSX.Element {
   const [entry, setEntry] = useState<KnowledgeDetail | null>(null)
   const [mode, setMode] = useState<'correct' | 'withdraw' | null>(null)
   const [draft, setDraft] = useState({ statement: '', value: '', unit: '', basis: '', estimated: true })
@@ -256,6 +281,15 @@ export default function KnowledgeEntryPanel({ id, onChanged, onClose, onGoToChat
       ) : null}
       <h5>Models that used it</h5>
       <Models models={entry.models} onGoToChat={onGoToChat} />
+      {onWorkOrder && entry.models.length ? (
+        <button
+          className="btn sm"
+          aria-label={`New work order for the models that used ${entry.id}`}
+          onClick={() => onWorkOrder(followUp(entry))}
+        >
+          New work order for these models
+        </button>
+      ) : null}
       <h5>History</h5>
       <ol className="orch-knowledge-history">
         {entry.history.map((h) => (

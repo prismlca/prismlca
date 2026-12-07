@@ -375,6 +375,124 @@ MIGRATIONS: list[str] = [
     -- JSON: the review thresholds. Not in the profile: changing how models are shown must not outdate them.
     ALTER TABLE portfolio ADD COLUMN review_settings TEXT;
     """,
+    # 6 — the model index (keyed by the model alone, no product in it: model_index/), work orders that maintain
+    # many models at once with their frozen targets, what a maintenance task came to, the journal's before and
+    # after of each step, and the backup each target's model had before its first step.
+    """
+    CREATE TABLE idx_model (
+      model TEXT PRIMARY KEY,               -- the model's name now; follows renames (bindings.py)
+      fingerprint TEXT NOT NULL,            -- the model hash it was indexed at (engine/model_fingerprint.py)
+      stale INTEGER NOT NULL DEFAULT 0,     -- 1: changed since; a filter treats it as not indexed
+      reference_code TEXT,
+      reference_unit TEXT,
+      processes INTEGER NOT NULL DEFAULT 0,
+      indexed_at TEXT NOT NULL
+    );
+    CREATE TABLE idx_process (
+      model TEXT NOT NULL,
+      code TEXT NOT NULL,
+      name TEXT,
+      location TEXT,
+      unit TEXT,
+      is_reference INTEGER NOT NULL DEFAULT 0,
+      cpc TEXT,
+      isic TEXT,
+      PRIMARY KEY (model, code)
+    );
+    CREATE TABLE idx_input (
+      model TEXT NOT NULL,
+      process_code TEXT NOT NULL,
+      uid TEXT,
+      is_reference INTEGER NOT NULL,        -- an input of the reference process
+      boundary INTEGER NOT NULL,            -- from outside the model (background, library, another model)
+      input_db TEXT NOT NULL,
+      input_code TEXT NOT NULL,
+      input_name TEXT,
+      input_product TEXT,
+      input_location TEXT,
+      cpc TEXT,
+      material TEXT,                        -- material class from the CPC code (model_index/materials.py)
+      amount REAL,
+      formula TEXT,
+      unit TEXT
+    );
+    CREATE INDEX idx_input_model ON idx_input(model, process_code);
+    CREATE TABLE idx_tag (
+      model TEXT NOT NULL,
+      process_code TEXT NOT NULL,
+      dimension TEXT NOT NULL,
+      value TEXT NOT NULL
+    );
+    CREATE INDEX idx_tag_model ON idx_tag(model, process_code);
+    ALTER TABLE idx_result ADD COLUMN model_hash TEXT;   -- the model hash the result was computed on
+    ALTER TABLE idx_result ADD COLUMN method_hash TEXT;  -- the method's own hash then (factors and unit)
+
+    CREATE TABLE work_order (
+      id TEXT PRIMARY KEY,
+      portfolio_id TEXT NOT NULL REFERENCES portfolio(id),
+      title TEXT NOT NULL,
+      origin TEXT NOT NULL CHECK (origin IN ('user','resync','knowledge')),
+      state TEXT NOT NULL CHECK (state IN ('draft','started','cancelled')),
+      selection TEXT NOT NULL DEFAULT '',   -- the filter as written
+      intent TEXT NOT NULL DEFAULT '',      -- what should change, in words
+      plan TEXT,                            -- JSON: the typed steps (work_plan.py)
+      ambiguous TEXT NOT NULL DEFAULT 'decide' CHECK (ambiguous IN ('decide','agent')),
+      dry_run TEXT,                         -- JSON: when, the counts, the selection and plan it was made for
+      run_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX work_order_portfolio ON work_order(portfolio_id, created_at);
+
+    CREATE TABLE work_target (              -- one target as the last dry run found it; frozen when the order starts
+      work_order_id TEXT NOT NULL REFERENCES work_order(id),
+      product_id TEXT NOT NULL REFERENCES product(id),
+      binding_id TEXT,
+      model TEXT,
+      fingerprint TEXT,                     -- the model hash the dry run read
+      verdict TEXT NOT NULL CHECK (verdict IN ('would_change','unchanged','no_match','ambiguous','not_ready')),
+      ops TEXT,                             -- JSON: the materialized operations, with absolute target values
+      detail TEXT,                          -- JSON: what each step found, and why
+      content TEXT,                         -- the model's content digest the dry run read; Start compares it
+      question TEXT,                        -- JSON: why it is ambiguous, and the options to choose from
+      choice TEXT,                          -- JSON: the answer (an option, the AI worker, or skip)
+      run_id TEXT,                          -- the run that carried it out (a work order can have follow-ups)
+      sort INTEGER NOT NULL,
+      PRIMARY KEY (work_order_id, product_id)
+    );
+
+    ALTER TABLE run ADD COLUMN kind TEXT;            -- NULL: builds models; 'maintenance': a work order's run
+    ALTER TABLE run ADD COLUMN work_order_id TEXT;
+    ALTER TABLE task ADD COLUMN strategy TEXT;       -- NULL: builds; 'apply_plan' (deterministic) or 'agent'
+    ALTER TABLE task ADD COLUMN outcome TEXT;        -- maintenance: changed, unchanged, skipped, needs_decision, failed
+    ALTER TABLE task ADD COLUMN report TEXT;         -- JSON, maintenance: what each step did, lead result before/after
+
+    ALTER TABLE operation ADD COLUMN step TEXT;      -- the step of the task it carries out (one task has several)
+    ALTER TABLE operation ADD COLUMN before TEXT;    -- JSON: the state expected before the write
+    ALTER TABLE operation ADD COLUMN after TEXT;     -- JSON: the absolute state after it, never a factor
+    ALTER TABLE operation ADD COLUMN outcome TEXT;   -- applied, already, conflict, failed
+    ALTER TABLE operation ADD COLUMN payload TEXT;   -- JSON: what the step does; a retry with another payload is refused
+
+    CREATE TABLE backup (                   -- a model as it was before a work order changed it (backups.py)
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK (kind IN ('before_task','before_restore')),
+      task_id TEXT NOT NULL REFERENCES task(id),
+      binding_id TEXT NOT NULL,
+      model TEXT NOT NULL,                  -- its name when saved; the binding follows renames
+      birth TEXT NOT NULL,
+      content TEXT NOT NULL,                -- the model's content digest when saved (engine/model_fingerprint.py)
+      fingerprint TEXT,                     -- the model hash then, upstream included
+      sha256 TEXT NOT NULL,                 -- of the restore point file, checked before every use
+      binding TEXT NOT NULL,                -- JSON: the whole binding row before the work order
+      results TEXT NOT NULL,                -- JSON: the model's idx_result rows then
+      assumptions TEXT NOT NULL,            -- JSON: the binding's assumption rows then (id, state, body)
+      knowledge TEXT NOT NULL,              -- JSON: the binding's knowledge_use rows then
+      created_at TEXT NOT NULL,
+      restored_at TEXT,
+      restore_op TEXT                       -- the journal step of the restore that put it back
+    );
+    CREATE UNIQUE INDEX backup_task ON backup(task_id, kind);
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

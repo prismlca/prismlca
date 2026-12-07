@@ -17,12 +17,14 @@ published, with the reason in ``stale_reason``.
 from __future__ import annotations
 
 import json
+import sqlite3
 import uuid
 from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import knowledge, review, store
+from prism_lca.orchestration.model_index import index as model_index
 from prism_lca.orchestration.runs import event
 
 
@@ -113,6 +115,69 @@ def binding_of_task(task_id: str) -> dict | None:
     return out
 
 
+def kept_dependency(conn: sqlite3.Connection, task: sqlite3.Row, binding: sqlite3.Row, fingerprint: dict,
+                    product_revision: str | None = None) -> tuple[dict, list[str]]:
+    """A maintained model's dependency vector, and what has moved on since. A maintenance run changes what its
+    order asks and nothing else, so the model is still built against the product data, profile and rules it was
+    built against — not the ones of the maintenance run; whatever has moved on since stays visible as such.
+    ``product_revision`` is the product data an order that reconciles it (a re-sync) brought the model up to."""
+    run = conn.execute("SELECT * FROM run WHERE id = ?", (task["run_id"],)).fetchone()
+    built = json.loads(binding["dependency"]) if binding["dependency"] else {}
+    profile_rev = built.get("profile_revision", run["profile_revision_id"])
+    rule_rev = built.get("rule_revision", run["rule_revision_id"])
+    product_rev = product_revision or binding["product_revision_id"]
+    latest = {table: (conn.execute(f"SELECT id FROM {table} WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
+                                   (run["portfolio_id"],)).fetchone() or {"id": None})["id"]
+              for table in ("profile_revision", "rule_revision")}
+    product = conn.execute("SELECT current_revision_id FROM product WHERE id = ?", (task["product_id"],)).fetchone()
+    uses = knowledge.uses_of_binding(conn, binding["id"])
+    changed = [what for what, now, was in (
+        ("product data", product["current_revision_id"] if product else None, product_rev),
+        ("profile", latest["profile_revision"], profile_rev),
+        ("fixed rules", latest["rule_revision"], rule_rev)) if now != was]
+    changed += [f"knowledge {u['id']}" for u in uses if not u["current"]]
+    dependency = {"fp_schema": fingerprint.get("schema"), "fingerprint": fingerprint.get("fingerprint"),
+                  "product_revision": product_rev, "profile_revision": profile_rev, "rule_revision": rule_rev,
+                  "knowledge": [{"id": u["id"], "version": u["version"]} for u in uses]}
+    return dependency, changed
+
+
+def _built_against(conn: sqlite3.Connection, task: sqlite3.Row, fingerprint: dict) -> tuple[dict, list[str]]:
+    """What a published model is built against, and what has moved on since: the task's revisions for a model
+    the task built; for one an AI worker maintained for a work order, what the model was built against before
+    (:func:`kept_dependency`) — its profile is not checked there, and it changes only what the order asks."""
+    run = conn.execute("SELECT kind, work_order_id FROM run WHERE id = ?", (task["run_id"],)).fetchone()
+    if run is not None and run["kind"] == "maintenance":
+        binding = conn.execute("SELECT * FROM binding WHERE id = ?", (task["binding_id"],)).fetchone()
+        order = conn.execute("SELECT origin FROM work_order WHERE id = ?", (run["work_order_id"],)).fetchone()
+        resync = order is not None and order["origin"] == "resync"
+        return kept_dependency(conn, task, binding, fingerprint, task["product_revision_id"] if resync else None)
+    product = conn.execute("SELECT current_revision_id FROM product WHERE id = ?", (task["product_id"],)).fetchone()
+    latest = {
+        table: (conn.execute(f"SELECT id FROM {table} WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
+                             (task["portfolio_id"],)).fetchone() or {"id": None})["id"]
+        for table in ("profile_revision", "rule_revision")
+    }
+    changed = [
+        what for what, now, built in (
+            ("product data", product["current_revision_id"] if product else None, task["product_revision_id"]),
+            ("profile", latest["profile_revision"], task["profile_revision_id"]),
+            ("fixed rules", latest["rule_revision"], task["rule_revision_id"]),
+        ) if now != built
+    ]
+    # The knowledge entries the model used, at the versions it used: one corrected or withdrawn since it
+    # applied it (while it was being built) leaves the model behind like a changed product does.
+    uses = knowledge.uses_of_binding(conn, task["binding_id"])
+    changed += [f"knowledge {u['id']}" for u in uses if not u["current"]]
+    dependency = {
+        "fp_schema": fingerprint.get("schema"), "fingerprint": fingerprint.get("fingerprint"),
+        "product_revision": task["product_revision_id"], "profile_revision": task["profile_revision_id"],
+        "rule_revision": task["rule_revision_id"],
+        "knowledge": [{"id": u["id"], "version": u["version"]} for u in uses],
+    }
+    return dependency, changed
+
+
 def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_report: dict,
             signals: dict | None = None) -> dict:
     """Publish the task's model for review, if everything it was built against still holds.
@@ -138,47 +203,25 @@ def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_r
                              status_code=409)
         if not task["binding_id"]:
             raise PrismError("The task has no model to publish.", code="publish_invalid", status_code=409)
-        product = conn.execute("SELECT current_revision_id FROM product WHERE id = ?", (task["product_id"],)).fetchone()
-        latest = {
-            table: (conn.execute(f"SELECT id FROM {table} WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
-                                 (task["portfolio_id"],)).fetchone() or {"id": None})["id"]
-            for table in ("profile_revision", "rule_revision")
-        }
-        changed = [
-            what for what, now, built in (
-                ("product data", product["current_revision_id"] if product else None, task["product_revision_id"]),
-                ("profile", latest["profile_revision"], task["profile_revision_id"]),
-                ("fixed rules", latest["rule_revision"], task["rule_revision_id"]),
-            ) if now != built
-        ]
+        dependency, changed = _built_against(conn, task, fingerprint)
         # The worker reviewed under the methods as they were at its finish; a change since (a run paused before
         # its gates, a custom method edited meanwhile) leaves that review behind.
         stamped = (json.loads(attempt["finish"]) if attempt["finish"] else {}).get("methods_hash")
         if stamped and fingerprint.get("methods") and stamped != fingerprint.get("methods"):
             changed.append("impact methods")
-        # The knowledge entries the model used, at the versions it used: one corrected or withdrawn since it
-        # applied it (while it was being built) leaves the model behind like a changed product does.
-        uses = knowledge.uses_of_binding(conn, task["binding_id"])
-        changed += [f"knowledge {u['id']}" for u in uses if not u["current"]]
-        dependency = {
-            "fp_schema": fingerprint.get("schema"), "fingerprint": fingerprint.get("fingerprint"),
-            "product_revision": task["product_revision_id"], "profile_revision": task["profile_revision_id"],
-            "rule_revision": task["rule_revision_id"],
-            "knowledge": [{"id": u["id"], "version": u["version"]} for u in uses],
-        }
         state = "stale" if changed else "needs_review"
         kept = review.clean_signals(conn, signals, task["binding_id"])
-        # A model rebuilt for changed product data is now built from the task's revision, not the first one.
+        # A model rebuilt for changed product data is now built from that revision, not the first one.
         conn.execute(
             "UPDATE binding SET state = ?, stale_reason = ?, attempt_id = ?, fingerprint = ?, fp_schema = ?, "
             "dependency = ?, gate_report = ?, signals = ?, product_revision_id = ?, updated_at = ? WHERE id = ? "
             "AND state IN ('incomplete','stale')",
             (state, f"Changed while it was built: {', '.join(changed)}." if changed else None, attempt_id,
              fingerprint.get("fingerprint"), fingerprint.get("schema"), _dump(dependency), _dump(gate_report),
-             _dump(kept), task["product_revision_id"], now_iso(), task["binding_id"]),
+             _dump(kept), dependency["product_revision"], now_iso(), task["binding_id"]),
         )
         database = conn.execute("SELECT database FROM binding WHERE id = ?", (task["binding_id"],)).fetchone()
-        review.store_results(conn, database["database"], kept, fingerprint.get("fingerprint"))
+        review.store_results(conn, database["database"], kept, fingerprint.get("fingerprint"), fingerprint.get("model"))
         conn.execute("UPDATE attempt SET gate_report = ? WHERE id = ?", (_dump(gate_report), attempt_id))
         note = f"Changed while it was built: {', '.join(changed)}." if changed else None
         conn.execute(
@@ -197,6 +240,7 @@ def rename_database(old: str, new: str) -> None:
         conn.execute("UPDATE binding SET database = ?, updated_at = ? WHERE database = ? AND state != 'deleted'",
                      (new, now_iso(), old))
         conn.execute("UPDATE idx_result SET model = ? WHERE model = ?", (new, old))
+        model_index.rename(conn, old, new)
 
 
 def remove_database(name: str) -> None:
@@ -205,6 +249,7 @@ def remove_database(name: str) -> None:
     with store.writing() as conn:
         conn.execute("UPDATE binding SET state = 'deleted', updated_at = ? WHERE database = ? AND state != 'deleted'",
                      (now_iso(), name))
+        model_index.forget(conn, name)
 
 
 def snapshot_database(name: str) -> list[dict]:

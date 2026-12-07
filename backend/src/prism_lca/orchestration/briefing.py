@@ -81,6 +81,7 @@ def for_task(task_id: str) -> dict:
             "start": (json.loads(task["plan"]) if task["plan"] else {}).get("start"),
         }
     out["previous_attempt"] = previous_attempt(task_id)
+    out["work_order"] = work_order_of(task_id)
     # The precedent's records (its model's structure and results come from the core, in the main process).
     precedent = (out["start"] or {}).get("precedent")
     if precedent:
@@ -102,3 +103,36 @@ def search_knowledge(task_id: str, query: str | None, family: str | None = None)
         if row is None:
             raise PrismError("No such task.", code="orchestration_not_found", status_code=404)
         return knowledge.search(conn, row["portfolio_id"], family or row["family_key"], query)
+
+
+def work_order_of(task_id: str) -> dict | None:
+    """What an AI worker maintaining a model is told about its work order: the change in words and as a plan, why
+    its model is ambiguous or what the plan found there, and — for an update of product data — what changed in
+    the data since the model was built. None for a task that builds a model."""
+    with store.reading() as conn:
+        if conn is None:
+            return None
+        row = conn.execute(
+            "SELECT t.strategy, t.product_id, t.binding_id, wo.title, wo.intent, wo.plan, wo.origin, wt.question, "
+            "wt.detail, wt.ops FROM task t JOIN run r ON r.id = t.run_id JOIN work_order wo ON wo.id = r.work_order_id "
+            "LEFT JOIN work_target wt ON wt.work_order_id = wo.id AND wt.product_id = t.product_id "
+            "WHERE t.id = ?", (task_id,)).fetchone()
+        if row is None or row["strategy"] != "agent":
+            return None
+        diff: list[dict] = []
+        if row["origin"] == "resync" and row["binding_id"]:
+            built = conn.execute("SELECT pr.normalized FROM binding b JOIN product_revision pr "
+                                 "ON pr.id = b.product_revision_id WHERE b.id = ?", (row["binding_id"],)).fetchone()
+            now = conn.execute("SELECT pr.normalized FROM product p JOIN product_revision pr "
+                               "ON pr.id = p.current_revision_id WHERE p.id = ?", (row["product_id"],)).fetchone()
+            if built and now:
+                from prism_lca.orchestration.normalize import diff as fields_diff
+
+                diff = fields_diff(json.loads(built["normalized"]), json.loads(now["normalized"]))
+    return {"title": row["title"], "intent": row["intent"], "origin": row["origin"], "plan": _json(row["plan"]),
+            "question": _json(row["question"]), "found": _json(row["detail"]), "ops": _json(row["ops"]) or [],
+            "product_changes": diff}
+
+
+def _json(text: str | None) -> Any:
+    return json.loads(text) if text else None

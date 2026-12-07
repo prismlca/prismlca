@@ -1,0 +1,273 @@
+/**
+ * A portfolio's work orders: changes to many models at once. One is written as a filter (which products) and
+ * a change (in words, and as a plan where it can be); a dry run shows for every target what would change,
+ * from what to what, and writes nothing; Start runs exactly those targets. Afterwards each target says what
+ * it came to, and a changed model can be put back from its backup.
+ *
+ * Edits apply as they are made; the draft is saved a moment after the last keystroke (useWorkOrderDraft).
+ */
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+import { AddIcon } from '../../components/icons'
+import type { ConfirmSpec } from '../ConfirmDialog'
+import FilterEditor from './FilterEditor'
+import PlanEditor from './PlanEditor'
+import WorkTargets from './WorkTargets'
+import { useWorkOrderDraft } from './useWorkOrderDraft'
+import { workOrderApi, type WorkOrder, type WorkOrderRow, type WorkOrderSeed } from './workOrderApi'
+import { OUTCOME_LABEL, VERDICT_LABEL } from './workOrderText'
+
+const ORIGIN_LABEL: Record<WorkOrder['origin'], string> = {
+  user: '',
+  resync: 'product data updated',
+  knowledge: 'knowledge corrected'
+}
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+interface Props {
+  portfolioId: string
+  /** A new work order to create and open, asked for elsewhere on the page (a knowledge entry). */
+  seed?: WorkOrderSeed | null
+  onSeedUsed?: () => void
+  onOpenRuns: () => void
+  onConfirm: (spec: ConfirmSpec) => void
+}
+
+function counts<K extends string>(c: Partial<Record<K, number>>, label: Record<K, string>): string {
+  return (Object.entries(c) as Array<[K, number]>)
+    .map(([k, n]) => `${n} ${label[k].toLowerCase()}`)
+    .join(' · ')
+}
+
+export default function WorkOrdersTab({
+  portfolioId,
+  seed,
+  onSeedUsed,
+  onOpenRuns,
+  onConfirm
+}: Props): JSX.Element {
+  const [rows, setRows] = useState<WorkOrderRow[]>([])
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const list = useCallback(() => {
+    workOrderApi
+      .list(portfolioId)
+      .then(setRows)
+      .catch((e: unknown) => setError(message(e)))
+  }, [portfolioId])
+  const { order, draft, dirty, show, edit, flush, discard } = useWorkOrderDraft(setError, list)
+
+  const open = useCallback(
+    (id: string) => {
+      workOrderApi
+        .get(id)
+        .then(show)
+        .catch((e: unknown) => setError(message(e)))
+    },
+    [show]
+  )
+
+  useEffect(list, [list])
+
+  // A seed creates one work order, even when the effect runs twice for it.
+  const seeded = useRef<WorkOrderSeed | null>(null)
+  useEffect(() => {
+    if (!seed || seeded.current === seed) return
+    seeded.current = seed
+    workOrderApi
+      .create(portfolioId, seed)
+      .then((o) => {
+        show(o)
+        list()
+      })
+      .catch((e: unknown) => setError(message(e)))
+      .finally(() => onSeedUsed?.())
+  }, [seed, portfolioId, show, list, onSeedUsed])
+
+  // A run of the open order moved on: read it again.
+  useEffect(() => {
+    const off = window.prism.orchestration.onRunChanged((runId) => {
+      if (order && order.runs.some((r) => r.id === runId)) open(order.id)
+      list()
+    })
+    return () => {
+      off()
+    }
+  }, [order, open, list])
+
+  const act = (label: string, fn: () => Promise<void>): void => {
+    setBusy(label)
+    setError(null)
+    fn()
+      .catch((e: unknown) => setError(message(e)))
+      .finally(() => setBusy(null))
+  }
+
+  const create = (): void =>
+    act('create', async () => {
+      show(await workOrderApi.create(portfolioId, { title: 'New work order' }))
+      list()
+    })
+
+  const dryRun = (): void =>
+    act('dry', async () => {
+      const saved = await flush()
+      if (saved) show(await workOrderApi.dryRun(saved.id))
+    })
+
+  const start = (follow = false): void =>
+    act('start', async () => {
+      // The draft as shown is what starts: an edit still waiting is saved first, and outdates the dry run.
+      const saved = await flush()
+      if (!saved) return
+      if (!follow && !saved.dry_run_current)
+        throw new Error('The work order changed after its dry run: run the dry run again, then start it.')
+      const r = follow
+        ? await window.prism.orchestration.followUpWorkOrder(saved.id)
+        : await window.prism.orchestration.startWorkOrder(saved.id)
+      if (r.error) setError(r.error)
+      open(saved.id)
+      list()
+    })
+
+  const cancel = (): void => {
+    if (!order) return
+    onConfirm({
+      title: `Cancel “${order.title}”?`,
+      message: 'The draft and its dry run are put away. No model is touched.',
+      confirmLabel: 'Cancel work order',
+      danger: true,
+      onConfirm: () =>
+        act('cancel', async () => {
+          discard()
+          await workOrderApi.cancel(order.id)
+          show(null)
+          list()
+        })
+    })
+  }
+
+  const draftState = order?.state === 'draft'
+  const followUp =
+    order?.state === 'started' && order.targets.some((t) => t.choice && t.task?.outcome === 'needs_decision')
+  return (
+    <div className="orch-wo" role="region" aria-label="Work orders">
+      <aside className="orch-wo-list" aria-label="Work order list">
+        <button className="btn sm ico-label" disabled={busy !== null} onClick={create}>
+          <AddIcon /> New work order
+        </button>
+        {rows.map((r) => (
+          <button
+            key={r.id}
+            className={`orch-wo-item${order?.id === r.id ? ' on' : ''}`}
+            aria-label={`Open the work order ${r.title}`}
+            onClick={() => open(r.id)}
+          >
+            <span>{r.title}</span>
+            <span className="hint-sm">
+              {r.state === 'draft' ? 'draft' : (r.run_state ?? r.state)}
+              {r.targets ? ` · ${r.targets} target(s)` : ''}
+              {ORIGIN_LABEL[r.origin] ? ` · ${ORIGIN_LABEL[r.origin]}` : ''}
+            </span>
+          </button>
+        ))}
+        {!rows.length ? <p className="hint-sm">No work orders yet.</p> : null}
+      </aside>
+      <div className="orch-wo-main">
+        {error ? (
+          <div className="wb-error" onClick={() => setError(null)}>
+            {error}
+          </div>
+        ) : null}
+        {!order ? (
+          <p className="empty">
+            A work order changes many models at once: choose the products with a filter, say what should
+            change, look at the dry run, then start it.
+          </p>
+        ) : (
+          <>
+            <div className="orch-wo-head">
+              <input
+                className="orch-input wide"
+                aria-label="Work order title"
+                value={draft.title ?? ''}
+                disabled={!draftState}
+                onChange={(e) => edit({ title: e.target.value })}
+              />
+              {ORIGIN_LABEL[order.origin] ? (
+                <span className="hint-sm">{ORIGIN_LABEL[order.origin]}</span>
+              ) : null}
+            </div>
+            <FilterEditor
+              portfolioId={portfolioId}
+              value={draft.selection ?? ''}
+              disabled={!draftState}
+              onChange={(text) => edit({ selection: text })}
+            />
+            <PlanEditor
+              portfolioId={portfolioId}
+              intent={draft.intent ?? ''}
+              plan={draft.plan ?? null}
+              ambiguous={draft.ambiguous ?? 'decide'}
+              disabled={!draftState}
+              onIntent={(text) => edit({ intent: text })}
+              onPlan={(plan) => edit(plan ? { plan } : { plan: null, clear_plan: true }, true)}
+              onAmbiguous={(mode) => edit({ ambiguous: mode }, true)}
+            />
+            <section className="orch-wo-section" aria-label="Dry run">
+              <div className="orch-wo-row">
+                <h4>Dry run</h4>
+                <span className="hint-sm">
+                  {order.dry_run.at
+                    ? `${counts(order.counts.verdict, VERDICT_LABEL)}${order.dry_run.unknown ? ` · ${order.dry_run.unknown} cannot be decided (left out)` : ''}`
+                    : 'Shows what every target would get; writes nothing.'}
+                  {order.dry_run.at && !order.dry_run_current && draftState
+                    ? ' — out of date: the filter or the plan changed since.'
+                    : ''}
+                </span>
+                <span className="spacer" />
+                {draftState ? (
+                  <>
+                    <button className="btn sm" disabled={busy !== null} onClick={dryRun}>
+                      {busy === 'dry' ? 'Running…' : 'Dry run'}
+                    </button>
+                    <button
+                      className="btn sm primary"
+                      disabled={busy !== null || dirty || !order.dry_run_current || !order.targets.length}
+                      onClick={() => start()}
+                    >
+                      Start
+                    </button>
+                    <button className="btn sm" disabled={busy !== null} onClick={cancel}>
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span className="hint-sm">{counts(order.counts.outcome, OUTCOME_LABEL)}</span>
+                    {followUp ? (
+                      <button className="btn sm" disabled={busy !== null} onClick={() => start(true)}>
+                        Run the answered targets
+                      </button>
+                    ) : null}
+                    <button className="btn sm" onClick={onOpenRuns}>
+                      Open in Runs
+                    </button>
+                  </>
+                )}
+              </div>
+              <WorkTargets
+                order={order}
+                onOrder={show}
+                onReload={() => open(order.id)}
+                onConfirm={onConfirm}
+                onError={setError}
+              />
+            </section>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

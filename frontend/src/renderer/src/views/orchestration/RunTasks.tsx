@@ -5,6 +5,7 @@
  * that has not ended can be taken over, which ends it for the run and leaves its model to you.
  */
 import { MODEL_STATE_LABEL, TASK_STATE, usd, type RunTask } from './runApi'
+import { OUTCOME_LABEL } from './workOrderText'
 
 /** A product's role in a few words, and why it got it and how its model started (the cell's title). */
 function role(t: RunTask): { label: string; why: string } {
@@ -82,6 +83,11 @@ export default function RunTasks({ tasks, ended, onOpen, onTakeOver }: Props): J
               </td>
               <td>
                 <span className={`orch-task ${s.tone}`}>{s.label}</span>
+                {t.outcome ? (
+                  <span className="orch-chip" title="What this work order target came to">
+                    {OUTCOME_LABEL[t.outcome]}
+                  </span>
+                ) : null}
               </td>
               <td title={t.database ?? ''}>
                 {t.database ?? ''}

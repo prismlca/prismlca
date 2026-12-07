@@ -21,6 +21,7 @@ import type { RunLive, WorkerStep } from '../../shared/orchestration'
 import { PROVIDER_CAPS } from '../../shared/providerCaps'
 import { handOver, releaseWorkspace, type Transport } from './coreCalls'
 import { LEGS_AT_ONCE, type BudgetBook } from './costs'
+import { workPlan } from './maintenanceWork'
 import { runs, tasks, type PauseRule, type TaskRecord } from './runRecords'
 import { OFF } from './runs'
 import type { SchedulerDeps } from './scheduler'
@@ -272,7 +273,10 @@ export class BatchRun {
     const h = this.inHand.get(task.id)!
     let outcome: TaskOutcome = { kind: 'ok' }
     try {
-      outcome = await workTask(this.env(h), task)
+      // A work order's target whose plan the run carries out itself, step by step; every other task is an AI
+      // worker's — one that builds a model, or one that changes it for a work order.
+      outcome =
+        task.strategy === 'apply_plan' ? await workPlan(this.env(h), task) : await workTask(this.env(h), task)
       return outcome
     } catch (e) {
       // The task is left where the failure found it; it waits as interrupted, and the run pauses so a

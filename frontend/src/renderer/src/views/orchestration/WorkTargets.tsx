@@ -1,0 +1,203 @@
+/**
+ * A work order's targets: for each product what the dry run found — its verdict and every step with the value
+ * it holds now and is to hold — and, once the order has run, what the target came to. An ambiguous target
+ * takes a person's answer here (one of the candidates, the AI worker, or skip); a changed one can be put back
+ * from the backup taken before it was touched.
+ */
+import { useState } from 'react'
+
+import type { ConfirmSpec } from '../ConfirmDialog'
+import { workOrderApi, type WorkOrder, type WorkTarget } from './workOrderApi'
+import { OUTCOME_LABEL, VERDICT_LABEL, opText, scoreText } from './workOrderText'
+
+interface Props {
+  order: WorkOrder
+  onOrder: (order: WorkOrder) => void
+  onReload: () => void
+  onConfirm: (spec: ConfirmSpec) => void
+  onError: (message: string) => void
+}
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+function Answer({
+  order,
+  t,
+  onOrder,
+  onError
+}: Omit<Props, 'onReload' | 'onConfirm'> & { t: WorkTarget }): JSX.Element {
+  const options = t.question?.options ?? []
+  const [pick, setPick] = useState(0)
+  const name = t.product_name ?? t.product_id
+  const send = (choice: NonNullable<WorkTarget['choice']>): void => {
+    workOrderApi
+      .answer(order.id, t.product_id, choice)
+      .then(onOrder)
+      .catch((e: unknown) => onError(message(e)))
+  }
+  return (
+    <div className="orch-wo-answer">
+      {(t.question?.inputs ?? []).map((i, n) => (
+        <span key={n} className="hint-sm">
+          Step {i.step + 1}, {i.label ?? i.uid}: {i.why}
+        </span>
+      ))}
+      {t.question?.why && !t.question.inputs.length ? (
+        <span className="hint-sm">{t.question.why}</span>
+      ) : null}
+      {t.choice ? (
+        <span className="hint-sm">
+          Answered:{' '}
+          {t.choice.kind === 'option'
+            ? `${t.choice.database} / ${t.choice.code}`
+            : t.choice.kind === 'agent'
+              ? 'the AI worker decides'
+              : 'skip'}
+        </span>
+      ) : null}
+      <div className="orch-wo-row">
+        {options.length ? (
+          <>
+            <select
+              className="orch-select"
+              aria-label={`Candidate for ${name}`}
+              value={pick}
+              onChange={(e) => setPick(Number(e.target.value))}
+            >
+              {options.map((o, n) => (
+                <option key={`${o.database}/${o.code}`} value={n}>
+                  {o.name ?? o.code} ({o.location ?? '?'}
+                  {o.unit ? `, ${o.unit}` : ''})
+                </option>
+              ))}
+            </select>
+            <button
+              className="btn sm"
+              aria-label={`Use this candidate for ${name}`}
+              onClick={() =>
+                send({ kind: 'option', database: options[pick].database, code: options[pick].code })
+              }
+            >
+              Use
+            </button>
+          </>
+        ) : null}
+        <button
+          className="btn sm"
+          aria-label={`Hand ${name} to the AI worker`}
+          onClick={() => send({ kind: 'agent' })}
+        >
+          AI worker
+        </button>
+        <button className="btn sm" aria-label={`Skip ${name}`} onClick={() => send({ kind: 'skip' })}>
+          Skip
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export default function WorkTargets(props: Props): JSX.Element {
+  const { order, onReload, onConfirm, onError } = props
+  const [restoring, setRestoring] = useState<string | null>(null)
+
+  const restore = (t: WorkTarget): void => {
+    const name = t.product_name ?? t.product_id
+    onConfirm({
+      title: `Put “${t.model}” back?`,
+      message:
+        `The model of ${name} goes back to how it was before this work order touched it, in place. What was ` +
+        'changed in it since is backed up first. Refused if the model was renamed.',
+      confirmLabel: 'Restore',
+      danger: true,
+      onConfirm: () => {
+        setRestoring(t.product_id)
+        void window.prism.orchestration
+          .restoreBackup(t.backup!.id)
+          .then((r) => ('error' in r ? onError(r.error) : undefined))
+          .finally(() => {
+            setRestoring(null)
+            onReload()
+          })
+      }
+    })
+  }
+
+  if (!order.targets.length) return <p className="empty">No dry run yet.</p>
+  const answering = (t: WorkTarget): boolean =>
+    t.verdict === 'ambiguous' &&
+    order.plan !== null &&
+    (order.state === 'draft' || t.task?.outcome === 'needs_decision')
+  return (
+    <div className="orch-table-wrap">
+      <table className="orch-table" aria-label="Targets">
+        <thead>
+          <tr>
+            <th>Product</th>
+            <th>Model</th>
+            <th>Dry run</th>
+            <th>Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          {order.targets.map((t) => {
+            const lead = t.task?.report?.lead
+            return (
+              <tr key={t.product_id}>
+                <td className="orch-name">{t.product_name ?? t.product_id}</td>
+                <td>{t.model ?? <i>none</i>}</td>
+                <td>
+                  <b>{VERDICT_LABEL[t.verdict]}</b>
+                  {t.ops.length ? (
+                    <ul className="orch-wo-ops">
+                      {t.ops.map((o) => (
+                        <li key={o.seq}>{opText(o)}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {(t.detail ?? [])
+                    .filter((d) => d.note || d.not_found?.length)
+                    .map((d, n) => (
+                      <span key={n} className="hint-sm">
+                        {d.note ?? d.not_found?.join('; ')}
+                      </span>
+                    ))}
+                  {answering(t) ? <Answer {...props} t={t} /> : null}
+                </td>
+                <td>
+                  {t.task?.outcome ? (
+                    <>
+                      <b>{OUTCOME_LABEL[t.task.outcome]}</b>
+                      {lead && lead.before !== lead.after ? (
+                        <span className="hint-sm">
+                          {' '}
+                          lead indicator {scoreText(lead.before)} → {scoreText(lead.after)}
+                        </span>
+                      ) : null}
+                      {t.task.note ? <span className="hint-sm">{t.task.note}</span> : null}
+                    </>
+                  ) : t.task ? (
+                    <span className="hint-sm">{t.task.state.replace(/_/g, ' ')}</span>
+                  ) : null}
+                  {t.backup?.restored_at ? <span className="hint-sm">Put back from its backup.</span> : null}
+                  {t.backup &&
+                  !t.backup.restored_at &&
+                  (t.task?.outcome === 'changed' || t.task?.outcome === 'failed') ? (
+                    <button
+                      className="btn sm"
+                      aria-label={`Restore the model of ${t.product_name ?? t.product_id}`}
+                      disabled={restoring !== null}
+                      onClick={() => restore(t)}
+                    >
+                      {restoring === t.product_id ? 'Restoring…' : 'Restore'}
+                    </button>
+                  ) : null}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}

@@ -339,6 +339,26 @@ def methods_digest(methods: list[tuple | list] | None) -> str | None:
     return _digest(_methods(get_bd(), methods)) if methods is not None else None
 
 
+def content_digest(database: str) -> str:
+    """The hash of what the model itself holds — processes, its own parameters, scenarios, reference, study
+    metadata, tags — without what it draws on upstream and without the project-wide parameters.
+
+    What a restore point is checked against: a model put back from one has this digest again, whatever happened
+    to the background or the library meanwhile, while :func:`compute` would differ for those reasons too."""
+    bd = get_bd()
+    name = _require_model(bd, database)
+    rows, _links = _read_processes(name)
+    return _digest({
+        "schema": SCHEMA,
+        "processes": _digest(rows),
+        "parameters": _digest(_parameters(name, project=False)),
+        "scenarios": _digest(_scenarios(name)),
+        "reference": _digest(_reference(name)),
+        "study": _digest(StudyMetaStore().get(name)),
+        "tags": _digest(_tags(name)),
+    })
+
+
 def compute(database: str, methods: list[tuple | list] | None = None) -> dict:
     """The fingerprint of model ``database`` and, with ``methods``, of those LCIA methods.
 

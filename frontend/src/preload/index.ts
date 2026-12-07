@@ -30,10 +30,13 @@ import type {
   ClassifyEstimate,
   ClassifyProgress,
   ClassifyResult,
+  FilterSuggestion,
   MappingAdvice,
   MappingColumnSample,
   PilotSummary,
+  PlanSuggestion,
   ReleaseDecision,
+  RestoreOutcome,
   RunForecast,
   RunLive,
   RunPreview,
@@ -229,7 +232,26 @@ const api = {
       const listener = (_e: unknown, runId: string): void => fn(runId)
       ipcRenderer.on('orchestration:run-changed', listener)
       return () => ipcRenderer.removeListener('orchestration:run-changed', listener)
-    }
+    },
+    /** Work orders (main/orchestration/workOrderIpc.ts): start one's run, put a backup back, propose. */
+    startWorkOrder: (orderId: string) =>
+      ipcRenderer.invoke('orchestration:work-order:start', orderId) as Promise<RunStart>,
+    followUpWorkOrder: (orderId: string) =>
+      ipcRenderer.invoke('orchestration:work-order:follow-up', orderId) as Promise<RunStart>,
+    restoreBackup: (backupId: string) =>
+      ipcRenderer.invoke('orchestration:work-order:restore', backupId) as Promise<RestoreOutcome>,
+    suggestFilter: (portfolioId: string, description: string) =>
+      ipcRenderer.invoke(
+        'orchestration:work-order:suggest-filter',
+        portfolioId,
+        description
+      ) as Promise<FilterSuggestion>,
+    suggestPlan: (portfolioId: string, intent: string) =>
+      ipcRenderer.invoke(
+        'orchestration:work-order:suggest-plan',
+        portfolioId,
+        intent
+      ) as Promise<PlanSuggestion>
   },
   openExternal: (url: string) => ipcRenderer.invoke('prism:openExternal', url) as Promise<void>,
 
