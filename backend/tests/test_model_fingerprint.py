@@ -3,7 +3,8 @@
 An unattended run checks with it that the model a review saw is exactly the model it publishes. So the
 rules under test: the same state always gives the same hash; every kind of edit changes the model hash and
 exactly the part it belongs to; reads — a calculation, a scenario's window — change nothing; the methods are
-hashed only when asked for.
+hashed only when asked for. And its cheap stand-in (engine/fingerprint_witness.py): every edit that moves the
+hash moves the model's stamp too, and what leaves the hash alone mostly leaves the stamp alone.
 
 The model: ``fg`` with a bottle drawing electricity (amount driven by parameter ``b = 2*a``) and a part from
 the writable library ``lib``; the part draws steel from the read-only background ``bg``. ``lib`` holds a
@@ -13,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from prism_lca.engine import param_window
+from prism_lca.engine import fingerprint_witness, model_fingerprint, param_window
 from prism_lca.engine.bootstrap import get_bd
 
 DB = "fg"
@@ -118,6 +119,14 @@ def _changed(before: dict, after: dict) -> set[str]:
     return {k for k in PARTS if before["parts"][k] != after["parts"][k]}
 
 
+def _stamp(reads: list[str] | None = None) -> tuple[str, list[str]]:
+    """The model's stamp, with the databases its hash read — as the model index keeps them beside the hash, and
+    compares later with the reads it kept."""
+    if reads is None:
+        reads = model_fingerprint.model_hash_and_reads(DB)[1]
+    return fingerprint_witness.stamps([DB], {DB: reads})[DB], reads
+
+
 def test_the_same_model_read_twice_has_the_same_fingerprint(client, token, project):
     _model(client, token)
     first, second = _fp(client, token), _fp(client, token)
@@ -125,6 +134,11 @@ def test_the_same_model_read_twice_has_the_same_fingerprint(client, token, proje
     assert first["schema"] == 1
     assert first["methods"] is None
     assert set(first["parts"]) == PARTS
+    assert set(fingerprint_witness.WITNESSES) == PARTS, (
+        "every part of the fingerprint needs a witness in engine/fingerprint_witness.py, or the model index takes a "
+        "model as unchanged while its hash moved")
+    assert model_fingerprint.model_hash_and_reads(DB) == (first["model"], ["bg", "biosphere", "biosphere3", "lib"])
+    assert _stamp()[0] == _stamp()[0]
     for value in [first["model"], first["fingerprint"], *first["parts"].values()]:
         assert len(value) == 64 and int(value, 16) >= 0
 
@@ -176,6 +190,11 @@ def _library_process(client, token):
           {"activity_database": "lib", "activity_code": "part", "uid": "part-1", "amount": 0.7})
 
 
+def _biosphere_imported(client, token):
+    """The workspace had none; once there, every hash holds it — a model without a flow from it too."""
+    get_bd().Database("biosphere3").register()
+
+
 def _background_release(client, token):
     bd = get_bd()
     bd.databases["bg"]["prism_background"] = {**bd.databases["bg"]["prism_background"], "version": "3.13"}
@@ -198,16 +217,19 @@ def _background_release(client, token):
         (_scenario, {"scenarios"}),
         (_library_process, {"upstream"}),
         (_background_release, {"upstream"}),
+        (_biosphere_imported, {"upstream"}),
     ],
 )
 def test_an_edit_changes_the_model_and_exactly_its_part(client, token, project, edit, parts):
     _model(client, token)
     before = _fp(client, token)
+    stamp, reads = _stamp()
     edit(client, token)
     after = _fp(client, token)
     assert after["model"] != before["model"]
     assert after["fingerprint"] != before["fingerprint"]
     assert _changed(before, after) == parts
+    assert _stamp(reads)[0] != stamp, "the hash moved, so must the stamp (engine/fingerprint_witness.py)"
 
 
 def test_what_is_not_the_model_leaves_it_alone(client, token, project):
@@ -240,8 +262,11 @@ def test_an_undone_edit_gives_the_fingerprint_back(client, token, project):
 def test_a_calculation_does_not_change_it(client, token, project):
     _model(client, token)
     before = _fp(client, token)
+    stamp, reads = _stamp()
     _post(client, token, "/api/v1/calc/lcia", {"database": DB, "code": "bottle", "method": METHOD})
     assert _fp(client, token) == before
+    # Processing the model for the calculation is no edit: the index keeps taking it as it is without reading it.
+    assert _stamp(reads)[0] == stamp
 
 
 def test_a_scenario_calculation_does_not_change_it(client, token, project):
@@ -317,3 +342,15 @@ def test_only_an_existing_model_has_a_fingerprint(client, token, project):
     r = client.post("/api/v1/model/fingerprint", json={"database": "bg"}, headers=token)
     assert r.status_code == 409, r.text
     assert r.json()["error"]["code"] == "not_a_model"
+
+
+def test_a_stamp_is_only_for_a_model_and_per_model(client, token, project):
+    """A background or a missing name has no stamp (the hash says why); another model's edit leaves a stamp alone."""
+    _model(client, token)
+    _post(client, token, "/api/v1/databases/foreground", {"name": "other"})
+    stamp, reads = _stamp()
+    out = fingerprint_witness.stamps([DB, "other", "bg", "nowhere"], {DB: reads})
+    assert out[DB] == stamp and out["other"] and out["bg"] is None and out["nowhere"] is None
+    _post(client, token, "/api/v1/study", {"database": "other", "goal": "Something else."})
+    _post(client, token, "/api/v1/scenarios", {"database": "other", "name": "variant", "overrides": {}})
+    assert _stamp(reads)[0] == stamp

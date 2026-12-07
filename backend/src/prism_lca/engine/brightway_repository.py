@@ -47,6 +47,20 @@ def _database_count(bd, project, current: str) -> int:
         return 0
 
 
+def _node_counts() -> dict[str, int] | None:
+    """How many processes and flows each database of the active workspace holds, in one query — what
+    ``len(Database(name))`` counts, without a query per database (ten thousand models took over a second).
+    None when the table cannot be read; the caller falls back to the registry's stored number."""
+    try:
+        from bw2data.backends import ActivityDataset as AD
+        from peewee import fn
+
+        return dict(AD.select(AD.database, fn.COUNT(AD.id)).group_by(AD.database).tuples())
+    except Exception as exc:  # noqa: BLE001 - a count is a courtesy, never a reason to fail the list
+        _log.swallowed(exc, "_node_counts")
+        return None
+
+
 def _name_taken(name: str) -> PrismError:
     """The refusal of a new model name the workspace already holds, in the product's words: Brightway calls
     every one of them a database, while the name belongs to a model, the library or a background database."""
@@ -299,6 +313,7 @@ class BrightwayRepository(LcaRepository):
 
     def list_databases(self) -> list[DatabaseInfo]:
         bd = get_bd()
+        counts = _node_counts()
         out: list[DatabaseInfo] = []
         for name in bd.databases:
             read_only = is_read_only(name)
@@ -312,10 +327,9 @@ class BrightwayRepository(LcaRepository):
                 kind = "background"
             else:
                 kind = "foreground"
-            try:
-                node_count = len(bd.Database(name))
-            except Exception as exc:  # pragma: no cover - fall back to stored metadata
-                _log.swallowed(exc, "list_databases")
+            if counts is not None:
+                node_count = counts.get(name, 0)
+            else:  # pragma: no cover - fall back to stored metadata
                 node_count = int(bd.databases[name].get("number", 0) or 0)
             out.append(
                 DatabaseInfo(name=name, node_count=node_count, read_only=read_only, kind=kind)

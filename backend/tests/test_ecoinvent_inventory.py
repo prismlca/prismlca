@@ -311,6 +311,38 @@ def test_a_retried_remap_processes_even_when_nothing_moves(client, token, projec
     assert processed == ["fg"]
 
 
+def test_a_remap_that_moves_exchanges_marks_the_database_changed(client, token, project):
+    """The re-mapping writes its exchanges past bw2data's bookkeeping. Whatever remembers a database by its
+    registry entry (the model index's stamps) would take the old state for the current one, so the moved
+    exchanges have to move the database's "modified" time — and its stamp with it."""
+    from prism_lca.engine import fingerprint_witness
+    from prism_lca.engine.backgrounds import sync
+    from prism_lca.engine.backgrounds.flow_mapping import TargetBiosphere
+    from prism_lca.engine.bootstrap import get_bd
+    from prism_lca.engine.guardrails import set_read_only
+
+    bd = get_bd()
+    bd.Database("biosphere3").write({
+        ("biosphere3", "old"): {"name": "Carbon dioxide", "type": "emission", "categories": ("air",), "unit": "kg"},
+        ("biosphere3", "co2"): {"name": "Carbon dioxide", "type": "emission", "categories": ("air",), "unit": "kg"},
+    })
+    source = {"name": "Carbon dioxide", "category": "air", "subcategory": "unspecified", "unit": "kg", "amount": 1.0}
+    bd.Database("fg").write(
+        {("fg", "a"): {"name": "a", "unit": "kg", "location": "GLO", "reference product": "a", "exchanges": [
+            {"input": ("biosphere3", "old"), "amount": 1.0, "type": "biosphere", "prism_source": source}]}}
+    )
+    set_read_only("fg", False)  # a model of the workspace
+    target = TargetBiosphere.from_records(
+        [{"code": "co2", "name": "Carbon dioxide", "categories": ("air",), "unit": "kg"}], "release"
+    )
+    before = fingerprint_witness.stamps(["fg"], {"fg": ["biosphere3"]})["fg"]
+    modified = bd.databases["fg"]["modified"]
+    assert sync.remap_database("fg", target, origin="test")["moved"] == 1
+    assert bd.databases["fg"]["modified"] != modified
+    assert not bd.databases["fg"].get("dirty")  # processed after all
+    assert fingerprint_witness.stamps(["fg"], {"fg": ["biosphere3"]})["fg"] != before
+
+
 def test_ecoinvent_after_bafu_links_every_factor_to_the_release_flow(client, token, project, tmp_path, monkeypatch):
     """A workspace that began with BAFU holds bw2io's 3.9 flow list, and a flow the release renamed keeps
     its 3.9 name under the same UUID until the lift. The workbook links by name, so the lift has to come

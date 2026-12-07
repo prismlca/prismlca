@@ -4,12 +4,13 @@ models only — nothing of products, so it can move into the core as it is."""
 from __future__ import annotations
 
 import ast
+import json
 from pathlib import Path
 
 import pytest
 from maintenance_model import DB, build, post
 
-from prism_lca.engine import reservation
+from prism_lca.engine import fingerprint_witness, model_fingerprint, reservation
 from prism_lca.orchestration import store
 from prism_lca.orchestration.model_index import index
 from prism_lca.orchestration.model_index.fields import model_context
@@ -79,6 +80,80 @@ def test_a_model_that_is_gone_is_forgotten_with_a_reason(client, token, project)
     index.refresh([DB])
     out = index.refresh(["nope"])
     assert out["failed"] == [{"model": "nope", "reason": "the model does not exist"}]
+
+
+def _hashed(monkeypatch) -> list[str]:
+    """The models whose hash a refresh computes from here on."""
+    seen: list[str] = []
+    real = model_fingerprint.model_hash_and_reads
+    monkeypatch.setattr(model_fingerprint, "model_hash_and_reads", lambda m: seen.append(m) or real(m))
+    return seen
+
+
+def test_an_unchanged_model_is_taken_by_its_stamp_without_being_read(client, token, project, monkeypatch):
+    build(client, token)
+    build(client, token, db="fg2")
+    index.refresh([DB, "fg2"])
+    (row,) = _rows("idx_model")
+    assert row["stamp"] and json.loads(row["reads"]) == ["bg", "biosphere", "biosphere3", "lib"]
+    hashed = _hashed(monkeypatch)
+    assert index.refresh([DB, "fg2"]) == {"fresh": 2, "reindexed": 0, "unchecked": 0, "failed": []}
+    assert hashed == []
+    post(client, token, "/api/v1/model/exchanges/amount",
+         {"activity_database": DB, "activity_code": "fill", "uid": "fill-1", "amount": 0.07})
+    assert index.refresh([DB, "fg2"]) == {"fresh": 1, "reindexed": 1, "unchecked": 0, "failed": []}
+    assert hashed == [DB]
+
+
+def test_a_change_only_a_store_holds_is_indexed_again(client, token, project):
+    """A tag lives beside the inventory: Brightway's mark does not move, the stamp does."""
+    build(client, token)
+    index.refresh([DB])
+    post(client, token, "/api/v1/model/tags", {"database": DB, "code": "fill", "dimension": "Material", "value": "Glass"})
+    assert index.refresh([DB])["reindexed"] == 1
+    assert ("fill", "Material", "Glass") in [(t["process_code"], t["dimension"], t["value"]) for t in _rows("idx_tag")]
+
+
+def test_without_a_stamp_or_marked_changed_the_hash_decides(client, token, project, monkeypatch):
+    """Rows from a build before stamps, a row marked changed, and a stamp that cannot be taken: each compared by
+    the hash — fresh, since the model is the same —, and the stamp is there again for the next refresh."""
+    build(client, token)
+    index.refresh([DB])
+    hashed = _hashed(monkeypatch)
+    with store.writing() as conn:
+        conn.execute("UPDATE idx_model SET stamp = NULL, reads = NULL")
+    assert index.refresh([DB])["fresh"] == 1 and hashed == [DB]
+    with store.writing() as conn:
+        index.mark_stale(conn, DB)
+    assert index.refresh([DB])["fresh"] == 1 and hashed == [DB, DB]
+    assert index.refresh([DB])["fresh"] == 1 and hashed == [DB, DB]
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("no stamp today")
+
+    monkeypatch.setattr(fingerprint_witness, "stamps", broken)
+    assert index.refresh([DB]) == {"fresh": 1, "reindexed": 0, "unchecked": 0, "failed": []}
+    assert hashed == [DB, DB, DB]
+    (row,) = _rows("idx_model")
+    assert row["stamp"] is None and row["stale"] == 0
+
+
+class _Frozen:
+    """A clock that does not move between two looks, as Windows' does within its 15.6 ms tick."""
+
+    @staticmethod
+    def monotonic() -> float:
+        return 100.0
+
+
+def test_a_budget_leaves_the_rest_for_the_next_refresh(client, token, project, monkeypatch):
+    """No time at all compares nothing, by the hash or by the stamp — also on a clock that has not moved yet."""
+    build(client, token)
+    build(client, token, db="fg2")
+    monkeypatch.setattr(index, "time", _Frozen())
+    assert index.refresh([DB, "fg2"], budget_s=0.0)["unchecked"] == 2
+    index.refresh([DB, "fg2"])
+    assert index.refresh([DB, "fg2"], budget_s=0.0)["unchecked"] == 2
 
 
 def _imports(path: Path) -> set[str]:

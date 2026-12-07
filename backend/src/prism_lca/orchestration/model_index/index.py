@@ -9,7 +9,9 @@ were computed on.
 **Fresh or not.** A filter treats a model as indexed only while ``idx_model.stale = 0``. :func:`refresh` decides
 that by the model hash (engine/model_fingerprint.py): the same hash as at indexing → fresh; another → the model
 is indexed again; unreadable → its rows are removed, so every list condition on it is unknown rather than an
-answer from an old state. The hash and the rows are read under ``reservation.still()`` — one consistent state.
+answer from an old state. The hash and the rows are read under ``reservation.still()`` — one consistent state —
+and recorded inside the same hold. Beside the hash the row keeps the stamp of what it was read from
+(engine/fingerprint_witness.py): while the stamp holds, so does the hash, and the model is not read at all.
 
 Only reads the models; the reference process is found the way the model view finds it (the one process no other
 process of the model consumes, the one with a stated reference quantity first), so a filter's ``reference``
@@ -17,13 +19,14 @@ scope and the view agree.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from collections.abc import Iterable
 from typing import Any
 
 from prism_lca import _log
-from prism_lca.engine import model_fingerprint, reservation
+from prism_lca.engine import fingerprint_witness, model_fingerprint, reservation
 from prism_lca.engine._store import now_iso
 from prism_lca.engine.activity_classes import classify_activity
 from prism_lca.engine.bootstrap import get_bd
@@ -135,13 +138,14 @@ def read_rows(database: str) -> dict[str, Any]:
     }
 
 
-def write_rows(conn: sqlite3.Connection, model: str, fingerprint: str, rows: dict[str, Any]) -> None:
+def write_rows(conn: sqlite3.Connection, model: str, fingerprint: str, rows: dict[str, Any], *,
+               stamp: str | None, reads: list[str]) -> None:
     forget(conn, model)
     conn.execute(
         "INSERT INTO idx_model (model, fingerprint, stale, reference_code, reference_unit, processes, indexed_at, "
-        "checked_at) VALUES (?, ?, 0, ?, ?, ?, ?, ?)",
+        "checked_at, stamp, reads) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?)",
         (model, fingerprint, rows["reference_code"], rows["reference_unit"], len(rows["processes"]), now_iso(),
-         now_iso()),
+         now_iso(), stamp, json.dumps(reads)),
     )
     conn.executemany(
         "INSERT OR REPLACE INTO idx_process (model, code, name, location, unit, is_reference, cpc, isic) "
@@ -181,58 +185,147 @@ def mark_stale(conn: sqlite3.Connection, model: str) -> None:
     conn.execute("UPDATE idx_model SET stale = 1 WHERE model = ?", (model,))
 
 
+#: Models compared by their stamp under one hold of the workspace and written in one transaction.
+_STAMP_BATCH = 500
+#: How long one hold of the workspace may go on comparing models by their hash. Their rows are written in one
+#: transaction at its end, inside the hold; a calculation or a publish waits no longer than this for the lock.
+_HOLD_S = 0.25
+
+
 def refresh(models: Iterable[str], *, budget_s: float | None = None, checked_since: str | None = None) -> dict[str, Any]:
     """Bring the index of these models up to date: index again what changed, mark fresh what did not.
 
-    Each model in its own short write; the store's lock is never held while a model is read. Models never indexed
-    or marked as changed come first, then the ones compared longest ago. ``checked_since``: a model compared at or after this
-    time is taken as it is — a dry run whose selection just compared them does not read them twice. ``budget_s``:
-    stop starting new models once this much time has passed — what a preview does while a person types, so the
-    index catches up over a few previews instead of reading a thousand models at every keystroke; the models
-    left are counted under ``unchecked`` (the dry run reads them all). Returns how many were already fresh,
-    indexed again, not compared, and could not be read (with the reason, for the person)."""
-    fresh = reindexed = 0
+    First by the stamp (engine/fingerprint_witness.py): a model whose stamp is the one stored with its hash has
+    the same hash, and is fresh without being read — a fraction of a millisecond, so ten thousand unchanged models
+    take a few seconds rather than minutes. The rest is compared by the hash itself, models never indexed or marked
+    as changed first, then the ones compared longest ago. Both under ``reservation.still()``, in batches written in
+    one transaction each, so nothing changes between a comparison and its record. ``checked_since``: a model
+    compared at or after this time is taken as it is — a dry run whose selection just compared them does not read
+    them twice. ``budget_s``: stop starting new models once this much time has passed — what a preview does while a
+    person types, so the index catches up over a few previews; the models left are counted under ``unchecked`` (the
+    dry run compares them all). Returns how many were already fresh, indexed again, not compared, and could not be
+    read (with the reason, for the person)."""
     failed: list[dict] = []
-    bd = get_bd()
     wanted = list(dict.fromkeys(m for m in models if m))
     with store.reading() as conn:
-        known = {r["model"]: (r["stale"], r["checked_at"] or "") for r in _many(
-            conn, "SELECT model, stale, checked_at FROM idx_model WHERE model IN ({})", wanted)} if conn else {}
+        known = {r["model"]: r for r in _many(
+            conn, "SELECT model, stale, checked_at, stamp, reads FROM idx_model WHERE model IN ({})", wanted)} if conn else {}
     if checked_since:
-        wanted = [m for m in wanted if not (m in known and not known[m][0] and known[m][1] >= checked_since)]
-    wanted.sort(key=lambda m: (1, known[m][1]) if m in known and not known[m][0] else (0, ""))
+        wanted = [m for m in wanted
+                  if not (m in known and not known[m]["stale"] and (known[m]["checked_at"] or "") >= checked_since)]
     started = time.monotonic()
-    unchecked = 0
-    for n, model in enumerate(wanted):
-        if budget_s is not None and time.monotonic() - started > budget_s:
-            unchecked = len(wanted) - n
-            break
-        if model not in bd.databases:
-            with store.writing() as conn:
-                forget(conn, model)
-            failed.append({"model": model, "reason": "the model does not exist"})
-            continue
-        try:
-            with reservation.still():
-                fingerprint = model_fingerprint.compute(model)["model"]
-                with store.reading() as conn:
-                    row = conn.execute("SELECT fingerprint, stale FROM idx_model WHERE model = ?",
-                                       (model,)).fetchone() if conn else None
-                rows = None if row is not None and row["fingerprint"] == fingerprint else read_rows(model)
-        except Exception as exc:  # noqa: BLE001 - one unreadable model must not stop the others
-            _log.swallowed(exc, "model_index.refresh")
-            with store.writing() as conn:
-                forget(conn, model)
-            failed.append({"model": model, "reason": str(exc)[:200]})
-            continue
-        with store.writing() as conn:
-            if rows is None:
-                conn.execute("UPDATE idx_model SET stale = 0, checked_at = ? WHERE model = ?", (now_iso(), model))
-                fresh += 1
-            else:
-                write_rows(conn, model, fingerprint, rows)
-                reindexed += 1
+
+    def over() -> bool:
+        """Whether the budget is spent, at one look at the clock before each batch of stamps (and before each model
+        compared by its hash, below)."""
+        return budget_s is not None and time.monotonic() - started >= budget_s
+
+    stamped = [m for m in wanted if m in known and not known[m]["stale"] and known[m]["stamp"]]
+    fresh, moved, left = _confirm_by_stamp(stamped, known, over)
+    unchecked = len(left)
+    settled = set(stamped).difference(moved)  # still the same by their stamp, or left for the next refresh
+    todo = [m for m in wanted if m not in settled]
+    todo.sort(key=lambda m: (1, known[m]["checked_at"] or "") if m in known and not known[m]["stale"] else (0, ""))
+    reindexed = done = 0
+    spent = False
+    while done < len(todo) and not spent:
+        outcomes = []
+        with reservation.still():
+            hold = None
+            while done < len(todo):
+                now = time.monotonic()  # one look per model, for the budget and the hold alike
+                spent = budget_s is not None and now - started >= budget_s
+                if spent or (hold is not None and now - hold > _HOLD_S):
+                    break
+                hold = now if hold is None else hold
+                outcomes.append(_compare(todo[done]))
+                done += 1
+            if outcomes:
+                with store.writing() as conn:
+                    for outcome in outcomes:
+                        result = _record(conn, outcome)
+                        if result == "fresh":
+                            fresh += 1
+                        elif result == "reindexed":
+                            reindexed += 1
+                        else:
+                            failed.append({"model": outcome["model"], "reason": result})
+    unchecked += len(todo) - done
     return {"fresh": fresh, "reindexed": reindexed, "unchecked": unchecked, "failed": failed}
+
+
+def _confirm_by_stamp(models: list[str], known: dict[str, sqlite3.Row],
+                      over: Any) -> tuple[int, list[str], list[str]]:
+    """Of ``models`` (each with a stored stamp), how many still have it — recorded as compared now —, which have
+    another (compared by the hash next), and which were not looked at before the budget ran out.
+
+    A stamp that no longer holds is forgotten in the same transaction: the next refresh takes the model straight to
+    the hash instead of finding the same difference again. Otherwise a preview whose budget the stamps alone spend
+    — after a change every model reads, with more models than a budget compares — would never reach the hash."""
+    confirmed = 0
+    moved: list[str] = []
+    for start in range(0, len(models), _STAMP_BATCH):
+        if over():
+            return confirmed, moved, models[start:]
+        chunk = models[start:start + _STAMP_BATCH]
+        with reservation.still():
+            try:
+                now = fingerprint_witness.stamps(chunk, {m: json.loads(known[m]["reads"] or "[]") for m in chunk})
+            except Exception as exc:  # noqa: BLE001 - the hash is the answer then, a stamp only spares reading it
+                _log.swallowed(exc, "model_index.refresh")
+                now = {}
+            same = [m for m in chunk if now.get(m) is not None and now[m] == known[m]["stamp"]]
+            other = [m for m in chunk if now.get(m) is None or now[m] != known[m]["stamp"]]
+            moved.extend(other)
+            checked = now_iso()
+            with store.writing() as conn:
+                for m in same:
+                    hit = conn.execute("UPDATE idx_model SET checked_at = ? WHERE model = ? AND stale = 0 AND stamp = ?",
+                                       (checked, m, now[m])).rowcount
+                    if hit:
+                        confirmed += 1
+                    else:
+                        moved.append(m)  # changed in the index meanwhile: the hash decides
+                conn.executemany("UPDATE idx_model SET stamp = NULL WHERE model = ? AND stamp = ?",
+                                 [(m, known[m]["stamp"]) for m in other])
+    return confirmed, moved, []
+
+
+def _compare(model: str) -> dict[str, Any]:
+    """One model read under the caller's hold: its hash, the databases the hash read, its stamp, and its rows."""
+    if model not in get_bd().databases:
+        return {"model": model, "error": "the model does not exist"}
+    try:
+        fingerprint, reads = model_fingerprint.model_hash_and_reads(model)
+        try:
+            stamp = fingerprint_witness.stamps([model], {model: reads})[model]
+        except Exception as exc:  # noqa: BLE001 - without a stamp the next refresh compares by the hash again
+            _log.swallowed(exc, "model_index.refresh")
+            stamp = None
+        with store.reading() as conn:
+            row = conn.execute("SELECT fingerprint FROM idx_model WHERE model = ?", (model,)).fetchone() if conn else None
+        rows = None if row is not None and row["fingerprint"] == fingerprint else read_rows(model)
+    except Exception as exc:  # noqa: BLE001 - one unreadable model must not stop the others
+        _log.swallowed(exc, "model_index.refresh")
+        return {"model": model, "error": str(exc)[:200]}
+    return {"model": model, "fingerprint": fingerprint, "stamp": stamp, "reads": reads, "rows": rows}
+
+
+def _record(conn: sqlite3.Connection, outcome: dict[str, Any]) -> str:
+    """Write what :func:`_compare` found; ``fresh``, ``reindexed`` or the reason it could not be read. Still under
+    the hold the model was read in: a row another refresh wrote meanwhile is compared again here."""
+    model = outcome["model"]
+    if "error" in outcome:
+        forget(conn, model)
+        return outcome["error"]
+    row = conn.execute("SELECT fingerprint FROM idx_model WHERE model = ?", (model,)).fetchone()
+    if row is not None and row["fingerprint"] == outcome["fingerprint"]:
+        conn.execute("UPDATE idx_model SET stale = 0, checked_at = ?, stamp = ?, reads = ? WHERE model = ?",
+                     (now_iso(), outcome["stamp"], json.dumps(outcome["reads"]), model))
+        return "fresh"
+    write_rows(conn, model, outcome["fingerprint"], outcome["rows"] or read_rows(model),
+               stamp=outcome["stamp"], reads=outcome["reads"])
+    return "reindexed"
 
 
 def _many(conn: sqlite3.Connection, sql: str, keys: list[str]) -> list[sqlite3.Row]:
