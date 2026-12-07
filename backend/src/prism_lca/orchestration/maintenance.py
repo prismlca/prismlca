@@ -15,7 +15,8 @@ or ``failed``.
 
 **The end** (:func:`settle`), inside the run's commit boundary: the content digest says whether the model changed
 at all; a changed one whose gates passed is published for review as a build would be, an unchanged one gets its
-binding back as it was, and a failed one keeps its binding ``incomplete`` (it needs attention) and its backup.
+binding back as it was (``stale`` instead, if its product data or knowledge moved on meanwhile: bindings.py
+``back_to``), and a failed one keeps its binding ``incomplete`` (it needs attention) and its backup.
 
 **The restore** (:func:`plan_restore`, :func:`restored`) puts a model back from its backup in place (core
 engine/model_restore.py, called by the main process). Before it, a second backup holds the state it replaces. After
@@ -219,11 +220,11 @@ def settle(task_id: str, lease: int, report: dict, signals: dict | None, methods
         elif content == backup["content"]:
             outcome = "unchanged"
             was = _load(backup["binding"]) or {}
+            state, reason = bindings.back_to(conn, binding["id"], was.get("state"), was.get("stale_reason"))
             conn.execute("UPDATE binding SET state = ?, stale_reason = ?, updated_at = ? WHERE id = ?",
-                         (was.get("state") or "incomplete", was.get("stale_reason"), now, binding["id"]))
+                         (state, reason, now, binding["id"]))
             conn.execute("UPDATE task SET state = 'finished', result = 'done', outcome = 'unchanged', report = ?, "
                          "updated_at = ? WHERE id = ?", (_dump({"ops": ops}), now, task_id))
-            state = was.get("state") or "incomplete"
         else:
             outcome = "changed"
             dependency, changed = bindings.kept_dependency(conn, task, binding, fingerprint)
@@ -262,8 +263,9 @@ _ENDED = ("finished", "needs_attention", "cancelled", "taken_over")
 def ended(task_id: str) -> None:
     """A target that ended without settle or publish — deferred by its AI worker, given to a person after its
     last attempt, cancelled, taken over: what it came to, read from its model against its backup. A model left
-    as it was gets its binding back as recorded (not for a take-over: the model is the person's now); one that
-    was changed partly is ``failed``, and its backup puts it back."""
+    as it was gets its binding back as recorded (not for a take-over: the model is the person's now), ``stale`` if
+    its product data or knowledge moved on meanwhile; one that was changed partly is ``failed``, and its backup puts
+    it back."""
     with store.reading() as conn:
         task = conn.execute("SELECT * FROM task WHERE id = ?", (task_id,)).fetchone()
         if (task is None or task["strategy"] not in ("apply_plan", "agent") or task["outcome"]
@@ -282,9 +284,9 @@ def ended(task_id: str) -> None:
     with store.writing() as conn:
         if same and state != "taken_over":
             was = _load(backup["binding"]) or {}
+            back, reason = bindings.back_to(conn, binding["id"], was.get("state"), was.get("stale_reason"))
             conn.execute("UPDATE binding SET state = ?, stale_reason = ?, updated_at = ? WHERE id = ? AND "
-                         "state = 'incomplete'", (was.get("state") or "incomplete", was.get("stale_reason"),
-                                                  now_iso(), binding["id"]))
+                         "state = 'incomplete'", (back, reason, now_iso(), binding["id"]))
         conn.execute("UPDATE task SET outcome = ?, note = COALESCE(?, note), updated_at = ? WHERE id = ? AND "
                      "outcome IS NULL", (outcome, note, now_iso(), task_id))
         event(conn, task["run_id"], task_id, "maintained", {"outcome": outcome})

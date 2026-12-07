@@ -416,6 +416,93 @@ def test_an_import_that_changes_bound_products_proposes_a_resync_order(client, t
     assert order["ambiguous"] == "agent"
 
 
+def _binding_states() -> dict[str, tuple[str, str | None]]:
+    with store.reading() as conn:
+        return {r["database"]: (r["state"], r["stale_reason"])
+                for r in conn.execute("SELECT database, state, stale_reason FROM binding")}
+
+
+def _deliver_changed(client, pid, *names: str) -> dict:
+    """The next delivery of the list, with these products' volume changed: the import's answer."""
+    changed = [r[:] for r in ROWS]
+    for row in changed:
+        if row[1] in names:
+            row[4] += 50
+    return run_import(client, pid, xlsx(changed, HEADER), source_id=_SOURCES[pid])[1]
+
+
+def test_an_import_that_changes_a_products_data_leaves_its_reviewed_model_stale(client, token, project):
+    """A model is accepted against the product data it was built from: a delivery that changes that data makes it
+    stale at once, as it does one waiting for review — not only when someone next tries to accept it. A product the
+    delivery left as it was keeps its accepted model."""
+    pid, _ids = _setup(client, token)
+    with store.writing() as conn:
+        conn.execute("UPDATE binding SET state = 'needs_review' WHERE id = 'b-m-kids'")
+    done = _deliver_changed(client, pid, "Shampoo Mild", "Shampoo Kids", "Shampoo New")
+    assert done["outdated"] == 2 and done["work_order_id"]
+    states = _binding_states()
+    assert states["m-mild"] == ("stale", "The product data changed: volume.")
+    assert states["m-kids"] == ("stale", "The product data changed: volume.")
+    assert states["m-soap"] == ("accepted", None)
+    shown = {p["name"]: p["model"] for p in products(client, pid)}
+    assert shown["Shampoo Mild"]["state"] == "stale" and "volume" in shown["Shampoo Mild"]["stale_reason"]
+    out = _ok(client.post(f"{API}/portfolios/{pid}/accept", json={"binding_ids": ["b-m-kids"]}, headers=H))
+    assert not out["results"][0]["accepted"] and "product data changed" in out["results"][0]["why"]
+    # The order that brings them up to the new data still finds both.
+    order = _ok(client.post(f"{API}/work-orders/{done['work_order_id']}/dry-run", headers=H))
+    assert sorted(_targets(order)) == ["Shampoo Kids", "Shampoo Mild"]
+
+
+@pytest.mark.parametrize("end", ["unchanged", "cancelled"])
+def test_a_work_order_that_leaves_a_model_as_it_was_does_not_hand_back_an_acceptance_its_data_outgrew(
+        client, token, project, end):
+    """While a work order maintains a model its binding is incomplete, so a delivery in that time — the run paused
+    for it — passes it by. When the order then leaves the model as it was — every step found done already, or the
+    run cancelled before the first write — the binding goes back to its record only if its product data held."""
+    pid, _ids = _setup(client, token)
+    order = _order(client, pid, selection='product.name = "Shampoo Mild"')
+    _ok(client.post(f"{API}/work-orders/{order['id']}/dry-run", headers=H))
+    held = reservation.acquire("x")
+    run_h = {**H, "X-Prism-Reservation": held["token"]}
+    started = _ok(client.post(f"{API}/work-orders/{order['id']}/start", json={"settings": {}}, headers=run_h))
+    task = _ok(client.post(f"{API}/runs/{started['run_id']}/next", headers=run_h))["task"]
+    begun = _ok(client.post(f"{API}/tasks/{task['id']}/maintenance/begin", json={"lease": task["lease"]},
+                            headers=run_h))
+    reservation.release(held["token"])  # paused: the workspace takes a delivery again
+    _deliver_changed(client, pid, "Shampoo Mild")
+    assert _binding_states()["m-mild"][0] == "incomplete"  # the delivery leaves a model being maintained alone
+    run_h = {**H, "X-Prism-Reservation": reservation.acquire("x")["token"]}
+    if end == "unchanged":
+        for op in begun["ops"]:
+            _ok(client.post(f"{API}/tasks/{task['id']}/maintenance/ops/{op['id']}/close",
+                            json={"lease": task["lease"], "outcome": "already"}, headers=run_h))
+        out = _ok(client.post(f"{API}/tasks/{task['id']}/maintenance/settle",
+                              json={"lease": task["lease"], "report": {"passed": True, "gates": []}}, headers=run_h))
+        assert out == {"outcome": "unchanged", "binding_state": "stale"}
+    else:
+        _ok(client.post(f"{API}/tasks/{task['id']}/move",
+                        json={"lease": task["lease"], "expect": ["provisioning"], "to": "interrupted"}, headers=run_h))
+        _ok(client.post(f"{API}/runs/{started['run_id']}/state", json={"to": "cancelled"}, headers=run_h))
+        t = _targets(_ok(client.get(f"{API}/work-orders/{order['id']}", headers=H)))
+        assert t["Shampoo Mild"]["task"]["outcome"] == "skipped"
+    assert _binding_states()["m-mild"] == ("stale", "Changed meanwhile: product data.")
+
+
+def test_a_deleted_model_brought_back_after_its_data_changed_comes_back_stale(client, token, project):
+    from prism_lca.orchestration import bindings
+
+    pid, _ids = _setup(client, token)
+    snapshots = {db: bindings.snapshot_database(db) for db in ("m-mild", "m-kids")}
+    for db in snapshots:
+        bindings.remove_database(db)
+    _deliver_changed(client, pid, "Shampoo Mild")
+    for db, snapshot in snapshots.items():
+        bindings.restore_database(db, snapshot)
+    states = _binding_states()
+    assert states["m-mild"] == ("stale", "Changed meanwhile: product data.")
+    assert states["m-kids"] == ("accepted", None)  # its data held: it comes back as it was
+
+
 def test_a_delivery_and_its_resync_proposal_are_written_together(client, token, project, monkeypatch):
     """The proposal belongs to the import: a crash while it is written leaves neither, so importing the file again
     proposes it — were the delivery kept without it, the next import of the same file would change nothing and the
@@ -599,10 +686,9 @@ def test_an_ai_worker_maintaining_a_model_leaves_what_it_was_not_asked_to_reconc
     changed = [r[:] for r in ROWS]
     changed[0][4] = 300  # Shampoo Mild's product data moves on after its model was built
     run_import(client, pid, xlsx(changed, HEADER), source_id=_SOURCES[pid])
-    with store.writing() as conn:
+    with store.reading() as conn:
         now = conn.execute("SELECT current_revision_id FROM product WHERE id = ?", (ids["Shampoo Mild"],)).fetchone()[0]
-        conn.execute("UPDATE binding SET state = 'accepted' WHERE id = 'b-m-mild'")
-    assert now != built
+    assert now != built and _binding_states()["m-mild"][0] == "stale"
     order = _order(client, pid, selection='product.name = "Shampoo Mild"')
     if origin == "resync":
         with store.writing() as conn:

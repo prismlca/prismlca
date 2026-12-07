@@ -12,7 +12,8 @@ deletion taken back restores it — through the per-model store cascade every re
 vector and the gates' evidence, and the attempt that produced them. Publication is conditional: it
 happens only while the product, profile and rule revisions, and the versions of the knowledge entries it
 applied, are still the ones the run built against — otherwise the model is ``stale`` the moment it is
-published, with the reason in ``stale_reason``.
+published, with the reason in ``stale_reason``. A published model goes ``stale`` later too, the moment a
+delivery changes its product's data (:func:`outdate`) or a knowledge entry it used is corrected (knowledge.py).
 """
 from __future__ import annotations
 
@@ -236,6 +237,48 @@ def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_r
     return {"binding_state": state, "changed": changed}
 
 
+# -- a reviewed model left behind ------------------------------------------------------------------------
+#: The states of a model a person reviews or has accepted: what goes ``stale`` when what it was built from moves on.
+REVIEWED = ("needs_review", "accepted")
+#: Changed fields a stale reason names before it says how many more there are.
+NAMED_FIELDS = 5
+
+
+def outdate(conn: sqlite3.Connection, changed: dict[str, list[str]]) -> int:
+    """A delivery changed these products' data (product id → the fields that changed): their models waiting for
+    review or accepted are ``stale`` from now on, with the fields — they were built from data that no longer
+    holds. A model still being built or maintained is checked when it is published or its work order ends. How
+    many models went stale."""
+    now, count = now_iso(), 0
+    for product_id, fields in changed.items():
+        named = ", ".join(fields[:NAMED_FIELDS]) + (f" and {len(fields) - NAMED_FIELDS} more"
+                                                    if len(fields) > NAMED_FIELDS else "")
+        count += conn.execute(
+            f"UPDATE binding SET state = 'stale', stale_reason = ?, updated_at = ? WHERE product_id = ? "
+            f"AND state IN ({','.join('?' * len(REVIEWED))})",
+            (f"The product data changed: {named}.", now, product_id, *REVIEWED)).rowcount
+    return count
+
+
+def moved_on(conn: sqlite3.Connection, binding_id: str) -> list[str]:
+    """What has moved on since the model was built of the things that make a reviewed model stale the moment they
+    change — its product data (:func:`outdate`) and the knowledge it used (knowledge.py) — for a binding going back
+    to its record: those changes pass by a model being maintained or deleted, and are caught here instead."""
+    b = conn.execute("SELECT b.product_revision_id, p.current_revision_id FROM binding b JOIN product p "
+                     "ON p.id = b.product_id WHERE b.id = ?", (binding_id,)).fetchone()
+    out = ["product data"] if b is not None and b["current_revision_id"] != b["product_revision_id"] else []
+    return out + [f"knowledge {u['id']}" for u in knowledge.uses_of_binding(conn, binding_id) if not u["current"]]
+
+
+def back_to(conn: sqlite3.Connection, binding_id: str, state: str | None,
+            reason: str | None) -> tuple[str, str | None]:
+    """The state and reason a binding returns to with its record — ``stale`` instead of reviewed or accepted when
+    something it was built from moved on meanwhile (:func:`moved_on`)."""
+    if state in REVIEWED and (changed := moved_on(conn, binding_id)):
+        return "stale", f"Changed meanwhile: {', '.join(changed)}."
+    return state or "incomplete", reason
+
+
 # -- following the model (engine/_store.py per_model_stores) ---------------------------------------------
 def rename_database(old: str, new: str) -> None:
     if not store.exists():
@@ -266,16 +309,19 @@ def snapshot_database(name: str) -> list[dict]:
 
 def restore_database(name: str, snapshot: Any) -> None:
     """A deletion taken back: the tombstones become the bindings they were, under ``name`` — unless the
-    product got another model meanwhile, which then keeps it."""
+    product got another model meanwhile, which then keeps it. A reviewed or accepted one whose product data or
+    knowledge moved on while it was deleted comes back ``stale``."""
     if not snapshot or not store.exists():
         return
     with store.writing() as conn:
         for item in snapshot:
-            row = conn.execute("SELECT product_id FROM binding WHERE id = ?", (item.get("id"),)).fetchone()
+            row = conn.execute("SELECT product_id, stale_reason FROM binding WHERE id = ?",
+                               (item.get("id"),)).fetchone()
             if row is None:
                 continue
             taken = conn.execute("SELECT 1 FROM binding WHERE product_id = ? AND state != 'deleted' AND id != ?",
                                  (row["product_id"], item["id"])).fetchone()
             if not taken:
-                conn.execute("UPDATE binding SET database = ?, state = ?, updated_at = ? WHERE id = ?",
-                             (name, item.get("state") or "incomplete", now_iso(), item["id"]))
+                state, reason = back_to(conn, item["id"], item.get("state"), row["stale_reason"])
+                conn.execute("UPDATE binding SET database = ?, state = ?, stale_reason = ?, updated_at = ? "
+                             "WHERE id = ?", (name, state, reason, now_iso(), item["id"]))
