@@ -28,6 +28,7 @@ MODEL_WRITERS = (
     "prism_lca.engine.model",
     "prism_lca.engine.bundle",
     "prism_lca.engine.library",
+    "prism_lca.engine.model_restore",
 )
 
 

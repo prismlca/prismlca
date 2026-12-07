@@ -96,8 +96,13 @@ def _delete_rows(folder: Path, portfolio_id: str) -> set[str]:
         tasks = f"SELECT id FROM task WHERE run_id IN ({runs_})"
         conn.execute(f"DELETE FROM knowledge_use WHERE binding_id IN (SELECT id FROM binding WHERE product_id IN "
                      f"({products}))", (portfolio_id,))
-        for table in ("assumption", "decision_need", "operation", "attempt"):
+        # A work order's backups go with its runs; their files are removed once the rows are (below).
+        backups = [r[0] for r in conn.execute(f"SELECT id FROM backup WHERE task_id IN ({tasks})", (portfolio_id,))]
+        for table in ("assumption", "decision_need", "operation", "attempt", "backup"):
             conn.execute(f"DELETE FROM {table} WHERE task_id IN ({tasks})", (portfolio_id,))
+        conn.execute("DELETE FROM work_target WHERE work_order_id IN (SELECT id FROM work_order WHERE portfolio_id = ?)",
+                     (portfolio_id,))
+        conn.execute("DELETE FROM work_order WHERE portfolio_id = ?", (portfolio_id,))
         conn.execute(f"DELETE FROM event WHERE run_id IN ({runs_})", (portfolio_id,))
         conn.execute(f"DELETE FROM task WHERE run_id IN ({runs_})", (portfolio_id,))
         conn.execute("DELETE FROM run WHERE portfolio_id = ?", (portfolio_id,))
@@ -122,7 +127,10 @@ def _delete_rows(folder: Path, portfolio_id: str) -> set[str]:
         conn.execute("DELETE FROM profile_revision WHERE portfolio_id = ?", (portfolio_id,))
         conn.execute("DELETE FROM rule_revision WHERE portfolio_id = ?", (portfolio_id,))
         conn.execute("DELETE FROM portfolio WHERE id = ?", (portfolio_id,))
-        return {json.loads(r["origin"]).get("sha256") for r in conn.execute("SELECT origin FROM source_snapshot")}
+        kept = {json.loads(r["origin"]).get("sha256") for r in conn.execute("SELECT origin FROM source_snapshot")}
+    for backup_id in backups:
+        (folder / "backups" / f"{backup_id}.json").unlink(missing_ok=True)
+    return kept
 
 
 def listing() -> dict:

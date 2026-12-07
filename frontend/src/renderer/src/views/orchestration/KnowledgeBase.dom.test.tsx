@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import { renderWithPrism } from '../../test/render'
 import KnowledgeBase from './KnowledgeBase'
+import { filterString } from './workOrderApi'
 
 /**
  * The knowledge base on the Knowledge tab: its entries, the followers' new ones in a group of their own
@@ -56,7 +57,8 @@ function mount() {
   }))
   const seen = vi.fn((_body: unknown, _path: string) => ({ seen: 1 }))
   const onGoToChat = vi.fn()
-  renderWithPrism(<KnowledgeBase portfolioId="pf" onGoToChat={onGoToChat} />, {
+  const onWorkOrder = vi.fn()
+  renderWithPrism(<KnowledgeBase portfolioId="pf" onGoToChat={onGoToChat} onWorkOrder={onWorkOrder} />, {
     routes: {
       [`GET ${B}/portfolios/pf/knowledge`]: (_b: unknown, path: string) => ({
         entries: path.includes('group=followers') ? [fresh] : [entry('K-0001'), fresh]
@@ -70,7 +72,7 @@ function mount() {
       [`POST ${B}/knowledge/K-0001/replace`]: replace
     }
   })
-  return { replace, seen, onGoToChat }
+  return { replace, seen, onGoToChat, onWorkOrder }
 }
 
 describe('the knowledge base', () => {
@@ -110,6 +112,22 @@ describe('the knowledge base', () => {
     expect(affected.textContent).toContain('1 model used an earlier version')
     fireEvent.click(within(affected).getByRole('button', { name: 'Open the model Shampoo Repair' }))
     expect(onGoToChat).toHaveBeenCalledWith('Shampoo Repair', 'chat-1')
+  })
+
+  it('starts a work order over the models that used the entry', async () => {
+    const { onWorkOrder } = mount()
+    fireEvent.click(await screen.findByRole('button', { name: 'Open knowledge entry K-0001' }))
+    const panel = await screen.findByRole('region', { name: 'Knowledge entry K-0001' })
+    fireEvent.click(
+      await within(panel).findByRole('button', { name: 'New work order for the models that used K-0001' })
+    )
+    expect(onWorkOrder).toHaveBeenCalledTimes(1)
+    const seed = onWorkOrder.mock.calls[0][0] as { title: string; selection: string; intent: string }
+    expect(seed.selection).toBe('uses_knowledge("K-0001")')
+    expect(seed.title).toBe('Bottle material (K-0001 v1)')
+    expect(seed.intent).toContain('now reads: Shampoo bottles are HDPE.')
+    // A key with a quote or a backslash stays one string of the filter language.
+    expect(filterString('A "1" \\ b')).toBe('"A \\"1\\" \\\\ b"')
   })
 
   it('asks for a reason before it corrects', async () => {

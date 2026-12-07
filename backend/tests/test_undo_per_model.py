@@ -330,7 +330,7 @@ def test_the_positive_list_is_exactly_the_reviewed_one():
         if issubclass(cls, commands.Command) and cls is not commands.Command and cls.local_to_model
     }
     assert local == {
-        "AddExchangeCommand", "SetExchangeAmountCommand", "RemoveExchangeCommand",
+        "AddExchangeCommand", "SetExchangeAmountCommand", "RemoveExchangeCommand", "ReplaceExchangeInputCommand",
         "SetExchangeUncertaintyCommand", "SetExchangeCommentCommand", "SetExchangePedigreeCommand",
         "SetExchangeFormulaCommand", "SetActivityFieldsCommand", "SetClassificationCommand",
         "SetProductPropertiesCommand", "SetParameterCommand", "SetParametersCommand",

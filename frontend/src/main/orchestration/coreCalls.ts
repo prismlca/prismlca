@@ -326,3 +326,72 @@ export const setParameterDescription = (
   name: string,
   description: string
 ): Promise<unknown> => call(api, 'POST', '/api/v1/params', { database: db, name, description, source: 'ai' })
+
+// -- carrying a work order out ------------------------------------------------------------------------------
+
+/** One step of a work order's plan, as the dry run materialized it: what it acts on and the value it sets. */
+export interface PlanStep {
+  kind: string
+  after: unknown
+  process?: string
+  uid?: string
+  name?: string
+  field?: string
+}
+
+/** Make one step true through the core. Every step sets an absolute value, so it is safe to send again;
+ *  `turn` (the operation's id) files the audit line under the step. */
+export function writeStep(api: Transport, db: string, step: PlanStep, turn: string): Promise<unknown> {
+  const after = (step.after ?? {}) as Record<string, unknown>
+  const at = { activity_database: db, activity_code: step.process, uid: step.uid, source: 'ai' }
+  const h = { 'X-Prism-Turn': turn }
+  switch (step.kind) {
+    case 'replace_supplier': {
+      const [input_database, input_code] = (after.input as [string, string] | undefined) ?? ['', '']
+      return call(api, 'POST', '/api/v1/model/exchanges/input', { ...at, input_database, input_code }, h)
+    }
+    case 'set_amount':
+      return call(api, 'POST', '/api/v1/model/exchanges/amount', { ...at, amount: after.amount }, h)
+    case 'set_formula':
+      return call(api, 'POST', '/api/v1/params/exchange-formula', { ...at, formula: after.formula }, h)
+    case 'set_parameter': {
+      // A plain value is sent with an empty formula: without it the parameter keeps its formula, which
+      // overrides the value again on the next recalculation.
+      const value = after.formula ? after : { ...after, formula: '' }
+      return call(api, 'POST', '/api/v1/params', { database: db, name: step.name, ...value, source: 'ai' }, h)
+    }
+    case 'add_tag':
+      return call(
+        api,
+        'POST',
+        '/api/v1/model/tags',
+        { database: db, code: step.process, ...after, source: 'ai' },
+        h
+      )
+    case 'set_study_field':
+      return setStudy(api, db, { [step.field ?? '']: String(after.value ?? '') }, turn)
+    default:
+      return Promise.reject(new Error(`A plan step of kind “${step.kind}” cannot be carried out.`))
+  }
+}
+
+/** Put a model back as a backup holds it, in place (engine/model_restore.py). A person's action: their
+ *  name stands on it in the audit log, filed under the restore operation's id. */
+export const restoreModel = (
+  api: Transport,
+  plan: { model: string; point: Record<string, unknown>; expect_content: string | null; force: boolean },
+  turn: string
+): Promise<{ model: string; content: string; changed: boolean }> =>
+  call(
+    api,
+    'POST',
+    '/api/v1/model/restore',
+    {
+      database: plan.model,
+      point: plan.point,
+      expect_content: plan.expect_content,
+      force: plan.force,
+      source: 'user'
+    },
+    { 'X-Prism-Turn': turn }
+  )

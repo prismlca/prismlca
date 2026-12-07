@@ -123,19 +123,30 @@ def _sourced(conn: sqlite3.Connection, ref: Any, binding_id: str | None) -> bool
     return not body.get("estimated") and bool(str(body.get("basis") or "").strip())
 
 
-def store_results(conn: sqlite3.Connection, model: str, signals: dict, fingerprint: str | None) -> None:
-    """The model's results as published replace its earlier ones (idx_result holds the current state)."""
+def store_results(conn: sqlite3.Connection, model: str, signals: dict, fingerprint: str | None,
+                  model_hash: str | None = None) -> None:
+    """The model's results as published replace its earlier ones (idx_result holds the current state).
+
+    Each row also carries the model hash and its method's own hash, so a filter's ``result("…")`` can tell a
+    result of the model and method as they are from one of an earlier state (model_index/fields.py)."""
     if not fingerprint:
         return
+    from prism_lca.engine import model_fingerprint
+
     ref = signals.get("reference") or {}
     demand = json.dumps({"code": ref.get("code") or "", "amount": ref.get("amount")}, ensure_ascii=False)
     conn.execute("DELETE FROM idx_result WHERE model = ? AND scenario = ''", (model,))
     now = now_iso()
     for r in signals.get("results") or []:
+        key = method_key(r["method"])
+        try:
+            method_hash = model_fingerprint.methods_digest([tuple(json.loads(key))])
+        except Exception:  # noqa: BLE001 - a method that cannot be read leaves its result without a hash: unknown
+            method_hash = None
         conn.execute(
-            "INSERT OR REPLACE INTO idx_result (model, scenario, demand, method, score, unit, fingerprint, computed_at) "
-            "VALUES (?, '', ?, ?, ?, ?, ?, ?)",
-            (model, demand, method_key(r["method"]), r.get("score"), r.get("unit"), fingerprint, now),
+            "INSERT OR REPLACE INTO idx_result (model, scenario, demand, method, score, unit, fingerprint, computed_at, "
+            "model_hash, method_hash) VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, ?)",
+            (model, demand, key, r.get("score"), r.get("unit"), fingerprint, now, model_hash, method_hash),
         )
 
 

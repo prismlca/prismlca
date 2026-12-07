@@ -238,3 +238,29 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-results .orch-table-wrap { flex: none; max-height: 60vh; }
 .orch-table.compact { width: auto; }
 .orch-canary .orch-field { grid-template-columns: 110px 1fr; }
+
+/* Work orders: the list beside the open order; a filter and a plan above its dry run and what each target came to. */
+.orch-wo { flex: 1; min-height: 0; display: flex; gap: 12px; }
+.orch-wo-list { flex: none; width: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 4px 2px 30px; }
+.orch-wo-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 8px; text-align: left; font: inherit; font-size: var(--fs-body); background: none; border: 1px solid var(--border); border-radius: var(--r-sm); cursor: pointer; color: inherit; }
+.orch-wo-item:hover { background: var(--surface); }
+.orch-wo-item.on { background: var(--navy-soft); color: var(--navy); border-color: var(--navy-soft); }
+.orch-wo-main { flex: 1; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 4px 2px 30px; }
+.orch-wo-head { display: flex; align-items: center; gap: 8px; }
+.orch-wo-head .orch-input { max-width: 520px; font-weight: 600; }
+.orch-wo-section { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+.orch-wo-section h4 { margin: 0; font-size: var(--fs-body); }
+.orch-wo-section > .link-btn { align-self: flex-start; }
+.orch-wo-row, .orch-wo-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.orch-wo-suggest .orch-input { flex: 1; min-width: 240px; width: auto; }
+.orch-wo-code { font-family: var(--mono); font-size: var(--fs-sec); resize: vertical; }
+.orch-wo-preview { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sec); }
+.orch-wo-error { margin: 0; font-size: var(--fs-sec); color: var(--bad); }
+.orch-wo-steps { margin: 0; padding-left: 20px; font-size: var(--fs-body); }
+.orch-wo-steps li { margin: 2px 0; }
+.orch-wo-steps .link-btn { margin-left: 8px; }
+.orch-wo-json { display: flex; flex-direction: column; gap: 6px; }
+.orch-wo-ops { margin: 2px 0 0; padding-left: 16px; font-size: var(--fs-sec); }
+.orch-wo-answer { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+.orch-wo-main .orch-table td { vertical-align: top; white-space: normal; }
+.orch-wo-main .orch-table td .hint-sm { display: block; }

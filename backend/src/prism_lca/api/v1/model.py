@@ -329,6 +329,15 @@ class SetAmountRequest(BaseModel):
     source: str = "user"
 
 
+class ReplaceInputRequest(BaseModel):
+    activity_database: str
+    activity_code: str
+    uid: str
+    input_database: str
+    input_code: str
+    source: str = "user"
+
+
 class RemoveExchangeRequest(BaseModel):
     activity_database: str
     activity_code: str
@@ -423,6 +432,15 @@ def set_exchange_comment(request: Request, body: SetExchangeCommentRequest) -> d
 def set_exchange_amount(request: Request, body: SetAmountRequest) -> dict:
     cmd = commands.SetExchangeAmountCommand(
         body.activity_database, body.activity_code, body.uid, body.amount
+    )
+    return _bus(request).execute(cmd, source=body.source)
+
+
+@router.post("/exchanges/input", summary="Replace an input's supplier, keeping amount, formula and tags")
+@edit_lane.route
+def replace_exchange_input(request: Request, body: ReplaceInputRequest) -> dict:
+    cmd = commands.ReplaceExchangeInputCommand(
+        body.activity_database, body.activity_code, body.uid, body.input_database, body.input_code
     )
     return _bus(request).execute(cmd, source=body.source)
 

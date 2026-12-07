@@ -19,8 +19,10 @@ import ReviewQueue, { queueCount } from './ReviewQueue'
 import { reviewApi } from './reviewApi'
 import RulesTab from './RulesTab'
 import RunsTab from './RunsTab'
+import WorkOrdersTab from './WorkOrdersTab'
+import type { WorkOrderSeed } from './workOrderApi'
 
-type Tab = 'products' | 'runs' | 'review' | 'results' | 'profile' | 'knowledge'
+type Tab = 'products' | 'orders' | 'runs' | 'review' | 'results' | 'profile' | 'knowledge'
 
 /** The portfolio last open, kept while the app runs so another page and back lands on it again. */
 let lastOpen: string | null = null
@@ -37,6 +39,8 @@ export default function Orchestration({
   const [portfolios, setPortfolios] = useState<Portfolio[] | null>(null)
   const [openId, setOpenId] = useState<string | null>(lastOpen)
   const [tab, setTab] = useState<Tab>('products')
+  /** A new work order asked for from elsewhere on the page, with its filter. */
+  const [orderSeed, setOrderSeed] = useState<WorkOrderSeed | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [naming, setNaming] = useState<{ id: string | null; name: string } | null>(null)
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)
@@ -232,6 +236,7 @@ export default function Orchestration({
             {(
               [
                 ['products', 'Products'],
+                ['orders', 'Work orders'],
                 ['runs', 'Runs'],
                 ['review', waiting ? `Review queue (${waiting})` : 'Review queue'],
                 ['results', 'Results'],
@@ -257,6 +262,15 @@ export default function Orchestration({
               onChanged={() => void reload()}
               onOpenRuns={() => setTab('runs')}
             />
+          ) : tab === 'orders' ? (
+            <WorkOrdersTab
+              key={open.id}
+              portfolioId={open.id}
+              seed={orderSeed}
+              onSeedUsed={() => setOrderSeed(null)}
+              onOpenRuns={() => setTab('runs')}
+              onConfirm={setConfirm}
+            />
           ) : tab === 'runs' ? (
             <RunsTab key={open.id} portfolioId={open.id} onGoToChat={onGoToChat} />
           ) : tab === 'review' ? (
@@ -274,7 +288,14 @@ export default function Orchestration({
           ) : (
             <div className="orch-knowledge-tab" key={open.id}>
               <RulesTab portfolioId={open.id} />
-              <KnowledgeBase portfolioId={open.id} onGoToChat={onGoToChat} />
+              <KnowledgeBase
+                portfolioId={open.id}
+                onGoToChat={onGoToChat}
+                onWorkOrder={(seed) => {
+                  setOrderSeed(seed)
+                  setTab('orders')
+                }}
+              />
             </div>
           )}
         </>

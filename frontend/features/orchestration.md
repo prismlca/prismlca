@@ -3,8 +3,9 @@
 The Orchestration page (experimental, behind a switch): portfolios of a workspace — a product list imported
 from Excel or CSV, its tree of categories and product families, the classification of its products, and the
 profile and fixed rules its products will be modelled by, and the knowledge its batch runs gathered. "Build
-models" starts a batch run that builds a model for each chosen product without anyone at the window; nothing
-else on this page writes a model.
+models" starts a batch run that builds a model for each chosen product without anyone at the window; a work
+order changes many existing models at once, and "Restore" puts one back from its backup. Nothing else on this
+page writes a model.
 
 ## Sub-features
 
@@ -25,6 +26,25 @@ else on this page writes a model.
   pending", "Build models"); a row opens the "Product" panel (data with the column each value came from,
   family and why, deliveries). The table's "Model" column says where a product's model stands ("Being
   built", "Ready for review", "Accepted", "Outdated", with what changed in its title).
+- Work orders tab ("Work orders", region "Work orders"): "New work order"; the list ("Work order list",
+  each "Open the work order <title>", with its state and how many targets) beside the open order. The open
+  order: "Work order title"; "Which products" with "Describe the products in words" + "Propose a filter"
+  (asks the chat model, checked by a preview first) and the "Filter" itself, below it "What the filter
+  selects" (how many match, do not, cannot be decided — with why for the first five — and the first
+  matches); "What should change" with "The change in words", "Propose a plan", "Ambiguous targets" ("wait
+  for my decision" or "go to the AI worker"), "No plan: every target to the AI worker", the "Plan" as
+  sentences ("Remove step n") and "Edit the plan as JSON" ("Plan as JSON", "Check and use", "Close"). "Dry
+  run" fills the "Targets" table (product, model, the verdict — "Would change", "Already as planned",
+  "Nothing matches", "Needs a decision", "No model yet" — with every step from what to what) and writes
+  nothing; "Start" (only for a dry run of the filter and plan as they are now) runs exactly those targets
+  as a batch run; "Cancel" (asks first) puts a draft away. A target that needs a decision offers "Candidate
+  for <product>" + "Use this candidate for <product>", "Hand <product> to the AI worker" and "Skip
+  <product>". Once started: each target's result ("Changed", "Unchanged", "Skipped", "Needs a decision",
+  "Failed", the lead indicator before → after), "Restore the model of <product>" (asks first) for a changed
+  or failed one, "Run the answered targets" for decisions answered after the run, "Open in Runs". An import
+  that changes products with a model proposes a draft "Product data updated" here (no plan: the AI worker
+  updates each model to the new data). The run board shows a work order target's result as a chip beside
+  its state.
 - "Build models" first asks: how many products are built at a time, each product's cap, the budget, and
   how far over its budget the run can end at most ("At worst it ends $x over its budget, as long as no
   request costs more than $y"), and which pilots it builds first ("Pilots first: …, then N products
@@ -88,7 +108,8 @@ else on this page writes a model.
   "Add entry"), and the table "Knowledge entries" ("Open knowledge entry K-…"). An open entry ("Knowledge
   entry K-…") shows its value, scope, basis, the models that used it and its history; "Correct the entry"
   and "Withdraw the entry" ask for a reason ("Why it was wrong", "Why it no longer holds") and answer with
-  "Models affected" ("Open the model <name>").
+  "Models affected" ("Open the model <name>"). "New work order for the models that used K-…" opens the Work
+  orders tab with a new draft: the filter `uses_knowledge("K-…")` and the change in words, from the entry.
 
 ## How to get there
 
@@ -156,6 +177,21 @@ node scripts/control-prism.mjs click "role=tab:Results"
 node scripts/control-prism.mjs wait visible "role=table:Spread per family"
 ```
 
+A work order (needs products with a model, so a batch run before it; the dry run itself costs nothing):
+
+```sh
+node scripts/control-prism.mjs click "role=tab:Work orders"
+node scripts/control-prism.mjs click "role=button:New work order"
+node scripts/control-prism.mjs type "Filter" 'family = "Shampoo"'
+node scripts/control-prism.mjs wait text "What the filter selects" "2 match"
+node scripts/control-prism.mjs click "role=button:Edit the plan as JSON"
+node scripts/control-prism.mjs type "Plan as JSON" '{"steps": [{"kind": "set_study_field", "field": "reference_year", "value": "2026"}]}'
+node scripts/control-prism.mjs click "role=button:Check and use"
+node scripts/control-prism.mjs wait text "role=region:What should change" "reference year"
+node scripts/control-prism.mjs click "role=button:Dry run"
+node scripts/control-prism.mjs wait visible "role=table:Targets"
+```
+
 Switch it off, see the models untouched, and remove the data:
 
 ```sh
@@ -186,6 +222,9 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
 - The review's buttons carry counts and product names: `"role=button:/^Accept all green/"`,
   `"role=button:/^Accept selected/"`, `"role=button:/^Why .* has its priority$/"`; decisions by their id,
   `"role=group:/^Decision D-/ >> role=button:/^Answer D-/"`.
+- Work orders are named by their title, targets by their product: `"role=button:/^Open the work order /"`,
+  `"role=button:/^Restore the model of /"`, `"role=combobox:/^Candidate for /"`. "Start" runs the order's
+  targets as a batch run; one that goes to the AI worker costs money, a plan's steps do not.
 - Knowledge entries are named by their id, matched as a pattern: `"role=button:/^Open knowledge entry /"`;
   the correction's fields by their purpose (`"Corrected statement"`, `"Why it was wrong"`, then
   `"role=button:Save correction"`); the answer is `"role=status:Models affected"`.
@@ -232,3 +271,12 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   what changed, and the next run rebuilds it.
 - The canary's reference is never shown to the worker; it is per piece as sold, like the model's reference.
 - Results of a model waiting for review are those it was published with; once accepted, those accepted.
+- A work order's draft is saved a moment after the last keystroke; there is no save button. A dry run made
+  before the filter or the plan changed is "out of date", and Start stays off until it is run again; a model
+  edited since the dry run makes Start refuse with its name.
+- A product whose data does not say whether the filter holds is left out of the order and counted as
+  "cannot be decided"; it is never selected for want of evidence. The same holds for a plan's steps inside a
+  model: an input whose name or CPC code is unknown is left alone, and the dry run says so.
+- A step that finds the model holding neither the value the dry run read nor the new one stops its target
+  ("Failed", with the step); the model keeps the steps before it until "Restore". Restore is refused for a
+  model renamed since, and while a batch run holds the workspace.

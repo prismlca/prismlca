@@ -30,7 +30,8 @@ NAME_PARAMS = ("database", "name")
 #: Routers that live outside ``api/v1`` and are mounted by ``api/v1/router.py``: a mode kept in a package of
 #: its own so it can be taken out whole (its fence: test_orchestration_fence.py).
 OTHER_ROUTERS = ("prism_lca.orchestration.router", "prism_lca.orchestration.run_routes",
-                 "prism_lca.orchestration.knowledge_routes", "prism_lca.orchestration.review_routes")
+                 "prism_lca.orchestration.knowledge_routes", "prism_lca.orchestration.review_routes",
+                 "prism_lca.orchestration.work_order_routes")
 _PARAM = re.compile(r"\{([^}:]+)(?::[^}]+)?\}")
 _PLACEHOLDER = "X1"
 

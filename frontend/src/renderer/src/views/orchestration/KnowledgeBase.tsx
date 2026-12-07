@@ -10,16 +10,19 @@ import { useEffect, useState } from 'react'
 import { AddIcon } from '../../components/icons'
 import KnowledgeEntryPanel from './KnowledgeEntryPanel'
 import { isRefused, knowledgeApi, scopeText, valueText, type KnowledgeEntry } from './knowledgeApi'
+import type { WorkOrderSeed } from './workOrderApi'
 
 interface Props {
   portfolioId: string
   onGoToChat: (database: string, chatId: string) => void
+  /** Start a work order over the models that used an entry. */
+  onWorkOrder?: (seed: WorkOrderSeed) => void
 }
 
 const EMPTY = { topic: '', statement: '', basis: '', family: '', estimated: true }
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
-export default function KnowledgeBase({ portfolioId, onGoToChat }: Props): JSX.Element {
+export default function KnowledgeBase({ portfolioId, onGoToChat, onWorkOrder }: Props): JSX.Element {
   const [entries, setEntries] = useState<KnowledgeEntry[] | null>(null)
   const [unseen, setUnseen] = useState(0)
   const [group, setGroup] = useState<'followers' | null>(null)
@@ -226,6 +229,7 @@ export default function KnowledgeBase({ portfolioId, onGoToChat }: Props): JSX.E
           onChanged={() => void load()}
           onClose={() => setOpen(null)}
           onGoToChat={onGoToChat}
+          onWorkOrder={onWorkOrder}
         />
       ) : null}
     </section>

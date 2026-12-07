@@ -14,7 +14,15 @@ from pydantic import BaseModel, Field
 
 from prism_lca import _log
 from prism_lca.engine import model_fingerprint, reservation
-from prism_lca.orchestration import bindings, briefing, ledger, run_health, runs, worker_notes
+from prism_lca.orchestration import (
+    bindings,
+    briefing,
+    ledger,
+    maintenance,
+    run_health,
+    runs,
+    worker_notes,
+)
 from prism_lca.orchestration.deps import DEPENDENCIES
 
 router = APIRouter(prefix="/orchestration", tags=["orchestration"], dependencies=DEPENDENCIES)
@@ -138,7 +146,10 @@ def get_run(run_id: str) -> dict:
 
 @router.post("/runs/{run_id}/state", summary="Stop, resume or cancel a run")
 def set_run_state(run_id: str, body: RunStateBody) -> dict:
-    return runs.set_run_state(run_id, body.to, body.note, body.rule)
+    out = runs.set_run_state(run_id, body.to, body.note, body.rule)
+    if body.to == "cancelled":
+        maintenance.ended_run(run_id)
+    return out
 
 
 @router.get("/runs/{run_id}/health", summary="How the run is going, and whether a rule says it should pause")
@@ -165,12 +176,16 @@ def get_task(task_id: str) -> dict:
 @router.post("/tasks/{task_id}/move", summary="Move a task the caller holds to another state")
 def move_task(task_id: str, body: MoveBody) -> dict:
     fields = {k: v for k, v in (("note", body.note), ("result", body.result)) if v is not None}
-    return {"moved": runs.move_task(task_id, body.lease, body.expect, body.to, **fields)}
+    moved = runs.move_task(task_id, body.lease, body.expect, body.to, **fields)
+    maintenance.ended(task_id)
+    return {"moved": moved}
 
 
 @router.post("/tasks/{task_id}/take-over", summary="A person takes the task's model; the task ends here")
 def take_over(task_id: str) -> dict:
-    return runs.take_over(task_id)
+    out = runs.take_over(task_id)
+    maintenance.ended(task_id)
+    return out
 
 
 @router.get("/tasks/{task_id}/briefing", summary="What the task's next attempt is briefed with")
@@ -191,12 +206,16 @@ def start_attempt(task_id: str, body: AttemptBody) -> dict:
 
 @router.post("/tasks/{task_id}/after-turn", summary="Move the task on from its attempt's own finish")
 def after_turn(task_id: str, body: AttemptRefBody) -> dict:
-    return runs.after_turn(task_id, body.lease, body.attempt_id)
+    out = runs.after_turn(task_id, body.lease, body.attempt_id)
+    maintenance.ended(task_id)
+    return out
 
 
 @router.post("/tasks/{task_id}/gate-failed", summary="The gates refused the attempt")
 def gate_failed(task_id: str, body: GateBody) -> dict:
-    return runs.gate_failed(task_id, body.lease, body.attempt_id, body.report)
+    out = runs.gate_failed(task_id, body.lease, body.attempt_id, body.report)
+    maintenance.ended(task_id)
+    return out
 
 
 @router.post("/tasks/{task_id}/publish", summary="Publish the task's model for review, if it still holds")
@@ -209,10 +228,14 @@ def publish(task_id: str, body: GateBody) -> dict:
         return bindings.publish(task_id, body.lease, body.attempt_id, {}, body.report, body.signals)  # refuses
     with reservation.boundary():
         fingerprint = model_fingerprint.compute(binding["database"], methods)
-        return {
+        out = {
             **bindings.publish(task_id, body.lease, body.attempt_id, fingerprint, body.report, body.signals),
             "fingerprint": fingerprint.get("fingerprint"),
         }
+        # An AI worker maintaining a model for a work order: changed or not, by its content against the backup.
+        if runs.get_task(task_id).get("strategy") == "agent":
+            maintenance.after_agent_publish(task_id, model_fingerprint.content_digest(binding["database"]))
+        return out
 
 
 @router.post("/tasks/{task_id}/operations", summary="Write a deterministic step down before it runs")

@@ -32,6 +32,7 @@ import { allowedSources, auditLines, briefingText, readModelNow } from './briefi
 import { chatMessages, createChat, modelBrief, ownChat, type Transport } from './coreCalls'
 import { DEFAULT_CAP_USD, MIN_ATTEMPT_USD, usd, type Admission } from './costs'
 import { runGates } from './gates'
+import { maintenance } from './maintenanceRecords'
 import { collectSignals, type Measured } from './reviewSignals'
 import { provision } from './provision'
 import { providerFault } from './providerFault'
@@ -53,8 +54,9 @@ export interface TaskEnv {
   halted: () => boolean
   /** Whether a new attempt may start — not when halted, nor while the run pauses. */
   mayStart: () => boolean
-  /** The model and chat the task works in, once both are known: the run drives the chat from here on. */
-  inHand: (chatId: string, database: string) => void
+  /** The model and chat the task works in, once both are known: the run drives the chat from here on (a
+   *  work order's plan carried out without an AI worker has no chat). */
+  inHand: (chatId: string | null, database: string) => void
   /** Where the task stands, for the run's board. */
   step: (step: WorkerStep) => void
   /** Hold back in the run's budget what the attempt may spend (costs.ts `BudgetBook.admit`). */
@@ -125,7 +127,8 @@ async function gateAndPublish(
     profile,
     finishStatus: 'done',
     assumptions,
-    measured
+    measured,
+    workOrder: task.strategy === 'agent'
   })
   // Stopped while checking: not a failed gate. The task waits; resumed, the gates run again.
   if (env.halted()) {
@@ -167,6 +170,8 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
     return OK
   }
   const db = provided.database
+  // Changing a model for a work order: backed up, and its binding incomplete, before the first attempt writes.
+  if (task.strategy === 'agent') await maintenance.begin(api, task)
   let chatId = task.chat_id
   let history = chatId ? await chatMessages(api, db, chatId) : null
   if (!chatId || history === null) {
@@ -207,7 +212,8 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
       ...(learnFrom && !prev
         ? { precedentBrief: await modelBrief(api, learnFrom.database).catch(() => '') }
         : {}),
-      ...(prev ? { modelNow: await readModelNow(api, db), audit: await auditLines(api, prev.turn_id) } : {})
+      ...(prev || b.work_order ? { modelNow: await readModelNow(api, db) } : {}),
+      ...(prev ? { audit: await auditLines(api, prev.turn_id) } : {})
     })
     const skills = frozenSkills(await env.liveSkills(), b.rules.skills)
     // Heard again after the briefing was read: still before an attempt exists.

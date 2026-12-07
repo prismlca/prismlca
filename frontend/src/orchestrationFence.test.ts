@@ -65,7 +65,7 @@ const CORE_CALLS: Record<string, string> = {
   'GET /api/v1/databases/copy-map':
     'which code of the copy is which of its original, for the inherited assumptions',
   'GET /api/v1/study/comparison-brief': 'what a follower reads about the released model it learns from',
-  'POST /api/v1/study': 'the new model’s study, prefilled from the profile',
+  'POST /api/v1/study': 'the new model’s study, prefilled from the profile; a work order’s study step',
   'GET /api/v1/study': 'the profile gate reads the study',
   'POST /api/v1/ai/chats/': 'the chat a task works in',
   'GET /api/v1/ai/chats/': 'its messages, the history the next attempt carries',
@@ -84,7 +84,16 @@ const CORE_CALLS: Record<string, string> = {
   'GET /api/v1/model/activity': 'the comment an assumption is merged into, and the assumption gate',
   'POST /api/v1/model/exchanges/comment': 'an assumption’s block in an exchange comment (assume, on the bus)',
   'POST /api/v1/model/activities/fields': 'an assumption’s block in a process comment (assume, on the bus)',
-  'POST /api/v1/params': 'an assumption’s block in a parameter description (assume, on the bus)'
+  'POST /api/v1/params':
+    'an assumption’s block in a parameter description (assume, on the bus); a work order’s parameter step',
+  'POST /api/v1/model/exchanges/input':
+    'a work order’s step that replaces a supplier (journaled, on the bus)',
+  'POST /api/v1/model/exchanges/amount': 'a work order’s step that sets an amount (journaled, on the bus)',
+  'POST /api/v1/params/exchange-formula':
+    'a work order’s step that sets an amount’s formula (journaled, on the bus)',
+  'POST /api/v1/model/tags': 'a work order’s step that adds a tag (journaled, on the bus)',
+  'POST /api/v1/model/restore':
+    'a person puts a model back from the backup a work order took (in place, refused when the model moved on)'
 }
 
 /** The file that recognizes a batch worker's own writes, and the core routes it watches (not calls), and why. */

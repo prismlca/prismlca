@@ -139,7 +139,7 @@ def test_the_counts_are_what_the_concept_says_they_are():
     derived = [c.__name__ for c in _concrete() if "audit_database" in c.__dict__]
     project_wide = [c.__name__ for c in _concrete() if c.__name__ in PROJECT_SCOPE]
 
-    assert len(by_field) == 38, sorted(by_field)
+    assert len(by_field) == 39, sorted(by_field)
     assert sorted(derived) == [
         "ImportBundleCommand",
         "SetScenarioValueCommand",
@@ -147,4 +147,4 @@ def test_the_counts_are_what_the_concept_says_they_are():
         "TagActivitiesCommand",
     ], sorted(derived)
     assert project_wide == []  # see PROJECT_SCOPE
-    assert len(by_field) + len(derived) + len(project_wide) == len(_concrete()) == 42
+    assert len(by_field) + len(derived) + len(project_wide) == len(_concrete()) == 43

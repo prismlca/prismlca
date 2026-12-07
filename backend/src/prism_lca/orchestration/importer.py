@@ -329,7 +329,13 @@ def commit(portfolio_id: str, upload_id: str, source_id: str | None, label: str 
             conn.execute("UPDATE product SET delivery = 'missing' WHERE id = ?", (product_id,))
         tree.prune_empty(conn, portfolio_id)
         _keep_original(connector, base)
-    return {"source_id": source_id, "snapshot_id": snapshot_id, "stats": stats(result)}
+    out = {"source_id": source_id, "snapshot_id": snapshot_id, "stats": stats(result)}
+    if result.changed:
+        from prism_lca.orchestration.work_orders import propose_resync
+
+        resync = propose_resync(portfolio_id)
+        out["work_order_id"] = resync["id"] if resync else None
+    return out
 
 
 def _replace(conn: sqlite3.Connection, portfolio_id: str, product_id: str, levels: list[str]) -> None:

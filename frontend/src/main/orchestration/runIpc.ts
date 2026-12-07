@@ -33,6 +33,7 @@ import { DEFAULT_CAP_USD, previewOf } from './costs'
 import { forecast, type Priced } from './forecast'
 import { runs, tasks, type Profile } from './runRecords'
 import { workerModel } from './taskWork'
+import { registerWorkOrderIpc } from './workOrderIpc'
 import { OFF } from './runs'
 import {
   activeRunId,
@@ -122,6 +123,8 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
     getSkills,
     notify: (runId) => deps.getWindow()?.webContents.send('orchestration:run-changed', runId)
   }
+  // A work order's run is a batch run too: started through the same scheduler.
+  registerWorkOrderIpc(deps, scheduler)
 
   ipcMain.handle(
     'orchestration:run:preview',

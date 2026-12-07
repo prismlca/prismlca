@@ -6,6 +6,7 @@
  */
 import type { WorkerStep } from '../../../../shared/orchestration'
 import { api } from '../../lib/api'
+import type { Outcome } from './workOrderApi'
 
 export type RunState = 'running' | 'interrupted' | 'done' | 'cancelled'
 
@@ -49,6 +50,8 @@ export interface RunTask {
   note: string | null
   /** A pilot is built first in its family; a follower after the family is released. */
   role?: 'pilot' | 'follower' | null
+  /** A work order's target: what it came to (changed, unchanged, skipped, needs_decision, failed). */
+  outcome?: Outcome | null
   family?: string | null
   /** Why it got its role, and how its model started (a copy of, or new beside, a released model). */
   plan?: {
