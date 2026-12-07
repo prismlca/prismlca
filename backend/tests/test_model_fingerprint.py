@@ -283,6 +283,28 @@ def test_methods_are_hashed_only_when_asked_for(client, token, project):
     assert r.json()["error"]["code"] == "method_not_found"
 
 
+def test_a_methods_digest_is_read_once_until_a_method_or_database_changes(client, token, project, monkeypatch):
+    """Reading the factors of a profile's methods costs half a second; accepting a thousand models must not pay
+    it a thousand times. Every write of a method or of a database reads them again."""
+    from prism_lca.engine import model_fingerprint
+
+    _model(client, token)
+    reads = []
+    real = model_fingerprint._methods
+    monkeypatch.setattr(model_fingerprint, "_methods", lambda bd, methods: reads.append(1) or real(bd, methods))
+    model_fingerprint._METHODS_MEMO.clear()
+    first = model_fingerprint.methods_digest([METHOD])
+    assert model_fingerprint.methods_digest([METHOD]) == first
+    assert len(reads) == 1
+    get_bd().Method(tuple(METHOD)).write([(("biosphere", "co2"), 3.0)])
+    assert model_fingerprint.methods_digest([METHOD]) != first
+    assert len(reads) == 2
+    get_bd().Database("biosphere").write({("biosphere", "co2"): {"name": "Carbon dioxide", "unit": "kilogram",
+                                                                 "type": "emission"}})
+    model_fingerprint.methods_digest([METHOD])
+    assert len(reads) == 3
+
+
 def test_only_an_existing_model_has_a_fingerprint(client, token, project):
     _model(client, token)
     r = client.post("/api/v1/model/fingerprint", json={"database": "nowhere"}, headers=token)

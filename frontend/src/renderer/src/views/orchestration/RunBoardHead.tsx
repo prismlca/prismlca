@@ -9,7 +9,7 @@ import type { RunLive } from '../../../../shared/orchestration'
 import {
   pauseReason,
   RUN_STATE_LABEL,
-  TASK_STATE,
+  runProgress,
   usd,
   waitsForRelease,
   type RunDetail,
@@ -39,8 +39,7 @@ interface Props {
 export default function RunBoardHead(p: Props): JSX.Element {
   const { run, live } = p
   const working = run.id === p.active
-  const finished = run.tasks.filter((t) => t.state === 'finished').length
-  const attention = run.tasks.filter((t) => TASK_STATE[t.state]?.tone === 'warn').length
+  const { finished, attention, total } = runProgress(run)
   const budget = live?.budget.usd ?? run.limits?.budget_usd ?? 0
   const spent = live?.budget.spent ?? run.spent_usd
   const state = working ? PHASE_LABEL[live?.phase ?? 'working'] : RUN_STATE_LABEL[run.state]
@@ -123,7 +122,7 @@ export default function RunBoardHead(p: Props): JSX.Element {
       </div>
       <div className="orch-board-figures">
         <span className="orch-progress">
-          {finished} of {run.tasks.length} finished{attention ? ` · ${attention} need you` : ''}
+          {finished} of {total} finished{attention ? ` · ${attention} need you` : ''}
         </span>
         <span className="orch-board-money" aria-label="Run cost">
           {usd(spent)} {budget ? `of ${usd(budget)}` : 'spent'}

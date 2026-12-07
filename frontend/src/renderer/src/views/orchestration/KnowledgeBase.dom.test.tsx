@@ -11,6 +11,8 @@ import { filterString } from './workOrderApi'
  * names the version it read and answers with the models built on an older one — each opens with its chat.
  */
 const B = '/api/v1/orchestration'
+/** One page of entries as the backend answers it. */
+const page = (entries: unknown[]) => ({ entries, total: entries.length, offset: 0, limit: 200 })
 
 const entry = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -61,7 +63,8 @@ function mount() {
   renderWithPrism(<KnowledgeBase portfolioId="pf" onGoToChat={onGoToChat} onWorkOrder={onWorkOrder} />, {
     routes: {
       [`GET ${B}/portfolios/pf/knowledge`]: (_b: unknown, path: string) => ({
-        entries: path.includes('group=followers') ? [fresh] : [entry('K-0001'), fresh]
+        ...page(path.includes('group=followers') ? [fresh] : [entry('K-0001'), fresh]),
+        unseen: 1
       }),
       [`POST ${B}/portfolios/pf/knowledge/seen`]: seen,
       [`GET ${B}/knowledge/K-0001`]: {
@@ -144,7 +147,7 @@ describe('the knowledge base', () => {
     const replace = vi.fn((_body: unknown, _path: string) => ({ entry: fresh, affected: [] }))
     renderWithPrism(<KnowledgeBase portfolioId="pf" onGoToChat={() => {}} />, {
       routes: {
-        [`GET ${B}/portfolios/pf/knowledge`]: { entries: [entry('K-0001'), fresh] },
+        [`GET ${B}/portfolios/pf/knowledge`]: { ...page([entry('K-0001'), fresh]), unseen: 1 },
         [`GET ${B}/knowledge/K-0001`]: () => new Promise((r) => (late = r)),
         [`GET ${B}/knowledge/K-0002`]: { ...fresh, version: 3, history: [], models: [] },
         [`POST ${B}/knowledge/K-0002/replace`]: replace

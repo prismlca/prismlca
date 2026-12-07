@@ -20,7 +20,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import dry_run, selection, store
+from prism_lca.orchestration import dry_run, selection, storage, store
 from prism_lca.orchestration import work_plan as wp
 from prism_lca.orchestration.model_index import index
 from prism_lca.orchestration.portfolios import check_portfolio
@@ -55,21 +55,29 @@ def _draft(row: sqlite3.Row) -> None:
 # -- the draft ------------------------------------------------------------------------------------------
 def create(portfolio_id: str, title: str, *, selection_text: str = "", intent: str = "", plan: Any = None,
            origin: str = "user", detail: dict | None = None) -> dict:
-    if origin not in ORIGINS:
-        raise ValueError(origin)
     if plan is not None:
         wp.parse(plan)
-    now, order_id = now_iso(), f"wo-{uuid.uuid4()}"
     with store.writing() as conn:
-        portfolio = check_portfolio(conn, portfolio_id)
-        conn.execute(
-            "INSERT INTO work_order (id, portfolio_id, title, origin, state, selection, intent, plan, dry_run, "
-            "created_at, updated_at) VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)",
-            (order_id, portfolio_id, (title.strip() or f"Work order in {portfolio['name']}")[:200], origin,
-             selection_text, intent, _dump(plan) if plan is not None else None,
-             _dump({"origin_detail": detail}) if detail else None, now, now),
-        )
+        order_id = _insert(conn, portfolio_id, title, selection_text=selection_text, intent=intent, plan=plan,
+                           origin=origin, detail=detail)
     return get(order_id)
+
+
+def _insert(conn: sqlite3.Connection, portfolio_id: str, title: str, *, selection_text: str, intent: str,
+            plan: Any, origin: str, detail: dict | None, ambiguous: str = "decide") -> str:
+    """A new draft, written in the caller's transaction; its id."""
+    if origin not in ORIGINS:
+        raise ValueError(origin)
+    now, order_id = now_iso(), f"wo-{uuid.uuid4()}"
+    portfolio = check_portfolio(conn, portfolio_id)
+    conn.execute(
+        "INSERT INTO work_order (id, portfolio_id, title, origin, state, selection, intent, plan, dry_run, ambiguous, "
+        "created_at, updated_at) VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?)",
+        (order_id, portfolio_id, (title.strip() or f"Work order in {portfolio['name']}")[:200], origin,
+         selection_text, intent, _dump(plan) if plan is not None else None,
+         _dump({"origin_detail": detail}) if detail else None, ambiguous, now, now),
+    )
+    return order_id
 
 
 def update(order_id: str, *, title: str | None = None, selection_text: str | None = None, intent: str | None = None,
@@ -114,53 +122,83 @@ _TARGETS = """
     SELECT wt.*, COALESCE(json_extract(pr.normalized, '$.name'), p.external_key) AS product_name,
            t.id AS task_id, t.state AS task_state, t.outcome AS task_outcome, t.strategy AS task_strategy,
            t.result AS task_result, t.note AS task_note, t.report AS task_report,
-           (SELECT bk.id FROM backup bk WHERE bk.task_id = t.id AND bk.kind = 'before_task') AS backup_id,
-           (SELECT bk.restored_at FROM backup bk WHERE bk.task_id = t.id AND bk.kind = 'before_task') AS restored_at
+           bk.id AS backup_id, bk.restored_at AS restored_at, bk.freed_at AS backup_freed_at
     FROM work_target wt JOIN product p ON p.id = wt.product_id
     LEFT JOIN product_revision pr ON pr.id = p.current_revision_id
     LEFT JOIN task t ON t.run_id = wt.run_id AND t.product_id = wt.product_id
+    LEFT JOIN backup bk ON bk.task_id = t.id AND bk.kind = 'before_task'
     WHERE wt.work_order_id = ? ORDER BY wt.sort
 """
 
 
 def _target(r: sqlite3.Row) -> dict:
-    from prism_lca.orchestration import maintenance
-
     task = None
     if r["task_id"]:
         task = {"id": r["task_id"], "state": r["task_state"], "strategy": r["task_strategy"],
-                "outcome": maintenance.outcome_for(r["task_state"], r["task_result"], r["task_outcome"],
-                                                   r["task_strategy"]),
-                "note": r["task_note"], "report": _load(r["task_report"])}
+                "outcome": _outcome(r), "note": r["task_note"], "report": _load(r["task_report"])}
     return {
         "product_id": r["product_id"], "product_name": r["product_name"], "binding_id": r["binding_id"],
         "model": r["model"], "verdict": r["verdict"], "ops": _load(r["ops"]) or [], "detail": _load(r["detail"]),
         "question": _load(r["question"]), "choice": _load(r["choice"]), "run_id": r["run_id"], "task": task,
-        "backup": {"id": r["backup_id"], "restored_at": r["restored_at"]} if r["backup_id"] else None,
+        "backup": {"id": r["backup_id"], "restored_at": r["restored_at"], "freed_at": r["backup_freed_at"]}
+        if r["backup_id"] else None,
     }
 
 
+#: Targets in one answer; a work order over a thousand products is read page by page.
+TARGET_PAGE = 100
+
+
+def _outcome(r: sqlite3.Row) -> str | None:
+    from prism_lca.orchestration import maintenance
+
+    return maintenance.outcome_for(r["task_state"], r["task_result"], r["task_outcome"], r["task_strategy"]) \
+        if r["task_id"] else None
+
+
+def _all_targets(conn: sqlite3.Connection, order_id: str) -> list[sqlite3.Row]:
+    return conn.execute(_TARGETS, (order_id,)).fetchall()
+
+
 def get(order_id: str) -> dict:
+    """The order with complete counts and its first page of targets (:func:`targets` reads the others)."""
     with store.reading() as conn:
         row = _order(conn, order_id)
-        targets = [_target(r) for r in conn.execute(_TARGETS, (order_id,))]
+        rows = _all_targets(conn, order_id)
         runs = [dict(r) for r in conn.execute(
             "SELECT id, state, created_at FROM run WHERE work_order_id = ? ORDER BY created_at", (order_id,))]
     dry = _load(row["dry_run"]) or {}
+    outcomes = [_outcome(r) for r in rows]
     return {
         "id": row["id"], "portfolio_id": row["portfolio_id"], "title": row["title"], "origin": row["origin"],
         "state": row["state"], "selection": row["selection"], "intent": row["intent"], "plan": _load(row["plan"]),
         "ambiguous": row["ambiguous"], "dry_run": dry, "dry_run_current": _current(row, dry),
-        "run_id": row["run_id"], "runs": runs, "targets": targets, "counts": _counts(targets),
+        "run_id": row["run_id"], "runs": runs, "targets": [_target(r) for r in rows[:TARGET_PAGE]],
+        "targets_total": len(rows), "counts": _counts(rows, outcomes),
+        "answered_waiting": sum(1 for r, o in zip(rows, outcomes, strict=True) if r["choice"] and o == "needs_decision"),
         "created_at": row["created_at"], "updated_at": row["updated_at"],
     }
 
 
-def _counts(targets: list[dict]) -> dict:
+def targets(order_id: str, *, verdict: str | None = None, outcome: str | None = None, q: str | None = None,
+            offset: int = 0, limit: int = TARGET_PAGE) -> dict:
+    """One page of the order's targets, optionally only one verdict, one outcome, or names containing ``q``;
+    ``total`` counts every target the filter keeps."""
+    with store.reading() as conn:
+        _order(conn, order_id)
+        rows = _all_targets(conn, order_id)
+    needle = (q or "").strip().casefold()
+    kept = [r for r in rows
+            if (verdict is None or r["verdict"] == verdict) and (outcome is None or _outcome(r) == outcome)
+            and (not needle or needle in (r["product_name"] or "").casefold() or needle in (r["model"] or "").casefold())]
+    return {"targets": [_target(r) for r in kept[offset:offset + limit]], "total": len(kept), "offset": offset,
+            "limit": limit}
+
+
+def _counts(rows: list[sqlite3.Row], outcomes: list[str | None]) -> dict:
     out: dict[str, dict[str, int]] = {"verdict": {}, "outcome": {}}
-    for t in targets:
-        out["verdict"][t["verdict"]] = out["verdict"].get(t["verdict"], 0) + 1
-        outcome = (t["task"] or {}).get("outcome")
+    for r, outcome in zip(rows, outcomes, strict=True):
+        out["verdict"][r["verdict"]] = out["verdict"].get(r["verdict"], 0) + 1
         if outcome:
             out["outcome"][outcome] = out["outcome"].get(outcome, 0) + 1
     return out
@@ -215,10 +253,11 @@ def _background(conn: sqlite3.Connection, portfolio_id: str) -> str | None:
 
 def _bindings(conn: sqlite3.Connection, product_ids: list[str]) -> dict[str, sqlite3.Row]:
     out = {}
-    for pid in product_ids:
-        b = conn.execute("SELECT * FROM binding WHERE product_id = ? AND state != 'deleted'", (pid,)).fetchone()
-        if b is not None:
-            out[pid] = b
+    for i in range(0, len(product_ids), 500):
+        part = product_ids[i:i + 500]
+        for b in conn.execute(f"SELECT * FROM binding WHERE product_id IN ({','.join('?' * len(part))}) "
+                              "AND state != 'deleted'", part):
+            out[b["product_id"]] = b
     return out
 
 
@@ -231,9 +270,32 @@ def _materialize_one(conn: sqlite3.Connection, model: str, plan: wp.Plan, backgr
     return im["fingerprint"], dry_run.materialize(conn, model, plan, background=background, forced=forced)
 
 
+#: Targets materialized under one hold of the store: between batches the workers and the board get their turn.
+_DRY_BATCH = 50
+
+
+def _dry_target(conn: sqlite3.Connection, row: sqlite3.Row, plan: wp.Plan | None, background: str | None,
+                b: sqlite3.Row | None) -> tuple[str | None, dict]:
+    if b is None:
+        return None, {"verdict": "not_ready", "ops": [], "question": None,
+                      "detail": [{"note": "the product has no model yet"}]}
+    if plan is None:
+        im = conn.execute("SELECT fingerprint FROM idx_model WHERE model = ? AND stale = 0",
+                          (b["database"],)).fetchone()
+        why = RESYNC_QUESTION if row["origin"] == "resync" else WORDS_QUESTION
+        return (im["fingerprint"] if im else None,
+                {"verdict": "ambiguous" if im else "not_ready", "ops": [], "detail": [],
+                 "question": why if im else None})
+    return _materialize_one(conn, b["database"], plan, background)
+
+
 def run_dry(order_id: str) -> dict:
     """Select the targets, bring their index up to date, and materialize the plan for each; replaces the order's
-    earlier dry run. Writes no model."""
+    earlier dry run. Writes no model.
+
+    Each model is compared with its index once — the selection's comparison counts for the targets — and the
+    plan is materialized in batches, so a thousand targets never hold the store for the whole dry run. The
+    targets are written in one short write at the end, which refuses if the order changed meanwhile."""
     with store.reading() as conn:
         row = _order(conn, order_id)
         _draft(row)
@@ -241,37 +303,34 @@ def run_dry(order_id: str) -> dict:
         raise PrismError("Write the plan first: what should change in every target model — or describe the change "
                          "and hand every target to the AI worker.", code="plan_invalid", status_code=400)
     plan = wp.parse(_load(row["plan"])) if row["plan"] else None
+    began = now_iso()
     picked = selection.select(row["portfolio_id"], row["selection"])
     with store.reading() as conn:
         bound = _bindings(conn, picked["ids"])
-    index.refresh([b["database"] for b in bound.values()])
-    counts: dict[str, int] = {}
-    with store.writing() as conn:
-        row = _order(conn, order_id)
-        _draft(row)
         background = _background(conn, row["portfolio_id"])
+    index.refresh([b["database"] for b in bound.values()], checked_since=began)
+    counts: dict[str, int] = {}
+    rows: list[tuple] = []
+    for i in range(0, len(picked["ids"]), _DRY_BATCH):
+        with store.reading() as conn:
+            for sort, pid in enumerate(picked["ids"][i:i + _DRY_BATCH], start=i):
+                b = bound.get(pid)
+                fingerprint, out = _dry_target(conn, row, plan, background, b)
+                counts[out["verdict"]] = counts.get(out["verdict"], 0) + 1
+                rows.append((order_id, pid, b["id"] if b else None, b["database"] if b else None, fingerprint,
+                             out["verdict"], _dump(out["ops"]), _dump(out["detail"]),
+                             _dump(out["question"]) if out["question"] else None, sort))
+    with store.writing() as conn:
+        now = _order(conn, order_id)
+        _draft(now)
+        if (now["selection"], now["plan"], now["intent"], now["ambiguous"]) != \
+                (row["selection"], row["plan"], row["intent"], row["ambiguous"]):
+            raise PrismError("The work order changed during its dry run.", code="dry_run_outdated", status_code=409,
+                             hint="Dry run again.")
         conn.execute("DELETE FROM work_target WHERE work_order_id = ? AND run_id IS NULL", (order_id,))
-        for sort, pid in enumerate(picked["ids"]):
-            b = bound.get(pid)
-            if b is None:
-                fingerprint, out = None, {"verdict": "not_ready", "ops": [], "question": None,
-                                          "detail": [{"note": "the product has no model yet"}]}
-            elif plan is None:
-                im = conn.execute("SELECT fingerprint FROM idx_model WHERE model = ? AND stale = 0",
-                                  (b["database"],)).fetchone()
-                fingerprint = im["fingerprint"] if im else None
-                why = RESYNC_QUESTION if row["origin"] == "resync" else WORDS_QUESTION
-                out = {"verdict": "ambiguous" if im else "not_ready", "ops": [], "detail": [],
-                       "question": why if im else None}
-            else:
-                fingerprint, out = _materialize_one(conn, b["database"], plan, background)
-            counts[out["verdict"]] = counts.get(out["verdict"], 0) + 1
-            conn.execute(
-                "INSERT INTO work_target (work_order_id, product_id, binding_id, model, fingerprint, verdict, ops, "
-                "detail, question, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (order_id, pid, b["id"] if b else None, b["database"] if b else None, fingerprint, out["verdict"],
-                 _dump(out["ops"]), _dump(out["detail"]), _dump(out["question"]) if out["question"] else None, sort),
-            )
+        conn.executemany(
+            "INSERT INTO work_target (work_order_id, product_id, binding_id, model, fingerprint, verdict, ops, "
+            "detail, question, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
         dry = {"at": now_iso(), "selection": row["selection"], "plan": wp.canonical(plan) if plan else "",
                "counts": counts,
                "unknown": len(picked["unknown"]), "no": picked["counts"]["no"]}
@@ -420,6 +479,7 @@ def start(order_id: str, settings: dict) -> dict:
         run_id = _create_run(conn, order, targets, settings, order["title"])
         conn.execute("UPDATE work_order SET state = 'started', run_id = ?, updated_at = ? WHERE id = ?",
                      (run_id, now_iso(), order_id))
+    storage.tidy()  # each start takes new backups: the ones past their time make room
     return {"order": get(order_id), "run_id": run_id}
 
 
@@ -444,22 +504,22 @@ def follow_up(order_id: str, settings: dict) -> dict:
             (order_id,)).fetchall()
         run_id = _create_run(conn, order, rows, settings, f"{order['title']} — answered targets")
         conn.execute("UPDATE work_order SET run_id = ?, updated_at = ? WHERE id = ?", (run_id, now_iso(), order_id))
+    storage.tidy()
     return {"order": get(order_id), "run_id": run_id}
 
 
-def propose_resync(portfolio_id: str) -> dict | None:
+def propose_resync(conn: sqlite3.Connection, portfolio_id: str) -> str | None:
     """After an import: a work order "Product data updated" for the products whose data changed since their model
-    was built — unless a draft one waits already (its filter finds the new ones too). It never starts itself."""
-    with store.reading() as conn:
-        if conn is None:
-            return None
-        changed = conn.execute(
-            "SELECT COUNT(*) FROM product p JOIN binding b ON b.product_id = p.id AND b.state != 'deleted' "
-            "WHERE p.portfolio_id = ? AND p.current_revision_id <> b.product_revision_id", (portfolio_id,)).fetchone()[0]
-        waiting = conn.execute("SELECT id FROM work_order WHERE portfolio_id = ? AND origin = 'resync' AND "
-                               "state = 'draft'", (portfolio_id,)).fetchone()
+    was built — unless a draft one waits already (its filter finds the new ones too). It never starts itself, and
+    its ambiguous targets go to the AI worker. Written in the import's own transaction, so a crash leaves the
+    delivery and its proposal both or neither; the id of the new draft, if one was written."""
+    changed = conn.execute(
+        "SELECT COUNT(*) FROM product p JOIN binding b ON b.product_id = p.id AND b.state != 'deleted' "
+        "WHERE p.portfolio_id = ? AND p.current_revision_id <> b.product_revision_id", (portfolio_id,)).fetchone()[0]
+    waiting = conn.execute("SELECT id FROM work_order WHERE portfolio_id = ? AND origin = 'resync' AND "
+                           "state = 'draft'", (portfolio_id,)).fetchone()
     if not changed or waiting:
         return None
-    order = create(portfolio_id, "Product data updated", selection_text="source_changed",
-                   intent="Update each model to its product's changed data.", origin="resync")
-    return update(order["id"], ambiguous="agent")
+    return _insert(conn, portfolio_id, "Product data updated", selection_text="source_changed",
+                   intent="Update each model to its product's changed data.", plan=None, origin="resync",
+                   detail=None, ambiguous="agent")

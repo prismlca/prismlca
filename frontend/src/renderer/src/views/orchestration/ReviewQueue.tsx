@@ -2,18 +2,22 @@
  * The review queue of a portfolio: what asks for a person, most urgent first — pilots waiting for their
  * release, decisions several products wait for, red models (and those the checks gave up on), models the
  * worker trusted that the signals do not, canaries against their reference, a fixed sample of the green and
- * yellow ones, the other yellow ones, deferred and outdated products. Models are accepted one at a time,
- * as a selection, or all green ones at once; each is accepted only if it still is what was published.
+ * yellow ones, the other yellow ones, deferred and outdated products, each group a page at a time. Models
+ * are accepted one at a time, as a selection, or all green ones at once (in steps, with the count so far);
+ * each is accepted only if it still is what was published.
  */
 import { useCallback, useEffect, useState } from 'react'
 
 import ConfirmDialog, { type ConfirmSpec } from '../ConfirmDialog'
 import DecisionGroup from './DecisionGroup'
+import Pager from './Pager'
 import ReviewItem from './ReviewItem'
 import {
+  GROUP_PAGE,
   methodName,
   reviewApi,
   type AcceptOutcome,
+  type ReviewItem as Item,
   type QueueGroup,
   type ReviewQueue as Queue
 } from './reviewApi'
@@ -59,6 +63,9 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [outcome, setOutcome] = useState<string[] | null>(null)
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)
+  /** A group shown past its first page: where, and its items there. */
+  const [pages, setPages] = useState<Partial<Record<QueueGroup, { offset: number; items: Item[] }>>>({})
+  const [progress, setProgress] = useState<string | null>(null)
 
   const fail = (e: unknown): void => setError(e instanceof Error ? e.message : String(e))
 
@@ -66,6 +73,7 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
     try {
       const next = await reviewApi.queue(portfolioId)
       setQ(next)
+      setPages({})
       onCount?.(queueCount(next))
     } catch (e) {
       fail(e)
@@ -89,10 +97,27 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
 
   const accept = (ids: string[], onlyGreen = false): void =>
     run(async () => {
-      const res = await reviewApi.accept(portfolioId, ids, onlyGreen)
-      setPicked(new Set())
-      setOutcome(acceptText(res.results, res.accepted))
+      try {
+        const res = await reviewApi.accept(portfolioId, ids, onlyGreen, (done, total) =>
+          setProgress(
+            total > 1
+              ? `Accepting… ${done.toLocaleString('en')} of ${total.toLocaleString('en')} checked`
+              : null
+          )
+        )
+        setPicked(new Set())
+        setOutcome(acceptText(res.results, res.accepted))
+      } finally {
+        setProgress(null)
+      }
     })
+
+  const page = (group: QueueGroup, offset: number): void => {
+    void reviewApi
+      .queue(portfolioId, { group, offset })
+      .then((res) => setPages((cur) => ({ ...cur, [group]: { offset, items: res.groups[group] } })))
+      .catch(fail)
+  }
 
   const askAcceptGreen = (): void => {
     if (!q) return
@@ -114,7 +139,7 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
       </div>
     )
 
-  const nothing = queueCount(q) === 0 && GROUPS.every((g) => q.groups[g.key].length === 0)
+  const nothing = queueCount(q) === 0 && GROUPS.every((g) => !q.counts[g.key])
 
   return (
     <div className="orch-review" role="region" aria-label="Review queue">
@@ -149,6 +174,11 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
           Accept all green ({q.green_waiting.length})
         </button>
       </div>
+      {progress ? (
+        <div className="wb-note orch-outcome" role="status">
+          {progress}
+        </div>
+      ) : null}
       {outcome ? (
         <div className="wb-note orch-outcome" onClick={() => setOutcome(null)}>
           {outcome.map((line, i) => (
@@ -200,14 +230,14 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
         </section>
       ) : null}
 
-      {GROUPS.filter((g) => q.groups[g.key].length).map((g) => (
+      {GROUPS.filter((g) => q.counts[g.key]).map((g) => (
         <section key={g.key} className="orch-board-section" aria-label={g.title}>
           <h4>
-            {g.title} ({q.groups[g.key].length})
+            {g.title} ({q.counts[g.key].toLocaleString('en')})
           </h4>
           <p className="hint-sm">{g.hint}</p>
           <ul className="orch-review-list">
-            {q.groups[g.key].map((item) => (
+            {(pages[g.key]?.items ?? q.groups[g.key]).map((item) => (
               <ReviewItem
                 key={`${g.key}-${item.product_id}`}
                 item={item}
@@ -226,6 +256,14 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
               />
             ))}
           </ul>
+          <Pager
+            offset={pages[g.key]?.offset ?? 0}
+            limit={GROUP_PAGE}
+            total={q.counts[g.key]}
+            what={g.title.toLowerCase()}
+            busy={busy}
+            onPage={(at) => page(g.key, at)}
+          />
         </section>
       ))}
       {confirm ? <ConfirmDialog spec={confirm} onClose={() => setConfirm(null)} /> : null}
@@ -235,8 +273,17 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
 
 /** What accepting did: how many, and why each other one was not. */
 export function acceptText(results: AcceptOutcome[], accepted: number): string[] {
-  const refused = results.filter((r) => !r.accepted)
+  const all = results.filter((r) => !r.accepted)
+  const refused = all.slice(0, REFUSALS_SHOWN)
   const head =
     results.length === 1 && accepted === 1 ? 'Accepted.' : `Accepted ${accepted} of ${results.length}.`
-  return [head, ...refused.map((r) => r.why ?? 'Not accepted.')]
+  const more = all.length - refused.length
+  return [
+    head,
+    ...refused.map((r) => r.why ?? 'Not accepted.'),
+    ...(more ? [`… and ${more.toLocaleString('en')} more not accepted.`] : [])
+  ]
 }
+
+/** Refusals an acceptance lists one by one; the rest are counted. */
+const REFUSALS_SHOWN = 20

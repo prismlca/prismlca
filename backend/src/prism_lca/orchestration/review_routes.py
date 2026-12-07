@@ -5,16 +5,16 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
 from prism_lca import _log
 from prism_lca.engine import model_fingerprint, reservation
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import accepting, decisions, results, review, store
+from prism_lca.orchestration import accepting, decisions, results, results_export, review, store
 from prism_lca.orchestration.deps import DEPENDENCIES
 from prism_lca.orchestration.portfolios import check_portfolio
 
@@ -47,13 +47,18 @@ class CanaryBody(BaseModel):
 
 
 @router.get("/portfolios/{portfolio_id}/review", summary="The review queue of the portfolio")
-def review_queue(portfolio_id: str) -> dict:
-    return review.queue(portfolio_id)
+def review_queue(portfolio_id: str,
+                 group: Literal["red", "odd", "canaries", "sample", "yellow", "deferred", "stale"] | None = None,
+                 offset: int = Query(0, ge=0), limit: int = Query(review.GROUP_PAGE, ge=0, le=200)) -> dict:
+    """Each group's first ``limit`` items with complete counts (``limit=0``: the counts alone, for a tab's
+    badge); ``group`` + ``offset`` page through one group."""
+    return review.queue(portfolio_id, group=group, offset=offset, limit=limit)
 
 
 @router.get("/portfolios/{portfolio_id}/scores", summary="Each product's review priority and light")
-def product_scores(portfolio_id: str) -> dict:
-    return review.scores(portfolio_id)
+def product_scores(portfolio_id: str, ids: Annotated[list[str] | None, Query(max_length=500)] = None) -> dict:
+    """Every product's, or with ``ids`` (repeated) only those — the page a table shows."""
+    return review.scores(portfolio_id, ids)
 
 
 @router.put("/portfolios/{portfolio_id}/review-settings", summary="The review thresholds of the portfolio")
@@ -140,14 +145,20 @@ def _write_canary(product_id: str, canary: dict[str, Any] | None) -> dict:
     return {"product_id": product_id, "canary": json.loads(value) if value else None}
 
 
-@router.get("/portfolios/{portfolio_id}/results", summary="Products × indicators, and the spread per family")
-def results_table(portfolio_id: str) -> dict:
-    return results.table(portfolio_id)
+@router.get("/portfolios/{portfolio_id}/results", summary="A page of products × indicators, and the spread per family")
+def results_table(
+    portfolio_id: str,
+    q: str | None = Query(default=None, max_length=200),
+    family: str | None = Query(default=None, max_length=200),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=results.MAX_PAGE),
+) -> dict:
+    """``family=`` (empty) lists the products without a family."""
+    return results.table(portfolio_id, q=q, family=family, offset=offset, limit=limit)
 
 
 # A GET: exporting writes nothing here, so it works while a run holds the workspace.
 @router.get("/portfolios/{portfolio_id}/results/export", summary="The results as XLSX or CSV (base64)")
-def results_export(portfolio_id: str, format: Literal["xlsx", "csv"] = "xlsx") -> dict:  # noqa: A002 - query name
-    with store.reading() as conn:
-        name = check_portfolio(conn, portfolio_id)["name"] if conn is not None else ""
-    return results.export_file(portfolio_id, format, name)
+def export_results(portfolio_id: str, format: Literal["xlsx", "csv"] = "xlsx",  # noqa: A002 - query name
+                   layout: Literal["long", "wide"] = "long") -> dict:
+    return results_export.export_file(portfolio_id, format, layout)

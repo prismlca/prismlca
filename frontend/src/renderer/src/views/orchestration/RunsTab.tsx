@@ -93,7 +93,9 @@ export default function RunsTab({ portfolioId, onGoToChat }: Props): JSX.Element
       <section className="orch-board-section">
         <h4>Products</h4>
         <RunTasks
-          tasks={run.tasks}
+          runId={run.id}
+          counts={run.counts}
+          version={`${run.updated_at}|${JSON.stringify(run.counts)}`}
           ended={run.state === 'done' || run.state === 'cancelled'}
           onOpen={onGoToChat}
           onTakeOver={askTakeOver}

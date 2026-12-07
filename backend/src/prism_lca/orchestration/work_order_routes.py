@@ -68,9 +68,18 @@ def create(portfolio_id: str, body: OrderBody) -> dict:
                               plan=body.plan)
 
 
-@router.get("/work-orders/{order_id}", summary="A work order with its targets and what each came to")
+@router.get("/work-orders/{order_id}", summary="A work order with its counts and first page of targets")
 def get(order_id: str) -> dict:
     return work_orders.get(order_id)
+
+
+@router.get("/work-orders/{order_id}/targets", summary="A page of the order's targets and what each came to")
+def targets(order_id: str,
+            verdict: Literal["would_change", "unchanged", "no_match", "ambiguous", "not_ready"] | None = None,
+            outcome: Literal["changed", "unchanged", "skipped", "needs_decision", "failed"] | None = None,
+            q: str | None = Query(None, max_length=200),
+            offset: int = Query(0, ge=0), limit: int = Query(work_orders.TARGET_PAGE, ge=1, le=500)) -> dict:
+    return work_orders.targets(order_id, verdict=verdict, outcome=outcome, q=q, offset=offset, limit=limit)
 
 
 @router.post("/work-orders/{order_id}", summary="Change a draft work order")

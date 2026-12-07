@@ -18,6 +18,10 @@ import { useEffect, useRef } from 'react'
 import type { ChatUiHandlers } from './useAiCanvasTools'
 import { onChatEvent } from '../chat/turnView'
 
+/** How often edits to models that are not on screen reload the model list. Batch workers edit many models at
+ * once, a step every moment; the open model's log, tags and caches are not theirs to reload at all. */
+const OFF_SCREEN_MS = 10_000
+
 export function useAiEditRefresh(activeDb: string | null, refresh: ChatUiHandlers['refresh']): void {
   // Read when an event arrives, not when the subscription was made.
   const activeDbRef = useRef(activeDb)
@@ -50,13 +54,30 @@ export function useAiEditRefresh(activeDb: string | null, refresh: ChatUiHandler
      * to the canvas, which fits itself when it is shown again.
      */
     const fitAfterRun = new Map<string, string | undefined>()
+    let elsewhere: ReturnType<typeof setTimeout> | null = null
+    let elsewhereAt = 0
+    const scheduleElsewhere = (): void => {
+      if (elsewhere) return
+      elsewhere = setTimeout(
+        () => {
+          elsewhere = null
+          elsewhereAt = Date.now()
+          refreshRef.current({ canvas: false, fit: false, offScreen: true })
+        },
+        Math.max(250, elsewhereAt + OFF_SCREEN_MS - Date.now())
+      )
+    }
     const off = onChatEvent((ev) => {
       if (ev.type === 'refresh') {
         // The canvas only when it shows the edited model: an assistant working on another model must not
         // rebuild the graph the user is editing by hand here. A model switch loads the graph afresh anyway.
         const onScreen = !ev.database || ev.database === activeDbRef.current
-        if (onScreen && ev.structure) fitAfterRun.set(ev.chatId, ev.database)
-        schedule(onScreen && ev.graph !== false)
+        if (!onScreen) {
+          scheduleElsewhere()
+          return
+        }
+        if (ev.structure) fitAfterRun.set(ev.chatId, ev.database)
+        schedule(ev.graph !== false)
       } else if (ev.type === 'done' || ev.type === 'error') {
         // A run that failed half-way has still put its boxes on the canvas.
         if (!fitAfterRun.has(ev.chatId)) return
@@ -69,6 +90,7 @@ export function useAiEditRefresh(activeDb: string | null, refresh: ChatUiHandler
     return () => {
       off()
       if (timer) clearTimeout(timer)
+      if (elsewhere) clearTimeout(elsewhere)
     }
   }, [])
 }

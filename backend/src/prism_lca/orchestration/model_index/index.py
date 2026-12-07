@@ -18,6 +18,7 @@ scope and the view agree.
 from __future__ import annotations
 
 import sqlite3
+import time
 from collections.abc import Iterable
 from typing import Any
 
@@ -137,9 +138,10 @@ def read_rows(database: str) -> dict[str, Any]:
 def write_rows(conn: sqlite3.Connection, model: str, fingerprint: str, rows: dict[str, Any]) -> None:
     forget(conn, model)
     conn.execute(
-        "INSERT INTO idx_model (model, fingerprint, stale, reference_code, reference_unit, processes, indexed_at) "
-        "VALUES (?, ?, 0, ?, ?, ?, ?)",
-        (model, fingerprint, rows["reference_code"], rows["reference_unit"], len(rows["processes"]), now_iso()),
+        "INSERT INTO idx_model (model, fingerprint, stale, reference_code, reference_unit, processes, indexed_at, "
+        "checked_at) VALUES (?, ?, 0, ?, ?, ?, ?, ?)",
+        (model, fingerprint, rows["reference_code"], rows["reference_unit"], len(rows["processes"]), now_iso(),
+         now_iso()),
     )
     conn.executemany(
         "INSERT OR REPLACE INTO idx_process (model, code, name, location, unit, is_reference, cpc, isic) "
@@ -179,15 +181,32 @@ def mark_stale(conn: sqlite3.Connection, model: str) -> None:
     conn.execute("UPDATE idx_model SET stale = 1 WHERE model = ?", (model,))
 
 
-def refresh(models: Iterable[str]) -> dict[str, Any]:
+def refresh(models: Iterable[str], *, budget_s: float | None = None, checked_since: str | None = None) -> dict[str, Any]:
     """Bring the index of these models up to date: index again what changed, mark fresh what did not.
 
-    Each model in its own short write; the store's lock is never held while a model is read. Returns how many were
-    already fresh, indexed again, and could not be read (with the reason, for the person)."""
+    Each model in its own short write; the store's lock is never held while a model is read. Models never indexed
+    or marked as changed come first, then the ones compared longest ago. ``checked_since``: a model compared at or after this
+    time is taken as it is — a dry run whose selection just compared them does not read them twice. ``budget_s``:
+    stop starting new models once this much time has passed — what a preview does while a person types, so the
+    index catches up over a few previews instead of reading a thousand models at every keystroke; the models
+    left are counted under ``unchecked`` (the dry run reads them all). Returns how many were already fresh,
+    indexed again, not compared, and could not be read (with the reason, for the person)."""
     fresh = reindexed = 0
     failed: list[dict] = []
     bd = get_bd()
-    for model in dict.fromkeys(m for m in models if m):
+    wanted = list(dict.fromkeys(m for m in models if m))
+    with store.reading() as conn:
+        known = {r["model"]: (r["stale"], r["checked_at"] or "") for r in _many(
+            conn, "SELECT model, stale, checked_at FROM idx_model WHERE model IN ({})", wanted)} if conn else {}
+    if checked_since:
+        wanted = [m for m in wanted if not (m in known and not known[m][0] and known[m][1] >= checked_since)]
+    wanted.sort(key=lambda m: (1, known[m][1]) if m in known and not known[m][0] else (0, ""))
+    started = time.monotonic()
+    unchecked = 0
+    for n, model in enumerate(wanted):
+        if budget_s is not None and time.monotonic() - started > budget_s:
+            unchecked = len(wanted) - n
+            break
         if model not in bd.databases:
             with store.writing() as conn:
                 forget(conn, model)
@@ -208,9 +227,17 @@ def refresh(models: Iterable[str]) -> dict[str, Any]:
             continue
         with store.writing() as conn:
             if rows is None:
-                conn.execute("UPDATE idx_model SET stale = 0 WHERE model = ?", (model,))
+                conn.execute("UPDATE idx_model SET stale = 0, checked_at = ? WHERE model = ?", (now_iso(), model))
                 fresh += 1
             else:
                 write_rows(conn, model, fingerprint, rows)
                 reindexed += 1
-    return {"fresh": fresh, "reindexed": reindexed, "failed": failed}
+    return {"fresh": fresh, "reindexed": reindexed, "unchecked": unchecked, "failed": failed}
+
+
+def _many(conn: sqlite3.Connection, sql: str, keys: list[str]) -> list[sqlite3.Row]:
+    rows: list[sqlite3.Row] = []
+    for i in range(0, len(keys), 500):
+        part = keys[i:i + 500]
+        rows.extend(conn.execute(sql.format(",".join("?" * len(part))), part).fetchall())
+    return rows

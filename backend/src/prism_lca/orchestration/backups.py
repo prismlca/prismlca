@@ -7,20 +7,28 @@ model's current results (``idx_result``), its assumptions as they stood (a later
 of an earlier task) and the knowledge it used, at which version. Together they are what a restore puts back
 (maintenance.py).
 
-**Immutable, one per task and kind.** The file is written to a temporary name, flushed, and renamed into place;
-its sha256 goes into the row, and only then does the row exist. A retry of the task finds the row and reuses it —
-never a second backup of a model it may already have changed. Every read checks the checksum first: a file that
-does not match is refused, never restored from.
+**Immutable, one per task and kind.** The file is written gzip-compressed (``bk-<id>.json.gz``) to a temporary
+name, flushed, and renamed into place; the sha256 of the restore point's JSON — the bytes before compression — and
+the file's size go into the row, and only then does the row exist. A retry of the task finds the row and reuses it
+— never a second backup of a model it may already have changed. Every read checks the checksum first: a file whose
+JSON does not match is refused, never restored from. A backup written before compression is a plain
+``bk-<id>.json``; its checksum is over the same JSON bytes, so one check holds for both forms.
+
+**Freed, not forgotten.** Under the storage limit (storage.py) a backup's file may be deleted while its row stays,
+marked ``freed_at``: the work order still says what was backed up, and a restore of it answers ``backup_expired``
+instead of failing on a missing file.
 
 Reading the model happens under ``reservation.still()``: one consistent state, not a scenario's temporary
 parameter values.
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import os
 import uuid
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -30,16 +38,45 @@ from prism_lca.errors import PrismError
 from prism_lca.orchestration import store
 
 KINDS = ("before_task", "before_restore")
+#: How long a backup's file is kept at least; the newest backup of a model is kept longer (storage.py).
+KEEP_DAYS = 30
+SUFFIX = ".json.gz"
+#: The form of a backup written before backups were compressed.
+PLAIN_SUFFIX = ".json"
 
 
-def folder() -> Path:
-    return store.data_dir() / "backups"
+def folder(base: Path | None = None) -> Path:
+    return (base or store.data_dir()) / "backups"
 
 
-def _path(backup_id: str) -> Path:
+def paths(backup_id: str, base: Path | None = None) -> tuple[Path, Path]:
+    """Where a backup's file is: compressed, as written now, or plain, as written before."""
     if not backup_id.startswith("bk-") or not backup_id[3:].replace("-", "").isalnum():
         raise PrismError("That is not a backup id.", code="backup_missing", status_code=404)
-    return folder() / f"{backup_id}.json"
+    where = folder(base)
+    return where / f"{backup_id}{SUFFIX}", where / f"{backup_id}{PLAIN_SUFFIX}"
+
+
+def remove(backup_id: str, base: Path | None = None) -> int:
+    """Delete a backup's file, in whichever form it has; the bytes that freed."""
+    freed = 0
+    for path in paths(backup_id, base):
+        try:
+            size = path.stat().st_size
+            path.unlink()
+        except OSError:  # not there, or held open for a moment: a later sweep finds it again (storage.py)
+            continue
+        freed += size
+    return freed
+
+
+def expired() -> PrismError:
+    return PrismError(
+        "This backup's file was removed to save space, so the model cannot be put back from it.",
+        code="backup_expired", status_code=410,
+        hint=f"Backups are kept for {KEEP_DAYS} days, and the newest one of each model for as long as it is the "
+             "newest.",
+    )
 
 
 def _write_atomically(path: Path, data: bytes) -> None:
@@ -88,9 +125,10 @@ def take(task_id: str, kind: str = "before_task") -> dict:
         raise PrismError(f"'{binding['database']}' is not the model this product was bound to.",
                          code="backup_other_model", status_code=409)
     data = json.dumps(point, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    packed = gzip.compress(data, mtime=0)
     backup_id = f"bk-{uuid.uuid4()}"
-    path = _path(backup_id)
-    _write_atomically(path, data)
+    path = paths(backup_id)[0]
+    _write_atomically(path, packed)
     with store.writing() as conn:
         found = row(conn, task_id, kind)
         if found:  # another call of the same task got there first: its backup stands
@@ -99,11 +137,11 @@ def take(task_id: str, kind: str = "before_task") -> dict:
         results, assumptions, knowledge = _beside(conn, binding)
         conn.execute(
             "INSERT INTO backup (id, kind, task_id, binding_id, model, birth, content, fingerprint, sha256, binding, "
-            "results, assumptions, knowledge, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "results, assumptions, knowledge, created_at, bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (backup_id, kind, task_id, binding["id"], binding["database"], binding["birth"], point["content"],
              fingerprint, hashlib.sha256(data).hexdigest(), json.dumps(binding, ensure_ascii=False),
              json.dumps(results, ensure_ascii=False), json.dumps(assumptions, ensure_ascii=False),
-             json.dumps(knowledge, ensure_ascii=False), now_iso()),
+             json.dumps(knowledge, ensure_ascii=False), now_iso(), len(packed)),
         )
         return row(conn, task_id, kind)  # type: ignore[return-value]
 
@@ -116,15 +154,35 @@ def get(backup_id: str) -> dict:
     return dict(r)
 
 
-def point(backup: dict) -> dict:
-    """The backup's restore point as JSON data, after its checksum held."""
-    path = _path(backup["id"])
+def _corrupt() -> PrismError:
+    return PrismError("The backup's file was changed since it was written, so it is not restored from.",
+                      code="backup_corrupt", status_code=409)
+
+
+def _json_bytes(backup_id: str) -> bytes:
+    """The restore point's JSON as written, from the compressed file or the plain one."""
+    packed, plain = paths(backup_id)
     try:
-        data = path.read_bytes()
+        raw = packed.read_bytes()
+    except FileNotFoundError:
+        raw = None
+    if raw is not None:
+        try:
+            return gzip.decompress(raw)
+        except (OSError, EOFError, zlib.error) as exc:  # a broken gzip stream fails its own CRC or ends early
+            raise _corrupt() from exc
+    try:
+        return plain.read_bytes()
     except FileNotFoundError as exc:
         raise PrismError("The backup's file is missing.", code="backup_missing", status_code=409,
                          hint="It cannot be restored from.") from exc
+
+
+def point(backup: dict) -> dict:
+    """The backup's restore point as JSON data, after its checksum held."""
+    if backup.get("freed_at"):
+        raise expired()
+    data = _json_bytes(backup["id"])
     if hashlib.sha256(data).hexdigest() != backup["sha256"]:
-        raise PrismError("The backup's file was changed since it was written, so it is not restored from.",
-                         code="backup_corrupt", status_code=409)
+        raise _corrupt()
     return json.loads(data)

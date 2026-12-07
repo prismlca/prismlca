@@ -60,7 +60,12 @@ function mount(opts: { active: string | null; runs: string[][] }) {
   const routes: Record<string, unknown> = {
     [`GET ${B}/portfolios/pf/runs`]: { runs: opts.runs.map(([id, s]) => summary(id, s)) }
   }
-  for (const [id, s] of opts.runs) routes[`GET ${B}/runs/${id}`] = detail(id, s)
+  for (const [id, s] of opts.runs) {
+    const { tasks, ...rest } = detail(id, s)
+    const counts: Record<string, number> = {}
+    for (const t of tasks) counts[t.state] = (counts[t.state] ?? 0) + 1
+    routes[`GET ${B}/runs/${id}`] = { ...rest, counts, total: tasks.length }
+  }
   const view = renderWithPrism(
     <RunStrip portfolioId="pf" rev={0} onChanged={() => {}} onOpenBoard={onOpenBoard} />,
     {

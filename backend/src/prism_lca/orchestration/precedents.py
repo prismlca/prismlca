@@ -141,7 +141,7 @@ def start_of(task_id: str, made: Callable[[str], bool] | None = None) -> dict:
         return start
 
 
-def _assumptions_of_binding(conn: sqlite3.Connection, binding_id: str) -> list[sqlite3.Row]:
+def standing_assumptions(conn: sqlite3.Connection, binding_id: str) -> list[sqlite3.Row]:
     """The assumptions behind a model, as its blocks name them: its tasks' own that still stand (not replaced
     or dropped), and those it inherited and never adapted (their blocks still carry the marker they came
     with)."""
@@ -179,7 +179,7 @@ def inherit(task_id: str, lease: int, mapping: dict, markers: list[str] | None =
             raise PrismError("This task's model is not a copy.", code="inherit_invalid", status_code=409)
         binding = conn.execute("SELECT database FROM binding WHERE id = ?", (t["binding_id"],)).fetchone()
         taken = 0
-        for a in _assumptions_of_binding(conn, precedent["binding_id"]):
+        for a in standing_assumptions(conn, precedent["binding_id"]):
             marker = a["marker"] or a["id"]
             if markers is not None and marker not in markers:
                 continue
@@ -228,7 +228,7 @@ def package_records(binding_id: str) -> dict:
             return {"assumptions": [], "knowledge": []}
         assumptions = [
             {"marker": a["marker"] or a["id"], "statement": a["statement"], **_plain(_load(a["body"]))}
-            for a in _assumptions_of_binding(conn, binding_id)
+            for a in standing_assumptions(conn, binding_id)
         ]
         knowledge_used = [
             {"id": r["knowledge_id"], "version": r["version"], "topic": json.loads(r["body"]).get("topic"),

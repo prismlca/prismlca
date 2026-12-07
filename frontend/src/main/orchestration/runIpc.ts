@@ -46,6 +46,12 @@ import {
   type SchedulerDeps
 } from './scheduler'
 
+/** The most products one batch run takes (the backend refuses more); a larger selection is refused whole, never cut. */
+const MAX_RUN_PRODUCTS = 5000
+const TOO_MANY = (n: number): string =>
+  `A batch run takes at most ${MAX_RUN_PRODUCTS.toLocaleString('en')} products; ${n.toLocaleString('en')} are selected. ` +
+  'Select fewer, e.g. one family at a time.'
+
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 /** Why a profile cannot carry a run yet, or null. */
@@ -129,10 +135,9 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
   ipcMain.handle(
     'orchestration:run:preview',
     async (_e, portfolioId: string, productIds: string[]): Promise<RunPreview> => {
-      const ids = Array.isArray(productIds)
-        ? productIds.filter((p) => typeof p === 'string').slice(0, 5000)
-        : []
+      const ids = Array.isArray(productIds) ? productIds.filter((p) => typeof p === 'string') : []
       const n = ids.length
+      if (n > MAX_RUN_PRODUCTS) return { ...previewOf({}, n, 0, 0), error: TOO_MANY(n) }
       try {
         const profile = await call<{ body?: Profile & { concurrency?: number } }>(
           deps.apiRequest,
@@ -158,10 +163,9 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
     'orchestration:run:start',
     async (_e, portfolioId: string, productIds: string[]): Promise<RunStart> => {
       if (!getSettings().orchestrationEnabled) return { error: OFF }
-      const ids = Array.isArray(productIds)
-        ? productIds.filter((p) => typeof p === 'string').slice(0, 5000)
-        : []
+      const ids = Array.isArray(productIds) ? productIds.filter((p) => typeof p === 'string') : []
       if (!ids.length) return { error: 'Choose the products to build models for.' }
+      if (ids.length > MAX_RUN_PRODUCTS) return { error: TOO_MANY(ids.length) }
       try {
         const profile = await call<{ body?: Parameters<typeof unready>[0] }>(
           deps.apiRequest,

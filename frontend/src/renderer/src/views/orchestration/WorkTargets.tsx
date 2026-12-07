@@ -2,13 +2,16 @@
  * A work order's targets: for each product what the dry run found — its verdict and every step with the value
  * it holds now and is to hold — and, once the order has run, what the target came to. An ambiguous target
  * takes a person's answer here (one of the candidates, the AI worker, or skip); a changed one can be put back
- * from the backup taken before it was touched.
+ * from the backup taken before it was touched. A page at a time, filtered by verdict or outcome.
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import type { ConfirmSpec } from '../ConfirmDialog'
-import { workOrderApi, type WorkOrder, type WorkTarget } from './workOrderApi'
+import Pager from './Pager'
+import { workOrderApi, type Outcome, type Verdict, type WorkOrder, type WorkTarget } from './workOrderApi'
 import { OUTCOME_LABEL, VERDICT_LABEL, opText, scoreText } from './workOrderText'
+
+const PAGE = 100
 
 interface Props {
   order: WorkOrder
@@ -100,6 +103,40 @@ function Answer({
 export default function WorkTargets(props: Props): JSX.Element {
   const { order, onReload, onConfirm, onError } = props
   const [restoring, setRestoring] = useState<string | null>(null)
+  /** "" every target, "v:<verdict>" one verdict, "o:<outcome>" one outcome. */
+  const [show, setShow] = useState('')
+  const [q, setQ] = useState('')
+  const [offset, setOffset] = useState(0)
+  const [page, setPage] = useState<{ targets: WorkTarget[]; total: number } | null>(null)
+
+  useEffect(() => {
+    setOffset(0)
+  }, [order.id, show, q])
+
+  // Read again whenever the order was (a new object after every change), at the page shown.
+  useEffect(() => {
+    let live = true
+    const t = setTimeout(
+      () =>
+        void workOrderApi
+          .targets(order.id, {
+            verdict: show.startsWith('v:') ? (show.slice(2) as Verdict) : undefined,
+            outcome: show.startsWith('o:') ? (show.slice(2) as Outcome) : undefined,
+            q,
+            offset,
+            limit: PAGE
+          })
+          .then((res) => live && setPage(res))
+          .catch((e: unknown) => live && onError(message(e))),
+      q ? 250 : 0
+    )
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+    // onError is the parent's setter; the page follows the order and the filter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order, show, q, offset])
 
   const restore = (t: WorkTarget): void => {
     const name = t.product_name ?? t.product_id
@@ -123,13 +160,42 @@ export default function WorkTargets(props: Props): JSX.Element {
     })
   }
 
-  if (!order.targets.length) return <p className="empty">No dry run yet.</p>
+  if (!order.targets_total) return <p className="empty">No dry run yet.</p>
+  const targets = page?.targets ?? order.targets
   const answering = (t: WorkTarget): boolean =>
     t.verdict === 'ambiguous' &&
     order.plan !== null &&
     (order.state === 'draft' || t.task?.outcome === 'needs_decision')
   return (
     <div className="orch-table-wrap">
+      <div className="orch-filters">
+        <select
+          className="orch-select"
+          aria-label="Which targets"
+          value={show}
+          onChange={(e) => setShow(e.target.value)}
+        >
+          <option value="">Every target ({order.targets_total.toLocaleString('en')})</option>
+          {(Object.entries(order.counts.verdict) as Array<[Verdict, number]>).map(([v, n]) => (
+            <option key={v} value={`v:${v}`}>
+              Dry run: {VERDICT_LABEL[v]} ({n.toLocaleString('en')})
+            </option>
+          ))}
+          {(Object.entries(order.counts.outcome) as Array<[Outcome, number]>).map(([o, n]) => (
+            <option key={o} value={`o:${o}`}>
+              Result: {OUTCOME_LABEL[o]} ({n.toLocaleString('en')})
+            </option>
+          ))}
+        </select>
+        <input
+          className="orch-input"
+          type="search"
+          aria-label="Search targets"
+          placeholder="Search product or model"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+      </div>
       <table className="orch-table" aria-label="Targets">
         <thead>
           <tr>
@@ -140,7 +206,7 @@ export default function WorkTargets(props: Props): JSX.Element {
           </tr>
         </thead>
         <tbody>
-          {order.targets.map((t) => {
+          {targets.map((t) => {
             const lead = t.task?.report?.lead
             return (
               <tr key={t.product_id}>
@@ -180,8 +246,14 @@ export default function WorkTargets(props: Props): JSX.Element {
                     <span className="hint-sm">{t.task.state.replace(/_/g, ' ')}</span>
                   ) : null}
                   {t.backup?.restored_at ? <span className="hint-sm">Put back from its backup.</span> : null}
+                  {t.backup?.freed_at && !t.backup.restored_at ? (
+                    <span className="hint-sm" title="Removed to save space after the keeping time">
+                      Backup expired.
+                    </span>
+                  ) : null}
                   {t.backup &&
                   !t.backup.restored_at &&
+                  !t.backup.freed_at &&
                   (t.task?.outcome === 'changed' || t.task?.outcome === 'failed') ? (
                     <button
                       className="btn sm"
@@ -198,6 +270,14 @@ export default function WorkTargets(props: Props): JSX.Element {
           })}
         </tbody>
       </table>
+      {page && !page.targets.length ? <p className="empty">No target here.</p> : null}
+      <Pager
+        offset={offset}
+        limit={PAGE}
+        total={page?.total ?? order.targets_total}
+        what="targets"
+        onPage={setOffset}
+      />
     </div>
   )
 }

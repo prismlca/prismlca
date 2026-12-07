@@ -493,6 +493,31 @@ MIGRATIONS: list[str] = [
     );
     CREATE UNIQUE INDEX backup_task ON backup(task_id, kind);
     """,
+    # 7 — portfolios of thousands of products: the lookups every board, queue and filter makes by product, task,
+    # binding or model get their indexes; a backup whose file was freed under the storage limit keeps its row.
+    """
+    CREATE INDEX task_product ON task(product_id);
+    CREATE INDEX task_binding ON task(binding_id);
+    CREATE INDEX task_run_state ON task(run_id, state, sort);
+    CREATE INDEX assumption_task ON assumption(task_id);
+    CREATE INDEX operation_task ON operation(task_id);
+    CREATE INDEX ledger_task ON ledger(task_id);
+    CREATE INDEX decision_need_task ON decision_need(task_id, state);
+    CREATE INDEX binding_database ON binding(database);
+    CREATE INDEX accepted_result_binding ON accepted_result(binding_id, accepted_at);
+    CREATE INDEX knowledge_use_knowledge ON knowledge_use(knowledge_id);
+    CREATE INDEX product_family ON product(portfolio_id, family_key);
+    CREATE INDEX event_kind ON event(run_id, kind);
+
+    ALTER TABLE idx_model ADD COLUMN checked_at TEXT;  -- when its hash was last compared with the model's
+    CREATE INDEX idx_model_checked ON idx_model(checked_at);
+
+    ALTER TABLE backup ADD COLUMN bytes INTEGER;       -- the file's size when written
+    ALTER TABLE backup ADD COLUMN freed_at TEXT;       -- the file was deleted under the storage limit (storage.py)
+    -- Freeing files (storage.py) walks the kept backups oldest first and asks whether each is its model's newest.
+    CREATE INDEX backup_kept ON backup(created_at) WHERE freed_at IS NULL;
+    CREATE INDEX backup_birth ON backup(birth, created_at);
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

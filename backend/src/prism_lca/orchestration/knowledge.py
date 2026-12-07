@@ -423,16 +423,24 @@ def search(conn: sqlite3.Connection, portfolio_id: str, family: str | None, quer
     return [e for *_, e in sorted(out, key=lambda t: t[:3])][:limit]
 
 
-def listing(portfolio_id: str, query: str | None = None, group: str | None = None) -> list[dict]:
-    """Every entry of the portfolio with how many models use it; ``group='followers'``: entries workers
-    wrote after their family's pilots, not seen by a person yet."""
+#: Entries in one answer of the list; ``total`` counts every one the search keeps.
+LIST_PAGE = 200
+
+
+def listing(portfolio_id: str, query: str | None = None, group: str | None = None, *, offset: int = 0,
+            limit: int = LIST_PAGE) -> dict:
+    """The portfolio's entries with how many models use each, a page of them; ``group='followers'``: entries
+    workers wrote after their family's pilots, not seen by a person yet. ``unseen`` counts those whatever is
+    shown, so the page needs one call for the list and its tab's count."""
     with store.reading() as conn:
         if conn is None:
-            return []
+            return {"entries": [], "total": 0, "unseen": 0, "offset": offset, "limit": limit}
         uses = _uses(conn, portfolio_id)
+        unseen = conn.execute("SELECT COUNT(*) FROM knowledge WHERE portfolio_id = ? AND " + _UNSEEN,
+                              (portfolio_id,)).fetchone()[0]
         sql = "SELECT * FROM knowledge WHERE portfolio_id = ?"
         if group == "followers":
-            sql += " AND state = 'active' AND author_role = 'follower' AND seen_at IS NULL"
+            sql += " AND " + _UNSEEN
         rows = conn.execute(sql + " ORDER BY state = 'withdrawn', family_key IS NULL, family_key, id", (portfolio_id,))
         words = [w for w in norm(query or "").split() if len(w) > 1]
         out = []
@@ -441,7 +449,11 @@ def listing(portfolio_id: str, query: str | None = None, group: str | None = Non
             if words and not all(w in norm(json.dumps(e, ensure_ascii=False)) for w in words):
                 continue
             out.append(e)
-    return out
+    return {"entries": out[offset:offset + limit], "total": len(out), "unseen": unseen, "offset": offset,
+            "limit": limit}
+
+
+_UNSEEN = "state = 'active' AND author_role = 'follower' AND seen_at IS NULL"
 
 
 def detail(kid: str) -> dict:

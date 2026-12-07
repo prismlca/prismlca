@@ -2,12 +2,14 @@
  * A portfolio's results: the spread of the lead indicator within each family (per piece as built, and per
  * kg or l of product), then every product with the result of each indicator and where it stands. An
  * accepted model shows what was accepted; one waiting for review what it was published with. A product
- * without a result says why. No ranking across families. The export writes the same as one row per product
- * and indicator, as XLSX or CSV.
+ * without a result says why. No ranking across families. The products come a page at a time, searchable and
+ * by family. The export writes every product, one row per product and indicator or one row per product, as
+ * XLSX or CSV.
  */
 import { useEffect, useState } from 'react'
 
 import { deliverBase64 } from '../../lib/download'
+import Pager from './Pager'
 import { MODEL_STATE_LABEL } from './runApi'
 import { methodName, resultText, reviewApi, type ResultsTable, type Spread } from './reviewApi'
 import { LightChip } from './ScoreReasons'
@@ -16,6 +18,8 @@ function spreadText(s: Spread | null, unit: string): string {
   if (!s) return '—'
   return `${resultText(s.median)} ${unit} (${resultText(s.min)} – ${resultText(s.max)}, n = ${s.n})`
 }
+
+const PAGE = 100
 
 interface Props {
   portfolioId: string
@@ -26,22 +30,38 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
   const [t, setT] = useState<ResultsTable | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [q, setQ] = useState('')
+  /** null every family; '' products without one. */
+  const [family, setFamily] = useState<string | null>(null)
+  const [offset, setOffset] = useState(0)
+  const [layout, setLayout] = useState<'long' | 'wide'>('long')
+
+  useEffect(() => {
+    setOffset(0)
+  }, [portfolioId, q, family])
 
   useEffect(() => {
     let live = true
-    reviewApi
-      .results(portfolioId)
-      .then((r) => live && setT(r))
-      .catch((e: unknown) => live && setError(e instanceof Error ? e.message : String(e)))
+    // Each page is scored over the whole portfolio (half a second at a thousand products): a search waits
+    // for a pause in typing.
+    const timer = setTimeout(
+      () =>
+        void reviewApi
+          .results(portfolioId, { offset, limit: PAGE, q, family })
+          .then((r) => live && setT(r))
+          .catch((e: unknown) => live && setError(e instanceof Error ? e.message : String(e))),
+      q ? 300 : 0
+    )
     return () => {
       live = false
+      clearTimeout(timer)
     }
-  }, [portfolioId])
+  }, [portfolioId, offset, q, family])
 
   const exportAs = (format: 'xlsx' | 'csv'): void => {
     setBusy(true)
     reviewApi
-      .exportResults(portfolioId, format)
+      .exportResults(portfolioId, format, layout)
       .then((f) => deliverBase64(f.base64, f.filename, f.mime))
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setBusy(false))
@@ -63,10 +83,19 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
           {lead ? `${t.background ? ' · ' : ''}lead indicator ${lead}` : ''}
         </span>
         <span className="spacer" />
-        <button className="btn sm" disabled={busy || !t.rows.length} onClick={() => exportAs('xlsx')}>
+        <select
+          className="orch-select"
+          aria-label="Export layout"
+          value={layout}
+          onChange={(e) => setLayout(e.target.value as 'long' | 'wide')}
+        >
+          <option value="long">One row per product and indicator</option>
+          <option value="wide">One row per product</option>
+        </select>
+        <button className="btn sm" disabled={busy || !t.products} onClick={() => exportAs('xlsx')}>
           Export XLSX
         </button>
-        <button className="btn sm" disabled={busy || !t.rows.length} onClick={() => exportAs('csv')}>
+        <button className="btn sm" disabled={busy || !t.products} onClick={() => exportAs('csv')}>
           Export CSV
         </button>
       </div>
@@ -109,6 +138,29 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
 
       <section className="orch-board-section" aria-label="Results per product">
         <h4>Results per product</h4>
+        <div className="orch-filters">
+          <input
+            className="orch-input"
+            type="search"
+            aria-label="Search results"
+            placeholder="Search name, key or family"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+          <select
+            className="orch-select"
+            aria-label="Family"
+            value={family === null ? '*' : family}
+            onChange={(e) => setFamily(e.target.value === '*' ? null : e.target.value)}
+          >
+            <option value="*">Every family</option>
+            {t.families.map((f) => (
+              <option key={f.family ?? ''} value={f.family ?? ''}>
+                {f.family ?? 'Without a family'}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="orch-table-wrap">
           <table className="orch-table" aria-label="Results per product">
             <thead>
@@ -179,7 +231,10 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
             </tbody>
           </table>
         </div>
-        {!t.rows.length ? <p className="empty">No products yet.</p> : null}
+        {!t.rows.length ? (
+          <p className="empty">{t.products ? 'No product matches.' : 'No products yet.'}</p>
+        ) : null}
+        <Pager offset={offset} limit={PAGE} total={t.total} what="products" onPage={setOffset} />
       </section>
     </div>
   )

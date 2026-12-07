@@ -74,7 +74,7 @@ export default function Orchestration({
     if (!enabled || !openId) return
     let live = true
     reviewApi
-      .queue(openId)
+      .queue(openId, { limit: 0 })
       .then((q) => live && setWaiting(queueCount(q)))
       .catch(() => live && setWaiting(null))
     return () => {

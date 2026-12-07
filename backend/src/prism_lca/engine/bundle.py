@@ -10,8 +10,8 @@ definitions and a canvas arrangement.
 So: a ZIP of independent sections, each with its own `schema` number, described by a manifest.
 
 **The registry is the additive rule.** A new stored thing is a new entry in `SECTIONS`, never a change
-to an existing writer — which is what keeps old bundles readable as the app grows. Three properties
-follow and each has a test:
+to an existing writer — which is what keeps old bundles readable as the app grows. What a feature outside
+the core keeps about a model registers in `bundle_extra` instead. Three properties follow and each has a test:
 
 * **Unknown sections are kept, not dropped.** A bundle written by a newer PrismLCA imports as far as this
   one understands and the sections it has never heard of are stored verbatim (`bundle_unknown`), so a
@@ -45,6 +45,7 @@ from prism_lca.engine.bundle_backgrounds import (
     background_versions,
     installed_backgrounds,
 )
+from prism_lca.engine.bundle_extra import extra_files, extra_sections
 from prism_lca.engine.bundle_reports import read_reports, write_reports
 from prism_lca.engine.bundle_resolve import Installed, Reference, fingerprint_of
 from prism_lca.engine.bundle_tags import (
@@ -855,6 +856,14 @@ def export_bundle(database: str, include: list[str] | None = None) -> bytes:
     providers = background_providers()
     members: list[tuple[str, bytes]] = []
     entries: list[dict] = []
+
+    def add(file: str, payload: Any, schema: int, required: bool) -> None:
+        raw = _canon(payload)
+        members.append((file, raw))
+        entries.append(
+            {"file": file, "schema": schema, "required": required, "sha256": hashlib.sha256(raw).hexdigest()}
+        )
+
     for section in SECTIONS:  # registry order, not request order: determinism
         if section.name not in wanted:
             continue
@@ -865,20 +874,17 @@ def export_bundle(database: str, include: list[str] | None = None) -> bytes:
         if section.name in ("graph", "library"):
             for ref in payload.get("references") or []:
                 ref["version"] = versions.get(ref.get("database", ""), "")
-        raw = _canon(payload)
-        members.append((section.file, raw))
-        entries.append(
-            {
-                "file": section.file,
-                "schema": section.schema_for(payload) if section.schema_for else section.schema,
-                "required": section.required,
-                "sha256": hashlib.sha256(raw).hexdigest(),
-            }
-        )
+        schema = section.schema_for(payload) if section.schema_for else section.schema
+        add(section.file, payload, schema, section.required)
+    # …the sections a feature outside the core writes for this model, when it has something for it (bundle_extra)…
+    left_out = {extra.file for extra in extra_sections() if extra.travels_with not in wanted}
+    for extra in extra_sections():
+        if extra.file not in left_out and (payload := extra.write(database)) is not None:
+            add(extra.file, payload, extra.schema, False)
     # …and the sections an import could not read (kept verbatim by `bundle_unknown.store_unknown`), unless
     # this version has learnt to write them since. Keeping them on disk protected nothing while the next
     # export left them out.
-    for file, raw, entry in stored_unknown(database, {name for name, _raw in members}):
+    for file, raw, entry in stored_unknown(database, {name for name, _raw in members} | left_out):
         members.append((file, raw))
         entries.append(entry)
 
@@ -1037,6 +1043,9 @@ def read_bundle(content: bytes) -> dict:
         "unknown": unknown,
         "unknown_entries": unknown_entries,
         "newer": sorted(newer),
+        # Those of the unknown ones a feature outside the core wrote (bundle_extra): kept all the same, but
+        # this version knows them — they are not from a newer PrismLCA.
+        "extra": sorted(set(unknown) & extra_files()),
     }
 
 

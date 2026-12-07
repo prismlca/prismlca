@@ -149,8 +149,7 @@ export default function WorkOrdersTab({
   }
 
   const draftState = order?.state === 'draft'
-  const followUp =
-    order?.state === 'started' && order.targets.some((t) => t.choice && t.task?.outcome === 'needs_decision')
+  const followUp = order?.state === 'started' && order.answered_waiting > 0
   return (
     <div className="orch-wo" role="region" aria-label="Work orders">
       <aside className="orch-wo-list" aria-label="Work order list">
@@ -234,7 +233,7 @@ export default function WorkOrdersTab({
                     </button>
                     <button
                       className="btn sm primary"
-                      disabled={busy !== null || dirty || !order.dry_run_current || !order.targets.length}
+                      disabled={busy !== null || dirty || !order.dry_run_current || !order.targets_total}
                       onClick={() => start()}
                     >
                       Start

@@ -15,7 +15,7 @@ from test_orchestration_import import API, H, portfolio, products, run_import, x
 
 from prism_lca.engine import model_fingerprint, reservation
 from prism_lca.engine.bootstrap import get_bd
-from prism_lca.orchestration import store
+from prism_lca.orchestration import backups, results, store
 
 HEADER = ["Article no", "Name", "Brand", "Category", "Volume (ml)"]
 ROWS = [
@@ -247,6 +247,51 @@ def test_a_restore_whose_answer_was_lost_is_finished_by_the_next_try(client, tok
     assert _exchange("m-mild", "fill", "fill-1").input.key == ("bg", "elec-de")
 
 
+def _changed_mild(client, token) -> tuple[str, dict]:
+    """A portfolio whose order changed Shampoo Mild: its id and the target."""
+    pid, _ids = _setup(client, token)
+    order = _order(client, pid, selection='product.name = "Shampoo Mild"')
+    _ok(client.post(f"{API}/work-orders/{order['id']}/dry-run", headers=H))
+    held = reservation.acquire("Green power")
+    run_h = {**H, "X-Prism-Reservation": held["token"]}
+    started = _ok(client.post(f"{API}/work-orders/{order['id']}/start", json={"settings": {}}, headers=run_h))
+    _carry_out(client, token, started["run_id"], run_h)
+    reservation.release(held["token"])
+    return pid, _targets(_ok(client.get(f"{API}/work-orders/{order['id']}", headers=H)))["Shampoo Mild"]
+
+
+def test_a_restore_takes_back_the_task_the_results_name_as_the_models_origin(client, token, project):
+    pid, target = _changed_mild(client, token)
+    with store.reading() as conn:
+        assert results._models(conn, pid)["b-m-mild"]["task_id"] == target["task"]["id"]
+    backup = target["backup"]["id"]
+    plan = _ok(client.post(f"{API}/backups/{backup}/restore-plan", json={"request_id": "req-33333333"}, headers=H))
+    _ok(client.post("/api/v1/model/restore", headers={**token, "X-Prism-Turn": plan["op_id"]},
+                    json={"database": plan["model"], "point": plan["point"], "expect_content": plan["expect_content"],
+                          "force": plan["force"], "source": "ai"}))
+    _ok(client.post(f"{API}/backups/{backup}/restored", json={"op_id": plan["op_id"]}, headers=H))
+    with store.reading() as conn:  # the model is again the one it was bound as, which no task of a run built
+        assert results._models(conn, pid)["b-m-mild"]["task_id"] is None
+
+
+def test_a_backup_freed_while_its_restore_is_planned_is_not_restored(client, token, project, monkeypatch):
+    _pid, target = _changed_mild(client, token)
+    backup = target["backup"]["id"]
+    real = backups.point
+
+    def freed_meanwhile(b: dict) -> dict:
+        out = real(b)
+        with store.writing() as conn:  # a free from another request, after the check and before the plan
+            conn.execute("UPDATE backup SET freed_at = '2026-12-05T18:00:00+00:00' WHERE id = ?", (b["id"],))
+        return out
+
+    monkeypatch.setattr(backups, "point", freed_meanwhile)
+    r = client.post(f"{API}/backups/{backup}/restore-plan", json={"request_id": "req-44444444"}, headers=H)
+    assert r.status_code == 410 and r.json()["error"]["code"] == "backup_expired", r.text
+    with store.reading() as conn:  # nothing planned, so no retry later finds a restore without its backup
+        assert conn.execute("SELECT COUNT(*) FROM operation WHERE kind = 'restore'").fetchone()[0] == 0
+
+
 def test_start_refuses_a_dry_run_that_is_not_of_the_order_or_the_models_as_they_are(client, token, project):
     pid, _ids = _setup(client, token)
     order = _order(client, pid)
@@ -310,6 +355,27 @@ def test_a_choice_answers_only_the_step_that_was_ambiguous(client, token, projec
     assert {tuple(o["after"]["input"]) for o in ops if o["step"] == 2} == {("bg", "elec-de")}
 
 
+def test_a_target_still_under_way_is_not_restored_until_its_run_lets_it_go(client, token, project):
+    """Cut off by a restart after its backup, a target waits in a paused run: restoring it then would have the
+    resumed run carry its steps out again over the restored model. Restore waits until the run lets the target go;
+    cancelling the rest of the run is the way there."""
+    pid, _ids = _setup(client, token)
+    order = _order(client, pid, selection='product.name = "Shampoo Mild"')
+    _ok(client.post(f"{API}/work-orders/{order['id']}/dry-run", headers=H))
+    held = reservation.acquire("x")
+    run_h = {**H, "X-Prism-Reservation": held["token"]}
+    started = _ok(client.post(f"{API}/work-orders/{order['id']}/start", json={"settings": {}}, headers=run_h))
+    task = _ok(client.post(f"{API}/runs/{started['run_id']}/next", headers=run_h))["task"]
+    backup = _ok(client.post(f"{API}/tasks/{task['id']}/maintenance/begin", json={"lease": task["lease"]},
+                             headers=run_h))["backup_id"]
+    reservation.release(held["token"])
+    _ok(client.post(f"{API}/runs/sweep", headers=H))
+    r = client.post(f"{API}/backups/{backup}/restore-plan", json={"request_id": "req-12345678"}, headers=H)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "restore_task_open"
+    _ok(client.post(f"{API}/runs/{started['run_id']}/state", json={"to": "cancelled"}, headers=H))
+    _ok(client.post(f"{API}/backups/{backup}/restore-plan", json={"request_id": "req-12345678"}, headers=H))
+
+
 def test_a_conflicting_step_fails_the_target_and_keeps_its_backup(client, token, project):
     pid, _ids = _setup(client, token)
     order = _order(client, pid, selection='product.name = "Shampoo Mild"')
@@ -348,6 +414,33 @@ def test_an_import_that_changes_bound_products_proposes_a_resync_order(client, t
     t = _targets(order)
     assert list(t) == ["Shampoo Mild"] and t["Shampoo Mild"]["verdict"] == "ambiguous"
     assert order["ambiguous"] == "agent"
+
+
+def test_a_delivery_and_its_resync_proposal_are_written_together(client, token, project, monkeypatch):
+    """The proposal belongs to the import: a crash while it is written leaves neither, so importing the file again
+    proposes it — were the delivery kept without it, the next import of the same file would change nothing and the
+    proposal would never come. The draft is written once, already sending its ambiguous targets to the AI worker:
+    there is no moment in which it would wait for a person."""
+    from prism_lca.orchestration import work_orders
+
+    pid, _ids = _setup(client, token)
+    changed = [r[:] for r in ROWS]
+    changed[0][4] = 300
+    content = xlsx(changed, HEADER)
+
+    def crash(_conn, _portfolio_id):
+        raise RuntimeError("the process ended while the proposal was written")
+
+    with monkeypatch.context() as m:
+        m.setattr(work_orders, "check_portfolio", crash)
+        with pytest.raises(RuntimeError):
+            run_import(client, pid, content, source_id=_SOURCES[pid])
+    assert _ok(client.get(f"{API}/portfolios/{pid}/work-orders", headers=H)) == []
+    monkeypatch.setattr(work_orders, "update", lambda *a, **k: pytest.fail("the draft was written twice"))
+    _, done = run_import(client, pid, content, source_id=_SOURCES[pid])
+    (order,) = _ok(client.get(f"{API}/portfolios/{pid}/work-orders", headers=H))
+    assert order["id"] == done["work_order_id"] and order["origin"] == "resync" and done["stats"]["changed"] == 1
+    assert _ok(client.get(f"{API}/work-orders/{order['id']}", headers=H))["ambiguous"] == "agent"
 
 
 def test_a_plan_is_refused_with_the_step_that_is_wrong(client, token, project):

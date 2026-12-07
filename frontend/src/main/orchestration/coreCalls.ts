@@ -117,6 +117,15 @@ export const modelBrief = async (api: Transport, database: string): Promise<stri
 export const databases = (api: Transport): Promise<Array<{ name: string; kind: string }>> =>
   call(api, 'GET', '/api/v1/databases')
 
+/** The model names a new model named like `base` could clash with (names compare loosely): the few that
+ *  matter, not every model of a workspace of thousands. */
+export const namesLike = (api: Transport, base: string): Promise<string[]> =>
+  call<{ names: string[] }>(
+    api,
+    'GET',
+    `/api/v1/orchestration/model-names?base=${encodeURIComponent(base.slice(0, 200) || 'Product')}`
+  ).then((r) => r.names)
+
 /** Create the model, carrying its birth id; `turn` files the audit line under the provisioning step. */
 export const createModel = (api: Transport, name: string, birth: string, turn: string): Promise<unknown> =>
   call(api, 'POST', '/api/v1/databases/foreground', { name, birth }, { 'X-Prism-Turn': turn })

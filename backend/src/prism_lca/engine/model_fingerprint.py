@@ -334,9 +334,46 @@ def _require_model(bd, database: str) -> str:
     return database
 
 
+#: Digests of method sets, keyed on everything a digest is read from (see :func:`_methods_key`).
+_METHODS_MEMO: dict[tuple, str] = {}
+_METHODS_MEMO_SIZE = 32
+
+
+def _methods_key(bd, methods: list) -> tuple:
+    """What a methods digest depends on: per method its registry entry and its stored factors file — bw2data
+    writes that file anew (into a fresh file, renamed into place) on every write, so its inode, size and time
+    move — and the registry marks of every database, which the factors' flow ids are resolved against.
+    Equal keys mean equal digests; reading 25 methods' factors costs half a second, a key a few milliseconds."""
+    from prism_lca.engine.lca_generation import registry_marks
+    from prism_lca.engine.method_lookup import resolve_method
+
+    marks = []
+    for name in sorted({resolve_method(m) for m in methods}):
+        method = bd.Method(name)
+        path = bd.projects.dir / method._intermediate_dir / (method.filename + ".pickle")
+        try:
+            st = path.stat()
+            stamp: tuple | None = (st.st_ino, st.st_mtime_ns, st.st_size)
+        except OSError:
+            stamp = None
+        marks.append((name, _dumps(bd.methods.get(name)), stamp))
+    return (str(bd.projects.current), tuple(marks), tuple(sorted(registry_marks().items())))
+
+
+def _methods_digest(bd, methods: list) -> str:
+    key = _methods_key(bd, methods)
+    digest = _METHODS_MEMO.get(key)
+    if digest is None:
+        digest = _digest(_methods(bd, methods))
+        if len(_METHODS_MEMO) >= _METHODS_MEMO_SIZE:
+            _METHODS_MEMO.clear()
+        _METHODS_MEMO[key] = digest
+    return digest
+
+
 def methods_digest(methods: list[tuple | list] | None) -> str | None:
     """The ``methods`` part of :func:`compute` alone: what a check stamps when it relies on those methods."""
-    return _digest(_methods(get_bd(), methods)) if methods is not None else None
+    return _methods_digest(get_bd(), methods) if methods is not None else None
 
 
 def content_digest(database: str) -> str:
@@ -380,7 +417,7 @@ def compute(database: str, methods: list[tuple | list] | None = None) -> dict:
         "upstream": _digest(_upstream(bd, name, links)),
     }
     model_hash = _digest(parts)
-    methods_hash = _digest(_methods(bd, methods)) if methods is not None else None
+    methods_hash = _methods_digest(bd, methods) if methods is not None else None
     return {
         "schema": SCHEMA,
         "model": model_hash,

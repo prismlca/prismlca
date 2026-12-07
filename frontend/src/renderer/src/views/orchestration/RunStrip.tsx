@@ -4,7 +4,7 @@
  * money spent), pauses it and resumes it, and opens the run board (the Runs tab) for everything else —
  * there a run whose pilots are built is released.
  */
-import { RUN_STATE_LABEL, TASK_STATE, usd, waitsForRelease } from './runApi'
+import { RUN_STATE_LABEL, runProgress, usd, waitsForRelease } from './runApi'
 import { useRunBoard } from './useRunBoard'
 
 interface Props {
@@ -22,8 +22,7 @@ export default function RunStrip({ portfolioId, rev, onChanged, onOpenBoard }: P
   if (!run) return null
 
   const working = run.id === active
-  const finished = run.tasks.filter((t) => t.state === 'finished').length
-  const attention = run.tasks.filter((t) => TASK_STATE[t.state]?.tone === 'warn').length
+  const { finished, attention, total } = runProgress(run)
   const pausing = working && !!live && live.phase !== 'working'
 
   return (
@@ -36,7 +35,7 @@ export default function RunStrip({ portfolioId, rev, onChanged, onOpenBoard }: P
           {pausing ? 'Pausing' : working ? RUN_STATE_LABEL.running : RUN_STATE_LABEL[run.state]}
         </span>
         <span className="orch-progress">
-          {finished} of {run.tasks.length} finished
+          {finished} of {total} finished
           {attention ? ` · ${attention} need you` : ''} · {usd(live?.budget.spent ?? run.spent_usd)} spent
         </span>
         <span className="spacer" />
