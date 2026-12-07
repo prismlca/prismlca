@@ -41,7 +41,9 @@ const GROUPS: Array<{ key: QueueGroup; title: string; hint: string }> = [
   {
     key: 'stale',
     title: 'Outdated',
-    hint: 'Something changed after they were built; a new run rebuilds them.'
+    hint:
+      'Something changed after they were built. Changed product data has its work order, “Product data updated”; ' +
+      'a new run rebuilds the others.'
   }
 ]
 

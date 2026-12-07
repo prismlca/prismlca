@@ -6,7 +6,9 @@ change is a change of the normalised fields (``normalize.content_hash``); a list
 re-sorted or had its columns moved shows every product unchanged.
 
 A product absent from a full snapshot is marked "no longer delivered", never deleted: its model, once it
-has one, is the user's. A row whose key is missing or repeated is not imported and is listed with its row
+has one, is the user's. A product whose data changed leaves its model behind: one waiting for review or accepted
+is ``stale`` from this import on (bindings.py ``outdate``), and the work order "Product data updated" proposes
+bringing it up to the new data. A row whose key is missing or repeated is not imported and is listed with its row
 number, so the person can fix the file — a repeated key never overwrites the product it names.
 
 Uploads land in ``sources/pending/`` under their hash; the import moves the file to ``sources/``, where it
@@ -26,8 +28,8 @@ from pathlib import Path
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
+from prism_lca.orchestration import bindings, store, tree
 from prism_lca.orchestration import mapping as mapping_mod
-from prism_lca.orchestration import store, tree
 from prism_lca.orchestration.connectors.file import FileConnector
 from prism_lca.orchestration.normalize import content_hash, diff, external_key, normalize
 from prism_lca.orchestration.portfolios import check_portfolio
@@ -347,15 +349,17 @@ def commit(portfolio_id: str, upload_id: str, source_id: str | None, label: str 
         for product_id, _key, _name in result.missing:
             conn.execute("UPDATE product SET delivery = 'missing' WHERE id = ?", (product_id,))
         tree.prune_empty(conn, portfolio_id)
-        resync = None
+        resync = outdated = None
         if result.changed:
             from prism_lca.orchestration.work_orders import propose_resync
 
+            fields = {pid: [c["field"] for c in changes] for pid, _row, changes in result.changed}
+            outdated = bindings.outdate(conn, fields)
             resync = propose_resync(conn, portfolio_id)
         _keep_original(connector, base)
     out = {"source_id": source_id, "snapshot_id": snapshot_id, "stats": stats(result)}
     if result.changed:
-        out["work_order_id"] = resync
+        out.update(work_order_id=resync, outdated=outdated)
     return out
 
 

@@ -51,7 +51,8 @@ page writes a model.
   "Restore the model of <product>" (asks first) for a changed or failed one ("Backup expired." once the
   keeping time removed it), "Run the answered targets" for decisions answered after the run, "Open in Runs".
   An import that changes products with a model proposes a draft "Product data updated" here (no plan: the AI
-  worker updates each model to the new data). The run board shows a work order target's result as a chip
+  worker updates each model to the new data), and their models ready for review or accepted turn "Outdated"
+  ("The product data changed: volume."). The run board shows a work order target's result as a chip
   beside its state.
 - "Build models" first asks: how many products are built at a time, each product's cap, the budget, and
   how far over its budget the run can end at most ("At worst it ends $x over its budget, as long as no
@@ -277,6 +278,9 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   it while one stands unchanged in the model. The model of a copy is named like any other model.
 - Correcting or withdrawing a knowledge entry marks the models ready for review or accepted that used an
   older version "Outdated"; models still being built see the new version when they publish.
+- A delivery that changes a product's data marks its model ready for review or accepted "Outdated" at once,
+  with the changed fields. A model a work order is changing meanwhile, or one deleted meanwhile, turns
+  "Outdated" when the order leaves it as it was or its deletion is undone ("Changed meanwhile: product data.").
 - Accepting, answering a decision, the thresholds and a canary change orchestration data, so they are
   refused while a batch run works; pause it first. An answered decision lets its products go on
   when the run is resumed ("Decisions answered" on the board); nothing resumes by itself.
