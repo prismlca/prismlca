@@ -67,7 +67,7 @@ def test_profile_revisions_are_immutable_and_validated(client, project):
     body = dict(cur["body"], purpose="Screening footprints", future_key={"kept": True})
     body["background"] = {"database": ""}
     r = client.post(f"{API}/portfolios/{pid}/profile", json={"body": body}, headers=H)
-    assert r.json() == {"rev": 1, "created": True}
+    assert r.json() == {"rev": 1, "created": True, "outdated": 0}
     # Same body again: no new revision.
     assert client.post(f"{API}/portfolios/{pid}/profile", json={"body": body}, headers=H).json()["created"] is False
     cur = client.get(f"{API}/portfolios/{pid}/profile", headers=H).json()
@@ -85,7 +85,7 @@ def test_rules_freeze_the_skill_text(client, project):
                         headers=H).json()
     r = client.post(f"{API}/portfolios/{pid}/rules",
                     json={"skills": [skill["id"]], "rules": [{"text": "Electricity: DE mix"}, "  "]}, headers=H)
-    assert r.json() == {"rev": 1, "created": True}
+    assert r.json() == {"rev": 1, "created": True, "outdated": 0}
     cur = client.get(f"{API}/portfolios/{pid}/rules", headers=H).json()
     assert cur["skills"][0]["state"] == "same"
     assert cur["rules"] == [{"id": "R1", "text": "Electricity: DE mix"}]

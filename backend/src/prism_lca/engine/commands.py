@@ -30,7 +30,7 @@ from prism_lca.engine import (
     tag_references,
     workspace_gate,
 )
-from prism_lca.engine._store import now_iso
+from prism_lca.engine._store import model_edit_listeners, now_iso
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.guardrails import assert_writable, set_read_only
 from prism_lca.engine.library import LIBRARY_DB, ensure_library, is_library
@@ -324,6 +324,11 @@ class Command(ABC):
     def scope_suppliers(self) -> list[str]:
         """The databases this command links into a model as inputs — the fence allows no other model
         there. Default: none."""
+        return []
+
+    def also_written(self) -> list[str]:
+        """Models a step changed besides those it names in ``scope_models`` and its audit line, asked after it
+        ran, undid or redid — the processes of other models it re-pointed. Default: none."""
         return []
 
 
@@ -689,6 +694,10 @@ class MoveToLibraryCommand(Command):
     def scope_models(self) -> list[str] | None:
         """The model it leaves and the library it lands in — both are written."""
         return [self.database, LIBRARY_DB]
+
+    def also_written(self) -> list[str]:
+        """The other models whose processes drew on the moved one: their links now point at the library."""
+        return sorted({str(c["consumer"][0]) for c in self._consumers} - {self.database})
 
 
 #: Localize at depth 2 copies the dataset's direct suppliers too, and at most this many. A dataset of
@@ -3347,6 +3356,30 @@ class CommandBus:
                 out[key] = None
         return out
 
+    def _written(self, command: Command, attribution: dict) -> list[str]:
+        """The models a step wrote: those it named before it ran (``scope_models``), those its audit line
+        names after, and those it reached besides (``also_written``). Not ``related``: a copy's source is
+        read, not written."""
+        try:
+            scope = [*(command.scope_models() or []), *command.also_written()]
+        except Exception as exc:  # noqa: BLE001 - see _attribution
+            _log.swallowed(exc, "_written")
+            scope = []
+        named = [attribution.get("database"), *(attribution.get("databases") or [])]
+        return [m for m in dict.fromkeys([*scope, *named]) if m]
+
+    @staticmethod
+    def _tell_edited(models: list[str], summary: str) -> None:
+        """Tell who keeps a record of these models that a step changed them (_store.py ``model_edit_listeners``).
+        Never fatal: the step has happened; a listener that fails costs its own record, not the step."""
+        if not models:
+            return
+        for listener in model_edit_listeners():
+            try:
+                listener(models, summary)
+            except Exception as exc:  # noqa: BLE001 - see above
+                _log.swallowed(exc, "_tell_edited")
+
     def note(
         self,
         source: str,
@@ -3407,13 +3440,9 @@ class CommandBus:
             command.executed_at = time.time()
             self._undo.append(command)
             self._redo.clear()
-            self._record(
-                source,
-                command.action,
-                command.summary(),
-                turn=command.turn,
-                **self._attribution(command),
-            )
+            attribution = self._attribution(command)
+            self._record(source, command.action, command.summary(), turn=command.turn, **attribution)
+            self._tell_edited(self._written(command, attribution), command.summary())
             return result
 
     def clear_history(self) -> dict:
@@ -3557,7 +3586,9 @@ class CommandBus:
             self._redo.append(command)
             # The same attribution as the change it takes back: an undo *is* a change to that model,
             # and a reviewer asking why a number moved needs to find it in that model's list.
-            self._record(source, "undo", f"Undo: {command.summary()}", **self._attribution(command))
+            attribution = self._attribution(command)
+            self._record(source, "undo", f"Undo: {command.summary()}", **attribution)
+            self._tell_edited(self._written(command, attribution), f"Undo: {command.summary()}")
             return {"undone": command.summary()}
 
     def redo(
@@ -3591,7 +3622,9 @@ class CommandBus:
                 self._redo.insert(at, command)  # see undo()
                 raise
             self._undo.append(command)
-            self._record(source, "redo", f"Redo: {command.summary()}", **self._attribution(command))
+            attribution = self._attribution(command)
+            self._record(source, "redo", f"Redo: {command.summary()}", **attribution)
+            self._tell_edited(self._written(command, attribution), f"Redo: {command.summary()}")
             return {"redone": command.summary()}
 
     def _owner(self, command: Command) -> str | None:
@@ -3814,6 +3847,7 @@ class CommandBus:
                 model_scope.fence_undo(command)  # see undo()
         done = 0
         databases: list[str] = []
+        written: list[str] = []
         stopped: str | None = None
         try:
             for command in reversed(block):
@@ -3828,13 +3862,11 @@ class CommandBus:
                     break
                 other.append(command)
                 done += 1
-                try:
-                    db = command.audit_database()
-                except Exception as exc:  # noqa: BLE001 - attribution must never cost the batch
-                    _log.swallowed(exc, "_turn_batch")
-                    db = None
+                attribution = self._attribution(command)
+                db = attribution.get("database")
                 if db and db not in databases:
                     databases.append(db)
+                written += self._written(command, attribution)
         finally:
             lca.invalidate_lca_cache()
         rest_turn, rest = self._turn_view(stack, database)
@@ -3851,6 +3883,7 @@ class CommandBus:
             else ({"databases": databases} if databases else {})
         )
         self._record(source, verb, summary, **kw)
+        self._tell_edited(list(dict.fromkeys(written)), summary)
         return {
             ("undone" if verb == "undo" else "redone"): done,
             "stopped": stopped,

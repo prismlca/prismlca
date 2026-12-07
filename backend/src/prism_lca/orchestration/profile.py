@@ -26,7 +26,7 @@ from typing import Any
 from prism_lca.engine._store import now_iso
 from prism_lca.engine.skills_store import SkillStore
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import store
+from prism_lca.orchestration import basis, bindings, store
 from prism_lca.orchestration.portfolios import check_portfolio
 
 BOUNDARIES = ("cradle-to-gate", "cradle-to-grave", "gate-to-gate")
@@ -207,19 +207,26 @@ def current_profile(portfolio_id: str, backgrounds: list[str]) -> dict:
         }
 
 
-def write_profile(portfolio_id: str, body: Any, backgrounds: list[str], author: str = "you") -> dict:
+def write_profile(portfolio_id: str, body: Any, backgrounds: list[str], author: str = "you",
+                  confirm: bool = False) -> dict:
+    """A new revision from ``body``. One that changes what models are built against (basis.py) makes the
+    portfolio's reviewed and accepted models built on the earlier state outdated — and is refused with their
+    count unless ``confirm`` says the person knows (bindings.py ``outdate_behind``)."""
     clean = validate(body, backgrounds)
     with store.writing() as conn:
         check_portfolio(conn, portfolio_id)
         row = _latest(conn, "profile_revision", portfolio_id)
         if row and json.loads(row["body"]) == clean:
-            return {"rev": row["rev"], "created": False}
+            return {"rev": row["rev"], "created": False, "outdated": 0}
         rev = (row["rev"] if row else 0) + 1
         conn.execute(
             "INSERT INTO profile_revision (id, portfolio_id, rev, body, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?)",
             (str(uuid.uuid4()), portfolio_id, rev, json.dumps(clean, ensure_ascii=False), now_iso(), author),
         )
-    return {"rev": rev, "created": True}
+        changes = basis.profile_changes(json.loads(row["body"]), clean) if row else []
+        outdated = bindings.outdate_behind(conn, portfolio_id, f"the {basis.named(changes)}", confirm) \
+            if changes else 0
+    return {"rev": rev, "created": True, "outdated": outdated}
 
 
 # -- fixed rules -------------------------------------------------------------------------------------
@@ -248,13 +255,16 @@ def current_rules(portfolio_id: str) -> dict:
 
 
 def write_rules(portfolio_id: str, skill_ids: list[str], rules: list[Any], author: str = "you",
-                refresh: bool = False) -> dict:
+                refresh: bool = False, confirm: bool = False) -> dict:
     """A new revision from the chosen skills and the portfolio's own lines.
 
     A skill chosen now is copied now. One the latest revision already holds keeps its frozen copy — also
     when it was edited or deleted in Settings since — unless ``refresh`` asks for the current text of
     every chosen skill that still exists: a portfolio must not change its rules as a side effect of an
     unrelated edit on the same page.
+
+    Like a profile change, a rule change makes the models built on the earlier rules outdated, and is refused
+    with their count unless ``confirm`` (:func:`write_profile`).
     """
     if not isinstance(skill_ids, list) or not all(isinstance(s, str) for s in skill_ids):
         raise PrismError("Skills are named by their ids.", code="rules_invalid")
@@ -297,12 +307,16 @@ def write_rules(portfolio_id: str, skill_ids: list[str], rules: list[Any], autho
         check_portfolio(conn, portfolio_id)
         row = _latest(conn, "rule_revision", portfolio_id)
         if row and json.loads(row["skills"]) == frozen and json.loads(row["rules"]) == lines:
-            return {"rev": row["rev"], "created": False}
+            return {"rev": row["rev"], "created": False, "outdated": 0}
         rev = (row["rev"] if row else 0) + 1
+        new = {"skills": json.dumps(frozen, ensure_ascii=False), "rules": json.dumps(lines, ensure_ascii=False)}
         conn.execute(
             "INSERT INTO rule_revision (id, portfolio_id, rev, skills, rules, created_at, created_by) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (str(uuid.uuid4()), portfolio_id, rev, json.dumps(frozen, ensure_ascii=False),
-             json.dumps(lines, ensure_ascii=False), now_iso(), author),
+            (str(uuid.uuid4()), portfolio_id, rev, new["skills"], new["rules"], now_iso(), author),
         )
-    return {"rev": rev, "created": True}
+        # The rules bind as a whole: any change leaves the models built on the earlier ones behind (basis.py).
+        changes = basis.rule_changes(row, new)
+        outdated = bindings.outdate_behind(conn, portfolio_id, f"the fixed rules ({basis.named(changes)})",
+                                           confirm) if changes else 0
+    return {"rev": rev, "created": True, "outdated": outdated}

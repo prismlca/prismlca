@@ -85,6 +85,8 @@ class DecideBody(BaseModel):
 
 class ProfileBody(BaseModel):
     body: dict[str, Any]
+    #: The person knows that the change makes models built on the earlier profile outdated (409 without).
+    confirm: bool = False
 
 
 class RulesBody(BaseModel):
@@ -92,6 +94,8 @@ class RulesBody(BaseModel):
     rules: list[Any] = Field(default_factory=list, max_length=200)
     #: Take the current text of every chosen skill instead of keeping the frozen copies.
     refresh: bool = False
+    #: As for the profile: the person knows that the change makes models outdated.
+    confirm: bool = False
 
 
 # -- portfolios ---------------------------------------------------------------------------------------
@@ -229,7 +233,7 @@ def get_profile(portfolio_id: str, request: Request) -> dict:
 
 @router.post("/portfolios/{portfolio_id}/profile", summary="Write a new profile revision")
 def write_profile(portfolio_id: str, body: ProfileBody, request: Request) -> dict:
-    return profile.write_profile(portfolio_id, body.body, _backgrounds(request))
+    return profile.write_profile(portfolio_id, body.body, _backgrounds(request), confirm=body.confirm)
 
 
 @router.get("/portfolios/{portfolio_id}/rules", summary="The current fixed rules and their history")
@@ -239,7 +243,7 @@ def get_rules(portfolio_id: str) -> dict:
 
 @router.post("/portfolios/{portfolio_id}/rules", summary="Write a new rule revision (skills frozen now)")
 def write_rules(portfolio_id: str, body: RulesBody) -> dict:
-    return profile.write_rules(portfolio_id, body.skills, body.rules, refresh=body.refresh)
+    return profile.write_rules(portfolio_id, body.skills, body.rules, refresh=body.refresh, confirm=body.confirm)
 
 
 # -- the whole data -----------------------------------------------------------------------------------

@@ -3,8 +3,8 @@
 Acceptance is conditional, like publication (concept §4.3): it holds only while everything the model was
 published against still holds — its own fingerprint (recomputed by the caller with nothing able to change the
 workspace in between, engine/reservation.py ``still``), the product, profile and rule revisions, and the
-versions of the knowledge entries it used. Anything else makes the model ``stale`` with the reason, and it
-is not accepted. What is accepted is written to ``accepted_result`` and never changed afterwards: the
+versions of the knowledge entries it used (of the profile and rules, only what models are built against:
+basis.py). Anything else makes the model ``stale`` with the reason, and it is not accepted. What is accepted is written to ``accepted_result`` and never changed afterwards: the
 results as published, with the dependency vector they were accepted against.
 
 Only a model waiting for review is accepted. A stale one, one the gates gave up on and one still being built
@@ -19,7 +19,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import knowledge, profile, store
+from prism_lca.orchestration import basis, knowledge, profile, store
 from prism_lca.orchestration.runs import event
 
 MAX_AT_ONCE = 1000
@@ -94,11 +94,6 @@ def _changed(conn: sqlite3.Connection, b: sqlite3.Row, fingerprint: dict | None)
         changed.append("the model")
     if b["current_revision_id"] != b["product_revision_id"]:
         changed.append("product data")
-    for table, key, what in (("profile_revision", "profile_revision", "profile"),
-                             ("rule_revision", "rule_revision", "fixed rules")):
-        latest = conn.execute(f"SELECT id FROM {table} WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
-                              (b["portfolio_id"],)).fetchone()
-        if (latest["id"] if latest else None) != dep.get(key):
-            changed.append(what)
+    changed += basis.moved_on(conn, b["portfolio_id"], dep.get("profile_revision"), dep.get("rule_revision"))
     changed += [f"knowledge {u['id']}" for u in knowledge.uses_of_binding(conn, b["id"]) if not u["current"]]
     return changed

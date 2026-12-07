@@ -173,6 +173,13 @@ export interface ProfileBody {
   [key: string]: unknown
 }
 
+/** A profile or rule revision written: its number, whether it is new, and how many models it made outdated. */
+export interface Written {
+  rev: number
+  created: boolean
+  outdated: number
+}
+
 export interface ProfileState {
   rev: number
   body: ProfileBody
@@ -275,11 +282,17 @@ export const orch = {
     api<{ families: { name: string; products: number }[] }>('GET', `${P(id)}/families`),
 
   profile: (id: string) => api<ProfileState>('GET', `${P(id)}/profile`),
-  writeProfile: (id: string, body: ProfileBody) =>
-    api<{ rev: number; created: boolean }>('POST', `${P(id)}/profile`, { body }),
+  /** Without `confirm`, a change that would make models outdated is refused with their count (outdateQuestion.ts). */
+  writeProfile: (id: string, body: ProfileBody, confirm = false) =>
+    api<Written>('POST', `${P(id)}/profile`, { body, confirm }),
   rules: (id: string) => api<RulesState>('GET', `${P(id)}/rules`),
-  writeRules: (id: string, skills: string[], rules: { id?: string; text: string }[], refresh = false) =>
-    api<{ rev: number; created: boolean }>('POST', `${P(id)}/rules`, { skills, rules, refresh }),
+  writeRules: (
+    id: string,
+    skills: string[],
+    rules: { id?: string; text: string }[],
+    refresh = false,
+    confirm = false
+  ) => api<Written>('POST', `${P(id)}/rules`, { skills, rules, refresh, confirm }),
 
   dataState: () => api<{ exists: boolean }>('GET', `${BASE}/data`),
   storage: () => api<StorageSummary>('GET', `${BASE}/storage`),

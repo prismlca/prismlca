@@ -5,6 +5,7 @@
  * a revision never changes afterwards, so a run can always say which profile it followed.
  */
 import { useAppSettings } from '../../lib/appSettings'
+import ConfirmDialog from '../ConfirmDialog'
 import { localTime, type ProfileBody } from './api'
 import ConsistencyFields from './ConsistencyFields'
 import { Row } from './ProfileRow'
@@ -21,8 +22,19 @@ const ROLES: { key: keyof ProfileBody['roles']; label: string }[] = [
 
 export default function ProfileTab({ portfolioId }: { portfolioId: string }): JSX.Element {
   const provider = useAppSettings().provider ?? 'openrouter'
-  const { state, draft, setDraft, apply, backgrounds, families, models, error, clearError } =
-    useProfile(portfolioId)
+  const {
+    state,
+    draft,
+    setDraft,
+    apply,
+    backgrounds,
+    families,
+    models,
+    error,
+    clearError,
+    question,
+    clearQuestion
+  } = useProfile(portfolioId)
 
   if (!draft || !state) return <p className="empty">{error ?? 'Loading…'}</p>
 
@@ -98,7 +110,9 @@ export default function ProfileTab({ portfolioId }: { portfolioId: string }): JS
           className="orch-input wide"
           aria-label="Life-cycle stages"
           defaultValue={draft.stages.join(', ')}
-          key={`stages-${state.rev}`}
+          // The field keeps its own text while it is edited; a new revision or a draft put back (Cancel on
+          // "Make models outdated?") starts it again from the stored stages.
+          key={`stages-${state.rev}-${draft.stages.join('\n')}`}
           onBlur={(e) =>
             void apply({
               ...draft,
@@ -297,6 +311,7 @@ export default function ProfileTab({ portfolioId }: { portfolioId: string }): JS
         </select>
       </Row>
       <ConsistencyFields draft={draft} edit={edit} apply={apply} />
+      {question ? <ConfirmDialog spec={question} onClose={clearQuestion} /> : null}
     </div>
   )
 }
