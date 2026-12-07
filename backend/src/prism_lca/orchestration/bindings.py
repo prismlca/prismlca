@@ -10,10 +10,12 @@ with the operation's id as its birth id, so the caller can tell its own model fr
 deletion taken back restores it — through the per-model store cascade every rename and deletion runs
 (engine/_store.py ``per_model_stores``). It records what was published: the fingerprint, the dependency
 vector and the gates' evidence, and the attempt that produced them. Publication is conditional: it
-happens only while the product, profile and rule revisions, and the versions of the knowledge entries it
-applied, are still the ones the run built against — otherwise the model is ``stale`` the moment it is
-published, with the reason in ``stale_reason``. A published model goes ``stale`` later too, the moment a
-delivery changes its product's data (:func:`outdate`) or a knowledge entry it used is corrected (knowledge.py).
+happens only while the product revision, what of the profile and rules models are built against (basis.py),
+and the versions of the knowledge entries it applied are still the ones the run built against — otherwise the
+model is ``stale`` the moment it is published, with the reason in ``stale_reason``. A published model goes
+``stale`` later too, the moment a delivery changes its product's data (:func:`outdate`), a knowledge entry it
+used is corrected (knowledge.py), a new profile or rule revision changes what it is built against
+(:func:`outdate_behind`), or someone changes the model outside a run (:func:`edited`).
 """
 from __future__ import annotations
 
@@ -22,9 +24,11 @@ import sqlite3
 import uuid
 from typing import Any
 
+from prism_lca import _log
+from prism_lca.engine import model_fingerprint
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import knowledge, review, store
+from prism_lca.orchestration import basis, knowledge, review, store
 from prism_lca.orchestration.model_index import index as model_index
 from prism_lca.orchestration.runs import event
 
@@ -127,15 +131,10 @@ def kept_dependency(conn: sqlite3.Connection, task: sqlite3.Row, binding: sqlite
     profile_rev = built.get("profile_revision", run["profile_revision_id"])
     rule_rev = built.get("rule_revision", run["rule_revision_id"])
     product_rev = product_revision or binding["product_revision_id"]
-    latest = {table: (conn.execute(f"SELECT id FROM {table} WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
-                                   (run["portfolio_id"],)).fetchone() or {"id": None})["id"]
-              for table in ("profile_revision", "rule_revision")}
     product = conn.execute("SELECT current_revision_id FROM product WHERE id = ?", (task["product_id"],)).fetchone()
     uses = knowledge.uses_of_binding(conn, binding["id"])
-    changed = [what for what, now, was in (
-        ("product data", product["current_revision_id"] if product else None, product_rev),
-        ("profile", latest["profile_revision"], profile_rev),
-        ("fixed rules", latest["rule_revision"], rule_rev)) if now != was]
+    changed = ["product data"] if (product["current_revision_id"] if product else None) != product_rev else []
+    changed += basis.moved_on(conn, run["portfolio_id"], profile_rev, rule_rev)
     changed += [f"knowledge {u['id']}" for u in uses if not u["current"]]
     dependency = {"fp_schema": fingerprint.get("schema"), "fingerprint": fingerprint.get("fingerprint"),
                   "product_revision": product_rev, "profile_revision": profile_rev, "rule_revision": rule_rev,
@@ -154,18 +153,9 @@ def _built_against(conn: sqlite3.Connection, task: sqlite3.Row, fingerprint: dic
         resync = order is not None and order["origin"] == "resync"
         return kept_dependency(conn, task, binding, fingerprint, task["product_revision_id"] if resync else None)
     product = conn.execute("SELECT current_revision_id FROM product WHERE id = ?", (task["product_id"],)).fetchone()
-    latest = {
-        table: (conn.execute(f"SELECT id FROM {table} WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
-                             (task["portfolio_id"],)).fetchone() or {"id": None})["id"]
-        for table in ("profile_revision", "rule_revision")
-    }
-    changed = [
-        what for what, now, built in (
-            ("product data", product["current_revision_id"] if product else None, task["product_revision_id"]),
-            ("profile", latest["profile_revision"], task["profile_revision_id"]),
-            ("fixed rules", latest["rule_revision"], task["rule_revision_id"]),
-        ) if now != built
-    ]
+    changed = ["product data"] if (product["current_revision_id"] if product else None) != task["product_revision_id"] \
+        else []
+    changed += basis.moved_on(conn, task["portfolio_id"], task["profile_revision_id"], task["rule_revision_id"])
     # The knowledge entries the model used, at the versions it used: one corrected or withdrawn since it
     # applied it (while it was being built) leaves the model behind like a changed product does.
     uses = knowledge.uses_of_binding(conn, task["binding_id"])
@@ -185,7 +175,7 @@ def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_r
 
     The caller holds the workspace (engine/reservation.py ``boundary``): the fingerprint it passes was
     computed inside that boundary, and nothing can change the model before this write. Here the other half
-    of the dependency vector is checked — product, profile and rule revisions — in the same transaction as
+    of the dependency vector is checked — product revision, profile and rules (basis.py) — in the same transaction as
     the write. A change there publishes the model as ``stale``; the task is finished either way.
 
     ``signals`` are what the gates measured on the model as published (review.py ``clean_signals``): its
@@ -260,13 +250,102 @@ def outdate(conn: sqlite3.Connection, changed: dict[str, list[str]]) -> int:
     return count
 
 
+def outdate_behind(conn: sqlite3.Connection, portfolio_id: str, change: str, confirm: bool) -> int:
+    """A new profile or rule revision changed what models are built against (basis.py; ``change`` says what, for a
+    person): the portfolio's models waiting for review or accepted that were built on an earlier state are
+    ``stale`` from now on. Without ``confirm`` it only counts them and refuses with the counts, so the caller's
+    transaction — the new revision with it — is rolled back; a change that leaves no model behind goes through.
+    How many models went stale."""
+    behind: dict[tuple, str] = {}
+    hits: list[tuple[str, str, str]] = []
+    for b in conn.execute(
+            "SELECT b.id, b.state, b.dependency FROM binding b JOIN product p ON p.id = b.product_id "
+            f"WHERE p.portfolio_id = ? AND b.state IN ({','.join('?' * len(REVIEWED))})", (portfolio_id, *REVIEWED)):
+        dep = json.loads(b["dependency"]) if b["dependency"] else {}
+        built = (dep.get("profile_revision"), dep.get("rule_revision"))
+        if built not in behind:
+            behind[built] = basis.sentence(basis.behind(conn, portfolio_id, *built))
+        if behind[built]:
+            hits.append((b["id"], b["state"], behind[built]))
+    if hits and not confirm:
+        accepted = sum(1 for _, state, _ in hits if state == "accepted")
+        waiting = len(hits) - accepted
+        counts = " and ".join(f"{n} {word} model{'' if n == 1 else 's'}"
+                              for n, word in ((accepted, "accepted"), (waiting, "waiting")) if n)
+        raise PrismError(
+            f"Changing {change} makes {counts} outdated: they were built on the earlier one.",
+            code="revision_outdates_models", status_code=409,
+            hint="A new run rebuilds them. Send the change again with confirm to go ahead, or keep the current one.",
+            details={"accepted": accepted, "waiting": waiting, "change": change})
+    now = now_iso()
+    for binding_id, state, reason in hits:
+        conn.execute("UPDATE binding SET state = 'stale', stale_reason = ?, updated_at = ? WHERE id = ? AND state = ?",
+                     (reason, now, binding_id, state))
+    return len(hits)
+
+
+#: How much of an edit's audit line a stale reason quotes.
+EDIT_CHARS = 300
+
+
+def edited(models: list[str], what: str) -> int:
+    """Someone changed these models outside a run — in the canvas, in the chat or through an MCP client (the command
+    bus tells this after every step it takes, undoes or redoes: engine/_store.py ``model_edit_listeners``): those
+    waiting for review or accepted are ``stale`` from now on, with the step's audit line as the reason. A model a
+    run builds or maintains is ``incomplete`` while it does, so the run's own steps pass by; an undo does not make a
+    model current again. Changes upstream of a model (the library, project parameters) are caught by its fingerprint
+    where it is accepted or restored. How many models went stale.
+
+    A step that left the model as it was published — a value saved as it was — changes nothing: its fingerprint,
+    taken with the methods acceptance takes it with (accepting.py ``target``), is still the published one. The bus
+    calls this under the project lock, so no edit lands between the step and that comparison."""
+    names = [m for m in dict.fromkeys(models) if m]
+    if not names or not store.exists():
+        return 0
+    where = f"database IN ({','.join('?' * len(names))}) AND state IN ({','.join('?' * len(REVIEWED))})"
+    with store.reading() as conn:
+        rows = [] if conn is None else conn.execute(
+            f"SELECT id, database, fingerprint, fp_schema FROM binding WHERE {where}", (*names, *REVIEWED)).fetchall()
+    moved = [b["id"] for b in rows if not _as_published(b)]
+    if not moved:
+        return 0
+    text = " ".join(what.split()).rstrip(".")
+    reason = "Changed outside a run: " + (text + "." if len(text) < EDIT_CHARS else text[:EDIT_CHARS - 1] + "…")
+    with store.writing() as conn:
+        return conn.execute(
+            f"UPDATE binding SET state = 'stale', stale_reason = ?, updated_at = ? WHERE id IN ({','.join('?' * len(moved))}) "
+            f"AND state IN ({','.join('?' * len(REVIEWED))})", (reason, now_iso(), *moved, *REVIEWED)).rowcount
+
+
+def _as_published(binding: sqlite3.Row) -> bool:
+    """Whether the model still has the fingerprint it was published with; False when that cannot be told."""
+    if not binding["fingerprint"]:
+        return False
+    # Imported here: accepting reaches this module through profile.py.
+    from prism_lca.orchestration import accepting
+
+    try:
+        fp = model_fingerprint.compute(binding["database"], accepting.target(binding["id"])["methods"])
+    except Exception as exc:  # noqa: BLE001 - a model that cannot be read is no longer the one published
+        _log.swallowed(exc, "bindings._as_published")
+        return False
+    return fp["fingerprint"] == binding["fingerprint"] and fp["schema"] == binding["fp_schema"]
+
+
 def moved_on(conn: sqlite3.Connection, binding_id: str) -> list[str]:
     """What has moved on since the model was built of the things that make a reviewed model stale the moment they
-    change — its product data (:func:`outdate`) and the knowledge it used (knowledge.py) — for a binding going back
-    to its record: those changes pass by a model being maintained or deleted, and are caught here instead."""
-    b = conn.execute("SELECT b.product_revision_id, p.current_revision_id FROM binding b JOIN product p "
-                     "ON p.id = b.product_id WHERE b.id = ?", (binding_id,)).fetchone()
-    out = ["product data"] if b is not None and b["current_revision_id"] != b["product_revision_id"] else []
+    change — its product data (:func:`outdate`), the knowledge it used (knowledge.py) and what of the profile and
+    rules it is built against (:func:`outdate_behind`) — for a binding going back to its record: those changes pass
+    by a model being maintained or deleted, and are caught here instead. An edit of the model (:func:`edited`) is
+    not among them: a model being maintained or deleted is not edited outside a run."""
+    b = conn.execute("SELECT b.product_revision_id, b.dependency, p.current_revision_id, p.portfolio_id FROM binding b "
+                     "JOIN product p ON p.id = b.product_id WHERE b.id = ?", (binding_id,)).fetchone()
+    if b is None:
+        return []
+    out = ["product data"] if b["current_revision_id"] != b["product_revision_id"] else []
+    dep = json.loads(b["dependency"]) if b["dependency"] else {}
+    if dep:
+        out += basis.moved_on(conn, b["portfolio_id"], dep.get("profile_revision"), dep.get("rule_revision"))
     return out + [f"knowledge {u['id']}" for u in knowledge.uses_of_binding(conn, binding_id) if not u["current"]]
 
 

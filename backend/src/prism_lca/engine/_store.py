@@ -206,3 +206,16 @@ def per_model_stores() -> list[ModelScopedStore]:
             orchestration_bindings.restore_database,
         ),
     ]
+
+
+def model_edit_listeners() -> list[Callable[[list[str], str], object]]:
+    """Who is told, after a step of the command bus (or its undo or redo) has changed models, which models it
+    changed and the step's audit line. Imported lazily, like :func:`per_model_stores`.
+
+    A batch run's record of the model it built for a product (orchestration mode): a model waiting for review
+    or accepted goes outdated when someone changes it outside the run. With no orchestration data in the
+    workspace it is a no-op that creates nothing.
+    """
+    from prism_lca.orchestration import bindings as orchestration_bindings
+
+    return [orchestration_bindings.edited]

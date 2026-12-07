@@ -15,14 +15,14 @@ or ``failed``.
 
 **The end** (:func:`settle`), inside the run's commit boundary: the content digest says whether the model changed
 at all; a changed one whose gates passed is published for review as a build would be, an unchanged one gets its
-binding back as it was (``stale`` instead, if its product data or knowledge moved on meanwhile: bindings.py
-``back_to``), and a failed one keeps its binding ``incomplete`` (it needs attention) and its backup.
+binding back as it was (``stale`` instead, if its product data, knowledge, profile or rules moved on meanwhile:
+bindings.py ``back_to``), and a failed one keeps its binding ``incomplete`` (it needs attention) and its backup.
 
 **The restore** (:func:`plan_restore`, :func:`restored`) puts a model back from its backup in place (core
 engine/model_restore.py, called by the main process). Before it, a second backup holds the state it replaces. After
 it, the binding returns to its record from before the work order — ``accepted`` included — only if everything it
-depended on is as it was: the model and method hash, the product, profile and rule revisions, the knowledge
-versions. Otherwise it is ``stale``, with the reason.
+depended on is as it was: the model and method hash, the product revision, what of the profile and rules models
+are built against (basis.py), the knowledge versions. Otherwise it is ``stale``, with the reason.
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ from typing import Any
 from prism_lca.engine import model_fingerprint, reservation
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import backups, bindings, review, store
+from prism_lca.orchestration import backups, basis, bindings, review, store
 from prism_lca.orchestration.model_index import index
 from prism_lca.orchestration.runs import FINAL, event
 
@@ -264,8 +264,8 @@ def ended(task_id: str) -> None:
     """A target that ended without settle or publish — deferred by its AI worker, given to a person after its
     last attempt, cancelled, taken over: what it came to, read from its model against its backup. A model left
     as it was gets its binding back as recorded (not for a take-over: the model is the person's now), ``stale`` if
-    its product data or knowledge moved on meanwhile; one that was changed partly is ``failed``, and its backup puts
-    it back."""
+    its product data, knowledge, profile or rules moved on meanwhile; one that was changed partly is ``failed``, and
+    its backup puts it back."""
     with store.reading() as conn:
         task = conn.execute("SELECT * FROM task WHERE id = ?", (task_id,)).fetchone()
         if (task is None or task["strategy"] not in ("apply_plan", "agent") or task["outcome"]
@@ -378,11 +378,9 @@ def restored(backup_id: str, op: str, methods: list | None) -> dict:
         if product and product["current_revision_id"] != was.get("product_revision_id"):
             reasons.append("the product data changed")
         run = conn.execute("SELECT portfolio_id FROM run WHERE id = ?", (task["run_id"],)).fetchone()
-        for table, key in (("profile_revision", "profile_revision"), ("rule_revision", "rule_revision")):
-            latest = conn.execute(f"SELECT id FROM {table} WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
-                                  (run["portfolio_id"],)).fetchone()
-            if dep and (latest["id"] if latest else None) != dep.get(key):
-                reasons.append(f"the {key.split('_')[0]} changed")
+        if dep:
+            moved = basis.moved_on(conn, run["portfolio_id"], dep.get("profile_revision"), dep.get("rule_revision"))
+            reasons += [f"the {what} changed" for what in moved]
         # The knowledge the restored model used, at the version it used, against the entries as they stand.
         used = _load(backup["knowledge"]) or []
         for u in used:

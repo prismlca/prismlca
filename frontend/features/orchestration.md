@@ -113,7 +113,10 @@ page writes a model.
   `"role=group:Allowed sources >> role=checkbox:web research"`. "Products at a time" (1 to 8, 4 at first) sets
   how many products a batch run builds side by side. "Cost cap per pilot in USD"; under "Pilots and
   followers": "Pilots per family" (0 to 3, 2 at first), "Learn from released models", "Followers start" ("as a
-  copy" or "new"), "Cost cap per follower in USD".
+  copy" or "new"), "Cost cap per follower in USD". A change under "Goal" or "Data and methods" that leaves
+  models ready for review or accepted behind asks first: the dialog "Make models outdated?" names the change
+  and how many models; "Change and outdate" writes it, "Cancel" puts the stored value back. The same holds for
+  the fixed rules on the Knowledge tab.
 - Knowledge tab: the fixed rules — the user's own skills as tick boxes (frozen when ticked; "Take the new
   text" after an edit in Settings), and rules of the portfolio ("Rule R1", "Remove rule R1", "Rule" with the
   plus) — above the "Knowledge base": "Search knowledge", "Knowledge shown" ("All", "New from followers (n)"
@@ -281,6 +284,17 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
 - A delivery that changes a product's data marks its model ready for review or accepted "Outdated" at once,
   with the changed fields. A model a work order is changing meanwhile, or one deleted meanwhile, turns
   "Outdated" when the order leaves it as it was or its deletion is undone ("Changed meanwhile: product data.").
+- A confirmed change of the profile under "Goal" or "Data and methods", or of the fixed rules, marks the models
+  ready for review or accepted that were built on the earlier one "Outdated" at once ("The profile changed:
+  indicators."; "The fixed rules changed: R12 added."), and a new run rebuilds them. "Models and budget" and
+  "Pilots and followers" (the budget, products at a time, the models per role, the cost caps) never make a
+  model outdated, also not when it is accepted, maintained by a work order or restored.
+- Changing a model ready for review or accepted outside a run — in the canvas, the chat or through an MCP
+  client, an undo or redo included — marks it "Outdated" at once with the step ("Changed outside a run: …").
+  A step that leaves the model as it was (an amount saved as it stood) changes nothing; moving a process into
+  "My processes" marks the models that drew on it too. Undoing the change does not make the model current
+  again. A change in what it draws on (a process in "My
+  processes", a project parameter) shows when it is accepted or restored.
 - Accepting, answering a decision, the thresholds and a canary change orchestration data, so they are
   refused while a batch run works; pause it first. An answered decision lets its products go on
   when the run is resumed ("Decisions answered" on the board); nothing resumes by itself.

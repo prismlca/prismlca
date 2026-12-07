@@ -1,14 +1,16 @@
 /**
  * The portfolio's fixed rules: skills of your own (Settings → AI → Skills) whose text is frozen into
  * the portfolio when you choose them, and short rules that belong to this portfolio alone. Each change
- * is a new revision. A frozen skill that you have edited since keeps its old text here until you take
+ * is a new revision, and makes the models built on the earlier rules outdated (asked first). A frozen skill that you have edited since keeps its old text here until you take
  * the new one — a portfolio half modelled under one rule and half under another is not consistent.
  */
 import { useEffect, useState } from 'react'
 
 import { AddIcon, TrashIcon } from '../../components/icons'
 import { api } from '../../lib/api'
+import ConfirmDialog, { type ConfirmSpec } from '../ConfirmDialog'
 import { localTime, orch, type RulesState } from './api'
+import { outdateQuestion } from './outdateQuestion'
 
 interface Skill {
   id: string
@@ -28,6 +30,7 @@ export default function RulesTab({ portfolioId }: { portfolioId: string }): JSX.
   const [skills, setSkills] = useState<Skill[]>([])
   const [lines, setLines] = useState<{ id?: string; text: string }[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [question, setQuestion] = useState<ConfirmSpec | null>(null)
 
   const load = async (): Promise<void> => {
     try {
@@ -50,19 +53,30 @@ export default function RulesTab({ portfolioId }: { portfolioId: string }): JSX.
   const write = async (
     skillIds: string[],
     rules: { id?: string; text: string }[],
-    refresh = false
+    refresh = false,
+    confirm = false
   ): Promise<void> => {
     try {
       await orch.writeRules(
         portfolioId,
         skillIds,
         rules.filter((r) => r.text.trim()),
-        refresh
+        refresh,
+        confirm
       )
       setError(null)
       await load()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      // A change that leaves models behind waits for the person's answer; Cancel puts the stored rules back.
+      const ask = confirm
+        ? null
+        : outdateQuestion(
+            e,
+            () => void write(skillIds, rules, refresh, true),
+            () => void load()
+          )
+      if (ask) setQuestion(ask)
+      else setError(e instanceof Error ? e.message : String(e))
     }
   }
 
@@ -168,6 +182,7 @@ export default function RulesTab({ portfolioId }: { portfolioId: string }): JSX.
         One rule per line, such as “Electricity: German consumption mix” or “Caps are polypropylene unless the
         data says otherwise”. A rule keeps its number when others are removed.
       </p>
+      {question ? <ConfirmDialog spec={question} onClose={() => setQuestion(null)} /> : null}
     </div>
   )
 }
