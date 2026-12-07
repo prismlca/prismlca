@@ -10,11 +10,13 @@ has one, is the user's. A row whose key is missing or repeated is not imported a
 number, so the person can fix the file — a repeated key never overwrites the product it names.
 
 Uploads land in ``sources/pending/`` under their hash; the import moves the file to ``sources/``, where it
-stays as the original of that snapshot. Uploads nobody imported are swept after a day.
+stays as the original of that snapshot while it is one of its source's newest (storage.py). Uploads nobody
+imported are swept after a day — at the next upload, and wherever storage.py frees space.
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import time
@@ -41,22 +43,39 @@ def sources_dir(folder: Path | None = None) -> Path:
 
 
 # -- uploads ----------------------------------------------------------------------------------------
+def stale_uploads(base: Path | None = None) -> list[Path]:
+    """The uploads nobody imported within a day: what the next sweep removes."""
+    cutoff = time.time() - PENDING_TTL_S
+    out = []
+    try:
+        entries = list(os.scandir(sources_dir(base) / "pending"))
+    except FileNotFoundError:
+        return []
+    for entry in entries:
+        try:
+            if entry.is_file() and entry.stat().st_mtime < cutoff:
+                out.append(Path(entry.path))
+        except OSError:
+            continue
+    return out
+
+
 def save_upload(filename: str, content: bytes) -> dict:
     """Read the file once (so a broken one is refused here), keep it under its hash, describe it."""
     connector = FileConnector(filename, content)
     pending = sources_dir() / "pending"
     pending.mkdir(parents=True, exist_ok=True)
-    cutoff = time.time() - PENDING_TTL_S
-    for old in pending.iterdir():
+    for old in stale_uploads():
         try:
-            if old.stat().st_mtime < cutoff:
-                old.unlink()
+            old.unlink()
         except OSError:
             continue
-    ext = ".xlsx" if connector.kind == "xlsx" else ".csv"
+    ext =".xlsx" if connector.kind == "xlsx" else ".csv"
     target = pending / f"{connector.sha256}{ext}"
     if not target.exists():
         target.write_bytes(content)
+    else:  # chosen again: its day starts now, or a sweep could take it in the middle of this import
+        os.utime(target)
     (pending / f"{connector.sha256}.json").write_text(json.dumps({"file": filename}), encoding="utf-8")
     return {"upload_id": connector.sha256, "file": filename, "kind": connector.kind}
 
@@ -328,13 +347,15 @@ def commit(portfolio_id: str, upload_id: str, source_id: str | None, label: str 
         for product_id, _key, _name in result.missing:
             conn.execute("UPDATE product SET delivery = 'missing' WHERE id = ?", (product_id,))
         tree.prune_empty(conn, portfolio_id)
+        resync = None
+        if result.changed:
+            from prism_lca.orchestration.work_orders import propose_resync
+
+            resync = propose_resync(conn, portfolio_id)
         _keep_original(connector, base)
     out = {"source_id": source_id, "snapshot_id": snapshot_id, "stats": stats(result)}
     if result.changed:
-        from prism_lca.orchestration.work_orders import propose_resync
-
-        resync = propose_resync(portfolio_id)
-        out["work_order_id"] = resync["id"] if resync else None
+        out["work_order_id"] = resync
     return out
 
 

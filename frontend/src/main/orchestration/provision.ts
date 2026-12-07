@@ -24,7 +24,7 @@ import {
   copyModel,
   CoreError,
   createModel,
-  databases,
+  namesLike,
   deleteModel,
   modelBorn,
   setStudy,
@@ -39,13 +39,7 @@ const fold = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '
 /** A model name from the product's name: one line, no slash, not taken (names compare loosely, as the
  *  backend resolves them). */
 export function modelName(product: string, taken: string[]): string {
-  const base =
-    product
-      .replace(/[\u0000-\u001f\u007f]+/g, ' ')
-      .replace(/\//g, '-')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 120) || 'Product'
+  const base = baseName(product)
   const used = new Set(taken.map(fold))
   if (!used.has(fold(base))) return base
   for (let n = 2; ; n++) {
@@ -53,6 +47,19 @@ export function modelName(product: string, taken: string[]): string {
     if (!used.has(fold(name))) return name
   }
 }
+
+/** The product's name as a model name: one line, no slash, at most 120 characters. */
+export const baseName = (product: string): string =>
+  product
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\//g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120) || 'Product'
+
+/** A free model name for the product, asking the workspace only for the names it could clash with. */
+const freeName = async (api: Transport, product: string): Promise<string> =>
+  modelName(product, await namesLike(api, baseName(product)))
 
 const birthId = (): string => `orc-${randomUUID().replace(/-/g, '').slice(0, 24)}`
 
@@ -92,10 +99,7 @@ async function makeCopy(
   const before = await bornState(api, target.birth)
   if (before.database && !before.pending) return before.database
   if (before.database) await deleteModel(api, before.database, op)
-  const name = modelName(
-    target.name,
-    (await databases(api)).map((d) => d.name)
-  )
+  const name = await freeName(api, target.name)
   try {
     await copyModel(api, source, name, target.birth, op)
   } catch (e) {
@@ -128,10 +132,7 @@ export async function provision(api: Transport, task: TaskRecord, briefing: Brie
   const product =
     task.product_name || String(briefing.product.fields.name ?? briefing.product.key ?? 'Product')
   const planned = await tasks.planOperation(api, task.id, {
-    name: modelName(
-      product,
-      (await databases(api)).map((d) => d.name)
-    ),
+    name: await freeName(api, product),
     birth: birthId(),
     ...(copyOf ? { copy_of: copyOf } : {})
   })
@@ -161,10 +162,7 @@ export async function provision(api: Transport, task: TaskRecord, briefing: Brie
   } else if (!database) {
     // The name was free when the step was planned; taken since by someone else's model, the birth id
     // still tells ours apart, so the step takes the next free name instead of stopping.
-    database = modelName(
-      target.name,
-      (await databases(api)).map((d) => d.name)
-    )
+    database = await freeName(api, target.name)
     try {
       await createModel(api, database, target.birth, planned.id)
     } catch (e) {

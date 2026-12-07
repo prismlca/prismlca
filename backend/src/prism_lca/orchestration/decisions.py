@@ -101,6 +101,7 @@ def group_for(conn: sqlite3.Connection, attempt_id: str, question: str, same_as:
 # -- the queue's view ------------------------------------------------------------------------------------
 def open_groups(conn: sqlite3.Connection, portfolio_id: str) -> list[dict]:
     groups: dict[str, dict] = {}
+    members: dict[str, list[str]] = {}
     for r in _open_of_portfolio(conn, portfolio_id):
         gid = r["group_id"] or r["id"]
         body = _load(r["body"]) or {}
@@ -109,6 +110,7 @@ def open_groups(conn: sqlite3.Connection, portfolio_id: str) -> list[dict]:
             g = groups[gid] = {"group_id": gid, "question": r["question"], "family": r["family_key"],
                                "affects": [], "consequences": [], "options": [], "info_needed": [],
                                "products": [], "needs": [], "runs": set()}
+            members[gid] = []
         g["needs"].append(r["id"])
         g["runs"].add(r["run_id"])
         for field, key in (("affects", "affects"), ("consequences", "consequence"), ("info_needed", "info_needed")):
@@ -118,18 +120,27 @@ def open_groups(conn: sqlite3.Connection, portfolio_id: str) -> list[dict]:
         for opt in body.get("options") or []:
             if str(opt).strip() and str(opt) not in g["options"]:
                 g["options"].append(str(opt))
-        product = conn.execute(
-            "SELECT p.id, p.external_key, json_extract(rv.normalized, '$.name') AS name FROM product p "
-            "LEFT JOIN product_revision rv ON rv.id = p.current_revision_id WHERE p.id = ?", (r["product_id"],)
-        ).fetchone()
-        if product and all(p["id"] != product["id"] for p in g["products"]):
-            g["products"].append({"id": product["id"], "key": product["external_key"], "name": product["name"]})
+        if r["product_id"] not in members[gid]:
+            members[gid].append(r["product_id"])
+    # Every waiting product is named, read in bulk: an answer applies to all of them, so the person sees whom
+    # it reaches before giving it.
+    products: dict[str, dict] = {}
+    ids = list({pid for ids in members.values() for pid in ids})
+    for i in range(0, len(ids), 500):
+        part = ids[i:i + 500]
+        for p in conn.execute(
+                "SELECT p.id, p.external_key, json_extract(rv.normalized, '$.name') AS name FROM product p "
+                f"LEFT JOIN product_revision rv ON rv.id = p.current_revision_id WHERE p.id IN ({','.join('?' * len(part))})",
+                part):
+            products[p["id"]] = {"id": p["id"], "key": p["external_key"], "name": p["name"]}
     out = []
-    for g in groups.values():
+    for gid, g in groups.items():
         g["runs"] = len(g["runs"])
         g["options"] = g["options"][:10]
+        g["product_count"] = len(members[gid])
+        g["products"] = [products[pid] for pid in members[gid] if pid in products]
         out.append(g)
-    out.sort(key=lambda g: -len(g["products"]))
+    out.sort(key=lambda g: -g["product_count"])
     return out
 
 

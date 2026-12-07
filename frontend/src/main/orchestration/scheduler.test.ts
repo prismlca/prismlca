@@ -204,6 +204,7 @@ function world() {
     }),
     [`POST ${O}/operations/op-1/close`]: () => ({ closed: true }),
     'GET /api/v1/databases': () => [],
+    'GET /api/v1/orchestration/model-names': () => ({ names: [] }),
     'GET /api/v1/databases/born/': () => ({ database: w.binding ? w.binding.database : null }),
     'POST /api/v1/databases/foreground': () => ({}),
     'POST /api/v1/study': () => ({}),

@@ -63,7 +63,7 @@ export interface WorkTarget {
     note: string | null
     report: { lead?: { method: string[] | null; before: number | null; after: number | null } } | null
   } | null
-  backup: { id: string; restored_at: string | null } | null
+  backup: { id: string; restored_at: string | null; freed_at?: string | null } | null
 }
 
 export interface WorkOrder {
@@ -80,7 +80,11 @@ export interface WorkOrder {
   dry_run_current: boolean
   run_id: string | null
   runs: Array<{ id: string; state: string; created_at: string }>
+  /** The first page of targets; `WorkTargets` reads the others with `targets()`. */
   targets: WorkTarget[]
+  targets_total: number
+  /** Targets answered since the last run left them waiting for a decision: what a follow-up run takes. */
+  answered_waiting: number
   counts: { verdict: Partial<Record<Verdict, number>>; outcome: Partial<Record<Outcome, number>> }
 }
 
@@ -105,6 +109,13 @@ export interface SelectionPreview {
   counts: { match: number; no: number; unknown: number }
   matches: Array<{ id: string; name: string | null; family: string | null; model: string | null }>
   unknown: Array<{ id: string; label: string | null; reasons: string[] }>
+  /** What bringing the models' index up to date did; `unchecked` models were left for the next preview. */
+  index?: {
+    fresh: number
+    reindexed: number
+    unchecked: number
+    failed: Array<{ model: string; reason: string }>
+  }
 }
 
 export interface Draft {
@@ -121,6 +132,17 @@ export const workOrderApi = {
   list: (portfolioId: string) =>
     api<WorkOrderRow[]>('GET', `${R}/portfolios/${enc(portfolioId)}/work-orders`),
   get: (id: string) => api<WorkOrder>('GET', `${R}/work-orders/${enc(id)}`),
+  targets: (
+    id: string,
+    q: { verdict?: Verdict; outcome?: Outcome; q?: string; offset: number; limit: number }
+  ) => {
+    const params = new URLSearchParams()
+    for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') params.set(k, String(v))
+    return api<{ targets: WorkTarget[]; total: number; offset: number; limit: number }>(
+      'GET',
+      `${R}/work-orders/${enc(id)}/targets?${params}`
+    )
+  },
   create: (portfolioId: string, draft: Draft) =>
     api<WorkOrder>('POST', `${R}/portfolios/${enc(portfolioId)}/work-orders`, draft),
   update: (id: string, draft: Draft) => api<WorkOrder>('POST', `${R}/work-orders/${enc(id)}`, draft),

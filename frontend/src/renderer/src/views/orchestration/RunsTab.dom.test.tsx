@@ -41,6 +41,19 @@ const run = (state: string, extra: Record<string, unknown> = {}) => ({
   ...extra
 })
 
+/** The run as the backend answers the board: counts per state instead of its tasks, which come a page at a time. */
+const asRead = (r: { tasks: Array<{ state: string }> }) => {
+  const counts: Record<string, number> = {}
+  for (const t of r.tasks) counts[t.state] = (counts[t.state] ?? 0) + 1
+  return { ...r, tasks: undefined, counts, total: r.tasks.length }
+}
+const taskPage = (r: { tasks: unknown[] }) => ({
+  tasks: r.tasks,
+  total: r.tasks.length,
+  offset: 0,
+  limit: 100
+})
+
 const live: RunLive = {
   runId: 'r1',
   title: 'Build Drugstore',
@@ -147,7 +160,8 @@ function mount(opts: { state: string; active: string | null; extra?: Record<stri
     routes: {
       [`GET ${B}/portfolios/pf/runs`]: { runs: [{ ...run(opts.state, opts.extra), tasks: 2, finished: 0 }] },
       [`GET ${B}/runs/r1/health`]: health,
-      [`GET ${B}/runs/r1`]: run(opts.state, opts.extra)
+      [`GET ${B}/runs/r1`]: asRead(run(opts.state, opts.extra)),
+      [`GET ${B}/runs/r1/tasks`]: taskPage(run(opts.state, opts.extra))
     },
     overrides: {
       orchestration: {

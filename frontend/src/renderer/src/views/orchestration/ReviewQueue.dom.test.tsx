@@ -71,6 +71,7 @@ const queue = (extra: Partial<Queue> = {}): Queue => ({
         { id: 'p1', key: 'S-1', name: 'Shampoo Mild' },
         { id: 'p2', key: 'S-2', name: 'Shampoo Calm' }
       ],
+      product_count: 2,
       needs: ['D-1', 'D-2'],
       runs: 1
     }
@@ -141,9 +142,11 @@ describe('accepting many', () => {
       return { results: ids.map((id) => ({ binding_id: id, accepted: true })), accepted: ids.length }
     })
     renderWithPrism(<div />, { routes: { [`POST ${B}/portfolios/pf/accept`]: accept } })
-    const ids = Array.from({ length: 2 * ACCEPT_AT_ONCE + 500 }, (_, i) => `b-${i}`)
-    const out = await reviewApi.accept('pf', ids, true)
-    expect(sizes).toEqual([ACCEPT_AT_ONCE, ACCEPT_AT_ONCE, 500])
+    const ids = Array.from({ length: 2 * ACCEPT_AT_ONCE + 37 }, (_, i) => `b-${i}`)
+    const heard: number[] = []
+    const out = await reviewApi.accept('pf', ids, true, (done) => heard.push(done))
+    expect(sizes).toEqual([ACCEPT_AT_ONCE, ACCEPT_AT_ONCE, 37])
+    expect(heard).toEqual([0, ACCEPT_AT_ONCE, 2 * ACCEPT_AT_ONCE])
     expect(out.accepted).toBe(ids.length)
     expect(out.results.map((r) => r.binding_id)).toEqual(ids)
   })
@@ -230,6 +233,7 @@ describe('the review queue', () => {
 
 describe('the results', () => {
   it('shows each family’s spread, says why a product has no result, and exports', async () => {
+    const exported: string[] = []
     renderWithPrism(<ResultsTab portfolioId="pf" onGoToChat={() => {}} />, {
       routes: {
         [`GET ${B}/portfolios/pf/results`]: {
@@ -237,6 +241,10 @@ describe('the results', () => {
           method_keys: [JSON.stringify(GWP)],
           lead: GWP,
           background: 'ecoinvent-3.12-cutoff',
+          total: 2,
+          offset: 0,
+          limit: 100,
+          products: 2,
           families: [
             {
               family: 'Shampoo',
@@ -281,10 +289,9 @@ describe('the results', () => {
             }
           ]
         },
-        [`GET ${B}/portfolios/pf/results/export`]: {
-          filename: 'Range results.xlsx',
-          base64: 'AA==',
-          mime: 'application/xlsx'
+        [`GET ${B}/portfolios/pf/results/export`]: (_b: unknown, path: string) => {
+          exported.push(path)
+          return { filename: 'Range results.xlsx', base64: 'AA==', mime: 'application/xlsx' }
         }
       }
     })
@@ -297,6 +304,11 @@ describe('the results', () => {
     await waitFor(() =>
       expect(deliverBase64).toHaveBeenCalledWith('AA==', 'Range results.xlsx', 'application/xlsx')
     )
+    expect(exported.at(-1)).toContain('layout=long')
+    // One row per product instead: the layout travels with the export.
+    fireEvent.change(screen.getByRole('combobox', { name: 'Export layout' }), { target: { value: 'wide' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
+    await waitFor(() => expect(exported.at(-1)).toContain('format=csv&layout=wide'))
   })
 })
 

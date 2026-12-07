@@ -33,7 +33,7 @@ def _rows(table: str, model: str = DB) -> list[dict]:
 
 def test_the_index_holds_the_models_processes_inputs_and_tags(client, token, project):
     build(client, token)
-    assert index.refresh([DB]) == {"fresh": 0, "reindexed": 1, "failed": []}
+    assert index.refresh([DB]) == {"fresh": 0, "reindexed": 1, "unchecked": 0, "failed": []}
     (model,) = _rows("idx_model")
     assert model["reference_code"] == "fill" and model["processes"] == 2 and model["stale"] == 0
     inputs = {(i["process_code"], i["input_code"]): i for i in _rows("idx_input")}

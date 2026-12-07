@@ -224,6 +224,7 @@ export function poolWorld(o: PoolOptions) {
     },
     'GET /api/v1/databases/born/': (_b, path) => ({ database: models[path.split('/').pop()!] ?? null }),
     'GET /api/v1/databases': () => Object.values(models).map((name) => ({ name, kind: 'foreground' })),
+    'GET /api/v1/orchestration/model-names': () => ({ names: Object.values(models) }),
     'POST /api/v1/databases/foreground': (b) => {
       models[b.birth] = b.name
       return {}

@@ -139,9 +139,20 @@ def list_runs(portfolio_id: str) -> dict:
     return {"runs": runs.list_runs(portfolio_id), **ledger.of_portfolio(portfolio_id)}
 
 
-@router.get("/runs/{run_id}", summary="A run with its tasks")
-def get_run(run_id: str) -> dict:
-    return runs.get_run(run_id)
+@router.get("/runs/{run_id}", summary="A run with its counts per task state, and its tasks unless left out")
+def get_run(run_id: str, tasks: bool = True) -> dict:
+    return runs.get_run(run_id, with_tasks=tasks)
+
+
+@router.get("/runs/{run_id}/tasks", summary="One page of a run's products, all or one group of the board")
+def run_tasks(
+    run_id: str,
+    show: Literal["all", "working", "attention", "waiting", "finished", "other"] = "all",
+    q: str | None = Query(default=None, max_length=200),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=runs.MAX_TASK_PAGE),
+) -> dict:
+    return runs.task_page(run_id, show, q, offset, limit)
 
 
 @router.post("/runs/{run_id}/state", summary="Stop, resume or cancel a run")
@@ -222,7 +233,7 @@ def gate_failed(task_id: str, body: GateBody) -> dict:
 def publish(task_id: str, body: GateBody) -> dict:
     """Inside the run's commit boundary: the fingerprint is computed and the binding written with nothing
     able to change the workspace in between."""
-    methods = (briefing.for_task(task_id)["profile"]["body"] or {}).get("methods") or None
+    methods = briefing.methods_of_task(task_id) or None
     binding = bindings.binding_of_task(task_id)
     if binding is None:
         return bindings.publish(task_id, body.lease, body.attempt_id, {}, body.report, body.signals)  # refuses
@@ -274,7 +285,7 @@ def finish(attempt_id: str, body: FinishBody) -> dict:
     payload = body.model_dump(exclude={"status"})
     # The methods the worker's review relied on, as they are now: publishing compares (bindings.publish).
     task_id = runs.task_of_attempt(attempt_id)
-    methods = (briefing.for_task(task_id)["profile"]["body"] or {}).get("methods") or None
+    methods = briefing.methods_of_task(task_id) or None
     try:
         payload["methods_hash"] = model_fingerprint.methods_digest(methods)
     except Exception as exc:  # noqa: BLE001 - a stamp that cannot be taken must not refuse the finish

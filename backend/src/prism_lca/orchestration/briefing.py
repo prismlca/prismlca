@@ -92,6 +92,19 @@ def for_task(task_id: str) -> dict:
     return out
 
 
+def methods_of_task(task_id: str) -> list[list[str]]:
+    """The indicators the task's run works on — what :func:`for_task` puts under ``profile.body.methods`` —
+    without the rest of the briefing: a worker's ``finish`` stamps its methods from them."""
+    with store.reading() as conn:
+        row = conn.execute(
+            "SELECT pr.body FROM task t JOIN run r ON r.id = t.run_id "
+            "JOIN profile_revision pr ON pr.id = r.profile_revision_id WHERE t.id = ?", (task_id,)
+        ).fetchone() if conn is not None else None
+    if row is None:
+        raise PrismError("No such task.", code="orchestration_not_found", status_code=404)
+    return indicators(json.loads(row["body"]))
+
+
 def search_knowledge(task_id: str, query: str | None, family: str | None = None) -> list[dict]:
     with store.reading() as conn:
         if conn is None:

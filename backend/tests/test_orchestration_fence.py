@@ -19,6 +19,8 @@ PACKAGE = "prism_lca.orchestration"
 ALLOWLIST = {
     "api/v1/router.py": "mounts the /api/v1/orchestration routes",
     "engine/_store.py": "registers a product's binding to its model, so renaming or deleting the model moves it",
+    "engine/bundle_extra.py": "registers the bundle section that carries a bound model's assumptions and the "
+    "knowledge entries applied to it; the core keeps it verbatim on import and never reads it",
 }
 
 #: Modules the package must not import: they write models or their per-model stores.

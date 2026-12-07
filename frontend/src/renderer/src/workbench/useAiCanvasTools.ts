@@ -39,7 +39,8 @@ export interface ChatUiHandlers {
    * false — a run editing another model must not rebuild the graph on screen. `fit` fits the canvas
    * to the view once the graph is rebuilt (the end of a turn that added or removed boxes).
    */
-  refresh: (opts?: { canvas?: boolean; fit?: boolean }) => void
+  /** `offScreen`: only models other than the open one changed — the model list is all there is to reload. */
+  refresh: (opts?: { canvas?: boolean; fit?: boolean; offScreen?: boolean }) => void
 }
 
 export interface AiCanvasToolsDeps {
@@ -435,6 +436,10 @@ export function useAiCanvasTools(deps: AiCanvasToolsDeps) {
           : { error: `"${code}" was not removed — the user declined or the removal failed.` }
       },
       refresh: (opts) => {
+        if (opts?.offScreen) {
+          void refreshDatabases()
+          return
+        }
         // After an AI edit: reload the canvas graph, audit log, database list and tag groups so the
         // UI reflects the change immediately (previously only a manual model reload showed it). The
         // graph is skipped when the edit was to another model (an assistant working there in parallel).

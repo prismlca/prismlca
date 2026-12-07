@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react'
 import { setAS, useAppSettings } from '../../lib/appSettings'
 import ConfirmDialog, { type ConfirmSpec } from '../ConfirmDialog'
 import { orch } from './api'
+import StorageLine from './StorageLine'
 
 export function ExperimentalFields(): JSX.Element {
   const on = useAppSettings().orchestrationEnabled === true
@@ -62,6 +63,7 @@ export function ExperimentalFields(): JSX.Element {
         Adds an Orchestration page for whole product ranges: import a product list, sort it into a tree and
         into product families. Unfinished and may change; it never changes a model.
       </p>
+      {exists ? <StorageLine /> : null}
       {exists ? (
         <div className="settings-field">
           <span>Orchestration data of this workspace</span>

@@ -66,12 +66,14 @@ const B = '/api/v1/orchestration'
 const enc = encodeURIComponent
 
 export const knowledgeApi = {
-  list: (portfolioId: string, query = '', group: 'followers' | null = null) => {
+  /** A page of entries, how many the search keeps (`total`), and how many from followers wait (`unseen`). */
+  list: (portfolioId: string, query = '', group: 'followers' | null = null, offset = 0) => {
     const q = new URLSearchParams()
     if (query.trim()) q.set('query', query.trim())
     if (group) q.set('group', group)
+    if (offset) q.set('offset', String(offset))
     const qs = q.toString()
-    return api<{ entries: KnowledgeEntry[] }>(
+    return api<{ entries: KnowledgeEntry[]; total: number; unseen: number; offset: number; limit: number }>(
       'GET',
       `${B}/portfolios/${enc(portfolioId)}/knowledge${qs ? `?${qs}` : ''}`
     )

@@ -70,7 +70,8 @@ const LABEL: Record<string, string> = {
   reports: 'Report definitions',
   chats: 'Assistant conversations — including what they cost',
   audit: 'The change history of this model',
-  research_log: 'Research log — the questions the assistant looked up and the sourced findings',
+  research_log:
+    'Research log — the questions the assistant looked up and the sourced findings; for a model a batch run built, also its assumptions and the knowledge they rest on',
   review_log: 'Review log — what the internal reviews challenged and how each finding was resolved'
 }
 

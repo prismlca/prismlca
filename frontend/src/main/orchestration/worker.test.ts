@@ -297,6 +297,7 @@ describe('providing the model', () => {
         resumed: false
       }),
       'GET /api/v1/databases': () => [{ name: 'Shampoo 250 ml', kind: 'foreground' }],
+      'GET /api/v1/orchestration/model-names': () => ({ names: ['Shampoo 250 ml'] }),
       'GET /api/v1/databases/born/': () => ({ database: null }),
       'POST /api/v1/databases/foreground': () => ({}),
       'POST /api/v1/study': () => ({}),
@@ -328,6 +329,7 @@ describe('providing the model', () => {
         resumed: true
       }),
       'GET /api/v1/databases': () => [],
+      'GET /api/v1/orchestration/model-names': () => ({ names: [] }),
       'GET /api/v1/databases/born/orc-abc': () => ({ database: 'Shampoo renamed' }),
       'POST /api/v1/study': () => ({}),
       'POST /api/v1/orchestration/tasks/t-1/bind': () => ({ id: 'b-1', created: true }),
@@ -348,6 +350,7 @@ describe('providing the model', () => {
         resumed: false
       }),
       'GET /api/v1/databases': () => [],
+      'GET /api/v1/orchestration/model-names': () => ({ names: [] }),
       'GET /api/v1/databases/born/': () => ({ database: created }),
       'POST /api/v1/databases/foreground': (b) => {
         created = b.name
@@ -375,6 +378,7 @@ describe('providing the model', () => {
               state: 'planned'
             },
       'GET /api/v1/databases': () => [],
+      'GET /api/v1/orchestration/model-names': () => ({ names: [] }),
       'GET /api/v1/databases/born/': () => ({ database: null }),
       'POST /api/v1/databases/foreground': () => ({}),
       'POST /api/v1/study': () => ({}),
@@ -414,6 +418,7 @@ describe('providing the model', () => {
           state: 'planned'
         }),
         'GET /api/v1/databases': () => [],
+        'GET /api/v1/orchestration/model-names': () => ({ names: [] }),
         'GET /api/v1/databases/born/': () => ({ database: null, pending: false }),
         'POST /api/v1/databases/foreground/duplicate': () => {
           if (copies++ < lockedTimes) throw new Refusal(500, 'OperationalError: database is locked')

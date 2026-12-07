@@ -13,38 +13,46 @@ page writes a model.
   gets an "Orchestration" row below the study pages; it opens without a model. Off, the row goes, a page
   that was open says it is switched off, and a classification run stops before its next request.
   "Remove…" next to "Orchestration data of this workspace" (shown while there is some) deletes
-  `prism_meta/orchestration/` after a confirmation, nothing else. The General page's Reset switches the
-  mode off and keeps the data.
+  `prism_meta/orchestration/` after a confirmation, nothing else. Above it the line "Orchestration data: …"
+  says what the data takes (backups, product lists, records) with "Free … MB" (or "Nothing to free"), which
+  deletes what the keeping rules let go: backups older than 30 days that are not their model's newest,
+  originals of older deliveries, uploads never imported; never a backup of a run that has not ended, so it
+  works during a run. The General page's Reset switches the mode off and keeps the data.
 - Portfolios: "Create a portfolio" on the empty page, later "Portfolio" (plus); the "Portfolio" dropdown,
   "Rename portfolio", "Delete portfolio" (with a confirmation). Names are unique per workspace.
-- Products tab: the source line ("Import product list", later "Import update"); the classification bar
-  (counts per state, "Propose families for N · model · about $x", Stop while it runs, "Confirm all
-  proposals"); the "Product tree" ("All products", categories, families in italics, "Without a place";
-  "New node", "Rename node" or a double-click, "Remove node" for empty nodes); the "Products" table with
-  "Search products", "Classification state" and "Missing only"; ticking rows shows the "Selected
-  products" bar ("Move to node", "Family" + "Set family", "Confirm", "Unclassifiable", "Back to
-  pending", "Build models"); a row opens the "Product" panel (data with the column each value came from,
-  family and why, deliveries). The table's "Model" column says where a product's model stands ("Being
-  built", "Ready for review", "Accepted", "Outdated", with what changed in its title).
-- Work orders tab ("Work orders", region "Work orders"): "New work order"; the list ("Work order list",
-  each "Open the work order <title>", with its state and how many targets) beside the open order. The open
-  order: "Work order title"; "Which products" with "Describe the products in words" + "Propose a filter"
-  (asks the chat model, checked by a preview first) and the "Filter" itself, below it "What the filter
-  selects" (how many match, do not, cannot be decided — with why for the first five — and the first
-  matches); "What should change" with "The change in words", "Propose a plan", "Ambiguous targets" ("wait
-  for my decision" or "go to the AI worker"), "No plan: every target to the AI worker", the "Plan" as
+- Products tab: the source line ("Import product list", later "Import update"); the classification bar (counts
+  per state, "Propose families for N · model · about $x", Stop while it runs, "Confirm all proposals"); the
+  "Product tree" ("All products", categories, families in italics, "Without a place"; "New node", "Rename
+  node" or a double-click, "Remove node" for empty nodes); the "Products" table with "Search products",
+  "Classification state" and "Missing only"; ticking rows shows the "Selected products" bar ("Move to node",
+  "Family" + "Set family", "Confirm", "Unclassifiable", "Back to pending", "Build models"; with every row of a
+  page ticked — "Select all products on this page" — "Select all N matching" ticks the matches on every page);
+  a row opens the "Product" panel (data with the column each value came from, family and why, deliveries). The
+  table's "Model" column says where a product's model stands ("Being built", "Ready for review", "Accepted",
+  "Outdated", with what changed in its title). Long lists come in pages, here and in every other table of the
+  page: `"role=navigation:/^Pages of /"` with "x–y of N products", "Previous page of products" and "Next
+  page of products" (the noun is what the table lists: "targets", "entries", a review group's name).
+- Work orders tab ("Work orders", region "Work orders"): "New work order"; the list ("Work order list", each
+  "Open the work order <title>", with its state and how many targets) beside the open order. The open order:
+  "Work order title"; "Which products" with "Describe the products in words" + "Propose a filter" (asks the
+  chat model, checked by a preview first) and the "Filter" itself, below it "What the filter selects" (how
+  many match, do not, cannot be decided — with why for the first five — and the first matches; "Comparing
+  models with their current state: N still to go…" while the models' index is brought up to date, the count
+  follows by itself); "What should change" with "The change in words", "Propose a plan", "Ambiguous targets"
+  ("wait for my decision" or "go to the AI worker"), "No plan: every target to the AI worker", the "Plan" as
   sentences ("Remove step n") and "Edit the plan as JSON" ("Plan as JSON", "Check and use", "Close"). "Dry
-  run" fills the "Targets" table (product, model, the verdict — "Would change", "Already as planned",
-  "Nothing matches", "Needs a decision", "No model yet" — with every step from what to what) and writes
-  nothing; "Start" (only for a dry run of the filter and plan as they are now) runs exactly those targets
-  as a batch run; "Cancel" (asks first) puts a draft away. A target that needs a decision offers "Candidate
-  for <product>" + "Use this candidate for <product>", "Hand <product> to the AI worker" and "Skip
-  <product>". Once started: each target's result ("Changed", "Unchanged", "Skipped", "Needs a decision",
-  "Failed", the lead indicator before → after), "Restore the model of <product>" (asks first) for a changed
-  or failed one, "Run the answered targets" for decisions answered after the run, "Open in Runs". An import
-  that changes products with a model proposes a draft "Product data updated" here (no plan: the AI worker
-  updates each model to the new data). The run board shows a work order target's result as a chip beside
-  its state.
+  run" fills the "Targets" table (product, model, the verdict — "Would change", "Already as planned", "Nothing
+  matches", "Needs a decision", "No model yet" — with every step from what to what; "Which targets" filters by
+  verdict or result, "Search targets" by product or model) and writes nothing; "Start" (only for a dry run of
+  the filter and plan as they are now) runs exactly those targets as a batch run; "Cancel" (asks first) puts a
+  draft away. A target that needs a decision offers "Candidate for <product>" + "Use this candidate for
+  <product>", "Hand <product> to the AI worker" and "Skip <product>". Once started: each target's result
+  ("Changed", "Unchanged", "Skipped", "Needs a decision", "Failed", the lead indicator before → after),
+  "Restore the model of <product>" (asks first) for a changed or failed one ("Backup expired." once the
+  keeping time removed it), "Run the answered targets" for decisions answered after the run, "Open in Runs".
+  An import that changes products with a model proposes a draft "Product data updated" here (no plan: the AI
+  worker updates each model to the new data). The run board shows a work order target's result as a chip
+  beside its state.
 - "Build models" first asks: how many products are built at a time, each product's cap, the budget, and
   how far over its budget the run can end at most ("At worst it ends $x over its budget, as long as no
   request costs more than $y"), and which pilots it builds first ("Pilots first: …, then N products
@@ -63,7 +71,8 @@ page writes a model.
   while the others go on. "Batch health" shows checks that failed repeatedly, open questions many
   products ask, and "Cost per part of a turn". "Products of the batch run" lists every product (role —
   "Pilot", "Follower" or "Follower, copy", why in its title —, state, model, attempts, cost, note) with
-  "Open the chat of …" and "Take over …".
+  "Open the chat of …" and "Take over …", in pages, with "Which products of the run" ("All", "Working",
+  "Need you", "Waiting", "Finished", "Taken over or cancelled") and "Search the run's products".
 - Pilot release ("Pilot release" on the run board, while a run waits with "Pilots built" instead of
   Resume): each family as a group ("Family Shampoo") with its pilots ("Open the pilot <product>", cost,
   the worker's own score, its summary), "Knowledge from the pilots of <family>", "Release <family>" or
@@ -74,18 +83,21 @@ page writes a model.
   chats put no "Assistant finished in …" row above the views; a chat taken over does again.
 - Review queue tab ("Review queue (n)": models waiting for review, decisions to answer, pilots to release):
   "Review thresholds" ("Yellow from", "Red from"; a value applies when its field is left, and outdates no
-  model); "Accept selected (n)" and "Accept all green (n)" (asks first, "Accept n"); each accepting says how
-  many were accepted and why each other one was not (changed since it was published, no longer green). Its
-  groups are regions: "Pilots to release" ("Review the pilots" opens the run board), "Decisions" (each a
-  group "Decision D-1" with what waits, the options as buttons, "Answer to D-1", "Save the answer to D-1 as
-  knowledge", "Answer D-1"), "Needs a look" (red, and products the checks gave up on; "confident but odd"
-  when the worker trusted it), "Confident but odd", "Canaries", "Sample" (a fixed draw per family, and green
-  ones the worker doubted), "Other yellow models", "Deferred", "Outdated". A product's row: the priority in
-  its colour, "Why <product> has its priority" (opens the reasons, "Why this priority"), the lead result,
-  the worker's own score, "Open the model <product>", "Accept <product>", "Select <product> for accepting".
+  model); "Accept selected (n)" and "Accept all green (n)" (asks first, "Accept n"; a long list says
+  "Accepting… x of n checked" while it goes); each accepting says how many were accepted and why each other
+  one was not (changed since it was published, no longer green). Its groups are regions: "Pilots to release"
+  ("Review the pilots" opens the run board), "Decisions" (each a group "Decision D-1" with what waits, the
+  options as buttons, "Answer to D-1", "Save the answer to D-1 as knowledge", "Answer D-1"), "Needs a look"
+  (red, and products the checks gave up on; "confident but odd" when the worker trusted it), "Confident but
+  odd", "Canaries", "Sample" (a fixed draw per family, and green ones the worker doubted), "Other yellow
+  models", "Deferred", "Outdated" — each 50 rows a page. A product's row: the priority in its colour, "Why
+  <product> has its priority" (opens the reasons, "Why this priority"), the lead result, the worker's own
+  score, "Open the model <product>", "Accept <product>", "Select <product> for accepting".
 - Results tab: "Spread per family" (median, lowest and highest of the lead indicator, per piece as built,
-  per kg and per l) and "Results per product" (each indicator; a product without a result says why),
-  "Export XLSX" and "Export CSV" (one row per product and indicator).
+  per kg and per l) and "Results per product" (each indicator; a product without a result says why; 100
+  products a page, "Search results" by name, "Family" with "Every family"), "Export layout" ("One row per
+  product and indicator" or "One row per product", a column per indicator — refused, with the long layout as the
+  way out, while one indicator's values come in two units), "Export XLSX" and "Export CSV" (always every product).
 - The product table's "Review" column shows the priority in its colour, "Own score" the worker's. The
   "Product" panel's "Review" part shows why, with "Accept this model" while it waits; its "Canary" part
   "Make it a canary" ("Canary reference": "Canary indicator", "Canary value", "Canary unit", "Canary
@@ -104,12 +116,13 @@ page writes a model.
 - Knowledge tab: the fixed rules — the user's own skills as tick boxes (frozen when ticked; "Take the new
   text" after an edit in Settings), and rules of the portfolio ("Rule R1", "Remove rule R1", "Rule" with the
   plus) — above the "Knowledge base": "Search knowledge", "Knowledge shown" ("All", "New from followers (n)"
-  with "Mark all as seen" and "Mark K-… as seen"), "New knowledge entry" (topic, statement, basis, family;
-  "Add entry"), and the table "Knowledge entries" ("Open knowledge entry K-…"). An open entry ("Knowledge
-  entry K-…") shows its value, scope, basis, the models that used it and its history; "Correct the entry"
-  and "Withdraw the entry" ask for a reason ("Why it was wrong", "Why it no longer holds") and answer with
-  "Models affected" ("Open the model <name>"). "New work order for the models that used K-…" opens the Work
-  orders tab with a new draft: the filter `uses_knowledge("K-…")` and the change in words, from the entry.
+  with "Mark all as seen" and "Mark K-… as seen"; 200 entries a page), "New knowledge entry" (topic,
+  statement, basis, family; "Add entry"), and the table "Knowledge entries" ("Open knowledge entry K-…"). An
+  open entry ("Knowledge entry K-…") shows its value, scope, basis, the models that used it and its history;
+  "Correct the entry" and "Withdraw the entry" ask for a reason ("Why it was wrong", "Why it no longer holds")
+  and answer with "Models affected" ("Open the model <name>"). "New work order for the models that used K-…"
+  opens the Work orders tab with a new draft: the filter `uses_knowledge("K-…")` and the change in words, from
+  the entry.
 
 ## How to get there
 
@@ -265,8 +278,8 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
 - Correcting or withdrawing a knowledge entry marks the models ready for review or accepted that used an
   older version "Outdated"; models still being built see the new version when they publish.
 - Accepting, answering a decision, the thresholds and a canary change orchestration data, so they are
-  refused while a batch run works; pause it first. An answered decision lets its products go on when the
-  run is resumed ("Decisions answered" on the board); nothing resumes by itself.
+  refused while a batch run works; pause it first. An answered decision lets its products go on
+  when the run is resumed ("Decisions answered" on the board); nothing resumes by itself.
 - A model is accepted only if it still is what was published: one changed since is marked "Outdated" with
   what changed, and the next run rebuilds it.
 - The canary's reference is never shown to the worker; it is per piece as sold, like the model's reference.
@@ -279,4 +292,5 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   model: an input whose name or CPC code is unknown is left alone, and the dry run says so.
 - A step that finds the model holding neither the value the dry run read nor the new one stops its target
   ("Failed", with the step); the model keeps the steps before it until "Restore". Restore is refused for a
-  model renamed since, and while a batch run holds the workspace.
+  model renamed since, while a batch run holds the workspace, and for a target its run has not let go yet
+  (paused or cut off by a restart: "Cancel the rest of the batch run" first).

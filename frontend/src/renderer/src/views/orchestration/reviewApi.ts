@@ -9,7 +9,10 @@ import { api } from '../../lib/api'
 const BASE = '/api/v1/orchestration'
 const pf = (id: string): string => `${BASE}/portfolios/${encodeURIComponent(id)}`
 /** The most models one accept request may name (the backend's accepting.MAX_AT_ONCE). */
-export const ACCEPT_AT_ONCE = 1000
+/** Models per accept request: small enough that the page can say how far a long acceptance has come. */
+export const ACCEPT_AT_ONCE = 100
+/** Items of one queue group on a page (backend review.py `GROUP_PAGE`). */
+export const GROUP_PAGE = 50
 
 export type Light = 'red' | 'yellow' | 'green'
 
@@ -79,7 +82,9 @@ export interface DecisionGroup {
   consequences: string[]
   options: string[]
   info_needed: string[]
+  /** Every waiting product by name; `product_count` counts them. */
   products: Array<{ id: string; key: string; name: string | null }>
+  product_count: number
   needs: string[]
   runs: number
 }
@@ -167,21 +172,43 @@ export interface FamilySpread {
 export interface ResultsTable {
   methods: string[][]
   method_keys: string[]
+  /** One page of the products matching the filter: `total` of them, `products` in the whole portfolio. */
   rows: ResultRow[]
+  total: number
+  offset: number
+  limit: number
+  products: number
   families: FamilySpread[]
   lead: string[] | null
   background: string
 }
 
 export const reviewApi = {
-  queue: (portfolioId: string) => api<ReviewQueue>('GET', `${pf(portfolioId)}/review`),
-  scores: (portfolioId: string) => api<Scores>('GET', `${pf(portfolioId)}/scores`),
+  /** Every group's first page; with `group`, that group's page at `offset`; `limit: 0` reads the counts alone. */
+  queue: (portfolioId: string, page: { group?: QueueGroup; offset?: number; limit?: number } = {}) => {
+    const params = new URLSearchParams()
+    for (const [k, v] of Object.entries(page)) if (v !== undefined) params.set(k, String(v))
+    const qs = params.toString()
+    return api<ReviewQueue>('GET', `${pf(portfolioId)}/review${qs ? `?${qs}` : ''}`)
+  },
+  /** The scores of these products; none asked for, none sent. */
+  scores: (portfolioId: string, ids: string[]) =>
+    ids.length
+      ? api<Scores>('GET', `${pf(portfolioId)}/scores?${new URLSearchParams(ids.map((id) => ['ids', id]))}`)
+      : Promise.resolve<Scores>({ scores: {}, methods: [] }),
   setThresholds: (portfolioId: string, t: Thresholds) =>
     api<{ thresholds: Thresholds }>('PUT', `${pf(portfolioId)}/review-settings`, t),
-  /** In requests of at most ACCEPT_AT_ONCE, one after the other; the outcomes add up. */
-  accept: async (portfolioId: string, bindingIds: string[], onlyGreen = false) => {
+  /** In requests of at most ACCEPT_AT_ONCE, one after the other; the outcomes add up, and `onProgress` hears
+   * how many were handled after each. */
+  accept: async (
+    portfolioId: string,
+    bindingIds: string[],
+    onlyGreen = false,
+    onProgress?: (done: number, total: number) => void
+  ) => {
     const out: { results: AcceptOutcome[]; accepted: number } = { results: [], accepted: 0 }
     for (let i = 0; i < bindingIds.length; i += ACCEPT_AT_ONCE) {
+      onProgress?.(i, bindingIds.length)
       const part = await api<{ results: AcceptOutcome[]; accepted: number }>(
         'POST',
         `${pf(portfolioId)}/accept`,
@@ -202,12 +229,28 @@ export const reviewApi = {
     api<{ canary: Canary }>('PUT', `${BASE}/products/${encodeURIComponent(productId)}/canary`, canary),
   clearCanary: (productId: string) =>
     api<{ canary: null }>('DELETE', `${BASE}/products/${encodeURIComponent(productId)}/canary`),
-  results: (portfolioId: string) => api<ResultsTable>('GET', `${pf(portfolioId)}/results`),
-  exportResults: (portfolioId: string, format: 'xlsx' | 'csv') =>
-    api<{ filename: string; base64: string; mime: string }>(
-      'GET',
-      `${pf(portfolioId)}/results/export?format=${format}`
-    )
+  /** A page of the products with their results; `family: ''` = products without a family. The spread per
+   * family and the indicators always cover the whole portfolio. */
+  results: (
+    portfolioId: string,
+    page: { offset: number; limit: number; q?: string; family?: string | null }
+  ) => {
+    const params = new URLSearchParams({ offset: String(page.offset), limit: String(page.limit) })
+    if (page.q?.trim()) params.set('q', page.q.trim())
+    if (page.family !== null && page.family !== undefined) params.set('family', page.family)
+    return api<ResultsTable>('GET', `${pf(portfolioId)}/results?${params}`)
+  },
+  /** The export: `long` one row per product and indicator, `wide` one row per product (backend
+   * orchestration/results_export.py, versioned by `contract_version` in every row). */
+  exportResults: (portfolioId: string, format: 'xlsx' | 'csv', layout: 'long' | 'wide') =>
+    api<{
+      filename: string
+      base64: string
+      mime: string
+      contract_version: number
+      layout: string
+      rows: number
+    }>('GET', `${pf(portfolioId)}/results/export?format=${format}&layout=${layout}`)
 }
 
 /** A method as the page names it: its last two parts, the whole in the title. */

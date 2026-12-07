@@ -210,6 +210,10 @@ def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_r
         if stamped and fingerprint.get("methods") and stamped != fingerprint.get("methods"):
             changed.append("impact methods")
         state = "stale" if changed else "needs_review"
+        # The index of a model the worker changed is no evidence until a refresh compares it again
+        # (model_index/index.py): a filter calls the model unknown meanwhile instead of answering from before.
+        conn.execute("UPDATE idx_model SET stale = 1 WHERE model = (SELECT database FROM binding WHERE id = ?) "
+                     "AND fingerprint != ?", (task["binding_id"], fingerprint.get("model")))
         kept = review.clean_signals(conn, signals, task["binding_id"])
         # A model rebuilt for changed product data is now built from that revision, not the first one.
         conn.execute(

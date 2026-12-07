@@ -31,9 +31,10 @@ describe('assistant edits and the reload that follows them', () => {
       expect(refresh).toHaveBeenCalledTimes(1)
       expect(refresh).toHaveBeenLastCalledWith({ canvas: true, fit: false })
 
+      // Another model's edits reload the model list alone: not the open model's log, tags or caches.
       act(() => prism.emit({ chatId: 'chat-a', type: 'refresh', database: 'a' }))
       await settle()
-      expect(refresh).toHaveBeenLastCalledWith({ canvas: false, fit: false })
+      expect(refresh).toHaveBeenLastCalledWith({ canvas: false, fit: false, offScreen: true })
       // An edit that did not touch the graph (study, scenarios) reloads the rest only.
       act(() => prism.emit({ chatId: 'chat-b', type: 'refresh', database: 'b', graph: false }))
       await settle()
@@ -106,7 +107,31 @@ describe('assistant edits and the reload that follows them', () => {
       act(() => prism.emit({ chatId: 'chat-a', type: 'done', text: 'A done' }))
       await settle()
       expect(refresh).toHaveBeenCalledTimes(1)
-      expect(refresh).toHaveBeenLastCalledWith({ canvas: false, fit: false })
+      expect(refresh).toHaveBeenLastCalledWith({ canvas: false, fit: false, offScreen: true })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reload the model list at most every ten seconds while other models are edited', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const refresh = vi.fn()
+      const { prism } = renderWithPrism(<Holder activeDb="b" refresh={refresh} />)
+      // Batch workers on three other models, a step every second for half a minute.
+      for (let s = 0; s < 30; s++) {
+        act(() => {
+          for (const db of ['x', 'y', 'z'])
+            prism.emit({ chatId: `chat-${db}`, type: 'refresh', database: db })
+        })
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1000)
+        })
+      }
+      await settle()
+      expect(refresh.mock.calls.length).toBeGreaterThanOrEqual(3)
+      expect(refresh.mock.calls.length).toBeLessThanOrEqual(4)
+      expect(refresh.mock.calls.every(([o]) => o.offScreen === true && o.canvas === false)).toBe(true)
     } finally {
       vi.useRealTimers()
     }

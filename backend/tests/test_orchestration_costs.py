@@ -49,6 +49,22 @@ def test_a_request_is_booked_live_and_once(client, project):
     assert legs["research"]["cost_usd"] == pytest.approx(0.20) and legs["main"]["requests"] == 2
 
 
+def test_an_attempt_a_restart_cut_off_ends_with_what_its_requests_booked(client, project):
+    """After a crash the attempt reads interrupted, with the cost its requests booked — not 0 beside a task and a
+    run that hold it — and nothing is counted twice."""
+    pid, ids = _setup(client)
+    run = _run(client, pid, ids[:1])
+    task = _take(client, run["id"])
+    attempt = _attempt(client, task)
+    _book(client, attempt["id"], "req-1", 0.04)
+    _book(client, attempt["id"], "req-2", 0.02)
+    _ok(client.post(f"{API}/runs/sweep", headers=H))
+    (cut,) = _ok(client.get(f"{API}/tasks/{task['id']}", headers=H))["attempts_list"]
+    assert cut["state"] == "interrupted" and cut["cost_usd"] == pytest.approx(0.06)
+    after = _run_of(client, run["id"])
+    assert after["spent_usd"] == pytest.approx(0.06) and after["tasks"][0]["cost_usd"] == pytest.approx(0.06)
+
+
 def test_the_run_names_its_limits_and_the_dearest_request_of_the_portfolio(client, project):
     pid, ids = _setup(client)
     run = _run(client, pid, ids[:1])

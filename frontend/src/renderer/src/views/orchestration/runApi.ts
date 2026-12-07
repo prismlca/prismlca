@@ -74,7 +74,19 @@ export interface RunDetail extends Omit<RunSummary, 'tasks' | 'finished'> {
   phase?: 'pilots' | 'series' | null
   /** Its pilots are built and their families wait for a person's release (whatever paused it). */
   waiting_for_release?: boolean
-  tasks: RunTask[]
+  /** Tasks per state, and how many there are: the board pages the tasks themselves (`runApi.tasks`). */
+  counts: Record<string, number>
+  total: number
+}
+
+/** Which tasks the board's table shows (backend runs.py `SHOW`). */
+export type TaskShow = 'all' | 'working' | 'attention' | 'waiting' | 'finished' | 'other'
+
+/** Finished, needing a person, and in all: from the run's counts per state. */
+export function runProgress(run: RunDetail): { finished: number; attention: number; total: number } {
+  let attention = 0
+  for (const [state, n] of Object.entries(run.counts)) if (TASK_STATE[state]?.tone === 'warn') attention += n
+  return { finished: run.counts.finished ?? 0, attention, total: run.total }
 }
 
 /** A paused run whose pilots wait for their release: it goes on by the release, not by Resume. */
@@ -95,7 +107,16 @@ const BASE = '/api/v1/orchestration'
 export const runApi = {
   list: (portfolioId: string) =>
     api<{ runs: RunSummary[] }>('GET', `${BASE}/portfolios/${encodeURIComponent(portfolioId)}/runs`),
-  get: (runId: string) => api<RunDetail>('GET', `${BASE}/runs/${encodeURIComponent(runId)}`),
+  /** The run without its tasks: read at every step of a run, whatever its size. */
+  get: (runId: string) => api<RunDetail>('GET', `${BASE}/runs/${encodeURIComponent(runId)}?tasks=false`),
+  tasks: (runId: string, q: { show: TaskShow; q?: string; offset: number; limit: number }) => {
+    const params = new URLSearchParams({ show: q.show, offset: String(q.offset), limit: String(q.limit) })
+    if (q.q?.trim()) params.set('q', q.q.trim())
+    return api<{ tasks: RunTask[]; total: number; offset: number; limit: number }>(
+      'GET',
+      `${BASE}/runs/${encodeURIComponent(runId)}/tasks?${params}`
+    )
+  },
   health: (runId: string) => api<RunHealth>('GET', `${BASE}/runs/${encodeURIComponent(runId)}/health`)
 }
 

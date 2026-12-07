@@ -81,8 +81,9 @@ def _refused(r: knowledge.Refusal) -> dict:
 # -- a person's knowledge base ----------------------------------------------------------------------------
 @router.get("/portfolios/{portfolio_id}/knowledge", summary="The portfolio's knowledge entries")
 def list_knowledge(portfolio_id: str, query: str | None = Query(default=None, max_length=300),
-                   group: str | None = Query(default=None, pattern="^followers$")) -> dict:
-    return {"entries": knowledge.listing(portfolio_id, query, group)}
+                   group: str | None = Query(default=None, pattern="^followers$"),
+                   offset: int = Query(0, ge=0), limit: int = Query(knowledge.LIST_PAGE, ge=1, le=500)) -> dict:
+    return knowledge.listing(portfolio_id, query, group, offset=offset, limit=limit)
 
 
 @router.post("/portfolios/{portfolio_id}/knowledge", summary="Write a knowledge entry by hand")

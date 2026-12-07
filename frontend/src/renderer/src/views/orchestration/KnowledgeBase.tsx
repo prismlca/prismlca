@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react'
 
 import { AddIcon } from '../../components/icons'
 import KnowledgeEntryPanel from './KnowledgeEntryPanel'
+import Pager from './Pager'
 import { isRefused, knowledgeApi, scopeText, valueText, type KnowledgeEntry } from './knowledgeApi'
 import type { WorkOrderSeed } from './workOrderApi'
 
@@ -30,22 +31,27 @@ export default function KnowledgeBase({ portfolioId, onGoToChat, onWorkOrder }: 
   const [open, setOpen] = useState<string | null>(null)
   const [adding, setAdding] = useState<typeof EMPTY | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [offset, setOffset] = useState(0)
+  const [total, setTotal] = useState(0)
+  const [limit, setLimit] = useState(200)
 
-  const load = async (): Promise<void> => {
+  const load = async (at = offset): Promise<void> => {
     try {
-      const [shown, fresh] = await Promise.all([
-        knowledgeApi.list(portfolioId, query, group),
-        knowledgeApi.list(portfolioId, '', 'followers')
-      ])
+      const shown = await knowledgeApi.list(portfolioId, query, group, at)
       setEntries(shown.entries)
-      setUnseen(fresh.entries.length)
+      setUnseen(shown.unseen)
+      setTotal(shown.total)
+      setLimit(shown.limit)
+      setOffset(at)
     } catch (e) {
       setError(message(e))
     }
   }
 
+  // A search waits for a pause in typing; a new search or group starts at the first page.
   useEffect(() => {
-    void load()
+    const t = setTimeout(() => void load(0), query ? 250 : 0)
+    return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [portfolioId, group, query])
 
@@ -223,6 +229,7 @@ export default function KnowledgeBase({ portfolioId, onGoToChat, onWorkOrder }: 
           </tbody>
         </table>
       )}
+      <Pager offset={offset} limit={limit} total={total} what="entries" onPage={(at) => void load(at)} />
       {open ? (
         <KnowledgeEntryPanel
           id={open}

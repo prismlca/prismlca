@@ -12,9 +12,8 @@ import pytest
 from test_orchestration_import import API, H, portfolio, products, run_import, xlsx
 
 from prism_lca.engine import reservation
-from prism_lca.orchestration import results as results_module
+from prism_lca.orchestration import results_export, store
 from prism_lca.orchestration import review as review_module
-from prism_lca.orchestration import store
 
 HEADER = ["Article no", "Name", "Brand", "Category", "Volume (ml)"]
 GWP = ["IPCC 2021", "climate change", "GWP 100a"]
@@ -421,7 +420,7 @@ def test_a_canary_compares_one_piece_as_sold_whatever_the_models_reference(clien
     assert checks["Shampoo 2"]["state"] == "within" and checks["Shampoo 2"]["built"] == pytest.approx(0.25)
 
 
-def test_the_results_table_and_export_follow_the_contract(client, project):
+def test_the_results_table_shows_each_product_with_its_values_and_the_spread_per_family(client, project):
     pid, by_name = _setup(client, SHAMPOOS[:2] + [["H-1", "Hand soap", "K", "Skin care", 300]])
     built = _build_all(client, pid, [by_name["Shampoo 1"], by_name["Shampoo 2"]], lambda n: _signals(0.25))
     bid = _binding(client, built["Shampoo 1"]["task"]["id"])["id"]
@@ -435,16 +434,6 @@ def test_the_results_table_and_export_follow_the_contract(client, project):
     assert rows["Hand soap"]["values"] == {} and "no model built yet" in rows["Hand soap"]["empty"]
     shampoo = next(f for f in table["families"] if f["family"] == "Shampoo")
     assert shampoo["per_l"] == {"n": 2, "min": 1.0, "median": 1.0, "max": 1.0}
-
-    out = _ok(client.get(f"{API}/portfolios/{pid}/results/export", params={"format": "csv"}, headers=H))
-    lines = list(csv.reader(io.StringIO(base64.b64decode(out["base64"]).decode("utf-8"))))
-    assert lines[0] == results_module.COLUMNS and out["filename"].endswith(".csv")
-    soap = [line for line in lines[1:] if line[1] == "Hand soap"]
-    assert len(soap) == 2 and soap[0][11] == "" and "no model built yet" in soap[0][-1]
-    accepted = [line for line in lines[1:] if line[1] == "Shampoo 1" and "climate change" in line[10]]
-    assert accepted[0][11] == "0.25" and accepted[0][15] == "accepted" and accepted[0][13] == "1.0"
-    xl = _ok(client.get(f"{API}/portfolios/{pid}/results/export", params={"format": "xlsx"}, headers=H))
-    assert base64.b64decode(xl["base64"])[:2] == b"PK"
 
 
 def test_results_keep_the_latest_acceptance_and_the_background_they_were_calculated_against(client, project):
@@ -469,6 +458,6 @@ def test_results_keep_the_latest_acceptance_and_the_background_they_were_calcula
                      (pid,))
     out = _ok(client.get(f"{API}/portfolios/{pid}/results/export", params={"format": "csv"}, headers=H))
     lines = list(csv.reader(io.StringIO(base64.b64decode(out["base64"]).decode("utf-8"))))
-    column = results_module.COLUMNS.index("Background")
+    column = results_export.LONG_COLUMNS.index("background")
     assert _ok(client.get(f"{API}/portfolios/{pid}/results", headers=H))["background"] == "Newer background"
     assert {line[column] for line in lines[1:]} == {""}

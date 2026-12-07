@@ -167,18 +167,79 @@ _PRODUCTS = (
 )
 
 
-def _quantities(conn: sqlite3.Connection, revision_id: str | None) -> dict[str, float]:
-    """The product's net mass (kg) and volume (l), as far as its data gave them."""
-    if not revision_id:
-        return {}
-    row = conn.execute("SELECT normalized FROM product_revision WHERE id = ?", (revision_id,)).fetchone()
-    data = _load(row["normalized"]) if row else None
-    out = {}
-    for field in ("mass_net", "volume"):
-        q = (data or {}).get(field)
-        if isinstance(q, dict) and _num(q.get("value")) and q.get("unit") in ("kg", "l"):
-            out[q["unit"]] = float(q["value"])
-    return out
+class _Portfolio:
+    """What the products of one portfolio stand at, read in a few queries over the whole portfolio rather than
+    several per product: the live bindings, each product's latest task, the published attempts' finish, the
+    attempt facts of the tasks that published, their chats, the products' quantities and the models' results.
+    A portfolio of thousands of products is read at every queue, score table and results export."""
+
+    def __init__(self, conn: sqlite3.Connection, portfolio_id: str) -> None:
+        mine = "SELECT id FROM product WHERE portfolio_id = ?"
+        self.bindings = {b["product_id"]: b for b in conn.execute(
+            f"SELECT * FROM binding WHERE state != 'deleted' AND product_id IN ({mine})", (portfolio_id,))}
+        self.latest_tasks = {t["product_id"]: t for t in conn.execute(
+            "SELECT * FROM (SELECT t.*, r.title AS run_title, ROW_NUMBER() OVER (PARTITION BY t.product_id "
+            "ORDER BY r.created_at DESC, t.updated_at DESC) AS rn FROM task t JOIN run r ON r.id = t.run_id "
+            "WHERE r.portfolio_id = ?) WHERE rn = 1", (portfolio_id,))}
+        published = [b for b in self.bindings.values() if b["state"] in PUBLISHED and b["signals"]]
+        self._finishes = dict(self._many(conn, "SELECT id, finish FROM attempt WHERE id IN ({})",
+                                         [b["attempt_id"] for b in published if b["attempt_id"]]))
+        self._facts: dict[str, tuple[int, bool]] = {}
+        for a in self._many(conn, "SELECT task_id, outcome, gate_report FROM attempt WHERE task_id IN ({})",
+                            [b["task_id"] for b in published if b["task_id"]]):
+            rounds, capped = self._facts.get(a["task_id"], (0, False))
+            report = _load(a["gate_report"])
+            self._facts[a["task_id"]] = (rounds + (isinstance(report, dict) and report.get("passed") is False),
+                                         capped or a["outcome"] == "cost")
+        self.chats = dict(self._many(conn, "SELECT id, chat_id FROM task WHERE id IN ({})",
+                                     [b["task_id"] for b in published if b["task_id"]]))
+        self._revisions = dict(self._many(conn, "SELECT id, normalized FROM product_revision WHERE id IN ({})",
+                                          [b["product_revision_id"] for b in published]))
+        self._results: dict[tuple[str, str], dict[str, dict]] = {}
+        for r in self._many(conn, "SELECT model, fingerprint, method, score, unit, demand FROM idx_result "
+                                  "WHERE scenario = '' AND model IN ({})", [b["database"] for b in published]):
+            self._results.setdefault((r["model"], r["fingerprint"]), {})[r["method"]] = {
+                "score": r["score"], "unit": r["unit"], "demand": _load(r["demand"])}
+        deferred = [t["id"] for t in self.latest_tasks.values()
+                    if t["state"] == "finished" and t["result"] == "deferred"]
+        self._last_finishes = {r["task_id"]: r["finish"] for r in self._many(
+            conn, "SELECT a.task_id, a.finish FROM attempt a WHERE a.task_id IN ({}) AND a.n = "
+                  "(SELECT MAX(n) FROM attempt b WHERE b.task_id = a.task_id)", deferred)}
+
+    @staticmethod
+    def _many(conn: sqlite3.Connection, sql: str, keys: list) -> list[sqlite3.Row]:
+        """``sql`` with its ``IN ({})`` over the keys, in parts SQLite's variable limit allows."""
+        keys = list(dict.fromkeys(k for k in keys if k is not None))
+        rows: list[sqlite3.Row] = []
+        for i in range(0, len(keys), 500):
+            part = keys[i:i + 500]
+            rows.extend(conn.execute(sql.format(",".join("?" * len(part))), part).fetchall())
+        return rows
+
+    def finish(self, attempt_id: str | None) -> dict:
+        return (_load(self._finishes.get(attempt_id)) if attempt_id else None) or {}
+
+    def last_finish(self, task_id: str) -> dict:
+        return _load(self._last_finishes.get(task_id)) or {}
+
+    def attempt_facts(self, task_id: str | None) -> tuple[int, bool]:
+        """Failed gate rounds and whether the cost cap stopped an attempt, for the task that published."""
+        rounds, capped = self._facts.get(task_id, (0, False)) if task_id else (0, False)
+        return int(rounds), bool(capped)
+
+    def quantities(self, revision_id: str | None) -> dict[str, float]:
+        """The product's net mass (kg) and volume (l), as far as its data gave them."""
+        data = _load(self._revisions.get(revision_id)) if revision_id else None
+        out = {}
+        for field in ("mass_net", "volume"):
+            q = (data or {}).get(field)
+            if isinstance(q, dict) and _num(q.get("value")) and q.get("unit") in ("kg", "l"):
+                out[q["unit"]] = float(q["value"])
+        return out
+
+    def results(self, model: str, fingerprint: str | None) -> dict[str, dict]:
+        """The model's results under exactly this fingerprint, by method key (like :func:`results_of`)."""
+        return dict(self._results.get((model, fingerprint), {})) if fingerprint else {}
 
 
 def _quantity(quantities: dict[str, float]) -> dict | None:
@@ -187,33 +248,6 @@ def _quantity(quantities: dict[str, float]) -> dict | None:
         if unit in quantities:
             return {"value": quantities[unit], "unit": unit}
     return None
-
-
-def _latest_task(conn: sqlite3.Connection, product_id: str) -> sqlite3.Row | None:
-    return conn.execute(
-        "SELECT t.*, r.title AS run_title FROM task t JOIN run r ON r.id = t.run_id WHERE t.product_id = ? "
-        "ORDER BY r.created_at DESC, t.updated_at DESC LIMIT 1", (product_id,)).fetchone()
-
-
-def _attempt_facts(conn: sqlite3.Connection, task_id: str | None) -> tuple[int, bool]:
-    """Failed gate rounds and whether the cost cap stopped an attempt, for the task that published."""
-    if not task_id:
-        return 0, False
-    rounds, capped = 0, False
-    for a in conn.execute("SELECT outcome, gate_report FROM attempt WHERE task_id = ?", (task_id,)):
-        report = _load(a["gate_report"])
-        if isinstance(report, dict) and report.get("passed") is False:
-            rounds += 1
-        if a["outcome"] == "cost":
-            capped = True
-    return rounds, capped
-
-
-def _finish(conn: sqlite3.Connection, attempt_id: str | None) -> dict:
-    if not attempt_id:
-        return {}
-    row = conn.execute("SELECT finish FROM attempt WHERE id = ?", (attempt_id,)).fetchone()
-    return (_load(row["finish"]) if row else None) or {}
 
 
 def _lead_method(profile_body: dict, entries: list[dict]) -> list[str] | None:
@@ -237,34 +271,31 @@ def evaluate(conn: sqlite3.Connection, portfolio_id: str) -> dict:
     settings = conn.execute("SELECT review_settings FROM portfolio WHERE id = ?", (portfolio_id,)).fetchone()
     limits = scoring.thresholds(_load(settings["review_settings"]) if settings else None)
     entries: list[dict] = []
+    known = _Portfolio(conn, portfolio_id)
     for p in conn.execute(_PRODUCTS, (portfolio_id,)).fetchall():
         e: dict[str, Any] = {
             "product_id": p["id"], "key": p["external_key"], "name": p["name"], "family": p["family_key"],
             "near_duplicate_of": p["near_duplicate_of"], "canary": _load(p["canary"]), "kind": None,
         }
-        binding = conn.execute("SELECT * FROM binding WHERE product_id = ? AND state != 'deleted'",
-                               (p["id"],)).fetchone()
-        task = _latest_task(conn, p["id"])
+        binding = known.bindings.get(p["id"])
+        task = known.latest_tasks.get(p["id"])
         if binding is not None:
             e.update(binding_id=binding["id"], model=binding["database"], state=binding["state"],
                      stale_reason=binding["stale_reason"], accepted_at=binding["accepted_at"])
         if binding is not None and binding["state"] in PUBLISHED and binding["signals"]:
-            finish = _finish(conn, binding["attempt_id"])
-            rounds, capped = _attempt_facts(conn, binding["task_id"])
-            chat = conn.execute("SELECT chat_id FROM task WHERE id = ?", (binding["task_id"],)).fetchone()
+            finish = known.finish(binding["attempt_id"])
+            rounds, capped = known.attempt_facts(binding["task_id"])
             e.update(kind="published", signals=_load(binding["signals"]) or {}, gate_rounds=rounds, capped=capped,
                      self_score=finish.get("self_score"), self_reason=finish.get("self_reason"),
-                     summary=finish.get("summary"), chat_id=chat["chat_id"] if chat else None,
+                     summary=finish.get("summary"), chat_id=known.chats.get(binding["task_id"]),
                      task_id=binding["task_id"],
-                     quantities=_quantities(conn, binding["product_revision_id"]),
-                     results=results_of(conn, binding["database"], binding["fingerprint"]))
+                     quantities=known.quantities(binding["product_revision_id"]),
+                     results=known.results(binding["database"], binding["fingerprint"]))
         elif task is not None and task["state"] in ("needs_attention", "failed"):
             e.update(kind="attention", task_id=task["id"], chat_id=task["chat_id"], note=task["note"],
                      task_state=task["state"], run_title=task["run_title"])
         elif task is not None and task["state"] == "finished" and task["result"] == "deferred":
-            last = conn.execute("SELECT finish FROM attempt WHERE task_id = ? ORDER BY n DESC LIMIT 1",
-                                (task["id"],)).fetchone()
-            finish = (_load(last["finish"]) if last else None) or {}
+            finish = known.last_finish(task["id"])
             e.update(kind="deferred", task_id=task["id"], chat_id=task["chat_id"], summary=finish.get("summary"),
                      self_score=finish.get("self_score"), self_reason=finish.get("self_reason"))
         entries.append(e)
@@ -386,7 +417,14 @@ def _rank(e: dict) -> str:
     return hashlib.sha256(f"{e['product_id']}".encode()).hexdigest()
 
 
-def queue(portfolio_id: str) -> dict:
+#: Items per group in one answer of the queue; ``counts`` always counts them all.
+GROUP_PAGE = 50
+GROUPS = ("red", "odd", "canaries", "sample", "yellow", "deferred", "stale")
+
+
+def queue(portfolio_id: str, *, group: str | None = None, offset: int = 0, limit: int = GROUP_PAGE) -> dict:
+    """The review queue, each group cut to ``limit`` items; with ``group``, only that group's items from
+    ``offset`` (the next page a person asked for) — the order is the same in every answer."""
     with store.reading() as conn:
         if conn is None:
             raise PrismError("No orchestration data in this workspace.", code="orchestration_not_found",
@@ -439,18 +477,20 @@ def queue(portfolio_id: str) -> dict:
         "deferred": [_item(e) for e in deferred],
         "stale": [_item(e) for e in stale],
     }
-    green = [_item(e) for e in waiting if e["light"] == "green"]
+    green = [e["binding_id"] for e in waiting if e["light"] == "green"]
+    counts = {k: len(v) for k, v in groups.items()} | {"decisions": len(decisions), "pilots": len(pilots),
+                                                       "waiting": len(waiting), "green": len(green)}
+    pages = {k: v[offset:offset + limit] if k == group else ([] if group else v[:limit]) for k, v in groups.items()}
     return {
-        "thresholds": ev["thresholds"], "lead": ev["lead"], "groups": groups, "decisions": decisions,
-        "pilots": pilots, "green_waiting": [g["binding_id"] for g in green],
-        "counts": {k: len(v) for k, v in groups.items()} | {"decisions": len(decisions), "pilots": len(pilots),
-                                                            "waiting": len(waiting), "green": len(green)},
+        "thresholds": ev["thresholds"], "lead": ev["lead"], "groups": pages, "decisions": decisions,
+        "pilots": pilots, "green_waiting": green, "counts": counts, "offset": offset if group else 0,
     }
 
 
-def scores(portfolio_id: str) -> dict:
+def scores(portfolio_id: str, ids: list[str] | None = None) -> dict:
     """Each product's priority, light and the worker's own score, for the product table and panel; with its
-    model, state and canary, and the indicators a canary reference can be given for."""
+    model, state and canary, and the indicators a canary reference can be given for. With ``ids``, only those
+    products' — the page on screen; the scoring itself still sees the whole portfolio (family medians)."""
     with store.reading() as conn:
         if conn is None:
             return {"scores": {}, "methods": []}
@@ -461,7 +501,10 @@ def scores(portfolio_id: str) -> dict:
     # What the run computes: the ticked indicators, or with none ticked every one of the chosen family.
     computed = profiles.indicators((_load(profile["body"]) if profile else None) or {})
     out = {}
+    wanted = set(ids) if ids is not None else None
     for e in ev["entries"]:
+        if wanted is not None and e["product_id"] not in wanted:
+            continue
         if e["kind"] in ("published", "attention") or e["canary"]:
             out[e["product_id"]] = {"priority": e.get("priority"), "light": e.get("light"),
                                     "self_score": e.get("self_score"), "reasons": e.get("reasons") or [],

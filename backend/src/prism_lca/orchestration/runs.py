@@ -18,7 +18,7 @@ from typing import Any
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import claims, ledger, pilots, run_health, store
-from prism_lca.orchestration.portfolios import check_portfolio
+from prism_lca.orchestration.portfolios import check_portfolio, contains_pattern
 
 #: Task states a worker is in the middle of; a restart finds them interrupted.
 ACTIVE = ("provisioning", "running", "gating", "publishing")
@@ -167,18 +167,34 @@ _TASKS = """
 """
 
 
-def get_run(run_id: str) -> dict:
+#: The board's groups of a run's products, by task state (``task_page``).
+SHOW: dict[str, tuple[str, ...]] = {
+    "working": ACTIVE,
+    "attention": ("waiting_for_decision", "needs_attention", "failed"),
+    "waiting": ("queued", "interrupted"),
+    "finished": ("finished",),
+    "other": ("taken_over", "cancelled"),
+}
+MAX_TASK_PAGE = 500
+
+
+def get_run(run_id: str, with_tasks: bool = True) -> dict:
+    """The run with its limits, its counts per task state and, unless left out, every task. The board reads it
+    without the tasks and pages them (``task_page``): a run of thousands of products is read at every step."""
     with store.reading() as conn:
         row = conn.execute("SELECT * FROM run WHERE id = ?", (run_id,)).fetchone() if conn else None
         if row is None:
             raise _not_found("run")
-        tasks = [_task_row(t) for t in conn.execute(_TASKS + " WHERE t.run_id = ? ORDER BY t.sort", (run_id,))]
+        tasks = [_task_row(t) for t in conn.execute(_TASKS + " WHERE t.run_id = ? ORDER BY t.sort", (run_id,))] \
+            if with_tasks else None
+        counts = {r["state"]: r["n"] for r in conn.execute(
+            "SELECT state, COUNT(*) AS n FROM task WHERE run_id = ? GROUP BY state", (run_id,))}
         profile = conn.execute("SELECT body FROM profile_revision WHERE id = ?", (row["profile_revision_id"],)).fetchone()
         dearest, requests = ledger.dearest_request(conn, row["portfolio_id"])
         waiting = pilots.waiting_for_release(conn, run_id)
     body = _load(profile["body"]) if profile else {}
     caps = body.get("cost_cap_per_product_usd") or {}
-    return {
+    out = {
         "id": row["id"], "portfolio_id": row["portfolio_id"], "title": row["title"], "state": row["state"],
         "settings": _load(row["settings"]), "spent_usd": row["spent_usd"], "note": row["note"],
         "pause_rule": row["pause_rule"], "created_at": row["created_at"], "updated_at": row["updated_at"],
@@ -188,8 +204,37 @@ def get_run(run_id: str) -> dict:
         "limits": {"workers": int(body.get("concurrency") or 1), "budget_usd": float(body.get("budget_usd") or 0),
                    "cap_usd": float(caps.get("pilot") or 0),
                    "follower_cap_usd": float(caps.get("follower") or caps.get("pilot") or 0)},
-        "dearest_request_usd": dearest, "ledger_requests": requests, "tasks": tasks,
+        "dearest_request_usd": dearest, "ledger_requests": requests,
+        "counts": counts, "total": sum(counts.values()),
     }
+    if tasks is not None:
+        out["tasks"] = tasks
+    return out
+
+
+def task_page(run_id: str, show: str = "all", q: str | None = None, offset: int = 0,
+              limit: int = 100) -> dict:
+    """One page of the run's products, in the run's order: all of them, or one group of the board (``SHOW``),
+    optionally those whose name contains ``q``; with how many there are."""
+    if show != "all" and show not in SHOW:
+        raise PrismError(f"Unknown group “{show}”.", code="invalid_request", status_code=400,
+                         hint=f"One of: all, {', '.join(SHOW)}.")
+    limit = max(1, min(int(limit), MAX_TASK_PAGE))
+    where, args = ["t.run_id = ?"], [run_id]
+    if show != "all":
+        where.append(f"t.state IN ({','.join('?' * len(SHOW[show]))})")
+        args.extend(SHOW[show])
+    if q and q.strip():
+        where.append("lower(COALESCE(json_extract(pr.normalized, '$.name'), '')) LIKE ? ESCAPE '\\'")
+        args.append(contains_pattern(q))
+    with store.reading() as conn:
+        if conn is None or conn.execute("SELECT 1 FROM run WHERE id = ?", (run_id,)).fetchone() is None:
+            raise _not_found("run")
+        joined = " FROM task t LEFT JOIN product_revision pr ON pr.id = t.product_revision_id WHERE "
+        total = conn.execute("SELECT COUNT(*)" + joined + " AND ".join(where), args).fetchone()[0]
+        rows = conn.execute(_TASKS + " WHERE " + " AND ".join(where) + " ORDER BY t.sort LIMIT ? OFFSET ?",
+                            (*args, limit, max(0, int(offset)))).fetchall()
+    return {"tasks": [_task_row(t) for t in rows], "total": total, "offset": max(0, int(offset)), "limit": limit}
 
 
 def list_runs(portfolio_id: str) -> list[dict]:
@@ -279,7 +324,10 @@ def sweep_after_restart() -> dict:
         tasks = conn.execute(
             f"UPDATE task SET state = 'interrupted', updated_at = ? WHERE state IN ({marks})", (now, *ACTIVE)
         ).rowcount
-        conn.execute("UPDATE attempt SET state = 'interrupted', ended_at = ? WHERE state = 'running'", (now,))
+        # An attempt cut off ends with what its requests booked: the task and the run hold that already.
+        conn.execute("UPDATE attempt SET state = 'interrupted', ended_at = ?, cost_usd = MAX(cost_usd, (SELECT "
+                     "COALESCE(SUM(l.cost_usd), 0) FROM ledger l WHERE l.attempt_id = attempt.id)) "
+                     "WHERE state = 'running'", (now,))
         tasks += conn.execute("UPDATE task SET state = 'interrupted', updated_at = ? WHERE state = 'queued' AND run_id "
                               "IN (SELECT id FROM run WHERE state = 'running')", (now,)).rowcount
         were = [r[0] for r in conn.execute("SELECT id FROM run WHERE state = 'running'")]

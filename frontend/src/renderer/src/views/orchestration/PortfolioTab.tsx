@@ -2,7 +2,7 @@
  * A portfolio's products: where the list came from and the import of its next delivery, the tree, the
  * product table with its filters and actions, and the open product.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { ImportIcon } from '../../components/icons'
 import ConfirmDialog from '../ConfirmDialog'
@@ -12,6 +12,7 @@ import {
   orch,
   type Classification,
   type Portfolio,
+  type ProductQuery,
   type ProductRow,
   type TreeNode
 } from './api'
@@ -43,6 +44,7 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
   const [missingOnly, setMissingOnly] = useState(false)
   const [rows, setRows] = useState<ProductRow[]>([])
   const [total, setTotal] = useState(0)
+  const [offset, setOffset] = useState(0)
   const [loading, setLoading] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [openId, setOpenId] = useState<string | null>(null)
@@ -51,32 +53,51 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
   const [error, setError] = useState<string | null>(null)
   const [runRev, setRunRev] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
-  const review = useScores(portfolio.id, rev + runRev)
+  const shownIds = useMemo(
+    () => [...rows.map((r) => r.id), ...(openId && !rows.some((r) => r.id === openId) ? [openId] : [])],
+    [rows, openId]
+  )
+  const review = useScores(portfolio.id, rev + runRev, shownIds)
 
   const fail = (e: unknown): void => setError(e instanceof Error ? e.message : String(e))
 
+  const filter = useMemo<ProductQuery>(
+    () => ({
+      node: node === 'all' ? null : node,
+      q: q.trim(),
+      classification: state || null,
+      delivery: missingOnly ? 'missing' : null
+    }),
+    [node, q, state, missingOnly]
+  )
+
+  /** One page of the filter's products; a page past the end (products went away) falls back to the last. */
   const load = useCallback(
-    async (offset = 0): Promise<void> => {
+    async (at = 0): Promise<void> => {
       setLoading(true)
       try {
-        const res = await orch.products(portfolio.id, {
-          node: node === 'all' ? null : node,
-          q: q.trim(),
-          classification: state || null,
-          delivery: missingOnly ? 'missing' : null,
-          offset,
-          limit: PAGE
-        })
-        setRows((cur) => (offset ? [...cur, ...res.products] : res.products))
+        let res = await orch.products(portfolio.id, { ...filter, offset: at, limit: PAGE })
+        if (at > 0 && at >= res.total) {
+          at = Math.max(0, Math.floor((res.total - 1) / PAGE) * PAGE)
+          res = await orch.products(portfolio.id, { ...filter, offset: at, limit: PAGE })
+        }
+        setRows(res.products)
         setTotal(res.total)
+        setOffset(at)
       } catch (e) {
         fail(e)
       } finally {
         setLoading(false)
       }
     },
-    [portfolio.id, node, q, state, missingOnly]
+    [portfolio.id, filter]
   )
+  const offsetNow = useRef(0)
+  useEffect(() => {
+    offsetNow.current = offset
+  }, [offset])
+  /** The page on screen again, where it is — what a run's progress or an action changed. */
+  const reloadPage = useCallback((): Promise<void> => load(offsetNow.current), [load])
 
   const loadTree = useCallback(async (): Promise<void> => {
     try {
@@ -97,7 +118,7 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
 
   /** Something changed products: reload all three views of them. */
   const refresh = async (): Promise<void> => {
-    await Promise.all([load(0), loadTree()])
+    await Promise.all([reloadPage(), loadTree()])
     setRev((r) => r + 1)
     onChanged()
   }
@@ -173,7 +194,7 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
         portfolioId={portfolio.id}
         rev={runRev}
         onChanged={() => {
-          void load(0)
+          void reloadPage()
           review.reload()
         }}
         onOpenBoard={onOpenRuns}
@@ -248,6 +269,8 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
             rows={rows}
             scores={review.scores.scores}
             total={total}
+            offset={offset}
+            limit={PAGE}
             selected={selected}
             openId={openId}
             loading={loading}
@@ -258,9 +281,24 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
                 return next
               })
             }
-            onToggleAll={(on) => setSelected(on ? new Set(rows.map((r) => r.id)) : new Set())}
+            onToggleAll={(on) =>
+              setSelected((cur) => {
+                const next = new Set(cur)
+                for (const r of rows) {
+                  if (on) next.add(r.id)
+                  else next.delete(r.id)
+                }
+                return next
+              })
+            }
             onOpen={setOpenId}
-            onMore={() => void load(rows.length)}
+            onPage={(at) => void load(at)}
+            onSelectMatching={() =>
+              void orch
+                .productIds(portfolio.id, filter)
+                .then((res) => setSelected(new Set(res.ids)))
+                .catch(fail)
+            }
           />
         </div>
         {openId ? (
@@ -271,7 +309,7 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
             scores={review.scores}
             onScoresChanged={() => {
               review.reload()
-              void load(0)
+              void reloadPage()
             }}
             onClose={() => setOpenId(null)}
             onOpen={setOpenId}

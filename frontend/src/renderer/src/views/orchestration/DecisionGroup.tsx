@@ -16,7 +16,7 @@ interface Props {
 export default function DecisionGroup({ group: g, busy, onAnswer }: Props): JSX.Element {
   const [answer, setAnswer] = useState('')
   const [save, setSave] = useState(false)
-  const n = g.products.length
+  const n = g.product_count ?? g.products.length
   return (
     <li className="orch-decision" role="group" aria-label={`Decision ${g.group_id}`}>
       <div className="orch-decision-head">
@@ -34,7 +34,10 @@ export default function DecisionGroup({ group: g, busy, onAnswer }: Props): JSX.
       {g.info_needed.length ? (
         <div className="hint-sm">What would settle it: {g.info_needed.join('; ')}</div>
       ) : null}
-      <div className="hint-sm">Waiting: {g.products.map((p) => p.name ?? p.key).join(', ')}</div>
+      <div className="hint-sm">
+        Waiting: {g.products.map((p) => p.name ?? p.key).join(', ')}
+        {n > g.products.length ? ` and ${(n - g.products.length).toLocaleString('en')} more` : ''}
+      </div>
       {g.options.length ? (
         <div className="orch-decision-options" role="group" aria-label={`Options for ${g.group_id}`}>
           {g.options.map((o) => (

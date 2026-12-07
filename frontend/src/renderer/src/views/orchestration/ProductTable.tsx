@@ -1,9 +1,11 @@
 /**
  * The products of the current filter, a page at a time. A row opens the product; the checkboxes collect
- * products for the actions above the table (move, family, confirm, build models).
+ * products for the actions above the table (move, family, confirm, build models) — on this page, or every
+ * product the filter matches.
  */
 import type { Classification, ProductRow } from './api'
 import { quantityText } from './api'
+import Pager from './Pager'
 import type { ProductScore } from './reviewApi'
 import { MODEL_STATE_LABEL } from './runApi'
 import { LightChip } from './ScoreReasons'
@@ -20,13 +22,18 @@ interface Props {
   /** Each product's review priority and the worker's own score, by product id. */
   scores: Record<string, ProductScore>
   total: number
+  /** Where the page starts, and how many rows a page has. */
+  offset: number
+  limit: number
   selected: Set<string>
   openId: string | null
   loading: boolean
   onToggle: (id: string) => void
   onToggleAll: (on: boolean) => void
   onOpen: (id: string) => void
-  onMore: () => void
+  onPage: (offset: number) => void
+  /** Check every product of the filter, not only this page's. */
+  onSelectMatching: () => void
 }
 
 export default function ProductTable(p: Props): JSX.Element {
@@ -39,7 +46,7 @@ export default function ProductTable(p: Props): JSX.Element {
             <th className="orch-check">
               <input
                 type="checkbox"
-                aria-label="Select all shown products"
+                aria-label="Select all products on this page"
                 checked={allOn}
                 onChange={(e) => p.onToggleAll(e.target.checked)}
               />
@@ -108,16 +115,22 @@ export default function ProductTable(p: Props): JSX.Element {
         </tbody>
       </table>
       {p.rows.length === 0 && !p.loading ? <p className="empty">No products here.</p> : null}
-      {p.rows.length < p.total ? (
+      {allOn && p.total > p.rows.length && p.selected.size < p.total ? (
         <div className="orch-more">
-          <span>
-            {p.rows.length} of {p.total} shown
-          </span>
-          <button className="btn sm" disabled={p.loading} onClick={p.onMore}>
-            Show more
+          <span>{p.selected.size.toLocaleString('en')} selected</span>
+          <button className="btn sm" disabled={p.loading} onClick={p.onSelectMatching}>
+            Select all {p.total.toLocaleString('en')} matching
           </button>
         </div>
       ) : null}
+      <Pager
+        offset={p.offset}
+        limit={p.limit}
+        total={p.total}
+        what="products"
+        busy={p.loading}
+        onPage={p.onPage}
+      />
     </div>
   )
 }

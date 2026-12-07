@@ -1,7 +1,8 @@
 """``/api/v1/orchestration`` — the orchestration mode's routes, all of them reading or writing its own file.
 
-Nothing here writes a model, a chat, a study or the audit log. The only route that removes anything
-outside a portfolio's rows is ``/data/remove``, and it removes ``prism_meta/orchestration/`` alone.
+Nothing here writes a model, a chat, a study or the audit log. Two routes remove anything outside a portfolio's
+rows, both inside ``prism_meta/orchestration/`` alone: ``/data/remove`` the whole folder, and ``/storage/free`` the
+files its rules let go (storage.py) — never a row.
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from prism_lca.engine import reservation
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import classify, importer, portfolios, profile, store
+from prism_lca.orchestration import classify, importer, portfolios, profile, storage, store
 from prism_lca.orchestration.deps import DEPENDENCIES
 from prism_lca.orchestration.portfolios import check_portfolio
 
@@ -94,6 +95,19 @@ class RulesBody(BaseModel):
 
 
 # -- portfolios ---------------------------------------------------------------------------------------
+@router.get("/model-names", summary="The workspace's model names a new model named like this would clash with")
+def model_names_like(base: str = Query(min_length=1, max_length=200)) -> dict:
+    """Names compare loosely — case, spaces and punctuation aside — as the core resolves them; a worker naming a
+    new model asks for the names that fold to the same start instead of reading every model of the workspace."""
+    from prism_lca.engine.bootstrap import get_bd
+
+    def fold(text: str) -> str:
+        return "".join(ch for ch in text.lower() if ch.isalnum())
+
+    start = fold(base)
+    return {"names": [n for n in get_bd().databases if fold(n).startswith(start)]}
+
+
 @router.get("/portfolios", summary="Portfolios of the workspace, with sources and classification counts")
 def list_portfolios() -> dict:
     return portfolios.listing()
@@ -155,9 +169,10 @@ def list_products(
     sort: Literal["name", "key", "family", "classification"] = "name",
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=200, ge=1, le=portfolios.MAX_PAGE),
+    ids_only: bool = False,
 ) -> dict:
     return portfolios.products(portfolio_id, node=node, q=q, classification=classification, delivery=delivery,
-                               sort=sort, offset=offset, limit=limit)
+                               sort=sort, offset=offset, limit=limit, ids_only=ids_only)
 
 
 @router.get("/portfolios/{portfolio_id}/products/{product_id}", summary="A product with its revisions")
@@ -237,3 +252,13 @@ def data_state() -> dict:
 def remove_data() -> dict:
     with reservation.checked_write("changing the orchestration data"):
         return store.remove_data()
+
+
+@router.get("/storage", summary="What the orchestration data takes on disk, and what freeing would release")
+def storage_summary() -> dict:
+    return storage.summary()
+
+
+@router.post("/storage/free", summary="Delete expired backup files, older originals and abandoned uploads")
+def storage_free() -> dict:
+    return storage.free()

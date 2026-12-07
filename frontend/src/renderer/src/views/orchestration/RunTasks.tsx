@@ -1,11 +1,27 @@
 /**
- * Every product of a run with what became of it: its role (a pilot built first in its family, or a follower
- * after the family's release, with how its model started), its state, its model, the attempts and money
- * spent, and the note that says why it needs attention. A product with a model opens it with its chat; one
- * that has not ended can be taken over, which ends it for the run and leaves its model to you.
+ * The products of a run with what became of each, a page at a time and filtered by where they stand: its
+ * role (a pilot built first in its family, or a follower after the family's release, with how its model
+ * started), its state, its model, the attempts and money spent, and the note that says why it needs
+ * attention. A product with a model opens it with its chat; one that has not ended can be taken over, which
+ * ends it for the run and leaves its model to you.
  */
-import { MODEL_STATE_LABEL, TASK_STATE, usd, type RunTask } from './runApi'
+import { useEffect, useState } from 'react'
+
+import Pager from './Pager'
+import { MODEL_STATE_LABEL, TASK_STATE, runApi, usd, type RunTask, type TaskShow } from './runApi'
 import { OUTCOME_LABEL } from './workOrderText'
+
+const PAGE = 100
+
+/** The filter buttons over the table, with the task states each one counts (backend runs.py `SHOW`). */
+const SHOWS: Array<{ key: TaskShow; label: string; states: string[] | null }> = [
+  { key: 'all', label: 'All', states: null },
+  { key: 'working', label: 'Working', states: ['provisioning', 'running', 'gating', 'publishing'] },
+  { key: 'attention', label: 'Need you', states: ['waiting_for_decision', 'needs_attention', 'failed'] },
+  { key: 'waiting', label: 'Waiting', states: ['queued', 'interrupted'] },
+  { key: 'finished', label: 'Finished', states: ['finished'] },
+  { key: 'other', label: 'Taken over or cancelled', states: ['taken_over', 'cancelled'] }
+]
 
 /** A product's role in a few words, and why it got it and how its model started (the cell's title). */
 function role(t: RunTask): { label: string; why: string } {
@@ -36,14 +52,94 @@ const TAKEABLE = new Set([
 ])
 
 interface Props {
-  tasks: RunTask[]
+  runId: string
+  /** The run's tasks per state, for the filter buttons. */
+  counts: Record<string, number>
+  /** Changes whenever the run was read again: the page on screen is read again too. */
+  version: string
   /** Whether the run has ended (done or cancelled): nothing is taken over from it any more. */
   ended: boolean
   onOpen: (database: string, chatId: string) => void
   onTakeOver: (taskId: string, product: string) => void
 }
 
-export default function RunTasks({ tasks, ended, onOpen, onTakeOver }: Props): JSX.Element {
+export default function RunTasks({ runId, counts, version, ended, onOpen, onTakeOver }: Props): JSX.Element {
+  const [show, setShow] = useState<TaskShow>('all')
+  const [q, setQ] = useState('')
+  const [offset, setOffset] = useState(0)
+  const [page, setPage] = useState<{ tasks: RunTask[]; total: number } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    setOffset(0)
+  }, [runId, show, q])
+
+  useEffect(() => {
+    let live = true
+    const t = setTimeout(
+      () =>
+        void runApi
+          .tasks(runId, { show, q, offset, limit: PAGE })
+          .then((res) => {
+            if (!live) return
+            setPage(res)
+            setError(null)
+          })
+          .catch((e: unknown) => live && setError(e instanceof Error ? e.message : String(e))),
+      q ? 250 : 0
+    )
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [runId, show, q, offset, version])
+
+  const count = (states: string[] | null): number =>
+    states
+      ? states.reduce((n, s) => n + (counts[s] ?? 0), 0)
+      : Object.values(counts).reduce((a, b) => a + b, 0)
+
+  return (
+    <>
+      <div className="orch-filters">
+        <div className="seg" role="group" aria-label="Which products of the run">
+          {SHOWS.map((f) => {
+            const n = count(f.states)
+            return f.key === 'all' || n ? (
+              <button
+                key={f.key}
+                className={`seg-btn${show === f.key ? ' on' : ''}`}
+                aria-pressed={show === f.key}
+                onClick={() => setShow(f.key)}
+              >
+                {f.label} ({n.toLocaleString('en')})
+              </button>
+            ) : null
+          })}
+        </div>
+        <input
+          className="orch-input"
+          type="search"
+          aria-label="Search the run's products"
+          placeholder="Search product name"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+      </div>
+      {error ? <p className="wb-error">{error}</p> : null}
+      <RunTaskTable tasks={page?.tasks ?? []} ended={ended} onOpen={onOpen} onTakeOver={onTakeOver} />
+      {page && !page.tasks.length ? <p className="empty">No product here.</p> : null}
+      <Pager offset={offset} limit={PAGE} total={page?.total ?? 0} what="products" onPage={setOffset} />
+    </>
+  )
+}
+
+function RunTaskTable({
+  tasks,
+  ended,
+  onOpen,
+  onTakeOver
+}: Pick<Props, 'ended' | 'onOpen' | 'onTakeOver'> & { tasks: RunTask[] }): JSX.Element {
   return (
     <table className="orch-table orch-run-tasks" aria-label="Products of the batch run">
       <thead>

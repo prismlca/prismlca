@@ -22,24 +22,31 @@ export default function FilterEditor({ portfolioId, value, onChange, disabled }:
   const [words, setWords] = useState('')
   const [asking, setAsking] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  /** Bumped to ask again while models are left uncompared: a preview compares what fits in a moment. */
+  const [round, setRound] = useState(0)
+  useEffect(() => setRound(0), [portfolioId, value])
 
   useEffect(() => {
     let live = true
-    const timer = setTimeout(() => {
-      workOrderApi
-        .preview(portfolioId, value)
-        .then((p) => {
-          if (!live) return
-          setPreview(p)
-          setError(null)
-        })
-        .catch((e: unknown) => live && setError(e instanceof Error ? e.message : String(e)))
-    }, 400)
+    const timer = setTimeout(
+      () => {
+        workOrderApi
+          .preview(portfolioId, value)
+          .then((p) => {
+            if (!live) return
+            setPreview(p)
+            setError(null)
+            if (p.index?.unchecked) setRound((n) => n + 1)
+          })
+          .catch((e: unknown) => live && setError(e instanceof Error ? e.message : String(e)))
+      },
+      round ? 100 : 400
+    )
     return () => {
       live = false
       clearTimeout(timer)
     }
-  }, [portfolioId, value])
+  }, [portfolioId, value, round])
 
   const suggest = (): void => {
     setAsking(true)
@@ -97,6 +104,12 @@ export default function FilterEditor({ portfolioId, value, onChange, disabled }:
               '0 cannot be decided'
             )}
           </span>
+          {preview.index?.unchecked ? (
+            <span className="hint-sm" role="status">
+              Comparing models with their current state: {preview.index.unchecked.toLocaleString('en')} still
+              to go, so these counts may move. The dry run compares every model.
+            </span>
+          ) : null}
           {preview.matches.length ? (
             <span className="hint-sm">
               {preview.matches

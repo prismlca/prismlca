@@ -13,9 +13,11 @@ from pathlib import Path
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import store, tree
+from prism_lca.orchestration import backups, store, tree
 from prism_lca.orchestration.normalize import diff
 
+#: The most ids one "select all matching" returns: what the bulk actions take at once (router.py).
+MAX_IDS = 20_000
 MAX_PAGE = 500
 _SORTS = {
     "name": "lower(json_extract(r.normalized, '$.name'))",
@@ -97,7 +99,7 @@ def _delete_rows(folder: Path, portfolio_id: str) -> set[str]:
         conn.execute(f"DELETE FROM knowledge_use WHERE binding_id IN (SELECT id FROM binding WHERE product_id IN "
                      f"({products}))", (portfolio_id,))
         # A work order's backups go with its runs; their files are removed once the rows are (below).
-        backups = [r[0] for r in conn.execute(f"SELECT id FROM backup WHERE task_id IN ({tasks})", (portfolio_id,))]
+        removed = [r[0] for r in conn.execute(f"SELECT id FROM backup WHERE task_id IN ({tasks})", (portfolio_id,))]
         for table in ("assumption", "decision_need", "operation", "attempt", "backup"):
             conn.execute(f"DELETE FROM {table} WHERE task_id IN ({tasks})", (portfolio_id,))
         conn.execute("DELETE FROM work_target WHERE work_order_id IN (SELECT id FROM work_order WHERE portfolio_id = ?)",
@@ -128,8 +130,8 @@ def _delete_rows(folder: Path, portfolio_id: str) -> set[str]:
         conn.execute("DELETE FROM rule_revision WHERE portfolio_id = ?", (portfolio_id,))
         conn.execute("DELETE FROM portfolio WHERE id = ?", (portfolio_id,))
         kept = {json.loads(r["origin"]).get("sha256") for r in conn.execute("SELECT origin FROM source_snapshot")}
-    for backup_id in backups:
-        (folder / "backups" / f"{backup_id}.json").unlink(missing_ok=True)
+    for backup_id in removed:
+        backups.remove(backup_id, folder)
     return kept
 
 
@@ -193,10 +195,17 @@ def _subtree(conn: sqlite3.Connection, portfolio_id: str, node_id: str) -> list[
     return out
 
 
+def contains_pattern(q: str) -> str:
+    """A ``LIKE … ESCAPE '\\'`` pattern for text containing ``q`` (lower case), its wildcards taken literally."""
+    return "%" + q.strip().lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
 def products(portfolio_id: str, *, node: str | None = None, q: str | None = None,
              classification: str | None = None, delivery: str | None = None, sort: str = "name",
-             offset: int = 0, limit: int = 200) -> dict:
-    """One page of products. ``node`` = a node and its subtree, or "none" for products without a place."""
+             offset: int = 0, limit: int = 200, ids_only: bool = False) -> dict:
+    """One page of products. ``node`` = a node and its subtree, or "none" for products without a place.
+    ``ids_only``: the ids of every matching product instead (at most :data:`MAX_IDS`) — what "select all
+    matching" checks, so a selection is never only the rows that happen to be loaded."""
     limit = max(1, min(MAX_PAGE, limit))
     with store.reading() as conn:
         check_portfolio(conn, portfolio_id)
@@ -215,7 +224,7 @@ def products(portfolio_id: str, *, node: str | None = None, q: str | None = None
             where.append("p.delivery = ?")
             args.append(delivery)
         if q and q.strip():
-            needle = "%" + q.strip().lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            needle = contains_pattern(q)
             where.append(
                 "(lower(json_extract(r.normalized, '$.name')) LIKE ? ESCAPE '\\' OR lower(p.external_key) LIKE ? "
                 "ESCAPE '\\' OR lower(COALESCE(json_extract(r.normalized, '$.brand'), '')) LIKE ? ESCAPE '\\' "
@@ -226,6 +235,10 @@ def products(portfolio_id: str, *, node: str | None = None, q: str | None = None
         base = f"FROM product p LEFT JOIN product_revision r ON r.id = p.current_revision_id WHERE {clause}"
         total = conn.execute(f"SELECT COUNT(*) {base}", args).fetchone()[0]
         order = _SORTS.get(sort, _SORTS["name"])
+        if ids_only:
+            ids = [r[0] for r in conn.execute(f"SELECT p.id {base} ORDER BY {order}, p.external_key LIMIT ?",
+                                              [*args, MAX_IDS])]
+            return {"total": total, "ids": ids}
         rows = conn.execute(
             f"SELECT p.*, r.normalized, r.created_at AS revised_at, "
             f"(SELECT COUNT(*) FROM product_revision x WHERE x.product_id = p.id) AS revisions, "

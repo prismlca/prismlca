@@ -7,6 +7,7 @@ for every list condition. A filter over product fields alone leaves the models u
 """
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from prism_lca.errors import PrismError
@@ -17,6 +18,15 @@ from prism_lca.orchestration.model_index.filter import compile as fc
 
 #: How many matching products a preview lists by name; the counts are always complete.
 PREVIEW_ROWS = 200
+#: How long one preview may spend comparing models with their index. A preview runs while a person types; with a
+#: thousand models a full comparison takes half a minute, so a preview compares what fits and says how many are
+#: left, and the editor asks again until none are — the dry run compares every model whatever the previews did.
+PREVIEW_BUDGET_S = 2.0
+#: A model the index compared this recently is taken as it is by a preview. Without it each preview would compare
+#: the models its budget allows and count all others as still to go, so with more models than fit the editor would
+#: ask forever; with it the previews work through the models once and then answer at once. A model a run published
+#: since is compared all the same (publishing marks it changed), and the dry run compares every model.
+PREVIEW_FRESH_S = 600
 
 
 def bound_models(conn: Any, portfolio_id: str) -> list[str]:
@@ -29,18 +39,19 @@ def _reads_models(compiled: fc.Compiled) -> bool:
     return "idx_" in compiled.sql
 
 
-def select(portfolio_id: str, text: str) -> dict:
+def select(portfolio_id: str, text: str, *, budget_s: float | None = None, checked_since: str | None = None) -> dict:
     """The filter over the portfolio's products: counts, matching ids in order, the undecidable ones with their
-    reasons, and what the index refresh did."""
+    reasons, and what the index refresh did (``index.unchecked``: models left uncompared within ``budget_s``;
+    one compared at or after ``checked_since`` is not compared again)."""
     if not text.strip():
         raise PrismError("Write a filter first, e.g. family = \"Shampoo\".", code="filter_syntax", status_code=400)
     ctx = filter_fields.product_context(portfolio_id)
     compiled = fc.compile_filter(text, ctx)  # a mistake is answered before any model is read
-    refreshed: dict[str, Any] = {"fresh": 0, "reindexed": 0, "failed": []}
+    refreshed: dict[str, Any] = {"fresh": 0, "reindexed": 0, "unchecked": 0, "failed": []}
     if _reads_models(compiled):
         with store.reading() as conn:
             models = bound_models(conn, portfolio_id) if conn is not None else []
-        refreshed = index.refresh(models)
+        refreshed = index.refresh(models, budget_s=budget_s, checked_since=checked_since)
     with store.reading() as conn:
         if conn is None:
             return {"counts": {"match": 0, "no": 0, "unknown": 0}, "ids": [], "unknown": [], "index": refreshed}
@@ -52,8 +63,9 @@ def select(portfolio_id: str, text: str) -> dict:
 
 
 def preview(portfolio_id: str, text: str) -> dict:
-    """What :func:`select` found, with the first matches by name for the editor."""
-    out = select(portfolio_id, text)
+    """What :func:`select` found within :data:`PREVIEW_BUDGET_S`, with the first matches by name for the editor."""
+    since = (datetime.now(UTC) - timedelta(seconds=PREVIEW_FRESH_S)).isoformat()
+    out = select(portfolio_id, text, budget_s=PREVIEW_BUDGET_S, checked_since=since)
     shown = out["ids"][:PREVIEW_ROWS]
     names: dict[str, dict] = {}
     with store.reading() as conn:

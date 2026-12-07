@@ -145,8 +145,11 @@ def inspect(request: Request, payload: InspectRequest) -> dict:
         # Named, not silently dropped: the user should see that a newer PrismLCA wrote something
         # here. The first are kept with the model; the second, newer shapes of parts this version
         # knows, cannot be read and are not imported.
-        "unreadable_sections": sorted(opened["unknown"]),
+        "unreadable_sections": sorted(set(opened["unknown"]) - set(opened["extra"])),
         "newer_sections": opened["newer"],
+        # What a feature outside the core keeps about the model (engine/bundle_extra.py): kept with it like the
+        # unreadable ones, without being read into anything — but written by this version, not a newer one.
+        "kept_sections": opened["extra"],
         "model": {
             "name": wanted,
             # What the import will actually call it, and whether that differs — the sheet used to

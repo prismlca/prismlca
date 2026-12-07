@@ -190,6 +190,27 @@ export interface RulesState {
 const BASE = '/api/v1/orchestration'
 const P = (id: string): string => `${BASE}/portfolios/${encodeURIComponent(id)}`
 
+/** What the orchestration data takes on disk (backend orchestration/storage.py), in bytes. */
+export interface StorageSummary {
+  exists: boolean
+  total_bytes: number
+  database: { bytes: number }
+  backups: { bytes: number; count: number; freed: number }
+  sources: { bytes: number; count: number }
+  pending: { bytes: number; count: number }
+  free: { bytes: number; backups: number; originals: number; pending: number; leftovers: number }
+  rules: { backup_days: number; originals_per_source: number; pending_hours: number }
+}
+
+/** What the product table filters by. */
+export interface ProductQuery {
+  node?: string | null
+  q?: string
+  classification?: Classification | null
+  delivery?: 'present' | 'missing' | null
+  sort?: 'name' | 'key' | 'family' | 'classification'
+}
+
 export const orch = {
   portfolios: () => api<{ exists: boolean; portfolios: Portfolio[] }>('GET', `${BASE}/portfolios`),
   createPortfolio: (name: string) =>
@@ -211,18 +232,7 @@ export const orch = {
       mapping
     }),
 
-  products: (
-    id: string,
-    q: {
-      node?: string | null
-      q?: string
-      classification?: Classification | null
-      delivery?: 'present' | 'missing' | null
-      sort?: 'name' | 'key' | 'family' | 'classification'
-      offset?: number
-      limit?: number
-    }
-  ) => {
+  products: (id: string, q: ProductQuery & { offset?: number; limit?: number }) => {
     const params = new URLSearchParams()
     for (const [k, v] of Object.entries(q))
       if (v !== undefined && v !== null && v !== '') params.set(k, String(v))
@@ -230,6 +240,13 @@ export const orch = {
       'GET',
       `${P(id)}/products?${params}`
     )
+  },
+  /** The ids of every product the filter matches (up to 20 000): "select all matching". */
+  productIds: (id: string, q: ProductQuery) => {
+    const params = new URLSearchParams({ ids_only: 'true' })
+    for (const [k, v] of Object.entries(q))
+      if (v !== undefined && v !== null && v !== '') params.set(k, String(v))
+    return api<{ total: number; ids: string[] }>('GET', `${P(id)}/products?${params}`)
   },
   product: (id: string, productId: string) =>
     api<ProductDetail>('GET', `${P(id)}/products/${encodeURIComponent(productId)}`),
@@ -265,6 +282,8 @@ export const orch = {
     api<{ rev: number; created: boolean }>('POST', `${P(id)}/rules`, { skills, rules, refresh }),
 
   dataState: () => api<{ exists: boolean }>('GET', `${BASE}/data`),
+  storage: () => api<StorageSummary>('GET', `${BASE}/storage`),
+  freeStorage: () => api<StorageSummary['free']>('POST', `${BASE}/storage/free`),
   removeData: () => api<{ removed: boolean }>('POST', `${BASE}/data/remove`)
 }
 

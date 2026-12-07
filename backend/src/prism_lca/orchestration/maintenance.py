@@ -35,7 +35,7 @@ from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import backups, bindings, review, store
 from prism_lca.orchestration.model_index import index
-from prism_lca.orchestration.runs import event
+from prism_lca.orchestration.runs import FINAL, event
 
 OUTCOMES = ("changed", "unchanged", "skipped", "needs_decision", "failed")
 OP_OUTCOMES = ("applied", "already", "conflict", "failed")
@@ -308,17 +308,30 @@ def plan_restore(backup_id: str, request_id: str) -> dict:
         raise PrismError("Only a backup a work order took is restored from.", code="invalid_value", status_code=409)
     if backup["restored_at"]:
         raise PrismError("This backup was restored already.", code="backup_restored", status_code=409)
+    if backup["freed_at"]:  # said before a second backup is taken for a restore that cannot happen
+        raise backups.expired()
     with store.reading() as conn:
         binding = conn.execute("SELECT * FROM binding WHERE id = ? AND state != 'deleted'",
                                (backup["binding_id"],)).fetchone()
         planned = conn.execute("SELECT * FROM operation WHERE task_id = ? AND kind = 'restore' AND state = 'planned'",
                                (backup["task_id"],)).fetchone()
+        task = conn.execute("SELECT state FROM task WHERE id = ?", (backup["task_id"],)).fetchone()
+    # A target still under way — paused, or cut off by a restart — would carry its steps out again over the restored
+    # model once its run resumes, and then read "changed" beside a backup marked restored.
+    if task is not None and task["state"] not in FINAL:
+        raise PrismError("This target's work order is still under way.", code="restore_task_open", status_code=409,
+                         hint="Cancel the rest of its run, or let it finish, then restore.")
     if binding is None or binding["birth"] != backup["birth"]:
         raise PrismError("The model this backup was taken of no longer exists.", code="restore_no_model",
                          status_code=409, hint="A deleted model comes back with the undo of its deletion.")
     pre = backups.take(backup["task_id"], "before_restore")
     point = backups.point(backup)
     with store.writing() as conn:
+        # The backup taken just now makes this one no longer its model's newest, so a free between the check
+        # above and this write may have let it go. The planned restore below keeps it from then on; until then
+        # a restore of a freed backup must not start, or a retry after a crash would find nothing to restore.
+        if planned is None and conn.execute("SELECT freed_at FROM backup WHERE id = ?", (backup_id,)).fetchone()[0]:
+            raise backups.expired()
         if planned is None:
             oid = "op" + hashlib.sha256(f"restore|{backup_id}|{request_id}".encode()).hexdigest()[:20]
             now = now_iso()
