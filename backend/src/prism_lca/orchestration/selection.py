@@ -18,9 +18,11 @@ from prism_lca.orchestration.model_index.filter import compile as fc
 
 #: How many matching products a preview lists by name; the counts are always complete.
 PREVIEW_ROWS = 200
-#: How long one preview may spend comparing models with their index. A preview runs while a person types; with a
-#: thousand models a full comparison takes half a minute, so a preview compares what fits and says how many are
-#: left, and the editor asks again until none are — the dry run compares every model whatever the previews did.
+#: How long one preview may spend comparing models with their index. A preview runs while a person types. A model
+#: whose stamp still holds costs a tenth of a millisecond (ten thousand fit), but one that changed is read, about
+#: 20 ms each — after a work order changed a thousand, more than fits. So a preview compares what fits and says how
+#: many are left, and the editor asks again until none are — the dry run compares every model whatever the
+#: previews did.
 PREVIEW_BUDGET_S = 2.0
 #: A model the index compared this recently is taken as it is by a preview. Without it each preview would compare
 #: the models its budget allows and count all others as still to go, so with more models than fit the editor would

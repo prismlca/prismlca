@@ -258,7 +258,7 @@ class StudyMetaStore(JsonFileStore):
 
     def get(self, database: str) -> dict:
         path = self._path(database)
-        if not path.exists() and (path.parent / f"{_safe(database)}.json").exists():
+        if not path.exists() and (path.parent / legacy_file_name(database)).exists():
             # A legacy file still there means a migration did not finish (it is retried per file):
             # catch it up before answering, rather than reading an empty study. Under the store lock
             # (re-entrant), like every write here.
@@ -449,6 +449,11 @@ def _safe(database: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]", "_", database or "default")
 
 
+def legacy_file_name(database: str) -> str:
+    """The name a model's study file had before `study_file_name`: one a migration has not reached yet."""
+    return f"{_safe(database)}.json"
+
+
 #: Device names Windows reserves, also with an extension behind them: "CON.study~….json" opens the
 #: console, not a file, so a model called "CON.study" could not keep its goal & scope there.
 _WINDOWS_DEVICES = frozenset(
@@ -577,7 +582,7 @@ def ensure_migrated(database: str) -> None:
     registry still lists it — or the rename stops before anything has changed. A file left behind would
     wait for the next model of a matching name."""
     migrate_active_workspace()
-    legacy = prism_meta_dir() / "studies" / f"{_safe(database)}.json"
+    legacy = prism_meta_dir() / "studies" / legacy_file_name(database)
     if legacy.exists():
         from prism_lca.errors import PrismError
 

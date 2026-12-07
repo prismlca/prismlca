@@ -518,6 +518,12 @@ MIGRATIONS: list[str] = [
     CREATE INDEX backup_kept ON backup(created_at) WHERE freed_at IS NULL;
     CREATE INDEX backup_birth ON backup(birth, created_at);
     """,
+    # 8 — the model index compares tens of thousands of models without reading them: per model the stamp of
+    # what its hash was read from (engine/fingerprint_witness.py) and the databases that read went into.
+    """
+    ALTER TABLE idx_model ADD COLUMN stamp TEXT;   -- NULL: compare by the hash once, which writes one
+    ALTER TABLE idx_model ADD COLUMN reads TEXT;   -- JSON list of database names besides the model
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

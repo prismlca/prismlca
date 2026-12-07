@@ -112,12 +112,19 @@ def _process(name: str) -> None:
     """Process a re-mapped database under both locks a calculation's preparation holds
     (engine/registry_writes.py): bw2data clears the database's "changed" mark when processing ends, and a
     change landing while it read would be cleared with it — an edit of a model (project lock) or a library
-    import writing the library (LCA lock). Only this step: the re-mapping itself runs outside them."""
+    import writing the library (LCA lock). Only this step: the re-mapping itself runs outside them.
+
+    The re-mapping writes its exchanges through peewee, past bw2data's bookkeeping, so the database is
+    marked changed here first: its "modified" time is what tells everything that remembers a database's
+    state (the model index's stamps) that its exchanges moved, and a "dirty" mark left behind by a
+    ``process()`` that fails says the calculation data is still the old one."""
     from prism_lca.engine import lca
 
     with lca._LCA_LOCK, registry_writes.held():
+        bd = get_bd()
+        bd.databases.set_dirty(name)
         make_stored_locations_safe(databases=[name])  # processing evaluates locations with a round bracket; this is a model
-        get_bd().Database(name).process()
+        bd.Database(name).process()
 
 
 def _lognormal_loc(exchange_data: dict, amount: float) -> None:
@@ -142,7 +149,7 @@ def remap_database(
     the target list. Writes through peewee inside one transaction and re-processes the database.
     ``reprocess`` processes it even when nothing moved: a retried sync whose earlier run committed
     the exchanges and then failed in ``process()`` finds nothing to move, while the calculation data
-    is still the old one — raw exchange writes do not mark a database dirty.
+    is still the old one — raw exchange writes do not mark a database dirty, ``_process`` does.
     """
     from bw2data.backends import ExchangeDataset, sqlite3_lci_db
 

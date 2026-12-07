@@ -34,6 +34,11 @@ def _save(data: list[dict]) -> None:
     write_json_atomic(_path(), data)
 
 
+def list_all() -> list[dict]:
+    """Every group of the workspace, of every model, as stored."""
+    return _load()
+
+
 def list_groups(database: str) -> list[dict]:
     """Groups of one model, in display order — [{id, name, order, database}]."""
     rows = [g for g in _load() if g.get("database") == database]

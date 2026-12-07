@@ -4,6 +4,7 @@ answers a page with complete counts — the review queue, a work order's targets
 the product table and the scores. And the indexes that keep those reads off a full scan of the task table."""
 from __future__ import annotations
 
+import json
 import sqlite3
 import typing
 from contextlib import contextmanager
@@ -64,15 +65,16 @@ class _Clock:
 
 
 def _compared(monkeypatch) -> list[str]:
-    """The models compared with their index from here on, in order (each comparison computes the model hash)."""
+    """The models compared with their index by the hash from here on, in order — not the ones a stamp took as they
+    were."""
     seen: list[str] = []
-    real = model_fingerprint.compute
+    real = model_fingerprint.model_hash_and_reads
 
-    def counting(database, methods=None):
+    def counting(database):
         seen.append(database)
-        return real(database, methods)
+        return real(database)
 
-    monkeypatch.setattr(model_fingerprint, "compute", counting)
+    monkeypatch.setattr(model_fingerprint, "model_hash_and_reads", counting)
     return seen
 
 
@@ -97,7 +99,8 @@ def _attention(client, n: int) -> tuple[str, list[str], str]:
 def test_a_refresh_compares_unindexed_and_changed_models_first_then_the_longest_unchecked(client, token, project,
                                                                                           monkeypatch):
     """Models never indexed or marked as changed are compared first, in the order given; the others follow by when
-    they were last compared, oldest first — so a refresh that runs out of time leaves the surest ones."""
+    they were last compared, oldest first — so a refresh that runs out of time leaves the surest ones. (By the hash:
+    none of them keeps a stamp here.)"""
     for db in ("m-a", "m-b", "m-c", "m-d"):
         build(client, token, db=db)
     index.refresh(["m-a", "m-b", "m-c"])
@@ -106,6 +109,7 @@ def test_a_refresh_compares_unindexed_and_changed_models_first_then_the_longest_
                        ("m-c", "2025-01-01T18:00:00+00:00")):
             conn.execute("UPDATE idx_model SET checked_at = ? WHERE model = ?", (at, db))
         index.mark_stale(conn, "m-c")
+        conn.execute("UPDATE idx_model SET stamp = NULL")
     seen = _compared(monkeypatch)
     out = index.refresh(["m-a", "m-b", "m-c", "m-d"])
     assert seen == ["m-c", "m-d", "m-b", "m-a"]
@@ -115,8 +119,8 @@ def test_a_refresh_compares_unindexed_and_changed_models_first_then_the_longest_
 def test_a_budget_leaves_models_unchecked_and_counts_them_and_every_comparison_stamps_its_time(
         client, token, project, monkeypatch):
     """With no time at all a refresh compares nothing and counts every model as unchecked; with time for one it
-    compares one, and the next refresh starts with the model left. Every comparison stamps ``checked_at``, whether
-    the model was indexed again or found as it was."""
+    compares one, and the next refresh compares the model left (the first it takes by its stamp). Every comparison
+    stamps ``checked_at``, whether the model was indexed again or found as it was, by its hash or by its stamp."""
     for db in ("m-a", "m-b"):
         build(client, token, db=db)
     monkeypatch.setattr(index, "time", _Clock())
@@ -128,7 +132,7 @@ def test_a_budget_leaves_models_unchecked_and_counts_them_and_every_comparison_s
                                                             "failed": []}
     first = seen[-1]
     assert _checked()[first] >= before
-    assert index.refresh(["m-a", "m-b"], budget_s=1.5) == {"fresh": 0, "reindexed": 1, "unchecked": 1,
+    assert index.refresh(["m-a", "m-b"], budget_s=2.5) == {"fresh": 1, "reindexed": 1, "unchecked": 0,
                                                             "failed": []}
     assert seen[-1] != first  # the model left the first time
     with store.writing() as conn:
@@ -140,7 +144,7 @@ def test_a_budget_leaves_models_unchecked_and_counts_them_and_every_comparison_s
 
 def test_a_model_compared_since_is_taken_as_it_is(client, token, project, monkeypatch):
     """``checked_since``: a model compared at or after that time and not marked as changed is not compared again;
-    one compared before it, or marked as changed since, is."""
+    one compared before it (by its stamp here), or marked as changed since (by its hash), is."""
     for db in ("m-a", "m-b", "m-c"):
         build(client, token, db=db)
     index.refresh(["m-a"])
@@ -150,7 +154,7 @@ def test_a_model_compared_since_is_taken_as_it_is(client, token, project, monkey
         index.mark_stale(conn, "m-c")
     seen = _compared(monkeypatch)
     assert index.refresh(["m-a", "m-b", "m-c"], checked_since=since)["fresh"] == 2
-    assert seen == ["m-c", "m-a"]
+    assert seen == ["m-c"]
 
 
 @pytest.mark.parametrize("changed", [True, False])
@@ -212,6 +216,36 @@ def test_previews_over_more_models_than_fit_their_budget_come_to_an_end(client, 
     with store.writing() as conn:
         conn.execute("UPDATE idx_model SET stale = 1 WHERE model = (SELECT MIN(model) FROM idx_model)")
     assert preview() == {"fresh": 1, "reindexed": 0, "unchecked": 0, "failed": []}
+
+
+def test_previews_whose_stamps_alone_spend_the_budget_still_reach_the_hash(client, token, project, monkeypatch):
+    """A change every model reads moves every stamp. When comparing the stamps alone spends a preview's budget, a
+    stamp found moved is forgotten: the next preview goes on with the stamps left, and once they are all looked at
+    the hash compares the models — instead of every preview finding the same moved stamps again and never getting
+    to the hash."""
+    pid, _ids = order_setup(client, token)  # three bound models
+    with store.reading() as conn:
+        models = [r[0] for r in conn.execute("SELECT DISTINCT database FROM binding")]
+    index.refresh(models)
+    with store.reading() as conn:
+        reads = [set(json.loads(r[0])) for r in conn.execute("SELECT reads FROM idx_model")]
+    shared = min(set.intersection(*reads) & set(get_bd().databases))  # a database every model's hash reads
+    get_bd().databases.set_modified(shared)
+    with store.writing() as conn:
+        conn.execute("UPDATE idx_model SET checked_at = '2026-01-01T18:00:00+00:00'")
+    monkeypatch.setattr(index, "time", _Clock())
+    monkeypatch.setattr(index, "_STAMP_BATCH", 1)
+    monkeypatch.setattr(selection, "PREVIEW_BUDGET_S", 1.5)  # time for one stamp, or for one model's hash
+    seen = _compared(monkeypatch)
+    text = 'inputs.any(location = "DE")'
+
+    def preview():
+        return _ok(client.get(f"{API}/portfolios/{pid}/selection", params={"text": text}, headers=H))["index"]
+
+    assert [preview()["unchecked"] for _ in range(7)] == [3, 3, 3, 2, 1, 0, 0]
+    assert sorted(seen) == sorted(models)  # each compared by its hash once, and found as it was
+    with store.reading() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM idx_model WHERE stamp IS NULL OR stale = 1").fetchone()[0] == 0
 
 
 # -- work orders ------------------------------------------------------------------------------------------------

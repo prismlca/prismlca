@@ -26,6 +26,10 @@ hundreds of thousands of exchanges on every check would be the wrong price. A wr
 reaches, followed link by link with a visited set: an unrelated import into the library must not
 invalidate a gate. The biosphere is identified by name and its flow-list revision and count.
 
+**A cheap stand-in.** engine/fingerprint_witness.py tells for many models at once, without reading them, whether
+their hash can have moved. Whoever makes a part read something new gives it a witness there too; a test holds
+the two lists of parts together.
+
 **Locks.** It only reads and takes no lock. A caller that needs one consistent state holds
 ``lca._LCA_LOCK`` and then ``commands.PROJECT_LOCK``, in that order: a parameter window holds the LCA lock
 from apply to restore, so under it the read never sees a scenario's temporary values.
@@ -396,6 +400,34 @@ def content_digest(database: str) -> str:
     })
 
 
+def _compute(database: str, methods: list[tuple | list] | None) -> tuple[dict, list[str]]:
+    bd = get_bd()
+    name = _require_model(bd, database)
+    rows, links = _read_processes(name)
+    upstream = _upstream(bd, name, links)
+    parts = {
+        "processes": _digest(rows),
+        "parameters": _digest(_parameters(name, project=True)),
+        "scenarios": _digest(_scenarios(name)),
+        "reference": _digest(_reference(name)),
+        "study": _digest(StudyMetaStore().get(name)),
+        "tags": _digest(_tags(name)),
+        "upstream": _digest(upstream),
+    }
+    model_hash = _digest(parts)
+    methods_hash = _methods_digest(bd, methods) if methods is not None else None
+    # The biosphere even where the workspace has none yet: once imported it is part of every hash.
+    reads = {BIOSPHERE_DB, *upstream["biosphere"], *upstream["backgrounds"], *upstream["linked"]}
+    reads.update(db for db, _code in upstream["missing"])
+    return {
+        "schema": SCHEMA,
+        "model": model_hash,
+        "methods": methods_hash,
+        "fingerprint": _digest({"schema": SCHEMA, "model": model_hash, "methods": methods_hash}),
+        "parts": parts,
+    }, sorted(reads)
+
+
 def compute(database: str, methods: list[tuple | list] | None = None) -> dict:
     """The fingerprint of model ``database`` and, with ``methods``, of those LCIA methods.
 
@@ -404,24 +436,14 @@ def compute(database: str, methods: list[tuple | list] | None = None) -> dict:
     ``model`` hashes ``parts``; ``methods`` is None without methods; ``fingerprint`` hashes the schema, the
     model and the methods. Reads only and takes no lock — see the module docstring for the caller's.
     """
-    bd = get_bd()
-    name = _require_model(bd, database)
-    rows, links = _read_processes(name)
-    parts = {
-        "processes": _digest(rows),
-        "parameters": _digest(_parameters(name, project=True)),
-        "scenarios": _digest(_scenarios(name)),
-        "reference": _digest(_reference(name)),
-        "study": _digest(StudyMetaStore().get(name)),
-        "tags": _digest(_tags(name)),
-        "upstream": _digest(_upstream(bd, name, links)),
-    }
-    model_hash = _digest(parts)
-    methods_hash = _methods_digest(bd, methods) if methods is not None else None
-    return {
-        "schema": SCHEMA,
-        "model": model_hash,
-        "methods": methods_hash,
-        "fingerprint": _digest({"schema": SCHEMA, "model": model_hash, "methods": methods_hash}),
-        "parts": parts,
-    }
+    return _compute(database, methods)[0]
+
+
+def model_hash_and_reads(database: str) -> tuple[str, list[str]]:
+    """The ``model`` hash of :func:`compute` and every database it read besides the model (the biosphere — also
+    one not imported yet —, the backgrounds, the writable databases it reached, the ones it links to that are
+    missing) — what
+    engine/fingerprint_witness.py needs to tell later, without reading the model, whether that hash can have
+    moved."""
+    result, reads = _compute(database, None)
+    return result["model"], reads
