@@ -163,6 +163,11 @@ export interface Assumption {
   marker?: string
 }
 
+/** Whether an assumption still stands: not replaced by another (`adapted_as`), not dropped, and — one the
+ *  copy came with — not yet settled. One that no longer stands has no block in the model, or one to go. */
+export const isStanding = (a: Assumption): boolean =>
+  !a.body?.adapted_as && !a.body?.dropped && (!a.inherited_from || a.state === 'pending')
+
 export type AssumptionTarget =
   | { kind: 'exchange'; database: string; code: string; exchange: string }
   | { kind: 'process'; database: string; code: string }

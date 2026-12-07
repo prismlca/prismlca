@@ -73,13 +73,14 @@ Actions:
 - rules: the fixed rules again, with their ids.
 - assume {target, statement, value?, unit?, basis, knowledge_id?, adapts?, drop?}: an assumption for THIS
   product. It is written into the model as a marked block in the comment of the exchange or process, or
-  in the description of the parameter — you do not write it there yourself. target is
-  {kind: "exchange", database, code, exchange: <the exchange's uid>}, {kind: "process", database, code}
-  or {kind: "parameter", database, name}. Record it after the exchange, process or parameter exists.
-  If your model started as a copy, the assumptions it inherited carry the original's markers: check
-  each for this product. adapts: "<marker>" records it again (the same or this product's value; the old
-  block goes; without target it stays where it was). adapts with drop: true and statement = why removes
-  it, if it does not apply.
+  in the description of the parameter — you do not write it there yourself, and editing that comment or
+  description keeps the block. target is {kind: "exchange", database, code, exchange: <the exchange's
+  uid>}, {kind: "process", database, code} or {kind: "parameter", database, name}. Record it after the
+  exchange, process or parameter exists. To change an assumption — yours or one your model inherited —
+  name its marker: adapts: "<marker>" records it again (new wording or value; the old block goes;
+  without target it stays where it was), and adapts with drop: true and statement = why removes it, if
+  it does not apply. If your model started as a copy, the assumptions it inherited carry the original's
+  markers: check each for this product.
 - need_decision {question, affects, consequence, options?, info_needed, same_as?, distinct_from?}: a choice
   no basis settles (the data contradicts itself, or it fits products that would be modelled very
   differently), AND that moves the result noticeably. Not for what the profile already decides, and not for
@@ -229,7 +230,11 @@ export function orchestrationTool(deps: ToolDeps): Tool {
             },
             reason: { type: 'string' },
             database: { type: 'string', description: 'precedents: the released model to read.' },
-            adapts: { type: 'string', description: 'The marker of an inherited assumption, e.g. A-1f3c9e.' },
+            adapts: {
+              type: 'string',
+              description:
+                'The marker of the assumption to replace or drop, as the model shows it, e.g. A-1f3c9e.'
+            },
             drop: { type: 'boolean' },
             target: {
               type: 'object',

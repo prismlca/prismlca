@@ -24,7 +24,7 @@ import {
   type Transport
 } from './coreCalls'
 import { modelMarkers } from './assumptions'
-import type { Assumption } from './runRecords'
+import { isStanding, type Assumption } from './runRecords'
 
 /** The tree is cut where a node carries less than this share of the result. */
 const CUTOFF = 0.005
@@ -147,8 +147,8 @@ export function sharesOf(
   })
 }
 
-/** The assumptions that still stand in the model: their block (own marker, or the original's for one the
- *  copy came with) is in it. Dropped and replaced ones are gone from the model, so they do not count. */
+/** The assumptions that still stand in the model: not replaced or dropped, and their block (own marker, or
+ *  the original's for one the copy came with) is in it. */
 export async function standingAssumptions(
   api: Transport,
   database: string,
@@ -156,7 +156,7 @@ export async function standingAssumptions(
 ): Promise<Assumption[]> {
   if (!all.length) return []
   const found = await modelMarkers(api, database)
-  return all.filter((a) => found.has(a.marker ?? a.id))
+  return all.filter((a) => isStanding(a) && found.has(a.marker ?? a.id))
 }
 
 export async function collectSignals(

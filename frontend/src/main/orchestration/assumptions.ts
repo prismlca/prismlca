@@ -14,7 +14,11 @@
  * A model copied from a precedent comes with the original's blocks, recorded as inherited (precedents.py).
  * Each is the follower's to check: `assume` with `adapts` records it again for this product (the new block
  * replaces the old line), with `drop` it goes as not applying. The gate fails while an inherited marker
- * still stands in the model.
+ * still stands in the model. The worker's own assumptions are replaced and dropped the same way: a new
+ * wording is not a second assumption to keep.
+ *
+ * Editing a comment or description with the chat's tools keeps the blocks of the assumptions that stand
+ * (blockGuard.ts); the writes made here pass that guard as they are.
  */
 import type { ToolCtx } from '../ai/tools'
 import {
@@ -27,7 +31,7 @@ import {
   type Transport
 } from './coreCalls'
 import { knowledge } from './consistencyRecords'
-import { attempts, tasks, type Assumption, type AssumptionTarget } from './runRecords'
+import { attempts, isStanding, tasks, type Assumption, type AssumptionTarget } from './runRecords'
 import type { ToolDeps } from './tool'
 
 const MARKER = /\[(A-[0-9a-f]{6})\]/g
@@ -123,10 +127,21 @@ async function currentText(
     : { missing: `The process “${t.code}” has no exchange with the uid “${t.exchange}”.` }
 }
 
+/** The bodies this module writes into the model: the worker's guard (blockGuard.ts) passes them as they
+ *  are, so a block taken out here stays out. Held by identity, so nothing a model sends can claim it. */
+const ownBodies = new WeakSet<object>()
+
+export const writtenByAssume = (body: unknown): boolean =>
+  typeof body === 'object' && body !== null && ownBodies.has(body)
+
 async function writeText(api: Transport, t: AssumptionTarget, value: string): Promise<void> {
-  if (t.kind === 'parameter') await setParameterDescription(api, t.database, t.name, value)
-  else if (t.kind === 'process') await setProcessComment(api, t.database, t.code, value)
-  else await setExchangeComment(api, t.database, t.code, t.exchange, value)
+  const own: Transport = (method, path, body, headers) => {
+    if (typeof body === 'object' && body !== null) ownBodies.add(body)
+    return api(method, path, body, headers)
+  }
+  if (t.kind === 'parameter') await setParameterDescription(own, t.database, t.name, value)
+  else if (t.kind === 'process') await setProcessComment(own, t.database, t.code, value)
+  else await setExchangeComment(own, t.database, t.code, t.exchange, value)
 }
 
 const where = (t: AssumptionTarget): string =>
@@ -136,36 +151,40 @@ const where = (t: AssumptionTarget): string =>
       ? `the comment of process “${t.code}”`
       : `the comment of exchange ${t.exchange} in process “${t.code}”`
 
-/** Take an inherited block out of the model: the line carrying its marker goes from its target. */
-async function removeInherited(
-  api: Transport,
-  t: AssumptionTarget,
-  marker: string,
-  db: string
-): Promise<void> {
+/** Take a replaced or dropped block out of the model: the line carrying its marker goes from its target. */
+async function removeLine(api: Transport, t: AssumptionTarget, marker: string, db: string): Promise<void> {
   const target = { ...t, database: db }
   const now = await currentText(api, target)
   if ('text' in now && markersIn(now.text).includes(marker))
     await writeText(api, target, stripMarker(now.text, marker))
 }
 
-/** `assume` with `adapts` and `drop`: an inherited assumption does not hold for this product. */
-async function dropInherited(
+/** `assume` with `adapts` and `drop`: an assumption of the model — inherited or its own — does not hold
+ *  for this product. */
+async function dropAssumption(
   args: Record<string, unknown>,
   deps: ToolDeps,
   ctx: ToolCtx
 ): Promise<Record<string, unknown> | string> {
   const marker = oneLine(args.adapts)
-  if (!marker) return 'drop needs adapts: the marker of the inherited assumption, as it stands in the model.'
+  if (!marker) return 'drop needs adapts: the marker of the assumption, as it stands in the model.'
   const why = oneLine(args.statement)
   if (!why) return 'drop needs a statement: why the assumption does not hold for this product.'
   const out = await knowledge.drop(deps.api, deps.attemptId, marker, why)
-  await removeInherited(turnTransport(ctx), out.dropped.target, marker, ctx.activeDb ?? '')
-  return { dropped: marker, removed_from: where(out.dropped.target) }
+  await removeLine(turnTransport(ctx), out.dropped.target, marker, ctx.activeDb ?? '')
+  const by = out.replaced_by
+  return {
+    dropped: marker,
+    removed_from: where(out.dropped.target),
+    ...(by
+      ? { note: `[${marker}] had been replaced by [${by}] already, which stands: only its old line went.` }
+      : {})
+  }
 }
 
-/** Where an assumption goes: its target, or — adapting an inherited one without a whole target — where the
- *  inherited one stands, which the worker knows only by its marker. */
+/** Where an assumption goes: its target, or — adapting one without a whole target — where the one it
+ *  replaces stands, which the worker knows only by its marker. A marker that no longer stands still gives
+ *  its target, so the record's refusal says what became of it. */
 async function targetOf(
   args: Record<string, unknown>,
   adapts: string | undefined,
@@ -174,10 +193,9 @@ async function targetOf(
 ): Promise<AssumptionTarget | string> {
   const target = cleanTarget(args.target, database)
   if (typeof target !== 'string' || !adapts) return target
-  const own = (await tasks.assumptions(deps.api, deps.taskId)).find(
-    (a) => a.inherited_from && a.marker === adapts
-  )
-  return own ? { ...own.target, database } : target
+  const same = (await tasks.assumptions(deps.api, deps.taskId)).filter((a) => (a.marker ?? a.id) === adapts)
+  const named = same.find(isStanding) ?? same.at(-1)
+  return named ? { ...named.target, database } : target
 }
 
 /** `assume`: record the assumption, write its block into the model, mark it written. */
@@ -186,7 +204,7 @@ export async function renderAssumption(
   deps: ToolDeps,
   ctx: ToolCtx
 ): Promise<Record<string, unknown> | string> {
-  if (args.drop === true) return dropInherited(args, deps, ctx)
+  if (args.drop === true) return dropAssumption(args, deps, ctx)
   // The model as the turn knows it now: a rename during the turn moves it along (ToolCtx.activeDb).
   const adapts = oneLine(args.adapts) || undefined
   const target = await targetOf(args, adapts, deps, ctx.activeDb ?? '')
@@ -208,12 +226,11 @@ export async function renderAssumption(
   }
   const row = await attempts.assume(deps.api, deps.attemptId, { target, statement, ...extra, adapts })
   const block = assumptionBlock(row.id, { statement, ...extra })
-  // Adapting: the inherited line goes where the new block is written, or from its own target.
+  // Adapting: the replaced line goes where the new block is written, or from its own target.
   const old = row.adapts
   const text = old && sameTarget(old.target, target) ? stripMarker(before.text, old.marker) : before.text
   await writeText(model, target, mergeBlock(text, row.id, block))
-  if (old && !sameTarget(old.target, target))
-    await removeInherited(model, old.target, old.marker, target.database)
+  if (old && !sameTarget(old.target, target)) await removeLine(model, old.target, old.marker, target.database)
   await attempts.rendered(deps.api, row.id)
   return { id: row.id, written_to: where(target), block, ...(old ? { replaces: old.marker } : {}) }
 }
@@ -234,17 +251,17 @@ export async function modelMarkers(api: Transport, database: string): Promise<Se
   return found
 }
 
-/** The gate `assumptions_in_model`: every recorded assumption stands in the model at its target (one of
- *  the same statement is enough, so an assumption recorded again on a rebuilt exchange replaces the old
- *  one), every marker in the model belongs to a record of this task, and no inherited block stands in it
- *  unchecked. */
+/** The gate `assumptions_in_model`: every assumption that stands is in the model at its target (one of the
+ *  same statement is enough, so an assumption recorded again on a rebuilt exchange replaces the old one),
+ *  every marker in the model belongs to a record of this task, no inherited block stands in it unchecked,
+ *  and none that was replaced or dropped is left in it. */
 export async function checkAssumptions(
   api: Transport,
   database: string,
   all: Assumption[]
 ): Promise<{ ok: boolean; detail: string }> {
   const problems: string[] = []
-  const rows = all.filter((r) => !r.inherited_from)
+  const rows = all.filter((r) => !r.inherited_from && isStanding(r))
   const inherited = all.filter((r) => r.inherited_from)
   const byStatement = new Map<string, Array<{ row: Assumption; present: boolean; why?: string }>>()
   for (const row of rows) {
@@ -260,12 +277,16 @@ export async function checkAssumptions(
     if (group.some((g) => g.present)) continue
     const last = group[group.length - 1]
     problems.push(
-      `${last.row.id} (“${last.row.statement}”): ${last.why} Record it again with assume on its current target.`
+      `${last.row.id} (“${last.row.statement}”): ${last.why} Record it again with assume and adapts: ` +
+        `"${last.row.id}" on its current target; if it no longer holds, adapts: "${last.row.id}" with ` +
+        'drop: true and why.'
     )
   }
-  const known = new Set([...rows.map((r) => r.id), ...inherited.map((r) => r.marker ?? r.id)])
+  const markerOf = (r: Assumption): string => r.marker ?? r.id
+  const known = new Set(all.map(markerOf))
+  const standing = new Set(all.filter(isStanding).map(markerOf))
   const found = await modelMarkers(api, database)
-  const unchecked = inherited.filter((r) => found.has(r.marker ?? r.id))
+  const unchecked = inherited.filter((r) => isStanding(r) && found.has(markerOf(r)))
   if (unchecked.length)
     problems.push(
       `${unchecked.map((r) => `[${r.marker}] (“${r.statement}”)`).join(', ')} came with the copied model and ` +
@@ -273,13 +294,27 @@ export async function checkAssumptions(
         "again (the same or this product's value); with adapts and drop: true it goes, if it does not apply."
     )
   // Gone with an edit, nobody said why: each one it came with is checked, so a removal is a drop with its reason.
-  const gone = inherited.filter((r) => r.state === 'pending' && !found.has(r.marker ?? r.id))
+  const gone = inherited.filter((r) => r.state === 'pending' && !found.has(markerOf(r)))
   if (gone.length)
     problems.push(
       `${gone.map((r) => `[${r.marker}] (“${r.statement}”)`).join(', ')} came with the copied model and ` +
         'are no longer in it, without a word why. For each: if it does not apply to this product, assume with ' +
         'adapts: "<marker>", drop: true and the statement saying why; if it does, assume it again with adapts: ' +
         '"<marker>" and its target.'
+    )
+  // Settled, yet its marker is still in the model: a line typed back by hand, or one whose removal failed.
+  const left = all.filter((r) => !isStanding(r) && found.has(markerOf(r)) && !standing.has(markerOf(r)))
+  const leftMarkers = [...new Set(left.map(markerOf))]
+  if (leftMarkers.length)
+    problems.push(
+      `${leftMarkers
+        .map((m) => {
+          const r = left.find((x) => markerOf(x) === m)!
+          const by = typeof r.body?.adapted_as === 'string' ? `replaced by [${r.body.adapted_as}]` : 'dropped'
+          return `[${m}] (“${r.statement}”, ${by})`
+        })
+        .join(', ')} no longer stand, but the model still carries their markers: assume with adapts: ` +
+        '"<marker>" and drop: true takes the line out.'
     )
   const orphans = [...found].filter((m) => !known.has(m))
   if (orphans.length)

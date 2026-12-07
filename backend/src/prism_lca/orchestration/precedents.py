@@ -142,11 +142,13 @@ def start_of(task_id: str, made: Callable[[str], bool] | None = None) -> dict:
 
 
 def _assumptions_of_binding(conn: sqlite3.Connection, binding_id: str) -> list[sqlite3.Row]:
-    """The assumptions behind a model, as its blocks name them: its tasks' own, and those it inherited and
-    never adapted (their blocks still carry the marker they came with)."""
+    """The assumptions behind a model, as its blocks name them: its tasks' own that still stand (not replaced
+    or dropped), and those it inherited and never adapted (their blocks still carry the marker they came
+    with)."""
     return conn.execute(
         "SELECT a.* FROM assumption a JOIN task t ON t.id = a.task_id WHERE t.binding_id = ? AND "
-        "(a.inherited_from IS NULL OR a.state = 'pending') ORDER BY a.created_at", (binding_id,)
+        "(a.inherited_from IS NULL OR a.state = 'pending') AND json_extract(a.body, '$.adapted_as') IS NULL "
+        "AND json_extract(a.body, '$.dropped') IS NULL ORDER BY a.created_at", (binding_id,)
     ).fetchall()
 
 
