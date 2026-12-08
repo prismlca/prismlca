@@ -34,7 +34,7 @@ describe('the bar above the canvas', () => {
     act(() => setAS({ orchestrationEnabled: true }))
     const bar = await screen.findByLabelText(BAR)
     expect(bar.textContent).toBe(
-      'This model is accepted in portfolio “Drugstore”: a change here marks it outdated, and a new run rebuilds it.'
+      'This model is accepted in portfolio “Drugstore”: a change here marks it outdated, and “Back to review” in the review queue checks it again.'
     )
     expect(bar.getAttribute('title')).toBe('Built by a batch run for the product “Shampoo Mild”.')
     expect(view.prism.calls.map((c) => c.path)).toContain('/api/v1/orchestration/model?database=m-mild')
@@ -45,7 +45,7 @@ describe('the bar above the canvas', () => {
     view.rerender(<ModelStandingBar workspace="w" database="m-mild" rev={1} />)
     await waitFor(() => expect(screen.getByLabelText(BAR).textContent).toContain('This model is outdated'))
     expect(screen.getByLabelText(BAR).textContent).toBe(
-      `This model is outdated in portfolio “Drugstore”: a new run rebuilds it.${why}`
+      `This model is outdated in portfolio “Drugstore”: “Back to review” in the review queue checks it again, unless only a new run answers what changed.${why}`
     )
     expect(screen.getByTitle(why).textContent).toBe(why)
   })
@@ -56,8 +56,7 @@ describe('the bar above the canvas', () => {
     })
     act(() => setAS({ orchestrationEnabled: true }))
     expect((await screen.findByLabelText(BAR)).textContent).toBe(
-      'This model waits for review in portfolio “Drugstore”: a change here marks it outdated, and a new run ' +
-        'rebuilds it.'
+      'This model waits for review in portfolio “Drugstore”: a change here marks it outdated, and “Back to review” in the review queue checks it again.'
     )
   })
 

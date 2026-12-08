@@ -105,10 +105,11 @@ export async function workPlan(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
   return OK
 }
 
-/** The review signals the target publishes. A plan answers none of the model's assumptions and none of its
- *  last review's findings, so both are carried over as they stand rather than published as gone: the
- *  assumptions still in the model, weighed again against its new result, and the findings of its last review. */
-async function signalsAfter(
+/** The review signals of a model no AI worker touched: a plan carried out on it, or the model given back to
+ *  review without a run (recomputeWork.ts). Neither answers the model's assumptions or its last review's findings,
+ *  so both are carried over as they stand rather than published as gone: the assumptions still in the model,
+ *  weighed again against its new result, and the findings of its last review. */
+export async function signalsAfter(
   env: TaskEnv,
   task: TaskRecord,
   db: string,

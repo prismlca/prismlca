@@ -1,18 +1,30 @@
 /**
  * One product in the review queue: its light and priority, the result of the lead indicator, the worker's
- * own score and summary, why it got its priority (on request), and what a person can do with it — open the
- * model with the worker's chat, or accept it.
+ * own score and summary, why it got its priority (on request), what changed since a run built it when it went
+ * back to review without one, and what a person can do with it — open the model with the worker's chat, accept
+ * it, or send an outdated one back to review.
  */
 import { useState } from 'react'
 
 import { MODEL_STATE_LABEL } from './runApi'
-import { resultText, type ReviewItem as Item } from './reviewApi'
+import { resultText, type AfterBuild, type ReviewItem as Item } from './reviewApi'
 import ScoreReasons, { LightChip } from './ScoreReasons'
+
+/** That no run built the model as it is, and what changed since one did. */
+export function AfterBuildLine({ after }: { after: AfterBuild }): JSX.Element {
+  return (
+    <div className="hint-sm orch-after-build">
+      Back without a run: {after.changes.join('; ')}. Its last AI review saw the model before.
+    </div>
+  )
+}
 
 interface Props {
   item: Item
   /** Accept is offered for a model that waits for review. */
   onAccept?: (bindingId: string) => void
+  /** "Back to review" is offered for an outdated model. */
+  onBack?: (bindingId: string) => void
   /** Ticked for "Accept selected". */
   checked?: boolean
   onCheck?: (on: boolean) => void
@@ -23,6 +35,7 @@ interface Props {
 export default function ReviewItem({
   item: e,
   onAccept,
+  onBack,
   checked,
   onCheck,
   onOpen,
@@ -100,11 +113,23 @@ export default function ReviewItem({
             Accept
           </button>
         ) : null}
+        {onBack && e.state === 'stale' && e.binding_id ? (
+          <button
+            className="btn sm"
+            aria-label={`Send ${name} back to review`}
+            title="Calculate it again as it is, without a run, if only its indicators changed or it was edited outside a run"
+            disabled={busy}
+            onClick={() => onBack(e.binding_id!)}
+          >
+            Back to review
+          </button>
+        ) : null}
       </div>
       {e.canary_check ? (
         <div className={`orch-canary-line ${e.canary_check.state}`}>Canary: {e.canary_check.detail}</div>
       ) : null}
       {e.stale_reason ? <div className="hint-sm">{e.stale_reason}</div> : null}
+      {e.after_build && e.state !== 'stale' ? <AfterBuildLine after={e.after_build} /> : null}
       {e.kind !== 'published' && (e.note || e.summary) ? (
         <div className="orch-pilot-summary">{e.note ?? e.summary}</div>
       ) : null}

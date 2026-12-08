@@ -183,7 +183,7 @@ def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_r
     """
     with store.writing() as conn:
         task = conn.execute(
-            "SELECT t.*, r.profile_revision_id, r.rule_revision_id, r.portfolio_id FROM task t "
+            "SELECT t.*, r.profile_revision_id, r.rule_revision_id, r.portfolio_id, r.kind FROM task t "
             "JOIN run r ON r.id = t.run_id WHERE t.id = ?", (task_id,)
         ).fetchone()
         if task is None or task["lease"] != lease or task["state"] != "gating":
@@ -206,14 +206,17 @@ def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_r
         conn.execute("UPDATE idx_model SET stale = 1 WHERE model = (SELECT database FROM binding WHERE id = ?) "
                      "AND fingerprint != ?", (task["binding_id"], fingerprint.get("model")))
         kept = review.clean_signals(conn, signals, task["binding_id"])
-        # A model rebuilt for changed product data is now built from that revision, not the first one.
+        # A model rebuilt for changed product data is now built from that revision, not the first one. A model a
+        # run built is no longer one given back to review without a run (returning.py); one a work order maintained
+        # still is.
         conn.execute(
             "UPDATE binding SET state = ?, stale_reason = ?, attempt_id = ?, fingerprint = ?, fp_schema = ?, "
-            "dependency = ?, gate_report = ?, signals = ?, product_revision_id = ?, updated_at = ? WHERE id = ? "
-            "AND state IN ('incomplete','stale')",
+            "dependency = ?, gate_report = ?, signals = ?, product_revision_id = ?, updated_at = ?, "
+            "after_build = CASE WHEN ? THEN NULL ELSE after_build END WHERE id = ? AND state IN ('incomplete','stale')",
             (state, f"Changed while it was built: {', '.join(changed)}." if changed else None, attempt_id,
              fingerprint.get("fingerprint"), fingerprint.get("schema"), _dump(dependency), _dump(gate_report),
-             _dump(kept), dependency["product_revision"], now_iso(), task["binding_id"]),
+             _dump(kept), dependency["product_revision"], now_iso(), task["kind"] != "maintenance",
+             task["binding_id"]),
         )
         database = conn.execute("SELECT database FROM binding WHERE id = ?", (task["binding_id"],)).fetchone()
         review.store_results(conn, database["database"], kept, fingerprint.get("fingerprint"), fingerprint.get("model"))
@@ -256,18 +259,26 @@ def outdate_behind(conn: sqlite3.Connection, portfolio_id: str, change: str, con
     ``stale`` from now on. Without ``confirm`` it only counts them and refuses with the counts, so the caller's
     transaction — the new revision with it — is rolled back; a change that leaves no model behind goes through.
     How many models went stale."""
+    # Imported here: returning reaches this module through profile.py.
+    from prism_lca.orchestration import returning
+
     behind: dict[tuple, str] = {}
+    answered: dict[tuple, bool] = {}
     hits: list[tuple[str, str, str]] = []
+    back = 0  # of them, how many could go back to review without a run (returning.py)
     for b in conn.execute(
             "SELECT b.id, b.state, b.dependency FROM binding b JOIN product p ON p.id = b.product_id "
             f"WHERE p.portfolio_id = ? AND b.state IN ({','.join('?' * len(REVIEWED))})", (portfolio_id, *REVIEWED)):
         dep = json.loads(b["dependency"]) if b["dependency"] else {}
         built = (dep.get("profile_revision"), dep.get("rule_revision"))
         if built not in behind:
-            behind[built] = basis.sentence(basis.behind(conn, portfolio_id, *built))
+            moved = basis.behind(conn, portfolio_id, *built)
+            behind[built], answered[built] = basis.sentence(moved), returning.without_run(moved)
         if behind[built]:
             hits.append((b["id"], b["state"], behind[built]))
+            back += answered[built]
     if hits and not confirm:
+        back = back if returning.names_indicators(conn, portfolio_id) else 0
         accepted = sum(1 for _, state, _ in hits if state == "accepted")
         waiting = len(hits) - accepted
         counts = " and ".join(f"{n} {word} model{'' if n == 1 else 's'}"
@@ -276,7 +287,7 @@ def outdate_behind(conn: sqlite3.Connection, portfolio_id: str, change: str, con
             f"Changing {change} makes {counts} outdated: they were built on the earlier one.",
             code="revision_outdates_models", status_code=409,
             hint="A new run rebuilds them. Send the change again with confirm to go ahead, or keep the current one.",
-            details={"accepted": accepted, "waiting": waiting, "change": change})
+            details={"accepted": accepted, "waiting": waiting, "change": change, "without_run": back})
     now = now_iso()
     for binding_id, state, reason in hits:
         conn.execute("UPDATE binding SET state = 'stale', stale_reason = ?, updated_at = ? WHERE id = ? AND state = ?",

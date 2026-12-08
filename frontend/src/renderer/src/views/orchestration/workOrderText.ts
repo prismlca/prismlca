@@ -14,7 +14,8 @@ export const OUTCOME_LABEL: Record<Outcome, string> = {
   unchanged: 'Unchanged',
   skipped: 'Skipped',
   needs_decision: 'Needs a decision',
-  failed: 'Failed'
+  failed: 'Failed',
+  returned: 'Back in review'
 }
 
 const show = (v: unknown): string =>

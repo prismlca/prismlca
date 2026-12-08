@@ -1,7 +1,7 @@
-"""Routes of the review: the queue and each product's priority, accepting models, where one model stands (for the
-canvas), answering grouped decisions, canary references, and the portfolio's results with their export. Like every
-orchestration route they change nothing while a batch run holds the workspace (deps.py): a person pauses the run to
-accept or answer."""
+"""Routes of the review: the queue and each product's priority, accepting models, giving outdated ones back to review
+without a run (returning.py), where one model stands (for the canvas), answering grouped decisions, canary references,
+and the portfolio's results with their export. Like every orchestration route they change nothing while a batch run
+holds the workspace (deps.py): a person pauses the run to accept or answer."""
 from __future__ import annotations
 
 import json
@@ -18,9 +18,11 @@ from prism_lca.errors import PrismError
 from prism_lca.orchestration import (
     accepting,
     bindings,
+    briefing,
     decisions,
     results,
     results_export,
+    returning,
     review,
     store,
 )
@@ -35,6 +37,20 @@ class AcceptBody(BaseModel):
     binding_ids: list[str] = Field(min_length=1, max_length=accepting.MAX_AT_ONCE)
     #: "Accept all green": each is checked to be green still, and the acceptance is recorded as that action.
     only_green: bool = False
+
+
+class BackBody(BaseModel):
+    #: The outdated models to give back; none named: every outdated model of the portfolio.
+    binding_ids: list[str] | None = Field(default=None, max_length=returning.MAX_AT_ONCE)
+
+
+class LeaseBody(BaseModel):
+    lease: int
+
+
+class SettleBody(LeaseBody):
+    report: dict[str, Any]
+    signals: dict[str, Any] | None = None
 
 
 class AnswerBody(BaseModel):
@@ -57,7 +73,7 @@ class CanaryBody(BaseModel):
 
 @router.get("/portfolios/{portfolio_id}/review", summary="The review queue of the portfolio")
 def review_queue(portfolio_id: str,
-                 group: Literal["red", "odd", "canaries", "sample", "yellow", "deferred", "stale"] | None = None,
+                 group: Literal["back", "red", "odd", "canaries", "sample", "yellow", "deferred", "stale"] | None = None,
                  offset: int = Query(0, ge=0), limit: int = Query(review.GROUP_PAGE, ge=0, le=200)) -> dict:
     """Each group's first ``limit`` items with complete counts (``limit=0``: the counts alone, for a tab's
     badge); ``group`` + ``offset`` page through one group."""
@@ -93,10 +109,13 @@ def accept(portfolio_id: str, body: AcceptBody) -> dict:
         mine = {r["id"] for r in conn.execute(
             f"SELECT b.id FROM binding b JOIN product p ON p.id = b.product_id WHERE p.portfolio_id = ? AND b.id IN "
             f"({','.join('?' * len(ids))})", (portfolio_id, *ids))}
-        green = None
+        green, back = None, set()
         if body.only_green:
             ev = review.evaluate(conn, portfolio_id)
-            green = {e.get("binding_id") for e in ev["entries"] if e["kind"] == "published" and e.get("light") == "green"}
+            published = [e for e in ev["entries"] if e["kind"] == "published"]
+            # A model no run built is accepted with a look at it, never along with the green ones.
+            back = {e.get("binding_id") for e in published if e.get("after_build")}
+            green = {e.get("binding_id") for e in published if e.get("light") == "green"} - back
     out = []
     by = f"{PERSON} (accept all green)" if body.only_green else PERSON
     for bid in ids:
@@ -104,7 +123,9 @@ def accept(portfolio_id: str, body: AcceptBody) -> dict:
             out.append({"binding_id": bid, "accepted": False, "why": "Not a model of this portfolio."})
             continue
         if green is not None and bid not in green:
-            out.append({"binding_id": bid, "accepted": False, "why": "No longer green."})
+            why = ("It went back to review without a run: accept it on its own or with a selection."
+                   if bid in back else "No longer green.")
+            out.append({"binding_id": bid, "accepted": False, "why": why})
             continue
         t = accepting.target(bid)
         if t["state"] != "needs_review":
@@ -127,6 +148,33 @@ def model_standing(database: str = Query(min_length=1, max_length=400)) -> dict:
     """What the canvas tells a person before they change the open model: one waiting for review or accepted
     goes stale with the first change (bindings.py ``edited``). ``model`` is None for a model no run built."""
     return {"model": bindings.of_model(database)}
+
+
+# A GET: it writes nothing, so a person can see it while a run holds the workspace.
+@router.get("/portfolios/{portfolio_id}/back-to-review", summary="How many outdated models would go back to review "
+            "without a run, and why the others would not")
+def back_preview(portfolio_id: str,
+                 ids: Annotated[list[str] | None, Query(max_length=returning.MAX_AT_ONCE)] = None) -> dict:
+    """Every outdated model of the portfolio, or with ``ids`` (repeated) only those."""
+    return returning.preview(portfolio_id, ids)
+
+
+@router.post("/portfolios/{portfolio_id}/back-to-review", summary="A run without AI that gives outdated models back")
+def back_to_review(portfolio_id: str, body: BackBody) -> dict:
+    """Creates the run; the main process starts it like any other."""
+    return returning.start(portfolio_id, body.binding_ids)
+
+
+@router.post("/tasks/{task_id}/back-to-review/begin", summary="Whether the task's model still goes back")
+def back_begin(task_id: str, body: LeaseBody) -> dict:
+    return returning.begin(task_id, body.lease)
+
+
+@router.post("/tasks/{task_id}/back-to-review/settle", summary="The model back in review, inside the commit boundary")
+def back_settle(task_id: str, body: SettleBody) -> dict:
+    methods = briefing.methods_of_task(task_id) or None
+    with reservation.boundary():
+        return returning.settle(task_id, body.lease, body.report, body.signals, methods)
 
 
 @router.post("/portfolios/{portfolio_id}/decisions/{group_id}/answer",

@@ -10,7 +10,9 @@ const R = '/api/v1/orchestration'
 const enc = encodeURIComponent
 
 export type Verdict = 'would_change' | 'unchanged' | 'no_match' | 'ambiguous' | 'not_ready'
-export type Outcome = 'changed' | 'unchanged' | 'skipped' | 'needs_decision' | 'failed'
+/** What became of a target: a work order's outcomes, and `returned` for a model given back to review without a
+ *  run (returning.py). */
+export type Outcome = 'changed' | 'unchanged' | 'skipped' | 'needs_decision' | 'failed' | 'returned'
 
 export interface PlanOp {
   seq: number

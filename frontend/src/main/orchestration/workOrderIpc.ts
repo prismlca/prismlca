@@ -1,7 +1,8 @@
 /**
  * The window's handle on work orders where the main process is needed: starting one (its run is a batch run
  * like any other, worked by scheduler.ts), starting the follow-up run of the targets a person answered,
- * putting a backup back through the core, and asking a model to propose a filter or a plan. Everything else
+ * putting a backup back through the core, and asking a model to propose a filter or a plan. The run that gives
+ * outdated models back to review without a run (recomputeWork.ts) starts here too. Everything else
  * of a work order — the draft, the preview, the dry run, the answers — the window reads and writes through
  * the mode's own routes.
  *
@@ -177,6 +178,19 @@ export function registerWorkOrderIpc(deps: AiIpcDeps, scheduler: SchedulerDeps):
       const out = await call<{ run_id: string }>(api, 'POST', `${R}/work-orders/${enc(orderId)}/follow-up`, {
         settings: {}
       })
+      return started(scheduler, out.run_id)
+    })
+  )
+  ipcMain.handle(
+    'orchestration:back-to-review',
+    guarded(async (portfolioId: string, bindingIds: string[] | null): Promise<RunStart> => {
+      const ids = Array.isArray(bindingIds) ? bindingIds.map(String) : null
+      const out = await call<{ run_id: string }>(
+        api,
+        'POST',
+        `${R}/portfolios/${enc(String(portfolioId))}/back-to-review`,
+        { binding_ids: ids }
+      )
       return started(scheduler, out.run_id)
     })
   )

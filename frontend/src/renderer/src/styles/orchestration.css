@@ -273,3 +273,6 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-standing.needs_review { border-left-color: var(--purple); }
 .orch-standing.stale { background: var(--gold-soft); border-left-color: var(--wait); }
 .orch-standing-why { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sec); }
+
+/* A model back in review without a run: what changed since its last AI review, in the colour of caution. */
+.orch-after-build { color: var(--wait); }

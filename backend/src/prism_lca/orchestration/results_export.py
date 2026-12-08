@@ -34,7 +34,7 @@ from prism_lca.errors import PrismError
 from prism_lca.orchestration import results, scoring, store
 from prism_lca.orchestration.portfolios import check_portfolio
 
-CONTRACT_VERSION = 1
+CONTRACT_VERSION = 2
 LAYOUTS = ("long", "wide")
 FORMATS = ("xlsx", "csv")
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -71,6 +71,9 @@ MEANING = {
     "review_priority": "The review priority when exported (0–100); higher is looked at first.",
     "worker_score": "The worker's own score of its model (0–100).",
     "note": "Why a value or the whole product is empty.",
+    "after_build": "Empty for a model as a run built it. For one given back to review without a run (its indicators "
+                   "changed, or it was edited outside a run): what had changed since a run built it, '; ' between "
+                   "the changes.",
 }
 
 #: One row per product and indicator.
@@ -79,14 +82,14 @@ LONG_COLUMNS = [
     "model_fingerprint", "product_revision_id", "profile_revision", "background", "reference_amount",
     "reference_unit", "reference_name", "indicator_key", "indicator", "value", "unit", "value_per_quantity",
     "quantity_basis", "value_origin", "accepted_at", "accepted_by", "run_id", "task_id", "review_light",
-    "review_priority", "worker_score", "note",
+    "review_priority", "worker_score", "note", "after_build",
 ]
 #: One row per product; one column per indicator follows these, headed "<indicator> [<unit>]".
 WIDE_COLUMNS = [
     "contract_version", "product_id", "product_key", "product_name", "family", "status", "model",
     "model_fingerprint", "product_revision_id", "profile_revision", "background", "reference_amount",
     "reference_unit", "reference_name", "value_origin", "accepted_at", "accepted_by", "run_id", "task_id",
-    "review_light", "review_priority", "worker_score", "note",
+    "review_light", "review_priority", "worker_score", "note", "after_build",
 ]
 
 
@@ -118,6 +121,7 @@ def _product(e: dict) -> dict:
         "run_id": (e.get("run_id") or "") if published else "", "task_id": (e.get("task_id") or "") if published else "",
         "review_light": e.get("light") or "", "review_priority": e.get("priority"), "worker_score": e.get("self_score"),
         "note": "" if e["values"] else results.why_empty(e),
+        "after_build": "; ".join((e.get("after_build") or {}).get("changes") or []) if published else "",
     }
 
 

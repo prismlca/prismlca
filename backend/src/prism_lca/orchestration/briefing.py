@@ -79,6 +79,9 @@ def for_task(task_id: str) -> dict:
             # first briefing; a retry is briefed with the same precedent).
             "role": task["role"] or "pilot",
             "start": (json.loads(task["plan"]) if task["plan"] else {}).get("start"),
+            # A run that takes up an outdated model builds on what a person reviewed, and maybe corrected by hand:
+            # its worker is told why the model is outdated, so it brings it up to date instead of rebuilding it.
+            "outdated": _outdated(conn, task["binding_id"]),
         }
     out["previous_attempt"] = previous_attempt(task_id)
     out["work_order"] = work_order_of(task_id)
@@ -90,6 +93,16 @@ def for_task(task_id: str) -> dict:
     # the family".
     out["profile"]["body"]["methods"] = indicators(out["profile"]["body"])
     return out
+
+
+def _outdated(conn: sqlite3.Connection, binding_id: str | None) -> str | None:
+    """Why the task's model is outdated, when it is; None for a model being built or maintained."""
+    if not binding_id:
+        return None
+    row = conn.execute("SELECT state, stale_reason FROM binding WHERE id = ?", (binding_id,)).fetchone()
+    if row is None or row["state"] != "stale":
+        return None
+    return row["stale_reason"] or "Something it was built from has changed."
 
 
 def methods_of_task(task_id: str) -> list[list[str]]:

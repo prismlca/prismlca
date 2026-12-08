@@ -91,7 +91,8 @@ page writes a model.
   options as buttons, "Answer to D-1", "Save the answer to D-1 as knowledge", "Answer D-1"), "Needs a look"
   (red, and products the checks gave up on; "confident but odd" when the worker trusted it), "Confident but
   odd", "Canaries", "Sample" (a fixed draw per family, and green ones the worker doubted), "Other yellow
-  models", "Deferred", "Outdated" — each 50 rows a page. A product's row: the priority in its colour, "Why
+  models", "Deferred", "Outdated" — each 50 rows a page; "Back without a run" comes first when a model waits
+  there. "Outdated" has "Back to review…", each of its rows "Back to review" (see the gotchas). A product's row: the priority in its colour, "Why
   <product> has its priority" (opens the reasons, "Why this priority"), the lead result, the worker's own
   score, "Open the model <product>", "Accept <product>", "Select <product> for accepting".
 - Results tab: "Spread per family" (median, lowest and highest of the lead indicator, per piece as built,
@@ -237,7 +238,8 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   `"role=button:/^Open the chat of /"`, `"role=button:/^Open the pilot /"`; families in the release too:
   `"role=group:/^Family / >> role=button:/^Leave out /"`.
 - The review's buttons carry counts and product names: `"role=button:/^Accept all green/"`,
-  `"role=button:/^Accept selected/"`, `"role=button:/^Why .* has its priority$/"`; decisions by their id,
+  `"role=button:/^Accept selected/"`, `"role=button:/^Why .* has its priority$/"`,
+  `"role=button:Send outdated models back to review"`, `"role=button:/^Send .* back to review$/"`; decisions by their id,
   `"role=group:/^Decision D-/ >> role=button:/^Answer D-/"`.
 - Work orders are named by their title, targets by their product: `"role=button:/^Open the work order /"`,
   `"role=button:/^Restore the model of /"`, `"role=combobox:/^Candidate for /"`. "Start" runs the order's
@@ -295,11 +297,20 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   "My processes" marks the models that drew on it too. Undoing the change does not make the model current
   again. A change in what it draws on (a process in "My
   processes", a project parameter) shows when it is accepted or restored.
+- An outdated model whose indicators alone changed, or that was changed outside a run, goes back to review
+  without AI: "Back to review…" on the "Outdated" group asks first ("Send n models back to review?", with why
+  the others stay; "Send n back"), "Back to review" on a row sends that one. A run without AI ("Back to review:
+  n models of …" on the Runs tab) calculates them again as they are and checks them; they wait in "Back without
+  a run", each saying what changed since a run built it ("Back without a run: indicators added: …"), and
+  "Accept all green" leaves them out. Changed product data, another part of the profile, the fixed rules or
+  knowledge need a new run: such a model stays "Outdated" and its reason says why ("Not back in review without
+  a run: …").
 - Before that change, the Model page says it: while the open model is ready for review or accepted, a bar above
   the canvas ("Orchestration state of this model") reads "This model is accepted in portfolio “…”: a change here
-  marks it outdated, and a new run rebuilds it." ("waits for review" before acceptance). It asks nothing and
-  blocks nothing. After the change it reads "This model is outdated in portfolio “…”: a new run rebuilds it."
-  with the step, and so it does for any outdated model. Nothing shows with the mode off, for a model no run built
+  marks it outdated, and “Back to review” in the review queue checks it again." ("waits for review" before
+  acceptance). It asks nothing and blocks nothing. After the change it reads "This model is outdated in portfolio
+  “…”: “Back to review” in the review queue checks it again, unless only a new run answers what changed." with the
+  step, and so it does for any outdated model. Nothing shows with the mode off, for a model no run built
   or one a run is building.
 - Accepting, answering a decision, the thresholds and a canary change orchestration data, so they are
   refused while a batch run works; pause it first. An answered decision lets its products go on

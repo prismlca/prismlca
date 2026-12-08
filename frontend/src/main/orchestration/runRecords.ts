@@ -32,9 +32,11 @@ export interface TaskRecord {
   plan?: { why?: string; start?: TaskStart } | null
   stale_reason?: string | null
   /** A work order's target: its plan carried out (`apply_plan`), by an AI worker (`agent`), or ended at once
-   *  (`skip`); a task that builds a model has none. */
-  strategy?: 'apply_plan' | 'agent' | 'skip' | null
-  /** What a work order's target came to: changed, unchanged, skipped, needs_decision or failed. */
+   *  (`skip`); an outdated model given back to review without a run (`recompute`); a task that builds a model has
+   *  none. */
+  strategy?: 'apply_plan' | 'agent' | 'recompute' | 'skip' | null
+  /** What a work order's target came to: changed, unchanged, skipped, needs_decision or failed; a model given
+   *  back to review: returned, skipped or failed. */
   outcome?: string | null
 }
 
@@ -134,6 +136,8 @@ export interface Briefing {
   start?: TaskStart | null
   /** For an AI worker that changes an existing model: its work order (briefing.py `work_order_of`). */
   work_order?: WorkOrderBrief | null
+  /** Why the model this task takes up is outdated, when it is (briefing.py `_outdated`). */
+  outdated?: string | null
 }
 
 /** The processing profile as the backend validates it (orchestration/profile.py). */
