@@ -144,10 +144,34 @@ def accept(portfolio_id: str, body: AcceptBody) -> dict:
 
 
 @router.get("/model", summary="Where a model stands in the portfolio a run built it for")
-def model_standing(database: str = Query(min_length=1, max_length=400)) -> dict:
-    """What the canvas tells a person before they change the open model: one waiting for review or accepted
-    goes stale with the first change (bindings.py ``edited``). ``model`` is None for a model no run built."""
-    return {"model": bindings.of_model(database)}
+def model_standing(
+    database: str | None = Query(None, min_length=1, max_length=400),
+    uid: str | None = Query(None, min_length=1, max_length=200),
+) -> dict:
+    """What the canvas tells a person, and an agent, before they change a model: one waiting for review or accepted
+    goes stale with the first change (bindings.py ``edited``). It is asked about a model by its exact name — a caller
+    holding another spelling resolves it against the database list first, as the package may not reach the module
+    that resolves names for writes — or about ``uid``, an input a tag selection names on its own, whose model a write
+    finds by searching them all. ``database`` in the answer is that model, None when there is none; ``model`` is None
+    for a model no run built."""
+    if (database is None) == (uid is None):
+        raise PrismError("Name the model (database) or one of its inputs (uid), not both.",
+                         code="standing_target", status_code=422)
+    name = _reached(database, uid)
+    return {"database": name, "model": bindings.of_model(name) if name else None}
+
+
+def _reached(database: str | None, uid: str | None) -> str | None:
+    """The model asked about, or the one holding the input; an unknown input, or one two models hold, reaches none."""
+    from prism_lca.engine.tag_scope import find_input
+
+    if uid is None:
+        return database
+    try:
+        consumer, _ex = find_input(uid)
+    except PrismError:
+        return None
+    return consumer.key[0]
 
 
 # A GET: it writes nothing, so a person can see it while a run holds the workspace.

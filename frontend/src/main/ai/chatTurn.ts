@@ -27,6 +27,7 @@ import { queryEurostatEol } from '../eurostat/service'
 import { modelForActive, type AiIpcDeps } from '../ipc/shared'
 import type { UiCallOpts } from '../ipc/uiBridge'
 import { withChatTitle } from '../ipc/chatTitle'
+import { modelStandingReader } from '../orchestration/modelStanding'
 
 const enc = encodeURIComponent
 
@@ -303,7 +304,9 @@ export async function runChatTurn(
         model = name
       },
       transcriptStore,
-      takeSteering: ctx.takeSteering
+      takeSteering: ctx.takeSteering,
+      // Where the chat's model stands in an orchestration portfolio, read only with the mode switched on.
+      modelStanding: modelStandingReader(() => getSettings().orchestrationEnabled)
     }
   )
   // Persist the assistant's answer (or the partial text of a stopped run) from HERE, not the

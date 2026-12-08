@@ -312,6 +312,13 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   “…”: “Back to review” in the review queue checks it again, unless only a new run answers what changed." with the
   step, and so it does for any outdated model. Nothing shows with the mode off, for a model no run built
   or one a run is building.
+- The assistant hears the same before it changes the model: the chat before every turn while its model is ready
+  for review or accepted; an external agent in `orientation`, in `get_current_model` and when `canvas_view`
+  opens another model (an outdated one too, with what made it so). An external agent that writes to such a model
+  without having heard it (no `orientation`, another model named by `database` in any spelling, or an input of it
+  tagged by its uid alone) gets its first change back unrun, with the same words; the same call sent again runs.
+  A new model, a method or the report changes no model and is never held. It makes a change the user asks for and then says
+  the model is now outdated, and asks first before a change nobody asked for. With the mode off nothing is read.
 - Accepting, answering a decision, the thresholds and a canary change orchestration data, so they are
   refused while a batch run works; pause it first. An answered decision lets its products go on
   when the run is resumed ("Decisions answered" on the board); nothing resumes by itself.

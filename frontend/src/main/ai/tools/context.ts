@@ -24,6 +24,21 @@ import type { WebRecord } from '../providers/types'
 import type { LegOutcome } from '../bomBalance'
 import type { Interaction } from '../unattended'
 
+/** What a model is told about where a model stands before it changes it (`ToolCtx.modelStanding`). */
+export interface ModelStanding {
+  /** The sentences the model reads. */
+  note: string
+  /** A change would alter the standing (an accepted model goes outdated): the chat repeats only those
+   *  before each turn; the rest is said where a model asks where it is. */
+  atStake: boolean
+  /** The model it is about: the one asked about by name, or the one holding the input asked about. */
+  database: string
+}
+
+/** What `modelStanding` is asked about: a model by name, or the model holding an input a tag selection names by
+ *  its uid alone (the backend finds that one by searching every model). */
+export type StandingTarget = string | { uid: string }
+
 export interface ToolCtx {
   /** Authenticated backend call; resolves the JSON body or throws a readable error. */
   api: (method: string, path: string, body?: unknown) => Promise<any>
@@ -127,6 +142,13 @@ export interface ToolCtx {
    * one does not). Absent in the chat, whose renderer already sends the active model.
    */
   appState?: () => Promise<Record<string, unknown> | null>
+  /**
+   * Where a model stands in a workflow beyond the model itself — a portfolio of the orchestration mode,
+   * where any change marks an accepted model outdated — read through this session's transport. Absent, null
+   * (nothing to tell) or undefined (not asked, or no answer) = nothing to say. `get_current_model` and opening
+   * another model say it.
+   */
+  modelStanding?: (target: StandingTarget) => Promise<ModelStanding | null | undefined>
   /**
    * A frozen skill list for this run: `get_skill` serves these and never asks the store, so every turn
    * of a run reads the text it started with. Absent = the enabled skills, read when asked.

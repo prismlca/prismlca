@@ -598,8 +598,11 @@ export const IMPL: Record<string, Tool['run']> = {
   focus_window: async (_a, ctx) => S(await ctx.ui('show_window', {})),
   switch_model: async (a, ctx) => {
     const r = await ctx.ui('open_model', { database: a.database })
-    if (r && typeof r === 'object' && !('error' in r)) ctx.activeDb = String(a.database)
-    return S(r)
+    if (!r || typeof r !== 'object' || 'error' in r) return S(r)
+    ctx.activeDb = String(a.database)
+    // Said where the session arrives: an accepted model a change marks outdated is told before the first change.
+    const standing = await ctx.modelStanding?.(ctx.activeDb).catch(() => null)
+    return S(standing ? { ...r, standing: standing.note } : r)
   },
   switch_page: async (a, ctx) => openPage(a, ctx)
 }

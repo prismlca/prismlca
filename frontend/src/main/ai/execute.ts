@@ -16,6 +16,7 @@
  * and an MCP call, and neither is a rule about running a tool.
  */
 import { MUTATING_TOOLS, TOOL_BY_NAME, type Tool, type ToolCtx } from './tools'
+import type { ModelStanding, StandingTarget } from './tools/context'
 import {
   makeRepeatGuard,
   stripOwnClosingTags,
@@ -95,6 +96,11 @@ export interface ToolSessionOpts {
    */
   beforeRun?: (name: string, args: Record<string, unknown>, effect: ToolEffect) => Promise<void>
   appState?: ToolCtx['appState']
+  /**
+   * Where a model stands beyond the model itself (`ToolCtx.modelStanding`), read through the transport it is
+   * handed: the session binds its own, headers and all. Absent = nothing to tell.
+   */
+  modelStanding?: (apiRaw: ApiRaw, target: StandingTarget) => Promise<ModelStanding | null | undefined>
   /**
    * The session's own end (disconnect, server stop): checked before every backend request, so a
    * tool that is mid-way through several writes stops between them — and after every wait
@@ -292,6 +298,9 @@ export function createToolSession(o: ToolSessionOpts): ToolSession {
   // a rename, the new name. Empty = a chat without a model, which may change none.
   const headers = (): Record<string, string> =>
     ctx.scope ? { ...o.headers(), 'X-Prism-Model': encodeURIComponent(ctx.activeDb ?? '') } : o.headers()
+  // The raw transport with this session's headers, for a caller's read that wants status and body.
+  const sessionRaw: ApiRaw = (method, path, body, extra) =>
+    o.apiRaw(method, path, body, { ...headers(), ...extra })
   // Database kinds for the fence (modelScope.ts `kindsPerCall`). Only a fenced call that names another
   // database ever asks. A list that cannot be had refuses the call: "unknown" would let it through.
   const kindsForOneCall = kindsPerCall(async () => {
@@ -335,7 +344,8 @@ export function createToolSession(o: ToolSessionOpts): ToolSession {
     researchWeb: o.researchWeb,
     // A reviewer only where the tool is offered: the health check names `review_model` when a review is due.
     review: disabled.has('review_model') ? undefined : o.review,
-    appState: o.appState
+    appState: o.appState,
+    modelStanding: o.modelStanding && ((target) => o.modelStanding!(sessionRaw, target))
   }
   // The byte-identical-repeat guard, shared with the chapter writer (toolGuards.ts).
   const repeats = makeRepeatGuard(

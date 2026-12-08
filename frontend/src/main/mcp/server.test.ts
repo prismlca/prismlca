@@ -14,6 +14,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { setProgressEvery, McpHost } from './server'
 import { endpointPath, endpointProof, readEndpoint } from './endpoint'
 import type { ApiRaw } from '../ai/execute'
+import { modelStandingReader } from '../orchestration/modelStanding'
 import type { McpEvent } from '../../shared/ipc'
 
 const apiCalls: Array<{ method: string; path: string; headers?: Record<string, string> }> = []
@@ -26,6 +27,9 @@ let projectsDown = false
 /** Settings as the user may change them while a session is open. */
 let disabled: string[] = []
 let eurostatOn = true
+/** The orchestration mode's switch; with it on, 'Shampoo' is accepted in a portfolio, 'Conditioner' waits for
+ *  review there and 'Soap' is outdated. */
+let orchestrationOn = false
 /** The window, as the test wants it: absent by default (the bridge's own error), or answering. */
 let uiImpl: (name: string, args: Record<string, unknown>) => Promise<unknown> = async () => {
   throw new Error('No window available for the UI action.')
@@ -53,11 +57,32 @@ const apiRaw: ApiRaw = async (method, path, _body, headers) => {
       status: 200,
       body: [
         { name: 'Shampoo', kind: 'foreground' },
+        { name: 'Conditioner', kind: 'foreground' },
+        { name: 'Soap', kind: 'foreground' },
+        { name: 'SOAP', kind: 'foreground' },
         { name: 'ecoinvent-3.12-cutoff', kind: 'background' },
         { name: 'My processes', kind: 'library' }
       ]
     }
   if (path.startsWith('/api/v1/study?')) return { status: 200, body: { goal: 'Footprint of 1 l shampoo' } }
+  if (path.startsWith('/api/v1/orchestration/model?')) {
+    // Like the backend: a name exactly as given, an input's uid as the model holding it.
+    const q = new URLSearchParams(path.split('?')[1])
+    const db =
+      q.get('database') ?? ({ 'cond-1': 'Conditioner' } as Record<string, string>)[q.get('uid') ?? ''] ?? null
+    const portfolio = { id: 'pf', name: 'Drugstore' }
+    const product = { id: 'p1', name: db }
+    const at = (model: unknown): { status: number; body: unknown } => ({
+      status: 200,
+      body: { database: db, model }
+    })
+    if (db === 'Shampoo' || db === 'SOAP')
+      return at({ state: 'accepted', stale_reason: null, portfolio, product })
+    if (db === 'Conditioner') return at({ state: 'needs_review', stale_reason: null, portfolio, product })
+    if (db === 'Soap')
+      return at({ state: 'stale', stale_reason: 'Changed outside a run: Deleted x.', portfolio, product })
+    return at(null)
+  }
   if (path.startsWith('/api/v1/ai/skills')) return { status: 200, body: { skills: [] } }
   if (path === '/api/v1/setup/status') return { status: 200, body: { state: importing ? 'running' : 'idle' } }
   if (method === 'POST' && path.startsWith('/api/v1/model/')) return { status: 200, body: { ok: true } }
@@ -83,7 +108,8 @@ beforeAll(async () => {
     session: {
       ui: (_sid, _client, _db, name, args) => uiImpl(name, args),
       settings: () => ({ disabledTools: disabled, preferredBackground: '', eurostatEnabled: eurostatOn }),
-      eurostat: async () => ({ rows: [] })
+      eurostat: async () => ({ rows: [] }),
+      modelStanding: modelStandingReader(() => orchestrationOn)
     }
   })
   url = await host.start()
@@ -181,6 +207,170 @@ describe('McpHost', () => {
     expect(s[0].clientName).toBe('test-client')
     expect(s[0].activeDb).toBe('Shampoo')
     expect(s[0].recent.map((r) => r.tool)).toEqual(['get_current_model', 'orientation'])
+    await t.terminateSession()
+    await c.close()
+  })
+
+  it('tells where the model stands in a portfolio: in the orientation, the current model and on opening another', async () => {
+    const { c, t } = client()
+    await c.connect(t)
+    const text = (r: Awaited<ReturnType<Client['callTool']>>): string =>
+      (r.content as Array<{ text: string }>)[0].text
+    const asked = (): number => apiCalls.filter((a) => a.path.startsWith('/api/v1/orchestration/')).length
+    // Switched off: not a single request, and nothing said.
+    const before = asked()
+    expect(text(await c.callTool({ name: 'orientation', arguments: {} }))).not.toContain('- Standing:')
+    expect(
+      JSON.parse(text(await c.callTool({ name: 'get_current_model', arguments: {} })))
+    ).not.toHaveProperty('standing')
+    expect(asked()).toBe(before)
+
+    orchestrationOn = true
+    const o = text(await c.callTool({ name: 'orientation', arguments: {} }))
+    expect(o).toContain(
+      '- Model: `Shampoo`\n- Standing: A batch run of the orchestration mode built this model for the product ' +
+        '“Shampoo”, and it is accepted in portfolio “Drugstore”. Any change to it marks it outdated'
+    )
+    expect(
+      JSON.parse(text(await c.callTool({ name: 'get_current_model', arguments: {} }))).standing
+    ).toContain('ask the user before a change they did not ask for')
+    uiImpl = async (name, args) =>
+      name === 'open_model' ? { ok: true, opened: args.database } : { ok: true }
+    const opened = JSON.parse(
+      text(await c.callTool({ name: 'canvas_view', arguments: { action: 'open_model', database: 'Soap' } }))
+    )
+    expect(opened.standing).toContain(
+      'it is outdated in portfolio “Drugstore” (Changed outside a run: Deleted x)'
+    )
+    // The reads went out under the session's workspace, like every other request of the session.
+    expect(apiCalls.filter((a) => a.path.startsWith('/api/v1/orchestration/')).at(-1)?.headers).toMatchObject(
+      {
+        'X-Prism-Project': encodeURIComponent('proj-A')
+      }
+    )
+    orchestrationOn = false
+    uiImpl = async () => {
+      throw new Error('No window available for the UI action.')
+    }
+    await t.terminateSession()
+    await c.close()
+  })
+
+  it('holds the first change to an accepted model it was not told about, once', async () => {
+    const { c, t } = client()
+    await c.connect(t)
+    const text = (r: Awaited<ReturnType<Client['callTool']>>): string =>
+      (r.content as Array<{ text: string }>)[0].text
+    const created = (): number =>
+      apiCalls.filter((a) => a.path === '/api/v1/model/activities' && a.method === 'POST').length
+    const asked = (): number => apiCalls.filter((a) => a.path.startsWith('/api/v1/orchestration/')).length
+    // Switched off: a write runs at once and nothing is asked.
+    let before = asked()
+    let made = created()
+    await c.callTool({ name: 'create_process', arguments: { name: 'Bottle' } })
+    expect(created()).toBe(made + 1)
+    expect(asked()).toBe(before)
+
+    orchestrationOn = true
+    // No orientation in this session: its first write to its own model, accepted, is held with the standing…
+    made = created()
+    const held = await c.callTool({ name: 'create_process', arguments: { name: 'Cap' } })
+    expect(held.isError).toBe(true)
+    expect(text(held)).toContain("This call did not run: it is this session's first change to `Shampoo`")
+    expect(text(held)).toContain(
+      'it is accepted in portfolio “Drugstore”. Any change to it marks it outdated'
+    )
+    expect(text(held)).toContain('If the user asked for this change, send the same call again and it runs.')
+    expect(created()).toBe(made)
+    // …and the same call sent again runs, without asking a second time.
+    before = asked()
+    expect((await c.callTool({ name: 'create_process', arguments: { name: 'Cap' } })).isError).toBeFalsy()
+    expect(created()).toBe(made + 1)
+    expect(asked()).toBe(before)
+    // A model named by `database` that is not at stake (outdated, or in no portfolio) passes at once.
+    for (const database of ['Soap', 'Lotion']) {
+      made = created()
+      expect(
+        (await c.callTool({ name: 'create_process', arguments: { database, name: 'Label' } })).isError
+      ).toBeFalsy()
+      expect(created()).toBe(made + 1)
+    }
+    // A model linked only as an input's supplier is not changed, so nothing is asked about it…
+    const askedFor = (db: string): number =>
+      apiCalls.filter((a) => a.path === `/api/v1/orchestration/model?database=${db}`).length
+    const link = {
+      action: 'add',
+      activity_database: 'Lotion',
+      activity_code: 'p1',
+      input_database: 'Conditioner',
+      input_code: 'c1',
+      amount: 1
+    }
+    expect((await c.callTool({ name: 'edit_exchange', arguments: link })).isError).toBeFalsy()
+    expect(askedFor('Conditioner')).toBe(0)
+    // …but one whose processes a call tags is, even when it names it only inside its keys.
+    const tag = {
+      action: 'assign',
+      group: 'Phase',
+      value: 'Use',
+      keys: [{ database: 'Conditioner', code: 'c1' }]
+    }
+    const tagged = await c.callTool({ name: 'edit_tags', arguments: tag })
+    expect(tagged.isError).toBe(true)
+    expect(text(tagged)).toContain("it is this session's first change to `Conditioner`")
+    expect(text(tagged)).toContain('it waits for review in portfolio “Drugstore”')
+    orchestrationOn = false
+    await t.terminateSession()
+    await c.close()
+  })
+
+  it('holds a change that reaches an accepted model by another spelling or by an input, never one that lands in no model', async () => {
+    const { c, t } = client()
+    await c.connect(t)
+    orchestrationOn = true
+    const text = (r: Awaited<ReturnType<Client['callTool']>>): string =>
+      (r.content as Array<{ text: string }>)[0].text
+    const asked = (): number => apiCalls.filter((a) => a.path.startsWith('/api/v1/orchestration/')).length
+    // A new model and a method change no model: nothing is asked, nothing held — not even the session's own
+    // accepted model, which it has not heard about.
+    let before = asked()
+    for (const args of [
+      { name: 'manage_model', arguments: { action: 'create', name: 'Lotion' } },
+      { name: 'edit_lcia_method', arguments: { action: 'create', name: 'My method' } }
+    ])
+      expect(text(await c.callTool(args))).not.toContain('This call did not run')
+    expect(asked()).toBe(before)
+    // An input named by its uid alone is tagged in whichever model holds it: that model's standing comes first.
+    const tagged = await c.callTool({
+      name: 'edit_tags',
+      arguments: { action: 'assign', group: 'Phase', value: 'Use', keys: [{ uid: 'cond-1' }] }
+    })
+    expect(text(tagged)).toContain(
+      "This call did not run: it is this session's first change to `Conditioner`"
+    )
+    expect(text(tagged)).toContain('it waits for review in portfolio “Drugstore”')
+    expect(apiCalls.at(-1)?.path).toBe('/api/v1/orchestration/model?uid=cond-1')
+    // Another spelling reaches the accepted model, and is held under the model's own name…
+    const spelled = await c.callTool({
+      name: 'create_process',
+      arguments: { database: 'shampoo', name: 'Cap' }
+    })
+    expect(text(spelled)).toContain("it is this session's first change to `Shampoo`")
+    // …and once it was said, no spelling that reaches it asks again.
+    before = asked()
+    for (const database of ['shampoo', 'Shampoo', 'SHAMPOO'])
+      expect(
+        text(await c.callTool({ name: 'create_process', arguments: { database, name: `Cap ${database}` } }))
+      ).not.toContain('This call did not run')
+    expect(asked()).toBe(before)
+    // Two models whose names differ only in case are two models: hearing about one says nothing of the other.
+    expect(
+      text(await c.callTool({ name: 'create_process', arguments: { database: 'Soap', name: 'Bar' } }))
+    ).not.toContain('This call did not run')
+    expect(
+      text(await c.callTool({ name: 'create_process', arguments: { database: 'SOAP', name: 'Bar' } }))
+    ).toContain("This call did not run: it is this session's first change to `SOAP`")
+    orchestrationOn = false
     await t.terminateSession()
     await c.close()
   })

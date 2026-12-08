@@ -180,9 +180,12 @@ export const readTools: Tool[] = [
       // An external session also learns what the window shows — view, selection, results — so the
       // user can say "look at what I selected" without typing a name. The chat has no appState.
       const app = ctx.appState ? await ctx.appState().catch(() => null) : null
+      // And where the model stands beyond itself (an accepted model a change marks outdated), before a change.
+      const standing = ctx.activeDb ? await ctx.modelStanding?.(ctx.activeDb).catch(() => null) : null
       return S({
         active_model: ctx.activeDb ?? null,
         hint: ctx.activeDb ? undefined : 'No model open.',
+        ...(standing ? { standing: standing.note } : {}),
         ...(app ? { app } : {})
       })
     }

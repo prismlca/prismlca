@@ -9,8 +9,17 @@
  *
  * Electron-free: everything platform-bound (window, keys, settings store) is injected by ipc/mcp.ts.
  */
-import { createToolSession, type ApiRaw, type ToolOutcome, type ToolSession } from '../ai/execute'
+import {
+  createToolSession,
+  type ApiRaw,
+  type ToolOutcome,
+  type ToolSession,
+  type ToolSessionOpts
+} from '../ai/execute'
 import type { ToolCtx } from '../ai/tools'
+import type { ModelStanding } from '../ai/tools/context'
+import { changedModels, heldAnswer, reachedBy, toldKey } from './standingGate'
+import { kindMap, kindsPerCall } from '../ai/modelScope'
 import { effectOf, type ToolEffect } from '../ai/tools/effects'
 import type { Skill } from '../ai/systemPrompt'
 import type { McpApprovalMode, McpCallRecord, McpSessionSnapshot } from '../../shared/ipc'
@@ -50,6 +59,9 @@ export interface SessionDeps {
     /** "External agents may write report text" (Settings → AI → MCP); absent = on. */
     reportEdit?: boolean
   }
+  /** Where a model stands beyond itself (`ToolCtx.modelStanding`), read through the session's transport;
+   *  absent = nothing to tell. */
+  modelStanding?: ToolSessionOpts['modelStanding']
   /** Transport-distance measuring for one call, or undefined when the feature is off / has no key. */
   makeDistances?: (signal?: AbortSignal) => ToolCtx['distances'] | undefined
   eurostat?: ToolCtx['eurostat']
@@ -88,6 +100,13 @@ export class McpSession {
   private readonly abort = new AbortController()
   /** The undo/redo step the user approved for the call in flight (`<verb>:<step id>`), see engine/step_owner.py. */
   private approvedStep: string | null = null
+  /** Models, and inputs named by uid, whose standing this session has been told (`modelStanding`, keyed by
+   *  `toldKey`): by orientation, get_current_model, opening the model, or a write held once (`standingFirst`). */
+  private readonly standingTold = new Set<string>()
+  /** The database list, for the names a held first change is asked about (loaded when first needed). */
+  private readonly kinds = kindsPerCall(
+    async () => kindMap(await this.tools.ctx.api('GET', '/api/v1/databases').catch(() => null)) ?? new Map()
+  )
 
   constructor(
     readonly id: string,
@@ -161,8 +180,45 @@ export class McpSession {
       backgroundDbs: released.backgroundDbs,
       preferredBackground: s.preferredBackground,
       appState: () => this.appState(),
+      modelStanding:
+        deps.modelStanding &&
+        (async (apiRaw, target) => {
+          const s = await deps.modelStanding!(apiRaw, target)
+          // Only an answer counts as told: switched off or unanswered, the next write asks again.
+          if (s !== undefined) this.standingTold.add(toldKey(target))
+          if (s) this.standingTold.add(toldKey(s.database))
+          return s
+        }),
       beforeRun: (name, args, effect) => this.beforeRun(name, args, effect)
     })
+  }
+
+  /**
+   * The first write of this session to a model whose standing it has not been told — one the call names without
+   * opening it, one holding an input it names by uid alone, or its own when the client skipped `orientation` — is
+   * held once where a change would cost something (an accepted model goes outdated): the answer says where the
+   * model stands, and the same call sent again runs. Any other model passes, asked about once per session.
+   * Which models a call changes: standingGate.ts.
+   */
+  private async standingFirst(name: string, args: Record<string, unknown>): Promise<string | null> {
+    const read = this.tools.ctx.modelStanding
+    if (!read) return null
+    // What the session had been told before this call: the reads below add to it.
+    const told = new Set(this.standingTold)
+    const held = new Map<string, ModelStanding>()
+    const kindOf = this.kinds()
+    for (const target of changedModels(name, args, this.tools.ctx)) {
+      if (this.standingTold.has(toldKey(target))) continue
+      const at = await reachedBy(target, kindOf)
+      if (!this.standingTold.has(toldKey(at))) {
+        const s = await read(at).catch(() => undefined)
+        if (s === undefined) continue // no answer: the next write asks again
+        if (s?.atStake && !told.has(toldKey(s.database))) held.set(toldKey(s.database), s)
+      }
+      // This spelling reaches a model the session has now heard about.
+      this.standingTold.add(toldKey(target))
+    }
+    return held.size ? heldAnswer([...held.values()]) : null
   }
 
   /** What the window shows: asked per call, never cached — the user may have moved on. */
@@ -189,6 +245,8 @@ export class McpSession {
     if (effect === 'read') return
     const busy = await this.busyReason()
     if (busy) throw new Error(busy)
+    const held = await this.standingFirst(name, args)
+    if (held) throw new Error(held)
     const verb = historyVerb(name, args)
     const next = verb ? await this.nextStep(verb) : null
     const foreign: ForeignStep | undefined =
@@ -456,9 +514,13 @@ export class McpSession {
         if (typeof lang === 'string' && lang.trim()) studyLanguage = lang.trim()
       }
     }
+    const standing = this.activeDb
+      ? await this.tools.ctx.modelStanding?.(this.activeDb).catch(() => null)
+      : null
     const settings = this.deps.settings()
     const text = buildOrientation({
       activeDb: this.activeDb,
+      standing: standing?.note,
       skills,
       approvalGate: this.approval !== 'never',
       backgroundDbs: this.released.backgroundDbs,

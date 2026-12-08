@@ -1,11 +1,12 @@
 /**
  * What a chat turn knows about its model before the first round: the study language, the comparison
- * models it may read, and their briefs.
+ * models it may read, their briefs, and where the model stands when a change would cost it something
+ * (an accepted model of the orchestration mode goes outdated).
  *
  * Fetched per turn, so a change reaches the next turn: a language set during the last one, a model
  * linked or switched on meanwhile, a new parameter in the other model. Electron-free.
  */
-import type { ApiRaw } from './execute'
+import type { ApiRaw, ToolSessionOpts } from './execute'
 import type { ModelScope } from './modelScope'
 
 export interface TurnContext {
@@ -15,6 +16,8 @@ export interface TurnContext {
   scope: ModelScope
   /** One Markdown brief per readable comparison model (backend `comparison_brief`). */
   comparisonBriefs: string[]
+  /** Where the model stands, when a change would alter it (`ModelStanding.atStake`): told before the turn. */
+  standing?: string
 }
 
 /**
@@ -28,7 +31,8 @@ export interface TurnContext {
 export async function loadTurnContext(
   apiRaw: ApiRaw,
   activeDb: string | null,
-  switchedOn: string[] = []
+  switchedOn: string[] = [],
+  modelStanding?: ToolSessionOpts['modelStanding']
 ): Promise<TurnContext> {
   let studyLanguage: string | undefined
   let linked: string[] = []
@@ -63,5 +67,13 @@ export async function loadTurnContext(
       // see above
     }
   }
-  return { studyLanguage, scope: { readable, switchedOff }, comparisonBriefs }
+  // Only what a change would cost: an outdated model's standing is said where the model asks for it
+  // (get_current_model), not before every turn.
+  const standing = activeDb ? await modelStanding?.(apiRaw, activeDb).catch(() => null) : null
+  return {
+    studyLanguage,
+    scope: { readable, switchedOff },
+    comparisonBriefs,
+    ...(standing?.atStake ? { standing: standing.note } : {})
+  }
 }
