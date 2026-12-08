@@ -15,7 +15,7 @@ import stats_arrays as sa
 
 from prism_lca import _log
 from prism_lca.config import get_settings
-from prism_lca.engine import left_workspace
+from prism_lca.engine import left_workspace, reference_rank
 from prism_lca.engine.activity_classes import ISIC_SECTION_NAMES, classify_activity
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.guardrails import assert_writable, is_read_only
@@ -28,6 +28,7 @@ from prism_lca.engine.market_suppliers import (
 )
 from prism_lca.engine.notfound import not_found_hint
 from prism_lca.engine.pedigree import gsd_from_pedigree
+from prism_lca.engine.reference_rank import REF_QUANTITY_KEY
 from prism_lca.engine.uid_hint import is_near, uid_not_found
 from prism_lca.errors import PrismError
 
@@ -896,10 +897,11 @@ def reference_candidates(database: str) -> list[dict]:
     that compared packaging components with each other.
 
     Ties (a model with several roots, or a cycle so that nothing is a root) are broken by how much
-    the process pulls in, then by name, and the whole list is returned so a caller can offer the
-    alternatives instead of pretending the first one is certain. A model that states its reference
-    quantity (``set_reference_quantity``) has said which process is the functional unit, so that one
-    comes first and nothing is guessed — a leftover pulling in more must not take its place.
+    the process pulls in, then by name, then by code (engine/reference_rank.py), and the whole list
+    is returned so a caller can offer the alternatives instead of pretending the first one is
+    certain. A model that states its reference quantity (``set_reference_quantity``) has said which
+    process is the functional unit, so that one comes first and nothing is guessed — a leftover
+    pulling in more must not take its place.
     """
     bd = get_bd()
     database = _db_or_404(bd, database)
@@ -919,7 +921,8 @@ def reference_candidates(database: str) -> list[dict]:
         upstream[act.key] = n
 
     def sort_key(a):
-        return (not a.get(REF_QUANTITY_KEY), -upstream.get(a.key, 0), (a.get("name") or "").lower())
+        marked = bool(a.get(REF_QUANTITY_KEY))
+        return reference_rank.rank(marked, upstream.get(a.key, 0), a.get("name"), a.key[1])
 
     roots = sorted((a for a in acts if a.key not in consumed), key=sort_key)
     # No root at all means every activity is consumed by another — a cycle. Rather than return
@@ -1343,21 +1346,16 @@ def delete_activity(database: str, code: str) -> None:
     get_activity(database, code).delete()
 
 
-#: Marks the small process that divides a model by a parameter, so a second call finds it instead of
-#: stacking another one on top. Two of them would divide twice and make every result 1/n² of the
-#: truth — the one failure mode this feature must not have (V233).
-REF_QUANTITY_KEY = "prism_ref_quantity"
-
-
 def find_reference_quantity(database: str) -> dict | None:
-    """The model's reference-quantity process, if it has one."""
+    """The model's reference-quantity process, if it has one (of several: engine/reference_rank.py)."""
     bd = get_bd()
     database = _db_or_404(bd, database)
-    for act in bd.Database(database):
-        marker = act.get(REF_QUANTITY_KEY)
-        if marker:
-            return {"code": act.get("code"), "name": act.get("name"), **dict(marker)}
-    return None
+    acts = {act.key[1]: act for act in bd.Database(database)}
+    code = reference_rank.stated(acts)
+    if code is None:
+        return None
+    act = acts[code]
+    return {"code": act.get("code"), "name": act.get("name"), **dict(act.get(REF_QUANTITY_KEY))}
 
 
 def set_reference_quantity(

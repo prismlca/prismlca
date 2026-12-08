@@ -158,6 +158,43 @@ def test_roots_alike_in_everything_get_one_reference_every_time(client, token, p
     assert parts == {model_fingerprint._digest({"process": "a", "quantity": None})}
 
 
+def test_the_view_the_hash_and_the_index_name_the_same_twin(client, token, project, monkeypatch):
+    """One rule (engine/reference_rank.py) for the model view, the hash and the index: among twins, and among
+    several reference-quantity markers, all of them take the lowest code — the index too when the rows do not
+    come sorted by code (SQLite returns them that way only because of the query plan), when an exchange's process
+    is gone, and when an exchange's type column disagrees with its data."""
+    from prism_lca.engine import model
+
+    bd = get_bd()
+    marker = {"prism_ref_quantity": {"parameter": "n", "of": "x"}}
+    for name, extra in (("twins", {}), ("marked", marker)):
+        bd.Database(name).write({
+            (name, code): {"name": "Twin", "unit": "kg", **extra, "exchanges": [
+                {"input": (name, code), "amount": 1, "type": "production"}]}
+            for code in ("b", "a", "c")
+        })
+        bd.databases[name]["prism_read_only"] = False
+    bd.databases.flush()
+    from bw2data.backends import ExchangeDataset as ED
+
+    # Where the index's own copy of the rule named another twin: an exchange whose process is gone ("ghost"
+    # consumes "a"), and one whose type column says technosphere while its data says production.
+    ED.create(output_database="twins", output_code="ghost", input_database="twins", input_code="a",
+              type="technosphere", data={"amount": 1.0, "type": "technosphere"})
+    ED.create(output_database="marked", output_code="c", input_database="marked", input_code="a",
+              type="technosphere", data={"amount": 1.0, "type": "production"})
+    rows = index._activities
+    monkeypatch.setattr(index, "_activities",
+                        lambda database, keys=None: dict(reversed(list(rows(database, keys).items()))))
+    for name in ("twins", "marked"):
+        for _ in range(8):
+            assert model.reference_candidates(name)[0]["code"] == "a"
+            assert index.read_rows(name)["reference_code"] == "a"
+            # The frozen reading asks the app's own functions, so it now agrees on a tie as well.
+            assert model_fingerprint.Reader().model_hash_and_reads(name) == reference.model_hash_and_reads(name)
+    assert model.find_reference_quantity("marked")["code"] == "a"
+
+
 def test_the_index_records_the_hashes_and_rows_as_read_one_by_one(client, token, project):
     """One reader per hold: the hashes the index records are each model's own, and the tag rows read from the
     reader's copy of the tag file are the ones the file gives the model alone."""

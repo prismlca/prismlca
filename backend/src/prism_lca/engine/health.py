@@ -1354,6 +1354,10 @@ def _unit_of(ctx: LintContext):
     return lambda key: (_resolve(ctx.bd, key) or {}).get("unit") or ""
 
 
+def _location_of(ctx: LintContext):
+    return lambda key: (_resolve(ctx.bd, key) or {}).get("location") or ""
+
+
 def _rule_two_ways_in(ctx: LintContext) -> list[dict]:
     # One process reached twice: by the reference process and another step, or directly and through a
     # step beneath with the same amount.
@@ -1369,7 +1373,8 @@ def _rule_two_ways_in(ctx: LintContext) -> list[dict]:
 def _rule_unreached(ctx: LintContext) -> list[dict]:
     # A process nothing consumes besides the reference process: in the model, not in the result.
     out: list[dict] = []
-    for severity, code, message, key in unreached(ctx.database, ctx.adjacency, _name_of(ctx)):
+    found = unreached(ctx.database, ctx.adjacency, _name_of(ctx), _location_of(ctx))
+    for severity, code, message, key in found:
         node = _resolve(ctx.bd, key)
         if node is not None:
             out.append(_finding(severity, code, message, node))

@@ -529,6 +529,14 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE binding ADD COLUMN after_build TEXT;  -- JSON: when, by which task, and what changed since its build
     """,
+    # 10 — the index finds a model's reference process by the rule the model view and the model hash use
+    # (engine/reference_rank.py). Its own copy of the rule before counted exchanges whose process is gone and read
+    # an exchange's type from the column, not from its data, so a stored reference could name another process.
+    # The model hash did not move, and rows are only read again when it does: an empty hash makes the next refresh
+    # index every model once more. Until then each counts as not indexed; its results stay (keyed by the hash).
+    """
+    UPDATE idx_model SET fingerprint = '', stamp = NULL, stale = 1;
+    """,
 ]
 
 VERSION = len(MIGRATIONS)
