@@ -142,7 +142,7 @@ def test_an_edit_outside_a_run_goes_back_with_what_was_edited(client, token, pro
     # fingerprint tells that the model changed, not by whom.
     assert _binding("m-mild")["after_build"]["changes"] == [
         change, "indicators added: test › water",
-        "the model, or something it draws on (a process, a parameter, a custom method), changed since it was published"]
+        "the model, or a process or parameter it draws on, changed since it was published"]
 
 
 @pytest.mark.parametrize("change", ["boundary", "rules"])

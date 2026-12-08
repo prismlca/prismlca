@@ -286,22 +286,70 @@ def begin(task_id: str, lease: int) -> dict:
     return {"done": False, "model": b["database"], "profile": body}
 
 
-def _edit_change(b: sqlite3.Row, old_methods: list | None) -> str | None:
-    """What a model changed since it was published says in ``after_build``; None when it is as published."""
+#: How ``after_build`` names an edit outside a run, before the edit's audit line.
+EDITED = "edited outside a run: "
+#: How ``after_build`` names a change no stale reason quotes, told by the model's hash against the published one:
+#: the model itself or what it draws on, not a method.
+CHANGED_MODEL = "the model, or a process or parameter it draws on, changed since it was published"
+#: How ``after_build`` names a method the model was published with that is not what it was (edited or deleted).
+CHANGED_METHOD = "a method it was calculated with changed since it was published"
+#: How ``after_build`` names a change no stale reason quotes where the publication stored no model hash: its
+#: fingerprint, methods included, tells that something changed, not what.
+CHANGED_UNNAMED = ("the model, or something it draws on (a process, a parameter, a custom method), "
+                   "changed since it was published")
+
+
+def edit_line(reason: str | None) -> str | None:
+    """The audit line a stale reason quotes when an edit outside a run made the model outdated (bindings.py
+    ``edited``), without its full stop — a part of a list, which ends the sentence elsewhere; None for any other
+    reason."""
+    if not (reason or "").startswith("Changed outside a run: "):
+        return None
+    return (reason or "").removeprefix("Changed outside a run: ").split(NOT_BACK)[0].strip().removesuffix(".")
+
+
+def edits(changes: list[str]) -> list[str]:
+    """Of what ``after_build`` says changed since a run built a model, the audit lines of the edits outside a run."""
+    return [c.removeprefix(EDITED) for c in changes if c.startswith(EDITED)]
+
+
+def _edit_change(b: sqlite3.Row, old_methods: list | None, rows: list) -> list[str]:
+    """What a model changed since it was published says in ``after_build``; nothing when it is as published.
+
+    The model's hash and each method's against those the publication stored beside its results (``rows``, the
+    model's ``idx_result``; review.py ``store_results``), apart: a work order publishes with the indicators of its run
+    while the model stays built against its earlier profile, so a fingerprint taken with ``old_methods`` would call
+    a model nobody touched changed, and could not tell a hand edit from an edited method. Only where the publication
+    stored no hash is that fingerprint the comparison (:data:`CHANGED_UNNAMED`)."""
+    line = edit_line(b["stale_reason"])
+    published = review.published_model_hash(rows, b["fingerprint"]) if b["fp_schema"] == model_fingerprint.SCHEMA \
+        else None
     try:
+        if published is not None:
+            changed = model_fingerprint.compute(b["database"])["model"] != published
+            return ([EDITED + line if line is not None else CHANGED_MODEL] if changed else []) + \
+                ([CHANGED_METHOD] if _methods_moved(rows, b["fingerprint"]) else [])
         fp = model_fingerprint.compute(b["database"], old_methods)
         if fp["fingerprint"] == b["fingerprint"] and fp["schema"] == b["fp_schema"]:
-            return None
+            return []
     except Exception as exc:  # noqa: BLE001 - an old method gone: the model cannot be compared, say so
         _log.swallowed(exc, "returning._edit_change")
-        return "the model could not be compared with what was published"
-    reason = b["stale_reason"] or ""
-    if reason.startswith("Changed outside a run: "):
-        # A part of the list ``after_build`` joins: the audit line's own full stop goes, the sentence ends elsewhere.
-        line = reason.removeprefix("Changed outside a run: ").split(NOT_BACK)[0].strip()
-        return "edited outside a run: " + line.removesuffix(".")
-    return ("the model, or something it draws on (a process, a parameter, a custom method), "
-            "changed since it was published")
+        return ["the model could not be compared with what was published"]
+    return [EDITED + line if line is not None else CHANGED_UNNAMED]
+
+
+def _methods_moved(rows: list, fingerprint: str) -> bool:
+    """Whether a method the publication under ``fingerprint`` calculated with is not what it was then: its hash
+    against the one stored beside its result."""
+    for r in (dict(r) for r in rows):
+        if r.get("scenario") or r.get("fingerprint") != fingerprint or not r.get("method_hash"):
+            continue
+        try:
+            if model_fingerprint.methods_digest([tuple(json.loads(r["method"]))]) != r["method_hash"]:
+                return True
+        except Exception:  # noqa: BLE001 - a method deleted since is not what it was
+            return True
+    return False
 
 
 def settle(task_id: str, lease: int, report: dict, signals: dict | None, methods: list | None) -> dict:
@@ -312,11 +360,13 @@ def settle(task_id: str, lease: int, report: dict, signals: dict | None, methods
         b = _binding(conn, task)
         dep = (_load(b["dependency"]) if b is not None else None) or {}
         built = _revision_body(conn, dep.get("profile_revision"))
-    edit = None
+        rows = conn.execute("SELECT fingerprint, model_hash, method, method_hash, scenario FROM idx_result "
+                            "WHERE model = ?", (b["database"],)).fetchall() if b is not None else []
+    edit: list[str] = []
     fingerprint: dict = {}
     if b is not None and report.get("passed"):
         old = (profile.indicators(built) or None) if built is not None else None
-        edit = _edit_change(b, old)
+        edit = _edit_change(b, old, rows)
         try:
             fingerprint = model_fingerprint.compute(b["database"], methods)
         except Exception as exc:  # noqa: BLE001 - a model that cannot be read does not go back, said so
@@ -330,7 +380,7 @@ def settle(task_id: str, lease: int, report: dict, signals: dict | None, methods
         if not why and moved:
             why = f"Changed while it was calculated: {', '.join(moved)}."
         if not why and edit and not EDITS_WITHOUT_RUN:
-            why = f"Needs a new run: {edit}."
+            why = f"Needs a new run: {'; '.join(edit)}."
         if why:
             _finish(conn, task, "skipped", why, report)
             return {"outcome": "skipped", "note": why}
@@ -340,7 +390,7 @@ def settle(task_id: str, lease: int, report: dict, signals: dict | None, methods
                          (_stays(b["stale_reason"], first), now_iso(), b["id"]))
             _finish(conn, task, "failed", f"Stays outdated: {first}", report)
             return {"outcome": "failed", "note": first}
-        found = assess(conn, b)["changes"] + ([edit] if edit else [])
+        found = assess(conn, b)["changes"] + edit
         kept = (_load(b["after_build"]) or {}).get("changes") or []
         after = {"at": now_iso(), "run_id": task["run_id"], "task_id": task["id"],
                  "changes": [*[c for c in kept if c not in found], *found][-KEPT_CHANGES:]

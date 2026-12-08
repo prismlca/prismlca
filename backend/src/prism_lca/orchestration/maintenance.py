@@ -22,7 +22,9 @@ bindings.py ``back_to``), and a failed one keeps its binding ``incomplete`` (it 
 engine/model_restore.py, called by the main process). Before it, a second backup holds the state it replaces. After
 it, the binding returns to its record from before the work order — ``accepted`` included — only if everything it
 depended on is as it was: the model and method hash, the product revision, what of the profile and rules models
-are built against (basis.py), the knowledge versions. Otherwise it is ``stale``, with the reason.
+are built against (basis.py), the knowledge versions. Otherwise it is ``stale``, with the reason. A model that was
+outdated before the work order is outdated again, with its own reason unless something else changed since, and with
+the results it was published with.
 """
 from __future__ import annotations
 
@@ -372,7 +374,10 @@ def restored(backup_id: str, op: str, methods: list | None) -> dict:
         task = conn.execute("SELECT * FROM task WHERE id = ?", (backup["task_id"],)).fetchone()
         reasons = []
         dep = _load(was.get("dependency")) or {}
-        if was.get("fingerprint") and fingerprint.get("fingerprint") != was.get("fingerprint"):
+        outdated = was.get("state") == "stale"
+        # A model outdated before the order differs from its publication already, often by an edit outside a run the
+        # restored model carries again: that is what its own reason says, not news.
+        if was.get("fingerprint") and fingerprint.get("fingerprint") != was.get("fingerprint") and not outdated:
             reasons.append("the model or its methods are not what they were when it was published")
         product = conn.execute("SELECT current_revision_id FROM product WHERE id = ?", (binding["product_id"],)).fetchone()
         if product and product["current_revision_id"] != was.get("product_revision_id"):
@@ -399,7 +404,7 @@ def restored(backup_id: str, op: str, methods: list | None) -> dict:
         sets = ", ".join(f"{k} = ?" for k in fields)
         conn.execute(f"UPDATE binding SET {sets}, updated_at = ? WHERE id = ?", (*fields.values(), now, binding["id"]))
         conn.execute("DELETE FROM idx_result WHERE model = ?", (binding["database"],))
-        if keep:
+        if keep or outdated:  # an outdated model's results still say what it was published as (briefing.py)
             for r in _load(backup["results"]) or []:
                 cols = [c for c in r if c != "model"]
                 conn.execute(f"INSERT OR REPLACE INTO idx_result (model, {', '.join(cols)}) VALUES "

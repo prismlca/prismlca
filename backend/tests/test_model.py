@@ -69,6 +69,9 @@ def test_add_exchange_set_amount_undo(client, token, project):
     detail = client.get(f"/api/v1/model/activity?database={db}&code={a}", headers=token).json()
     ex = [e for e in detail["exchanges"] if e["uid"] == uid][0]
     assert ex["amount"] == 2.0
+    # As it was, not with an empty formula it never had: the model's fingerprint is the one from before the edit.
+    stored = next(e for e in get_bd().get_activity((db, a)).exchanges() if e.get("prism_uid") == uid)
+    assert "formula" not in stored._data
 
 
 def test_who_consumes_a_dataset(client, token, project):
