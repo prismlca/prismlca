@@ -1,6 +1,7 @@
-"""Routes of the review: the queue and each product's priority, accepting models, answering grouped decisions,
-canary references, and the portfolio's results with their export. Like every orchestration route they change
-nothing while a batch run holds the workspace (deps.py): a person pauses the run to accept or answer."""
+"""Routes of the review: the queue and each product's priority, accepting models, where one model stands (for the
+canvas), answering grouped decisions, canary references, and the portfolio's results with their export. Like every
+orchestration route they change nothing while a batch run holds the workspace (deps.py): a person pauses the run to
+accept or answer."""
 from __future__ import annotations
 
 import json
@@ -14,7 +15,15 @@ from prism_lca import _log
 from prism_lca.engine import model_fingerprint, reservation
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import accepting, decisions, results, results_export, review, store
+from prism_lca.orchestration import (
+    accepting,
+    bindings,
+    decisions,
+    results,
+    results_export,
+    review,
+    store,
+)
 from prism_lca.orchestration.deps import DEPENDENCIES
 from prism_lca.orchestration.portfolios import check_portfolio
 
@@ -111,6 +120,13 @@ def accept(portfolio_id: str, body: AcceptBody) -> dict:
                 fingerprint = None
             out.append(accepting.accept_one(bid, fingerprint, by))
     return {"results": out, "accepted": sum(1 for r in out if r.get("accepted"))}
+
+
+@router.get("/model", summary="Where a model stands in the portfolio a run built it for")
+def model_standing(database: str = Query(min_length=1, max_length=400)) -> dict:
+    """What the canvas tells a person before they change the open model: one waiting for review or accepted
+    goes stale with the first change (bindings.py ``edited``). ``model`` is None for a model no run built."""
+    return {"model": bindings.of_model(database)}
 
 
 @router.post("/portfolios/{portfolio_id}/decisions/{group_id}/answer",

@@ -60,6 +60,7 @@ import ModelInfo from './components/ModelInfo'
 import Overview from './views/Overview'
 import Report from './views/Report'
 import Orchestration from './views/orchestration/Orchestration'
+import ModelStandingBar from './views/orchestration/ModelStandingBar'
 import { mutationRunner, writeFromDialog } from './lib/mutation'
 import Overlay from './components/Overlay'
 import AppSidebar, { WORKSPACE_VIEWS, type ViewKey } from './workbench/AppSidebar'
@@ -236,13 +237,13 @@ export default function Workbench(): JSX.Element {
         setAudit(entries)
         setUndoState(history)
       }
-      setModelRev((r) => r + 1) // any op that reloads the audit also refreshes the inspector
     } finally {
       // The same truth feeds the cache: every model mutation lands here (undo/redo included), so the
       // model-scoped keys go stale exactly when the inspector refreshes. The onChanged chains stay —
       // this step ADDS the cache to the bus, it does not replace the bus. The edit happened whether or
       // not its log could be read, so a failed read must not leave the caches marked current.
       invalidateModelCaches()
+      setModelRev((r) => r + 1) // so do the inspector and every page that reloads with modelRev
       if (asked) refreshView(asked) // a merged or deleted tag group changes the saved breakdowns (lib/modelView)
     }
   }, [fetchAudit, fetchHistory])
@@ -1111,6 +1112,7 @@ export default function Workbench(): JSX.Element {
           </div>
         ) : null}
 
+        <ModelStandingBar workspace={project} database={view === 'model' ? activeDb : null} rev={modelRev} />
         {view === 'model' ? (
           <div className="work">
             {/* Keyed by the workspace: a switch starts the search afresh — query, hits and every filter. A

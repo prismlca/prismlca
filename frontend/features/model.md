@@ -23,6 +23,9 @@ boxes on the canvas.
   score and turns "Outdated" after any change to the model. Each model keeps its own method across
   restarts; a model nobody chose one for starts on climate change of the newest EF family.
 - Undo and Redo of every stored step; the audit log under the inspector lists them.
+- With the orchestration mode on, a model a batch run built says above the canvas where it stands in its
+  portfolio ("Orchestration state of this model"): ready for review or accepted, a change marks it outdated;
+  outdated, with the step that did it. See [orchestration.md](orchestration.md).
 - Delete a process (Delete/Backspace or the context menu, with a confirmation; a second one when other
   processes use it).
 

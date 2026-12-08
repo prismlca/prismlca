@@ -2,7 +2,8 @@
 ``edited``): a new profile or rule revision that changes what models are built against makes the reviewed and
 accepted ones outdated at once — after the person confirmed it — while a change of how runs work (the budget,
 products at a time) leaves every model current, also where it is accepted, maintained or restored; and an edit of
-the model outside a run, in the canvas, the chat or through an MCP client, makes it outdated at once."""
+the model outside a run, in the canvas, the chat or through an MCP client, makes it outdated at once — and the canvas
+learns where the open model stands before that change."""
 from __future__ import annotations
 
 import json
@@ -303,3 +304,29 @@ def test_a_model_being_built_and_a_model_nobody_bound_are_left_alone(client, tok
     build(client, token, db="loose")
     _amount(client, token, "loose", 0.09)
     assert set(_binding_states()) == {"m-mild", "m-kids", "m-soap"}
+
+
+# -- what the canvas says before a change -----------------------------------------------------------------------
+def _standing(client, db: str) -> dict | None:
+    return _ok(client.get(f"{API}/model", params={"database": db}, headers=H))["model"]
+
+
+def test_the_canvas_learns_where_the_open_model_stands_and_why_it_went_outdated(client, token, project):
+    """Before a person changes a model in the canvas, the canvas asks where it stands: accepted or waiting for review
+    in which portfolio, for which product. After the change it is outdated, with the step that did it."""
+    assert _standing(client, "m-mild") is None and not store.exists()  # asking creates no orchestration data
+    pid, ids = _setup(client, token)
+    _published(pid)
+    mild = _standing(client, "m-mild")
+    assert mild == {"state": "accepted", "stale_reason": None, "portfolio": {"id": pid, "name": "Drugstore"},
+                    "product": {"id": ids["Shampoo Mild"], "name": "Shampoo Mild"}}
+    assert _standing(client, "m-kids")["state"] == "needs_review"
+    _amount(client, token, "m-mild", 0.07)
+    after = _standing(client, "m-mild")
+    assert after["state"] == "stale" and after["stale_reason"].startswith("Changed outside a run: ")
+    build(client, token, db="loose")
+    assert _standing(client, "loose") is None  # no run built it
+    # A deleted model's binding is a tombstone: a new model under the old name is not the one the run built.
+    with store.writing() as conn:
+        conn.execute("UPDATE binding SET state = 'deleted' WHERE database = 'm-soap'")
+    assert _standing(client, "m-soap") is None

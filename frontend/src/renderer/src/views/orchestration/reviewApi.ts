@@ -1,7 +1,7 @@
 /**
  * The review of a portfolio as the page reads it (backend orchestration/review_routes.py): the review queue
- * with each product's priority and why, accepting models, answering decisions that several products wait
- * for, canary references, and the results with their export. Like every orchestration change, accepting and
+ * with each product's priority and why, accepting models, where one model stands (for the canvas), answering
+ * decisions that several products wait for, canary references, and the results with their export. Like every orchestration change, accepting and
  * answering are refused while a batch run holds the workspace: a person pauses the run first.
  */
 import { api } from '../../lib/api'
@@ -183,6 +183,14 @@ export interface ResultsTable {
   background: string
 }
 
+/** A model's binding as the canvas reads it (backend orchestration/bindings.py `of_model`). */
+export interface ModelStanding {
+  state: 'incomplete' | 'needs_review' | 'accepted' | 'stale'
+  stale_reason: string | null
+  portfolio: { id: string; name: string }
+  product: { id: string; name: string | null }
+}
+
 export const reviewApi = {
   /** Every group's first page; with `group`, that group's page at `offset`; `limit: 0` reads the counts alone. */
   queue: (portfolioId: string, page: { group?: QueueGroup; offset?: number; limit?: number } = {}) => {
@@ -198,6 +206,9 @@ export const reviewApi = {
       : Promise.resolve<Scores>({ scores: {}, methods: [] }),
   setThresholds: (portfolioId: string, t: Thresholds) =>
     api<{ thresholds: Thresholds }>('PUT', `${pf(portfolioId)}/review-settings`, t),
+  /** Where a model stands in the portfolio a run built it for; `model: null` for one no run built. */
+  modelStanding: (database: string) =>
+    api<{ model: ModelStanding | null }>('GET', `${BASE}/model?${new URLSearchParams({ database })}`),
   /** In requests of at most ACCEPT_AT_ONCE, one after the other; the outcomes add up, and `onProgress` hears
    * how many were handled after each. */
   accept: async (
