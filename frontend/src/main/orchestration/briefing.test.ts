@@ -1,0 +1,83 @@
+/**
+ * The briefing of a run that takes up an outdated model: the worker learns why it is outdated and that a person
+ * may have changed it since, instead of being told an earlier run left it incomplete.
+ */
+import { describe, expect, it } from 'vitest'
+import { briefingText, type ModelNow } from './briefing'
+import type { Briefing, PreviousAttempt } from './runRecords'
+
+const built: PreviousAttempt = {
+  id: 'a-1',
+  n: 1,
+  turn_id: 'orc-1',
+  state: 'done',
+  outcome: 'answered',
+  finish_status: 'done',
+  finish: { summary: 'Built from the product data.' },
+  gate_report: null,
+  answers: [],
+  inherited: true
+}
+
+const briefing = (over: Partial<Briefing> = {}): Briefing => ({
+  run: { id: 'run-2', title: 'Rules of December', settings: {} },
+  task: { id: 't-2', attempts: 0, chat_id: null },
+  product: { id: 'p-1', key: 'A-100', revision: 'rev-1', fields: { name: 'Shampoo 250 ml' }, provenance: {} },
+  profile: { rev: 2, body: { methods: [['EF v3.1', 'climate change', 'GWP100']] } },
+  rules: { rev: 2, rules: [{ id: 'R1', text: 'Glass is 30 % recycled.' }], skills: [] },
+  family: { key: null, path: [] },
+  knowledge: [],
+  previous_attempt: built,
+  ...over
+})
+
+const modelNow: ModelNow = {
+  processes: [{ code: 'fill', name: 'Filling' }],
+  links: 0,
+  backgroundLinks: 2,
+  reference: [{ code: 'fill', name: 'Filling' }],
+  parameters: []
+}
+
+const REASON = 'Changed outside a run: Edited exchange “electricity” of “Filling”: amount 0.12 → 0.07 kWh.'
+
+describe('the briefing of an outdated model', () => {
+  it('says why it is outdated and that a change made since is kept unless something now says otherwise', () => {
+    const text = briefingText(briefing({ outdated: REASON }), {
+      model: 'Shampoo',
+      capUsd: 3,
+      modelNow,
+      audit: ['Add exchange electricity 0.12 kWh']
+    })
+    expect(text).toContain('<outdated>')
+    expect(text).toContain(`The first reason recorded: ${REASON}`)
+    expect(text).toContain('do not build it again from the start')
+    expect(text).toContain(
+      'keep the change unless the profile, the fixed rules or the product data now say otherwise'
+    )
+    expect(text).toContain('This is the last attempt of the earlier run that built this model.')
+    expect(text).not.toContain('did not complete it')
+    // The model as it is now comes first, then why it is outdated, then what the earlier run did.
+    expect(text.indexOf('<model_now>')).toBeLessThan(text.indexOf('<outdated>'))
+    expect(text.indexOf('<outdated>')).toBeLessThan(text.indexOf('<previous_attempt'))
+    expect(text).not.toContain('<start>')
+  })
+
+  it('says nothing of it for a model an earlier run left incomplete', () => {
+    const text = briefingText(briefing(), { model: 'Shampoo', capUsd: 3, modelNow, audit: [] })
+    expect(text).not.toContain('<outdated>')
+    expect(text).toContain('An earlier run worked on this model and did not complete it')
+  })
+
+  it('briefs an outdated model without an attempt on record from the model as it is', () => {
+    const text = briefingText(briefing({ outdated: REASON, previous_attempt: null }), {
+      model: 'Shampoo',
+      capUsd: 3,
+      modelNow
+    })
+    expect(text).toContain('<outdated>')
+    expect(text).toContain('<model_now>')
+    expect(text).not.toContain('<start>')
+    expect(text).not.toContain('<previous_attempt')
+  })
+})

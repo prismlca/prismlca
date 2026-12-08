@@ -1,12 +1,13 @@
 /**
  * The review part of the product panel: the model's light and priority with why, the worker's own score,
- * Accept while the model waits for review, and the product's canary reference with how far the model is
- * off it.
+ * what changed since a run built it when it went back to review without one, Accept while the model waits for
+ * review, and the product's canary reference with how far the model is off it.
  */
 import { useState } from 'react'
 
+import { acceptText } from './acceptText'
 import CanaryFields from './CanaryFields'
-import { acceptText } from './ReviewQueue'
+import { AfterBuildLine } from './ReviewItem'
 import { reviewApi, type ProductScore } from './reviewApi'
 import ScoreReasons, { LightChip } from './ScoreReasons'
 
@@ -52,6 +53,7 @@ export default function ProductReview({
             {score.self_score != null ? ` · the worker's own score ${score.self_score}` : ''}
           </p>
           <ScoreReasons reasons={score.reasons} />
+          {score.after_build && score.state !== 'stale' ? <AfterBuildLine after={score.after_build} /> : null}
         </>
       ) : (
         <p className="hint-sm">No model to review yet.</p>

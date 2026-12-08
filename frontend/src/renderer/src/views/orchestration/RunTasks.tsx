@@ -180,7 +180,7 @@ function RunTaskTable({
               <td>
                 <span className={`orch-task ${s.tone}`}>{s.label}</span>
                 {t.outcome ? (
-                  <span className="orch-chip" title="What this work order target came to">
+                  <span className="orch-chip" title="What became of its model in this run">
                     {OUTCOME_LABEL[t.outcome]}
                   </span>
                 ) : null}

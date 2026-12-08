@@ -11,7 +11,8 @@ else's (a namesake model) and never read as this model's.
 attempts, the comparing ones (outlier in the family, near-duplicate apart) from the other models of the
 portfolio as they are now.
 
-**The queue** (concept §9): every red model (also the products the gates gave up on); confident but odd
+**The queue** (concept §9): the models given back to review without a run (returning.py), each to be looked at;
+every red model (also the products the gates gave up on); confident but odd
 (the worker's own score high, the priority too); every canary; a stratified sample of the rest — 5 % of each
 family, at least one — drawn by a fixed hash over all published models of the family, accepted ones
 included, so accepting a sampled model does not pull in another; green models the worker itself doubted;
@@ -281,7 +282,8 @@ def evaluate(conn: sqlite3.Connection, portfolio_id: str) -> dict:
         task = known.latest_tasks.get(p["id"])
         if binding is not None:
             e.update(binding_id=binding["id"], model=binding["database"], state=binding["state"],
-                     stale_reason=binding["stale_reason"], accepted_at=binding["accepted_at"])
+                     stale_reason=binding["stale_reason"], accepted_at=binding["accepted_at"],
+                     after_build=_load(binding["after_build"]))
         if binding is not None and binding["state"] in PUBLISHED and binding["signals"]:
             finish = known.finish(binding["attempt_id"])
             rounds, capped = known.attempt_facts(binding["task_id"])
@@ -409,7 +411,8 @@ def _canary_check(e: dict) -> dict:
 def _item(e: dict) -> dict:
     keys = ("product_id", "key", "name", "family", "binding_id", "model", "state", "kind", "priority", "light",
             "reasons", "self_score", "self_reason", "summary", "stale_reason", "chat_id", "task_id", "note",
-            "lead_result", "per_quantity", "canary", "canary_check", "accepted_at", "task_state", "run_title")
+            "lead_result", "per_quantity", "canary", "canary_check", "accepted_at", "task_state", "run_title",
+            "after_build")
     return {k: e.get(k) for k in keys}
 
 
@@ -419,7 +422,7 @@ def _rank(e: dict) -> str:
 
 #: Items per group in one answer of the queue; ``counts`` always counts them all.
 GROUP_PAGE = 50
-GROUPS = ("red", "odd", "canaries", "sample", "yellow", "deferred", "stale")
+GROUPS = ("back", "red", "odd", "canaries", "sample", "yellow", "deferred", "stale")
 
 
 def queue(portfolio_id: str, *, group: str | None = None, offset: int = 0, limit: int = GROUP_PAGE) -> dict:
@@ -434,7 +437,11 @@ def queue(portfolio_id: str, *, group: str | None = None, offset: int = 0, limit
         decisions = _decision_groups(conn, portfolio_id)
         pilots = _pilot_runs(conn, portfolio_id)
     entries = ev["entries"]
-    waiting = [e for e in entries if e["kind"] == "published" and e.get("state") == "needs_review"]
+    # Models given back to review without a run (returning.py) wait in a group of their own, each to be looked at:
+    # in no other group, and never among the green ones "accept all green" takes.
+    everything = [e for e in entries if e["kind"] == "published" and e.get("state") == "needs_review"]
+    back = sorted((e for e in everything if e.get("after_build")), key=lambda e: -(e.get("priority") or 0))
+    waiting = [e for e in everything if not e.get("after_build")]
     red = [e for e in entries if e["kind"] == "attention"] + [e for e in waiting if e["light"] == "red"]
     for e in red:
         e["confident_but_odd"] = (e.get("self_score") or 0) >= CONFIDENT and e["kind"] == "published"
@@ -444,7 +451,7 @@ def queue(portfolio_id: str, *, group: str | None = None, offset: int = 0, limit
     odd.sort(key=lambda e: -(e.get("priority") or 0))
     canaries = [e for e in entries if e["canary"]]
     canaries.sort(key=lambda e: {"off": 0, "no_result": 1, "within": 2, "not_built": 3}.get(e["canary_check"]["state"], 4))
-    shown = {e["product_id"] for e in red + odd + canaries}
+    shown = {e["product_id"] for e in back + red + odd + canaries}
     sample: list[dict] = []
     families: dict[str | None, list[dict]] = {}
     for e in entries:
@@ -469,6 +476,7 @@ def queue(portfolio_id: str, *, group: str | None = None, offset: int = 0, limit
     deferred = [e for e in entries if e["kind"] == "deferred"]
     stale = [e for e in entries if e["kind"] == "published" and e.get("state") == "stale"]
     groups = {
+        "back": [_item(e) for e in back],
         "red": [_item(e) | {"confident_but_odd": e.get("confident_but_odd", False)} for e in red],
         "odd": [_item(e) for e in odd],
         "canaries": [_item(e) for e in canaries],
@@ -479,7 +487,7 @@ def queue(portfolio_id: str, *, group: str | None = None, offset: int = 0, limit
     }
     green = [e["binding_id"] for e in waiting if e["light"] == "green"]
     counts = {k: len(v) for k, v in groups.items()} | {"decisions": len(decisions), "pilots": len(pilots),
-                                                       "waiting": len(waiting), "green": len(green)}
+                                                       "waiting": len(everything), "green": len(green)}
     pages = {k: v[offset:offset + limit] if k == group else ([] if group else v[:limit]) for k, v in groups.items()}
     return {
         "thresholds": ev["thresholds"], "lead": ev["lead"], "groups": pages, "decisions": decisions,
@@ -510,6 +518,7 @@ def scores(portfolio_id: str, ids: list[str] | None = None) -> dict:
                                     "self_score": e.get("self_score"), "reasons": e.get("reasons") or [],
                                     "lead_result": e.get("lead_result"), "per_quantity": e.get("per_quantity"),
                                     "binding_id": e.get("binding_id"), "state": e.get("state"),
+                                    "after_build": e.get("after_build"),
                                     "canary": e["canary"], "canary_check": e.get("canary_check")}
     methods = computed or ([ev["lead"]] if ev["lead"] else [])
     return {"scores": out, "thresholds": ev["thresholds"], "lead": ev["lead"], "methods": methods}

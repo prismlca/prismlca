@@ -50,6 +50,7 @@ const queue = (extra: Partial<Queue> = {}): Queue => ({
   thresholds: { red: 60, yellow: 25 },
   lead: GWP,
   groups: {
+    back: [],
     red: [item('Shampoo Red', { light: 'red', priority: 66, confident_but_odd: true, self_score: 90 })],
     odd: [],
     canaries: [],
@@ -79,6 +80,7 @@ const queue = (extra: Partial<Queue> = {}): Queue => ({
   pilots: [{ run_id: 'r1', title: 'Pilots of the range', updated_at: '2026-12-05T18:00:00Z' }],
   green_waiting: ['b-Shampoo Green', 'b-Shampoo Other'],
   counts: {
+    back: 0,
     red: 1,
     odd: 0,
     canaries: 0,

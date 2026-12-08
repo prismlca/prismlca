@@ -7,7 +7,8 @@
  * finished · reference · computed · health · profile · assumptions_in_model · review
  *
  * A work order's plan carried out without an AI worker passes only the gates that tell whether a change broke
- * the model (`maintenanceGates`): the rest check a worker's build, which a plan's few steps never were.
+ * the model (`maintenanceGates`): the rest check a worker's build, which a plan's few steps never were. A model
+ * given back to review without a run (`recomputeGates`) passes every gate a model can pass without a worker.
  */
 import { checkAssumptions } from './assumptions'
 import {
@@ -226,6 +227,12 @@ async function reviewed(api: Transport, db: string, measured: Measured): Promise
   }
 }
 
+/** The report of these gates: passed when every one holds, the first that does not named first. */
+function verdict(gates: Line[]): GateReport {
+  const failed = gates.find((g) => !g.ok)
+  return { passed: !failed, first: failed ? `${failed.gate}: ${failed.detail}` : null, gates }
+}
+
 /** Run every gate on the model and say what holds. */
 export async function runGates(input: GateInput): Promise<GateReport> {
   const { api, database: db, profile } = input
@@ -246,8 +253,7 @@ export async function runGates(input: GateInput): Promise<GateReport> {
   // Every model passes review_model, whatever the profile says about a person reviewing it afterwards:
   // that setting decides what happens after publishing, not whether the run checks its own work.
   gates.push(await reviewed(api, db, measured))
-  const failed = gates.find((g) => !g.ok)
-  return { passed: !failed, first: failed ? `${failed.gate}: ${failed.detail}` : null, gates }
+  return verdict(gates)
 }
 
 /**
@@ -270,6 +276,27 @@ export async function maintenanceGates(input: {
     await computed(api, db, ref.code, profile.methods ?? [], measured),
     await healthy(api, db, allowed, measured)
   ]
-  const failed = gates.find((g) => !g.ok)
-  return { passed: !failed, first: failed ? `${failed.gate}: ${failed.detail}` : null, gates }
+  return verdict(gates)
+}
+
+/**
+ * The gates of an outdated model given back to review without a run (backend returning.py): one reference process,
+ * every indicator of the current profile calculates, no more health errors than the profile allows, and study,
+ * background and stage tags as in the profile. What only a worker can pass — its attempt finished, the assumptions
+ * it recorded in the model, its last review_model — stays as the run that built the model left it.
+ */
+export async function recomputeGates(input: {
+  api: Transport
+  database: string
+  profile: Profile
+  measured: Measured
+}): Promise<GateReport> {
+  const { api, database: db, profile, measured } = input
+  const ref = await reference(api, db, measured)
+  return verdict([
+    ref.line,
+    await computed(api, db, ref.code, profile.methods ?? [], measured),
+    await healthy(api, db, profile.done?.health_errors ?? 0, measured),
+    await matchesProfile(api, db, profile)
+  ])
 }

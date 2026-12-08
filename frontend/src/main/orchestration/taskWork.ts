@@ -212,7 +212,7 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
       ...(learnFrom && !prev
         ? { precedentBrief: await modelBrief(api, learnFrom.database).catch(() => '') }
         : {}),
-      ...(prev || b.work_order ? { modelNow: await readModelNow(api, db) } : {}),
+      ...(prev || b.work_order || b.outdated ? { modelNow: await readModelNow(api, db) } : {}),
       ...(prev ? { audit: await auditLines(api, prev.turn_id) } : {})
     })
     const skills = frozenSkills(await env.liveSkills(), b.rules.skills)

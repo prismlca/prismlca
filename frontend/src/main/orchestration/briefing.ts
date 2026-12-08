@@ -135,11 +135,30 @@ function modelNowBlock(name: string, m: ModelNow): string {
   ].join('\n')
 }
 
-function previousBlock(prev: PreviousAttempt, audit: string[]): string {
+/** A run that takes up an outdated model: why it is outdated, and that a person may have changed it since. */
+function outdatedBlock(reason: string): string {
+  return [
+    '<outdated>',
+    'An earlier run built this model and handed it in for review; a person may have accepted it since. ' +
+      `It is outdated now. The first reason recorded: ${reason}`,
+    'Bring it up to date with the profile, the fixed rules and the product data above, and keep what still ' +
+      'holds; do not build it again from the start.',
+    'Where the model as it is now differs from what the earlier run did (its audit lines below), a person ' +
+      'changed it after that run, on purpose: keep the change unless the profile, the fixed rules or the ' +
+      'product data now say otherwise, and say in finish what you kept and what you changed.',
+    '</outdated>'
+  ].join('\n')
+}
+
+function previousBlock(prev: PreviousAttempt, audit: string[], outdated: boolean): string {
   const f = prev.finish as { summary?: string; self_score?: number; open_points?: string[] } | null
   const lines = [`<previous_attempt n="${prev.n}"${prev.inherited ? ' run="earlier"' : ''}>`]
   if (prev.inherited)
-    lines.push('An earlier run worked on this model and did not complete it; this is its last attempt.')
+    lines.push(
+      outdated
+        ? 'This is the last attempt of the earlier run that built this model.'
+        : 'An earlier run worked on this model and did not complete it; this is its last attempt.'
+    )
   lines.push(
     prev.finish_status
       ? `It finished with status "${prev.finish_status}": ${f?.summary ?? ''}` +
@@ -201,7 +220,12 @@ function roleLine(b: Briefing): string[] {
 
 function startBlocks(b: Briefing, x: BriefingExtras): string[] {
   const prev = b.previous_attempt
-  if (prev && x.modelNow) return [modelNowBlock(x.model, x.modelNow), '', previousBlock(prev, x.audit ?? [])]
+  if (x.modelNow && (prev || b.outdated))
+    return [
+      modelNowBlock(x.model, x.modelNow),
+      ...(b.outdated ? ['', outdatedBlock(b.outdated)] : []),
+      ...(prev ? ['', previousBlock(prev, x.audit ?? [], !!b.outdated)] : [])
+    ]
   if (b.start?.strategy === 'copy' && b.start.precedent) return [copyStartBlock(x.model, b.start)]
   const empty = [
     '<start>',
@@ -219,7 +243,7 @@ function workOrderBlocks(b: Briefing, x: BriefingExtras): string[] {
   return [
     ...(x.modelNow ? [modelNowBlock(x.model, x.modelNow), ''] : []),
     workOrderBlock(b.work_order!, x.model),
-    ...(prev ? ['', previousBlock(prev, x.audit ?? [])] : [])
+    ...(prev ? ['', previousBlock(prev, x.audit ?? [], false)] : [])
   ]
 }
 

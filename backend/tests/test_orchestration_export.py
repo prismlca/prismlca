@@ -29,19 +29,19 @@ from prism_lca.engine import reservation
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import results_export, store
 
-CONTRACT_VERSION = 1
+CONTRACT_VERSION = 2
 LONG = [
     "contract_version", "product_id", "product_key", "product_name", "family", "status", "model",
     "model_fingerprint", "product_revision_id", "profile_revision", "background", "reference_amount",
     "reference_unit", "reference_name", "indicator_key", "indicator", "value", "unit", "value_per_quantity",
     "quantity_basis", "value_origin", "accepted_at", "accepted_by", "run_id", "task_id", "review_light",
-    "review_priority", "worker_score", "note",
+    "review_priority", "worker_score", "note", "after_build",
 ]
 WIDE = [
     "contract_version", "product_id", "product_key", "product_name", "family", "status", "model",
     "model_fingerprint", "product_revision_id", "profile_revision", "background", "reference_amount",
     "reference_unit", "reference_name", "value_origin", "accepted_at", "accepted_by", "run_id", "task_id",
-    "review_light", "review_priority", "worker_score", "note",
+    "review_light", "review_priority", "worker_score", "note", "after_build",
 ]
 
 
@@ -122,7 +122,7 @@ def test_the_wide_layout_has_a_row_per_product_and_a_column_per_indicator(client
     lines = list(csv.reader(io.StringIO(data.decode("utf-8"))))
     assert lines[0] == WIDE + ["IPCC 2021 › climate change › GWP 100a [kg CO2-Eq]", "AWARE › water use [m3]"]
     rows = {r["product_name"]: r for r in _csv(data)}
-    assert out["rows"] == len(rows) == 4 and {r["contract_version"] for r in rows.values()} == {"1"}
+    assert out["rows"] == len(rows) == 4 and {r["contract_version"] for r in rows.values()} == {str(CONTRACT_VERSION)}
     assert rows["Shampoo 1"]["IPCC 2021 › climate change › GWP 100a [kg CO2-Eq]"] == "0.25"
     assert rows["Shampoo 1"]["AWARE › water use [m3]"] == "2.5" and rows["Shampoo 1"]["status"] == "accepted"
     assert rows["Hand soap"]["AWARE › water use [m3]"] == "" and "no model built yet" in rows["Hand soap"]["note"]

@@ -42,6 +42,21 @@ export interface CanaryCheck {
   off?: number
 }
 
+/** What changed since a run built a model that went back to review without one (backend returning.py). */
+export interface AfterBuild {
+  at: string
+  run_id: string
+  task_id: string
+  changes: string[]
+}
+
+/** How many outdated models would go back to review without a run, and why the others would not. */
+export interface BackPreview {
+  back: number
+  stay: number
+  why: Array<{ reason: string; models: number }>
+}
+
 /** A product as the queue shows it. */
 export interface ReviewItem {
   product_id: string
@@ -72,6 +87,8 @@ export interface ReviewItem {
   confident_but_odd?: boolean
   /** In the sample: drawn at random, or a green one the worker doubted. */
   sampled?: 'drawn' | 'doubted' | null
+  /** Given back to review without a run: what changed since a run built it. */
+  after_build?: AfterBuild | null
 }
 
 export interface DecisionGroup {
@@ -89,7 +106,7 @@ export interface DecisionGroup {
   runs: number
 }
 
-export type QueueGroup = 'red' | 'odd' | 'canaries' | 'sample' | 'yellow' | 'deferred' | 'stale'
+export type QueueGroup = 'back' | 'red' | 'odd' | 'canaries' | 'sample' | 'yellow' | 'deferred' | 'stale'
 
 export interface ReviewQueue {
   thresholds: Thresholds
@@ -98,12 +115,14 @@ export interface ReviewQueue {
   decisions: DecisionGroup[]
   /** Runs whose pilots wait for their release on the run board. */
   pilots: Array<{ run_id: string; title: string; updated_at: string }>
-  /** The green models waiting for review: what "Accept all green" accepts. */
+  /** The green models waiting for review: what "Accept all green" accepts (never one back without a run). */
   green_waiting: string[]
   counts: Record<QueueGroup | 'decisions' | 'pilots' | 'waiting' | 'green', number>
 }
 
 export interface ProductScore {
+  /** Given back to review without a run: what changed since a run built it. */
+  after_build?: AfterBuild | null
   priority: number | null
   light: Light | null
   self_score: number | null
@@ -204,6 +223,12 @@ export const reviewApi = {
     ids.length
       ? api<Scores>('GET', `${pf(portfolioId)}/scores?${new URLSearchParams(ids.map((id) => ['ids', id]))}`)
       : Promise.resolve<Scores>({ scores: {}, methods: [] }),
+  /** How many of the outdated models (these, or all of the portfolio's) would go back without a run. */
+  backPreview: (portfolioId: string, ids?: string[]) =>
+    api<BackPreview>(
+      'GET',
+      `${pf(portfolioId)}/back-to-review${ids ? `?${new URLSearchParams(ids.map((id) => ['ids', id]))}` : ''}`
+    ),
   setThresholds: (portfolioId: string, t: Thresholds) =>
     api<{ thresholds: Thresholds }>('PUT', `${pf(portfolioId)}/review-settings`, t),
   /** Where a model stands in the portfolio a run built it for; `model: null` for one no run built. */

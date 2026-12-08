@@ -33,19 +33,23 @@ def _free():
 
 def _published(pid: str) -> None:
     """The three models as a run publishes them: built on the current profile and rules, with their fingerprint
-    taken the way acceptance takes it; m-kids waits for review, m-mild and m-soap are accepted."""
+    taken the way acceptance takes it (with the indicators of the profile revision they were built against);
+    m-kids waits for review, m-mild and m-soap are accepted."""
     from prism_lca.orchestration import accepting
 
-    fps = {db: model_fingerprint.compute(db, accepting.target(f"b-{db}")["methods"])
-           for db in ("m-mild", "m-kids", "m-soap")}
+    dbs = ("m-mild", "m-kids", "m-soap")
+    with store.writing() as conn:
+        dep = {"profile_revision": _latest_in(conn, "profile_revision", pid),
+               "rule_revision": _latest_in(conn, "rule_revision", pid), "knowledge": []}
+        for db in dbs:
+            conn.execute("UPDATE binding SET dependency = ? WHERE database = ?", (json.dumps(dep), db))
+    fps = {db: model_fingerprint.compute(db, accepting.target(f"b-{db}")["methods"]) for db in dbs}
     with store.writing() as conn:
         for db, fp in fps.items():
-            dep = {"fingerprint": fp["fingerprint"], "fp_schema": fp["schema"],
-                   "profile_revision": _latest_in(conn, "profile_revision", pid),
-                   "rule_revision": _latest_in(conn, "rule_revision", pid), "knowledge": []}
+            full = dep | {"fingerprint": fp["fingerprint"], "fp_schema": fp["schema"]}
             conn.execute("UPDATE binding SET state = ?, fingerprint = ?, fp_schema = ?, dependency = ? WHERE database = ?",
                          ("needs_review" if db == "m-kids" else "accepted", fp["fingerprint"], fp["schema"],
-                          json.dumps(dep), db))
+                          json.dumps(full), db))
 
 
 def _latest_in(conn, table: str, pid: str) -> str | None:
@@ -114,7 +118,8 @@ def test_changing_the_indicators_asks_first_then_outdates_every_model_built_on_t
     assert r.status_code == 409, r.text
     err = r.json()["error"]
     assert err["code"] == "revision_outdates_models"
-    assert err["details"] == {"accepted": 2, "waiting": 1, "change": "the indicators"}
+    # All three could go back to review without a run afterwards (returning.py): the page says so.
+    assert err["details"] == {"accepted": 2, "waiting": 1, "change": "the indicators", "without_run": 3}
     assert err["message"] == ("Changing the indicators makes 2 accepted models and 1 waiting model outdated: they "
                               "were built on the earlier one.")
     # Refused means refused: no revision, no model touched.
@@ -134,6 +139,7 @@ def test_a_change_of_the_fixed_rules_asks_first_then_outdates(client, token, pro
     rules = {"skills": [], "rules": ["Aerosols: propellant from dataset X"]}
     r = client.post(f"{API}/portfolios/{pid}/rules", json=rules, headers=H)
     assert r.status_code == 409 and r.json()["error"]["details"]["change"] == "the fixed rules (R1 added)"
+    assert r.json()["error"]["details"]["without_run"] == 0  # only a run applies a rule
     assert client.get(f"{API}/portfolios/{pid}/rules", headers=H).json()["rev"] == 0
     done = _ok(client.post(f"{API}/portfolios/{pid}/rules", json=rules | {"confirm": True}, headers=H))
     assert done["outdated"] == 3
@@ -149,7 +155,8 @@ def test_a_model_already_outdated_or_still_being_built_is_left_to_its_own_check(
         conn.execute("UPDATE binding SET state = 'incomplete' WHERE database = 'm-kids'")
     body = _profile(client, pid, boundary="cradle-to-gate")
     r = client.post(f"{API}/portfolios/{pid}/profile", json={"body": body}, headers=H)
-    assert r.json()["error"]["details"] == {"accepted": 1, "waiting": 0, "change": "the system boundary"}
+    assert r.json()["error"]["details"] == {"accepted": 1, "waiting": 0, "change": "the system boundary",
+                                            "without_run": 0}
     _ok(client.post(f"{API}/portfolios/{pid}/profile", json={"body": body, "confirm": True}, headers=H))
     assert _binding_states() == {"m-mild": ("stale", "The product data changed: volume."),
                                  "m-kids": ("incomplete", None),

@@ -32,15 +32,18 @@ def _load(text: str | None) -> Any:
 
 
 def target(binding_id: str) -> dict:
-    """The model to fingerprint and the methods to fingerprint it with: those of the run that published it."""
+    """The model to fingerprint and the methods to fingerprint it with: those of the profile revision it was
+    published against (its dependency vector) — the revision of the run that built it, or of the one that gave it
+    back to review without building it (returning.py) — else those of the run that bound it."""
     with store.reading() as conn:
         if conn is None:
             raise PrismError("No orchestration data in this workspace.", code="orchestration_not_found",
                              status_code=404)
         row = conn.execute(
-            "SELECT b.database, b.state, pr.body FROM binding b LEFT JOIN task t ON t.id = b.task_id "
-            "LEFT JOIN run r ON r.id = t.run_id LEFT JOIN profile_revision pr ON pr.id = r.profile_revision_id "
-            "WHERE b.id = ?", (binding_id,)).fetchone()
+            "SELECT b.database, b.state, COALESCE(dp.body, pr.body) AS body FROM binding b "
+            "LEFT JOIN profile_revision dp ON dp.id = json_extract(b.dependency, '$.profile_revision') "
+            "LEFT JOIN task t ON t.id = b.task_id LEFT JOIN run r ON r.id = t.run_id "
+            "LEFT JOIN profile_revision pr ON pr.id = r.profile_revision_id WHERE b.id = ?", (binding_id,)).fetchone()
     if row is None:
         raise PrismError("No such model in this workspace's portfolios.", code="orchestration_not_found",
                          status_code=404)

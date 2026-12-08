@@ -240,6 +240,10 @@ const api = {
       ipcRenderer.invoke('orchestration:work-order:follow-up', orderId) as Promise<RunStart>,
     restoreBackup: (backupId: string) =>
       ipcRenderer.invoke('orchestration:work-order:restore', backupId) as Promise<RestoreOutcome>,
+    /** Outdated models back to review without a run — these, or every one of the portfolio that may go: the run
+     *  that calculates them again, started. */
+    backToReview: (portfolioId: string, bindingIds: string[] | null) =>
+      ipcRenderer.invoke('orchestration:back-to-review', portfolioId, bindingIds) as Promise<RunStart>,
     suggestFilter: (portfolioId: string, description: string) =>
       ipcRenderer.invoke(
         'orchestration:work-order:suggest-filter',

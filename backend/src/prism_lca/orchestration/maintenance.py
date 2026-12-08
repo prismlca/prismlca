@@ -393,7 +393,7 @@ def restored(backup_id: str, op: str, methods: list | None) -> dict:
         # The model is the one the backup holds again: so is what it was built from and published as.
         fields = {k: was.get(k) for k in ("state", "stale_reason", "product_revision_id", "task_id", "attempt_id",
                                           "fingerprint", "fp_schema", "dependency", "gate_report", "signals",
-                                          "accepted_at", "accepted_by")}
+                                          "accepted_at", "accepted_by", "after_build")}
         if not keep:
             fields.update(state="stale", stale_reason="Restored from a backup, but " + "; ".join(reasons) + ".")
         sets = ", ".join(f"{k} = ?" for k in fields)

@@ -2,28 +2,33 @@
  * The review queue of a portfolio: what asks for a person, most urgent first — pilots waiting for their
  * release, decisions several products wait for, red models (and those the checks gave up on), models the
  * worker trusted that the signals do not, canaries against their reference, a fixed sample of the green and
- * yellow ones, the other yellow ones, deferred and outdated products, each group a page at a time. Models
- * are accepted one at a time, as a selection, or all green ones at once (in steps, with the count so far);
- * each is accepted only if it still is what was published.
+ * yellow ones, the other yellow ones, deferred and outdated products, each group a page at a time; first the
+ * models given back to review without a run, which "accept all green" leaves out. Models are accepted one at a
+ * time, as a selection, or all green ones at once (in steps, with the count so far); each is accepted only if it
+ * still is what was published. Outdated ones go back to review without a run where that is enough
+ * (backToReview.ts).
  */
 import { useCallback, useEffect, useState } from 'react'
 
 import ConfirmDialog, { type ConfirmSpec } from '../ConfirmDialog'
+import { acceptText } from './acceptText'
+import { backActions } from './backToReview'
 import DecisionGroup from './DecisionGroup'
 import Pager from './Pager'
 import ReviewItem from './ReviewItem'
-import {
-  GROUP_PAGE,
-  methodName,
-  reviewApi,
-  type AcceptOutcome,
-  type ReviewItem as Item,
-  type QueueGroup,
-  type ReviewQueue as Queue
-} from './reviewApi'
+import { GROUP_PAGE, methodName, reviewApi, type QueueGroup, type ReviewQueue as Queue } from './reviewApi'
 import ThresholdsLine from './ThresholdsLine'
+import { useQueuePages } from './useQueuePages'
+import { useRunReload } from './useRunReload'
 
 const GROUPS: Array<{ key: QueueGroup; title: string; hint: string }> = [
+  {
+    key: 'back',
+    title: 'Back without a run',
+    hint:
+      'Calculated again as they are: only their indicators changed, or someone edited them outside a run. ' +
+      'Look at each before you accept it; “Accept all green” leaves them out.'
+  },
   { key: 'red', title: 'Needs a look', hint: 'Red models, and products the checks gave up on.' },
   {
     key: 'odd',
@@ -42,8 +47,9 @@ const GROUPS: Array<{ key: QueueGroup; title: string; hint: string }> = [
     key: 'stale',
     title: 'Outdated',
     hint:
-      'Something changed after they were built. Changed product data has its work order, “Product data updated”; ' +
-      'a new run rebuilds the others.'
+      'Something changed after they were built. Where only their indicators changed, or someone edited them ' +
+      'outside a run, “Back to review” calculates them again without a run. Changed product data has its work ' +
+      'order, “Product data updated”; a new run rebuilds the others.'
   }
 ]
 
@@ -65,26 +71,31 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [outcome, setOutcome] = useState<string[] | null>(null)
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)
-  /** A group shown past its first page: where, and its items there. */
-  const [pages, setPages] = useState<Partial<Record<QueueGroup, { offset: number; items: Item[] }>>>({})
   const [progress, setProgress] = useState<string | null>(null)
 
   const fail = (e: unknown): void => setError(e instanceof Error ? e.message : String(e))
+  const { pages, page, clear, reread } = useQueuePages(portfolioId, fail)
 
-  const load = useCallback(async (): Promise<void> => {
-    try {
-      const next = await reviewApi.queue(portfolioId)
-      setQ(next)
-      setPages({})
-      onCount?.(queueCount(next))
-    } catch (e) {
-      fail(e)
-    }
-  }, [portfolioId, onCount])
+  /** `following` a run: the pages a person is on stay where they are. */
+  const load = useCallback(
+    async (following = false): Promise<void> => {
+      try {
+        const next = await reviewApi.queue(portfolioId)
+        setQ(next)
+        if (following) reread(next)
+        else clear()
+        onCount?.(queueCount(next))
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e))
+      }
+    },
+    [portfolioId, onCount, reread, clear]
+  )
 
   useEffect(() => {
     void load()
   }, [load])
+  useRunReload(useCallback(() => void load(true), [load]))
 
   const run = (fn: () => Promise<void>): void => {
     setBusy(true)
@@ -114,12 +125,7 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
       }
     })
 
-  const page = (group: QueueGroup, offset: number): void => {
-    void reviewApi
-      .queue(portfolioId, { group, offset })
-      .then((res) => setPages((cur) => ({ ...cur, [group]: { offset, items: res.groups[group] } })))
-      .catch(fail)
-  }
+  const back = backActions({ portfolioId, run, confirm: setConfirm, say: setOutcome })
 
   const askAcceptGreen = (): void => {
     if (!q) return
@@ -236,6 +242,16 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
         <section key={g.key} className="orch-board-section" aria-label={g.title}>
           <h4>
             {g.title} ({q.counts[g.key].toLocaleString('en')})
+            {g.key === 'stale' ? (
+              <button
+                className="btn sm"
+                aria-label="Send outdated models back to review"
+                disabled={busy}
+                onClick={back.askAll}
+              >
+                Back to review…
+              </button>
+            ) : null}
           </h4>
           <p className="hint-sm">{g.hint}</p>
           <ul className="orch-review-list">
@@ -246,6 +262,7 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
                 busy={busy}
                 onOpen={onGoToChat}
                 onAccept={(id) => accept([id])}
+                onBack={g.key === 'stale' ? back.one : undefined}
                 checked={!!item.binding_id && picked.has(item.binding_id)}
                 onCheck={(on) =>
                   setPicked((cur) => {
@@ -272,20 +289,3 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
     </div>
   )
 }
-
-/** What accepting did: how many, and why each other one was not. */
-export function acceptText(results: AcceptOutcome[], accepted: number): string[] {
-  const all = results.filter((r) => !r.accepted)
-  const refused = all.slice(0, REFUSALS_SHOWN)
-  const head =
-    results.length === 1 && accepted === 1 ? 'Accepted.' : `Accepted ${accepted} of ${results.length}.`
-  const more = all.length - refused.length
-  return [
-    head,
-    ...refused.map((r) => r.why ?? 'Not accepted.'),
-    ...(more ? [`… and ${more.toLocaleString('en')} more not accepted.`] : [])
-  ]
-}
-
-/** Refusals an acceptance lists one by one; the rest are counted. */
-const REFUSALS_SHOWN = 20

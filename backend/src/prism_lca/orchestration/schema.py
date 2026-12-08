@@ -524,6 +524,11 @@ MIGRATIONS: list[str] = [
     ALTER TABLE idx_model ADD COLUMN stamp TEXT;   -- NULL: compare by the hash once, which writes one
     ALTER TABLE idx_model ADD COLUMN reads TEXT;   -- JSON list of database names besides the model
     """,
+    # 9 — an outdated model given back to review without a run (returning.py): what changed since a run built it.
+    # A run of kind 'recompute' and its tasks of strategy 'recompute' carry that out.
+    """
+    ALTER TABLE binding ADD COLUMN after_build TEXT;  -- JSON: when, by which task, and what changed since its build
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

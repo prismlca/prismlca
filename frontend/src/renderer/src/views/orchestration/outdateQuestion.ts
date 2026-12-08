@@ -12,10 +12,11 @@ import type { ConfirmSpec } from '../ConfirmDialog'
  *  client ("send it again with confirm"), and the dialog's buttons say that here. */
 export function outdateQuestion(e: unknown, go: () => void, keep: () => void): ConfirmSpec | null {
   if (!(e instanceof ApiError) || e.code !== 'revision_outdates_models') return null
-  const { accepted, waiting, change } = (e.details ?? {}) as {
+  const { accepted, waiting, change, without_run } = (e.details ?? {}) as {
     accepted?: number
     waiting?: number
     change?: string
+    without_run?: number
   }
   const counts = [
     [accepted, 'accepted'],
@@ -30,10 +31,19 @@ export function outdateQuestion(e: unknown, go: () => void, keep: () => void): C
       : 'This change makes models outdated: they were built on the earlier state.'
   return {
     title: 'Make models outdated?',
-    message: `${what} A new run rebuilds them.`,
+    message: `${what} ${after(without_run ?? 0, (accepted ?? 0) + (waiting ?? 0))}`,
     confirmLabel: 'Change and outdate',
     danger: true,
     onConfirm: go,
     onCancel: keep
   }
+}
+
+/** What becomes of them: a new run rebuilds them, unless the change is one a model goes back to review from
+ *  without a run (returning.py), which the backend counts in `without_run`. */
+function after(back: number, all: number): string {
+  const queue = '(“Back to review…” in the review queue)'
+  if (back <= 0) return 'A new run rebuilds them.'
+  if (back >= all) return `They can go back to review without AI ${queue}, or a new run rebuilds them.`
+  return `${back} of them can go back to review without AI ${queue}; a new run rebuilds the others.`
 }

@@ -27,11 +27,13 @@ export function standingsChanged(): void {
 /** What the bar says for each state a person can change the model in; a model being built shows no bar. */
 export function standingText(s: ModelStanding): string | null {
   const where = `in portfolio “${s.portfolio.name}”`
-  if (s.state === 'accepted')
-    return `This model is accepted ${where}: a change here marks it outdated, and a new run rebuilds it.`
-  if (s.state === 'needs_review')
-    return `This model waits for review ${where}: a change here marks it outdated, and a new run rebuilds it.`
-  if (s.state === 'stale') return `This model is outdated ${where}: a new run rebuilds it.`
+  // A change outside a run, or one of the indicators, goes back to review without a run (returning.py).
+  const back = '“Back to review” in the review queue checks it again'
+  const change = `a change here marks it outdated, and ${back}.`
+  if (s.state === 'accepted') return `This model is accepted ${where}: ${change}`
+  if (s.state === 'needs_review') return `This model waits for review ${where}: ${change}`
+  if (s.state === 'stale')
+    return `This model is outdated ${where}: ${back}, unless only a new run answers what changed.`
   return null
 }
 
