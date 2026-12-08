@@ -13,9 +13,9 @@ answer from an old state. The hash and the rows are read under ``reservation.sti
 and recorded inside the same hold. Beside the hash the row keeps the stamp of what it was read from
 (engine/fingerprint_witness.py): while the stamp holds, so does the hash, and the model is not read at all.
 
-Only reads the models; the reference process is found the way the model view finds it (the one process no other
-process of the model consumes, the one with a stated reference quantity first), so a filter's ``reference``
-scope and the view agree.
+Only reads the models; the reference process is found by the rule the model view and the model hash use
+(engine/reference_rank.py: the one process no other process of the model consumes, the one with a stated reference
+quantity first), so a filter's ``reference`` scope, the view and the hash name the same process.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from prism_lca import _log
-from prism_lca.engine import fingerprint_witness, model_fingerprint, reservation
+from prism_lca.engine import fingerprint_witness, model_fingerprint, reference_rank, reservation
 from prism_lca.engine._store import now_iso
 from prism_lca.engine.activity_classes import classify_activity
 from prism_lca.engine.bootstrap import get_bd
@@ -35,8 +35,6 @@ from prism_lca.engine.tags import TagStore
 from prism_lca.orchestration import store
 from prism_lca.orchestration.model_index.materials import material_of
 
-#: The process field that marks the model's stated reference quantity (engine/model.py ``REF_QUANTITY_KEY``).
-_REF_QUANTITY = "prism_ref_quantity"
 _CHUNK = 400
 
 
@@ -72,33 +70,13 @@ def _exchanges(database: str) -> list[tuple[str, str, str, str, dict]]:
     )
 
 
-def _reference(database: str, acts: dict[tuple[str, str], dict], exchanges: list) -> str | None:
-    consumed: set[str] = set()
-    upstream: dict[str, int] = {}
-    for out_code, in_db, in_code, kind, _data in exchanges:
-        if kind != "technosphere":
-            continue
-        upstream[out_code] = upstream.get(out_code, 0) + 1
-        if in_db == database and in_code != out_code:
-            consumed.add(in_code)
-    codes = [code for (_db, code) in acts]
-    roots = [c for c in codes if c not in consumed] or codes
-    if not roots:
-        return None
-
-    def rank(code: str) -> tuple:
-        data = acts[(database, code)]
-        return (not data.get(_REF_QUANTITY), -upstream.get(code, 0), str(data.get("name") or "").lower())
-
-    return sorted(roots, key=rank)[0]
-
-
 def read_rows(database: str, tags: dict[str, list[dict]] | None = None) -> dict[str, Any]:
     """The index rows of one model, read from the workspace (nothing written). ``tags``: the model's
     ``TagStore.model_items``, when the caller has them already (``model_fingerprint.Reader.model_tags``)."""
     acts = _activities(database)
     exchanges = _exchanges(database)
-    reference = _reference(database, acts, exchanges)
+    own = {code: data for (_db, code), data in acts.items()}
+    reference = reference_rank.reference_process(database, own, exchanges)
     outside = {(db, code) for _o, db, code, kind, _d in exchanges if kind == "technosphere" and db != database}
     inputs_data = {**_activities(database, outside), **acts}
     processes = []

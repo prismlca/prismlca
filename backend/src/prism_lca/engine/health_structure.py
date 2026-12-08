@@ -97,7 +97,10 @@ def _twice_message(
 
 
 def unreached(
-    database: str, adjacency: dict[tuple, set], name_of: Callable[[tuple], str]
+    database: str,
+    adjacency: dict[tuple, set],
+    name_of: Callable[[tuple], str],
+    location_of: Callable[[tuple], str],
 ) -> list[tuple[str, str, str, tuple]]:
     """Processes nothing in the model consumes, apart from the one the model is calculated from.
 
@@ -106,6 +109,9 @@ def unreached(
     computes, and the stage is simply missing from the total. The reference process is the one the
     results and the report pick (``reference_candidates``), so "not in the result" is literally true.
     A model may hold an alternative on purpose; the message says so rather than calling it an error.
+    When another such process has the reference process's name — the same product for two places side
+    by side —, the name alone does not say which one counts, so the message adds its location (its
+    code where the location is the same too).
     """
     roots = _roots(adjacency)
     if len(roots) < 2:
@@ -114,18 +120,24 @@ def unreached(
     reference = next((key for key in ranked if key in roots), None)
     if reference is None:
         return []
-    ref = name_of(reference)
+    name = name_of(reference)
+    ref = f"'{name}'"
+    twins = [key for key in roots - {reference} if name_of(key).casefold() == name.casefold()]
+    if twins:
+        where = location_of(reference)
+        same_place = not where or any(location_of(key) == where for key in twins)
+        ref += f" (code {reference[1]})" if same_place else f" [{where}]"
     return [
         (
             "warning",
             "disconnected_process",
             f"Nothing in the model consumes this process, so it is not part of the result. The model "
-            f"is calculated from '{ref}' (of the processes nothing consumes, the one that pulls in the "
-            f"most), and only what '{ref}' consumes, directly or further down, counts. Link it where it "
-            f"belongs — a life-cycle stage (delivered product, use, end of life) as an input of '{ref}', a "
+            f"is calculated from {ref} (of the processes nothing consumes, the one that pulls in the "
+            f"most), and only what {ref} consumes, directly or further down, counts. Link it where it "
+            f"belongs — a life-cycle stage (delivered product, use, end of life) as an input of {ref}, a "
             "step of the product's chain as an input of the step after it — or delete it if it is a "
-            f"leftover. If it is an alternative you compare with '{ref}' on purpose, leave it.",
+            f"leftover. If it is an alternative you compare with {ref} on purpose, leave it.",
             key,
         )
-        for key in sorted(roots - {reference}, key=name_of)
+        for key in sorted(roots - {reference}, key=lambda key: (name_of(key), key))
     ]

@@ -139,6 +139,46 @@ def test_without_a_stamp_or_marked_changed_the_hash_decides(client, token, proje
     assert row["stamp"] is None and row["stale"] == 0
 
 
+def test_rows_an_older_reference_rule_left_are_read_again_once(client, token, project):
+    """The index's own copy of the reference rule could name another process than the view (an exchange whose
+    process is gone, a type column that disagrees with the data). The model hash stayed when the index took the
+    view's rule, and rows are kept while it holds — so the migration empties the stored hash: the next refresh
+    indexes the model again, and its results, keyed by the model hash, are still there."""
+    import sqlite3
+
+    from prism_lca.orchestration import schema
+
+    build(client, token)
+    index.refresh([DB])
+    (indexed,) = _rows("idx_model")
+    with store.writing() as conn:
+        # What the older rule could leave behind: another process recorded as the reference.
+        conn.execute("UPDATE idx_model SET reference_code = 'bottle' WHERE model = ?", (DB,))
+        conn.execute("UPDATE idx_process SET is_reference = (code = 'bottle') WHERE model = ?", (DB,))
+        conn.execute("UPDATE idx_input SET is_reference = (process_code = 'bottle') WHERE model = ?", (DB,))
+        conn.execute(
+            "INSERT INTO idx_result (model, scenario, demand, method, score, unit, fingerprint, computed_at, "
+            "model_hash, method_hash) VALUES (?, '', '{}', '[\"m\"]', 1.5, 'kg', ?, '2026-12-05T18:00:00', ?, 'h')",
+            (DB, indexed["fingerprint"], indexed["fingerprint"]))
+    assert index.refresh([DB])["fresh"] == 1  # the hash holds, so the rows stay as they are
+    assert _rows("idx_model")[0]["reference_code"] == "bottle"
+
+    conn = sqlite3.connect(store.data_dir() / store.DB_NAME)
+    conn.execute(f"PRAGMA user_version = {schema.VERSION - 1}")  # a file from the build before
+    conn.close()
+    with store.reading():
+        pass  # opening brings the file up to date
+    (row,) = _rows("idx_model")
+    assert (row["fingerprint"], row["stamp"], row["stale"]) == ("", None, 1)
+    assert index.refresh([DB]) == {"fresh": 0, "reindexed": 1, "unchecked": 0, "failed": []}
+
+    (row,) = _rows("idx_model")
+    assert (row["reference_code"], row["fingerprint"], row["stale"]) == ("fill", indexed["fingerprint"], 0)
+    assert {p["code"] for p in _rows("idx_process") if p["is_reference"]} == {"fill"}
+    assert {i["process_code"] for i in _rows("idx_input") if i["is_reference"]} == {"fill"}
+    assert [(r["score"], r["model_hash"]) for r in _rows("idx_result")] == [(1.5, indexed["fingerprint"])]
+
+
 class _Frozen:
     """A clock that does not move between two looks, as Windows' does within its 15.6 ms tick."""
 

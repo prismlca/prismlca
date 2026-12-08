@@ -30,8 +30,8 @@ invalidate a gate. The biosphere is identified by name and its flow-list revisio
 parameter-group files (across holds too, engine/store_files.py), the project's parameters, a background's identity (its activity count is a query over the
 whole background), the library processes the models reach, and whether a process their inputs name exists. Every
 entry point goes through one, so a model fingerprinted alone and one of ten thousand get the same hash by the same
-code. The reference process is ranked from the rows already read, the way ``model.reference_candidates`` ranks it
-(the same bw2data nodes, the same key), rather than by asking for every input's node one by one.
+code. The reference process is ranked from the rows already read, by the rule ``model.reference_candidates`` ranks
+by (engine/reference_rank.py, on the same bw2data nodes), rather than by asking for every input's node one by one.
 
 **A cheap stand-in.** engine/fingerprint_witness.py tells for many models at once, without reading them, whether
 their hash can have moved. Whoever makes a part read something new gives it a witness there too; a test holds
@@ -52,7 +52,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from prism_lca import _log
-from prism_lca.engine import model, params
+from prism_lca.engine import model, params, reference_rank
 from prism_lca.engine.backgrounds.common import (
     BIOSPHERE_DB,
     COMPLETE_KEY,
@@ -61,6 +61,7 @@ from prism_lca.engine.backgrounds.common import (
 )
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.guardrails import is_read_only
+from prism_lca.engine.reference_rank import REF_QUANTITY_KEY
 from prism_lca.engine.store_files import StoreFiles
 from prism_lca.engine.study import StudyMetaStore
 from prism_lca.engine.tags import TagStore
@@ -173,34 +174,15 @@ def _process_rows(
 
 # --- reference -----------------------------------------------------------------------------------------
 def _reference(database: str, nodes: dict[str, Any], exs: list[tuple]) -> dict:
-    """The reference process the app would pick (the first of ``model.reference_candidates``) and the reference
-    quantity (``model.find_reference_quantity``), from the model's nodes by code and its exchange rows.
-
-    The same rule on the same bw2data nodes: a process no other process of the model consumes — through an
-    exchange whose own ``type`` is technosphere — is a root; roots rank by a stated reference quantity, then by
-    how many such inputs they have, then by name. Where those two answer by Brightway's iteration order, which
-    is random — roots alike in everything they rank by, more than one process marked as the reference
-    quantity —, this takes the lowest code, so the same model always gives the same hash."""
-    consumed: set[str] = set()
-    upstream = dict.fromkeys(nodes, 0)
-    for out_code, in_db, in_code, _type, data in exs:
-        if out_code not in nodes or (data or {}).get("type") != "technosphere":
-            continue
-        upstream[out_code] += 1
-        if in_db == database and in_code != out_code:
-            consumed.add(in_code)
-
-    def rank(code: str) -> tuple:
-        node = nodes[code]
-        return (not node.get(model.REF_QUANTITY_KEY), -upstream[code], (node.get("name") or "").lower(), code)
-
-    pool = [code for code in nodes if code not in consumed] or list(nodes)
-    marked = sorted(code for code, node in nodes.items() if node.get(model.REF_QUANTITY_KEY))
+    """The reference process the app picks (the first of ``model.reference_candidates``) and the reference
+    quantity (``model.find_reference_quantity``), from the model's nodes by code and its exchange rows — by the
+    rule of engine/reference_rank.py on the same bw2data nodes, so the same model always gives the same hash."""
+    marked = reference_rank.stated(nodes)
     quantity = None
-    if marked:
-        node = nodes[marked[0]]
-        quantity = {"code": node.get("code"), "name": node.get("name"), **dict(node.get(model.REF_QUANTITY_KEY))}
-    return {"process": min(pool, key=rank) if pool else None, "quantity": quantity}
+    if marked is not None:
+        node = nodes[marked]
+        quantity = {"code": node.get("code"), "name": node.get("name"), **dict(node.get(REF_QUANTITY_KEY))}
+    return {"process": reference_rank.reference_process(database, nodes, exs), "quantity": quantity}
 
 
 # --- one reader for many models ------------------------------------------------------------------------
