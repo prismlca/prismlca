@@ -1185,13 +1185,10 @@ def _apply_formula(act, ex, formula: str | None) -> None:
     if formula:
         ex["formula"] = formula
     else:
+        # A field the exchange never had stays absent: an undo leaves it as it was, not with an empty formula.
         for field in ("formula", "original_amount"):
-            try:
+            if field in ex:
                 del ex[field]
-            except Exception as exc:  # noqa: BLE001
-                _log.swallowed(exc, "_apply_formula")
-                if field == "formula":
-                    ex["formula"] = None
         # Also drop the ParameterizedExchange mirror row: recalculate_exchanges() reads the
         # TABLE copy of the formula, so the doc field alone coming off would leave a ghost
         # that overwrites the amount again on every parameter recalculation.

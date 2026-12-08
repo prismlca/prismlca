@@ -10,7 +10,7 @@
 import { auditOfTurn, graph, parameters, referenceCandidates, type Transport } from './coreCalls'
 import { copyStartBlock, precedentBlock } from './precedentBriefing'
 import type { Briefing, PreviousAttempt, Profile } from './runRecords'
-import { workOrderBlock } from './workOrderBriefing'
+import { editedBlock, workOrderBlock } from './workOrderBriefing'
 
 /** What the scheduler read from the model just before a follow-up attempt. */
 export interface ModelNow {
@@ -150,15 +150,18 @@ function outdatedBlock(reason: string): string {
   ].join('\n')
 }
 
-function previousBlock(prev: PreviousAttempt, audit: string[], outdated: boolean): string {
+/** What an earlier run's attempt is to this one: the run that built the outdated model it takes up, one that worked
+ *  on a model handed in for review since (built it, or maintained it), or one that left it unfinished. */
+const EARLIER = {
+  built: 'This is the last attempt of the earlier run that built this model.',
+  worked: 'This is the last attempt of an earlier run on this model.',
+  unfinished: 'An earlier run worked on this model and did not complete it; this is its last attempt.'
+}
+
+function previousBlock(prev: PreviousAttempt, audit: string[], earlier: keyof typeof EARLIER): string {
   const f = prev.finish as { summary?: string; self_score?: number; open_points?: string[] } | null
   const lines = [`<previous_attempt n="${prev.n}"${prev.inherited ? ' run="earlier"' : ''}>`]
-  if (prev.inherited)
-    lines.push(
-      outdated
-        ? 'This is the last attempt of the earlier run that built this model.'
-        : 'An earlier run worked on this model and did not complete it; this is its last attempt.'
-    )
+  if (prev.inherited) lines.push(EARLIER[earlier])
   lines.push(
     prev.finish_status
       ? `It finished with status "${prev.finish_status}": ${f?.summary ?? ''}` +
@@ -224,7 +227,7 @@ function startBlocks(b: Briefing, x: BriefingExtras): string[] {
     return [
       modelNowBlock(x.model, x.modelNow),
       ...(b.outdated ? ['', outdatedBlock(b.outdated)] : []),
-      ...(prev ? ['', previousBlock(prev, x.audit ?? [], !!b.outdated)] : [])
+      ...(prev ? ['', previousBlock(prev, x.audit ?? [], b.outdated ? 'built' : 'unfinished')] : [])
     ]
   if (b.start?.strategy === 'copy' && b.start.precedent) return [copyStartBlock(x.model, b.start)]
   const empty = [
@@ -237,13 +240,15 @@ function startBlocks(b: Briefing, x: BriefingExtras): string[] {
     : empty
 }
 
-/** For a work order: the model as it is, the order, and what an earlier attempt left. */
+/** For a work order: the model as it is, the order, what a person changed in it, and what an earlier attempt left. */
 function workOrderBlocks(b: Briefing, x: BriefingExtras): string[] {
   const prev = b.previous_attempt
+  const w = b.work_order!
   return [
     ...(x.modelNow ? [modelNowBlock(x.model, x.modelNow), ''] : []),
-    workOrderBlock(b.work_order!, x.model),
-    ...(prev ? ['', previousBlock(prev, x.audit ?? [], false)] : [])
+    workOrderBlock(w, x.model),
+    ...(w.edited ? ['', editedBlock(w.edited, !!prev?.inherited && !!x.audit?.length)] : []),
+    ...(prev ? ['', previousBlock(prev, x.audit ?? [], w.handed_in ? 'worked' : 'unfinished')] : [])
   ]
 }
 

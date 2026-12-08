@@ -124,6 +124,17 @@ def _sourced(conn: sqlite3.Connection, ref: Any, binding_id: str | None) -> bool
     return not body.get("estimated") and bool(str(body.get("basis") or "").strip())
 
 
+def published_model_hash(rows: list, fingerprint: str | None) -> str | None:
+    """The model hash a publication stored beside its results (:func:`store_results`), from a model's ``idx_result``
+    rows — as they stand, or as a backup copied them: the hash of the model as it was published under
+    ``fingerprint``, without the methods it was calculated with. None when no row of that publication carries one."""
+    if not fingerprint:
+        return None
+    found = (dict(r) for r in rows)  # a backup taken before the column existed has rows without it
+    return next((r["model_hash"] for r in found if not r.get("scenario") and r.get("model_hash")
+                 and r.get("fingerprint") == fingerprint), None)
+
+
 def store_results(conn: sqlite3.Connection, model: str, signals: dict, fingerprint: str | None,
                   model_hash: str | None = None) -> None:
     """The model's results as published replace its earlier ones (idx_result holds the current state).

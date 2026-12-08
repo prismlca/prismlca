@@ -2,7 +2,8 @@
  * The part of a briefing that comes from a work order, for an AI worker that changes an existing model
  * instead of building one: what the order asks for, in words and as its plan; what the plan found in this
  * model, step by step with the value each holds now and is to hold; why the run could not carry it out on
- * its own here; and, when product data changed, which fields changed since the model was built.
+ * its own here; when product data changed, which fields changed since the model was built; and what a person changed
+ * in the model outside any run since a run built it, so the worker keeps a correction instead of undoing it.
  *
  * Text a model reads, so English, and tested on a model before it changed.
  */
@@ -31,6 +32,13 @@ export interface WorkOrderOp {
   field?: string
 }
 
+/** What a person changed in the model outside any run since a run built it (briefing.py `_edited`): the audit lines
+ *  on record, and whether it changed in more ways than those (the model's hash tells that, not what). */
+export interface WorkOrderEdited {
+  recorded: string[]
+  more: boolean
+}
+
 /** What the backend tells an AI worker about its target's work order (briefing.py `work_order_of`). */
 export interface WorkOrderBrief {
   title: string
@@ -51,6 +59,9 @@ export interface WorkOrderBrief {
   }> | null
   ops: WorkOrderOp[]
   product_changes: Array<{ field: string; before: unknown; after: unknown }>
+  /** Whether a run had handed the model in for review before this order (waiting, accepted or outdated since). */
+  handed_in?: boolean
+  edited?: WorkOrderEdited | null
 }
 
 const show = (v: unknown): string =>
@@ -143,6 +154,47 @@ export function workOrderBlock(w: WorkOrderBrief, model: string): string {
     'no tidying, no datasets swapped beyond what the change needs. If the change cannot be made as asked,',
     'leave the model as it is and finish with status "deferred", saying why.',
     '</work_order>'
+  )
+  return lines.join('\n')
+}
+
+/**
+ * `<edited_by_a_person>`: what a person changed in the model outside any run since a run built it — on purpose, so
+ * it stays unless the work order asks otherwise in the same place. `earlierAudit`: the briefing shows the audit lines
+ * of the earlier run's last attempt, against which the model shows a change no record names.
+ */
+export function editedBlock(e: WorkOrderEdited, earlierAudit: boolean): string {
+  const lines = ['<edited_by_a_person>']
+  if (e.recorded.length)
+    lines.push(
+      'After a run built this model, a person changed it outside any run. On record:',
+      ...e.recorded.slice(0, MAX_ITEMS).map((r) => `- ${r}`)
+    )
+  if (e.more) {
+    lines.push(
+      e.recorded.length
+        ? 'It may have been changed in more places than these; what else changed is not on record.'
+        : 'After a run built this model, it was changed outside any run (the model itself, or a process or ' +
+            'parameter it draws on); what changed is not on record.'
+    )
+    if (earlierAudit)
+      lines.push(
+        'Where the model as it is now differs from what the earlier run did (its audit lines below), that is such a change.'
+      )
+  }
+  lines.push(
+    "A person's change is made on purpose. Where the model shows one, leave that part as it is, unless the work " +
+      'order asks for something else in the same place, and say in finish what you left and what you changed.'
+  )
+  if (e.recorded.length)
+    lines.push(
+      'The lines above record each change as it was made; they are not tasks. A change the model no longer shows ' +
+        'was taken back: do not make it again.'
+    )
+  lines.push(
+    'Where the model differs from the product data in something the work order does not touch, that may be such ' +
+      'a change: leave it as it is.',
+    '</edited_by_a_person>'
   )
   return lines.join('\n')
 }

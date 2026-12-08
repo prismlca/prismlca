@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { briefingText } from './briefing'
-import type { Briefing } from './runRecords'
+import type { Briefing, PreviousAttempt } from './runRecords'
 import { workOrderBlock, type WorkOrderBrief } from './workOrderBriefing'
 import { filterFrom, filterMessage, planFrom } from './workOrderPrompts'
 
@@ -137,5 +137,76 @@ describe('an AI worker changing a model for a work order', () => {
     expect(text).toContain('<work_order origin="user">')
     expect(text).not.toContain('<start>')
     expect(text).not.toContain('the study matches the profile')
+  })
+})
+
+describe('an AI worker maintaining a model a person changed by hand', () => {
+  const EDIT = "Set amount of 'packaging glass, white' in 'Bottle' to 0.2 kilogram (was 0.18)"
+  const earlier: PreviousAttempt = {
+    id: 'a-1',
+    n: 1,
+    turn_id: 'orc-1',
+    state: 'done',
+    outcome: 'answered',
+    finish_status: 'done',
+    finish: { summary: 'Built from the product data.' },
+    gate_report: null,
+    answers: [],
+    inherited: true
+  }
+  const text = (w: Partial<WorkOrderBrief>, prev: PreviousAttempt | null = earlier): string =>
+    briefingText(
+      {
+        run: { id: 'r', title: 'Product data updated', settings: {} },
+        task: { id: 't', attempts: 0, chat_id: null },
+        product: { id: 'p', key: 'A-1', revision: 'r2', fields: { name: 'Shampoo Mild' }, provenance: {} },
+        profile: { rev: 1, body: { methods: [['test', 'gwp']] } },
+        rules: { rev: 1, rules: [], skills: [] },
+        family: { key: 'Shampoo', path: ['Shampoo'] },
+        knowledge: [],
+        previous_attempt: prev,
+        work_order: { ...order, ...w }
+      } as Briefing,
+      { model: 'm-mild', capUsd: 1, audit: prev ? ["Add exchange 'packaging glass, white' 0.18 kg"] : [] }
+    )
+
+  it('is told the correction on record, to keep it unless the order asks otherwise there, and where more may be', () => {
+    const t = text({ handed_in: true, edited: { recorded: [EDIT], more: true } })
+    expect(t).toContain(
+      `After a run built this model, a person changed it outside any run. On record:\n- ${EDIT}`
+    )
+    expect(t).toContain(
+      'they are not tasks. A change the model no longer shows was taken back: do not make it again.'
+    )
+    expect(t).toContain('It may have been changed in more places than these')
+    expect(t).toContain(
+      'differs from what the earlier run did (its audit lines below), that is such a change'
+    )
+    expect(t).toContain('Where the model shows one, leave that part as it is, unless the work order asks')
+    // The order first, then what a person changed, then what the earlier run did, which completed the model.
+    expect(t.indexOf('</work_order>')).toBeLessThan(t.indexOf('<edited_by_a_person>'))
+    expect(t.indexOf('</edited_by_a_person>')).toBeLessThan(t.indexOf('<previous_attempt'))
+    expect(t).toContain('This is the last attempt of an earlier run on this model.')
+    expect(t).not.toContain('did not complete it')
+  })
+
+  it('is told a change no record names, and only points at audit lines it has', () => {
+    const t = text({ handed_in: true, edited: { recorded: [], more: true } }, null)
+    expect(t).toContain(
+      'it was changed outside any run (the model itself, or a process or parameter it draws on)'
+    )
+    expect(t).toContain('what changed is not on record')
+    expect(t).not.toContain('On record:')
+    expect(t).not.toContain('they are not tasks')
+    expect(t).not.toContain('its audit lines below')
+  })
+
+  it('hears nothing of it when the model is as it was handed in, or no run handed it in', () => {
+    const asHandedIn = text({ handed_in: true, edited: null })
+    expect(asHandedIn).not.toContain('<edited_by_a_person>')
+    expect(asHandedIn).toContain('This is the last attempt of an earlier run on this model.')
+    const unfinished = text({ handed_in: false, edited: null })
+    expect(unfinished).not.toContain('<edited_by_a_person>')
+    expect(unfinished).toContain('An earlier run worked on this model and did not complete it')
   })
 })
