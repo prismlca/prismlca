@@ -65,6 +65,8 @@ export interface OrientationOpts {
   reportRead?: boolean
   /** Whether it offers `report_edit` too — the user's switch "External agents may write report text". */
   reportEdit?: boolean
+  /** Where the model stands beyond itself (`ToolCtx.modelStanding`): an accepted model a change marks outdated. */
+  standing?: string
 }
 
 /**
@@ -143,6 +145,7 @@ export function buildOrientation(o: OrientationOpts): string {
     `\n\n# This session\n` +
     `- Today: ${o.today ?? localDate()}\n` +
     `- Model: ${o.activeDb ? `\`${o.activeDb}\`` : 'none open — create one with `manage_model` action="create" or open one with `canvas_view` action="open_model"'}\n` +
+    (o.standing ? `- Standing: ${o.standing}\n` : '') +
     // The chat's database switches are the chat's; an external session gets every installed database
     // and chooses per call (V383).
     `- Databases: this session searches every installed background database${o.libraryDbs?.length ? ' and the library' : ''} by default — the switches of the in-app chat do not apply to you. Narrow a search yourself with \`database\` (one) or \`databases\` (several) on \`search_background\`; names from \`list_models\`.\n` +

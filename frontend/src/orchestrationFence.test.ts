@@ -35,6 +35,10 @@ const PLACES = [
 /** Files outside the places that may import from them, and why. */
 const ALLOWLIST: Record<string, string> = {
   'main/ai/index.ts': 'registers the IPC handlers and counts a classification run and a batch run as work',
+  'main/ai/chatTurn.ts':
+    'tells the chat, before each turn, that a change marks its accepted model outdated (modelStanding.ts)',
+  'main/ipc/mcp.ts':
+    'tells an external agent where its model stands, in its orientation and get_current_model (modelStanding.ts)',
   'main/settingsMirror.ts': 'switching the mode off aborts its requests in flight',
   'preload/index.ts': 'the bridge to the classification run and the mapping proposal',
   'renderer/src/Workbench.tsx':

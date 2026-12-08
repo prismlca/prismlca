@@ -49,7 +49,7 @@ import {
   type TranscriptStore
 } from './transcriptCarry'
 import { capToolResult } from './resultBudget'
-import { createToolSession } from './execute'
+import { createToolSession, type ToolSessionOpts } from './execute'
 import { UNATTENDED_OFF, refuseIrreversible, type Interaction, type UnattendedPolicy } from './unattended'
 import { NOT_IN_CHAT } from './modelScope'
 import { loadTurnContext } from './turnContext'
@@ -318,6 +318,8 @@ export interface AgentDeps {
    * round instead of being lost. Absent = no steering (tests, the report writer).
    */
   takeSteering?: () => string[]
+  /** Where the chat's model stands beyond itself (`ToolCtx.modelStanding`); absent = nothing to tell. */
+  modelStanding?: ToolSessionOpts['modelStanding']
 }
 
 export interface AgentRequest {
@@ -540,7 +542,12 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
 
   // The study language (V291), the comparison models this chat may read and their briefs — fetched per
   // turn, so the prompt prefix changes only when one of them does (turnContext.ts).
-  const turnContext = await loadTurnContext(deps.apiRaw, req.activeDb, req.comparisonModels)
+  const turnContext = await loadTurnContext(
+    deps.apiRaw,
+    req.activeDb,
+    req.comparisonModels,
+    deps.modelStanding
+  )
   /** The chat's model as the run knows it now — a rename of it moves the chat (onModelRenamed). */
   let modelNow = req.activeDb
 
@@ -576,6 +583,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
     distances: deps.distances,
     eurostatAvailable: req.eurostatAvailable === true,
     eurostat: deps.eurostat,
+    modelStanding: deps.modelStanding,
     libraryDbs: req.libraryDbs,
     backgroundDbs: req.backgroundDbs,
     preferredBackground: req.preferredBackground,
@@ -760,6 +768,8 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
   // stopped run — that it has to look before it continues. One message, in the user role, like the
   // compaction summary; never the system prompt, which sits behind the cache breakpoint.
   const prefaceParts: string[] = []
+  // An accepted model a change would mark outdated: said before every turn, since any turn may change it.
+  if (turnContext.standing) prefaceParts.push(turnContext.standing)
   if (!carriedForModel && currentPlan)
     prefaceParts.push(`Current plan (from the previous run):\n${formatPlanForModel(currentPlan)}`)
   if (req.resumeFrom && req.resumeFrom !== 'answered')

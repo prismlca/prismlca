@@ -29,6 +29,7 @@ import { computeDistances, distancesAvailable } from '../distance/service'
 import { TurnBudget } from '../distance/types'
 import { distanceKeys } from './distance'
 import { queryEurostatEol } from '../eurostat/service'
+import { modelStandingReader } from '../orchestration/modelStanding'
 import type { AiIpcDeps } from './shared'
 import type { UiBridge } from './uiBridge'
 import type {
@@ -224,7 +225,9 @@ export function registerMcpIpc(deps: AiIpcDeps, bridge: UiBridge): McpControl {
         return (mode, pairs) =>
           computeDistances(mode, pairs, { settings: transport, keys, turn, backend: deps.apiRequest, signal })
       },
-      eurostat: (args) => queryEurostatEol(args)
+      eurostat: (args) => queryEurostatEol(args),
+      // Where a session's model stands in an orchestration portfolio, read only with the mode switched on.
+      modelStanding: modelStandingReader(() => getSettings().orchestrationEnabled)
     }
   })
 

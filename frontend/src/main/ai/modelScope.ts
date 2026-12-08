@@ -71,9 +71,20 @@ function identifiesInput(field: string, action: string | undefined): boolean {
  *  subjects may show a comparison model beside this one. */
 const READ_FIELDS: Record<string, ReadonlySet<string>> = { setup_results: new Set(['subjects']) }
 
+/**
+ * What a database named in a writing call is to that call: the model it changes (`target`), the supplier of
+ * an input it links, a model it only reads beside its own, or an input the model already has, named to change
+ * or remove it. The chat's fence decides by it, and an MCP session asks a changed model's standing by it.
+ */
+export function writeRole(tool: string, named: Named): 'target' | 'supplier' | 'read' | 'input' {
+  if (identifiesInput(named.field, named.action)) return 'input'
+  if (READ_FIELDS[tool]?.has(named.top)) return 'read'
+  return linksSupplier(named.field, named.action) ? 'supplier' : 'target'
+}
+
 const DATABASE_KEY = /^(?:.*_)?databases?$/
 
-interface Named {
+export interface Named {
   /** The field that carries the name (`input_database`, `database`, …). */
   field: string
   /** The top-level argument it sits under (`exchanges`, `subjects`, or the field itself). */
@@ -219,9 +230,10 @@ export async function scopeRefusal(
   const writes = effect !== 'read'
   for (const named of namedDatabases(args)) {
     if (named.name === here) continue
+    const role = writes ? writeRole(tool, named) : 'read'
     // An input the model already has, named to change or remove it: no new link, nothing read there —
     // and its supplier may be gone, so the name need not resolve.
-    if (writes && identifiesInput(named.field, named.action)) continue
+    if (role === 'input') continue
     const hit = scope.readable.includes(named.name)
       ? { name: named.name, kind: 'foreground' }
       : await kindOf(named.name)
@@ -230,12 +242,6 @@ export async function scopeRefusal(
     if (name === here) continue
     const comparison = scope.readable.includes(name)
     const model = kind === 'foreground'
-    const role =
-      !writes || READ_FIELDS[tool]?.has(named.top)
-        ? 'read'
-        : linksSupplier(named.field, named.action)
-          ? 'supplier'
-          : 'target'
     if (role === 'read' && (!model || comparison)) continue
     if (role === 'supplier' && !model) continue
     if (role === 'read') {

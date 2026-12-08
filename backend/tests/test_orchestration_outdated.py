@@ -337,3 +337,30 @@ def test_the_canvas_learns_where_the_open_model_stands_and_why_it_went_outdated(
     with store.writing() as conn:
         conn.execute("UPDATE binding SET state = 'deleted' WHERE database = 'm-soap'")
     assert _standing(client, "m-soap") is None
+
+
+def test_an_agent_hears_about_the_model_its_write_would_reach(client, token, project):
+    """An agent asks before its first change to a model, so it must hear about the model the write reaches: an input
+    a tag selection names by its uid alone belongs to the model that holds it. A name is taken as it is: the caller
+    resolves another spelling against the database list first."""
+    from prism_lca.engine.bootstrap import get_bd
+
+    pid, _ids = _setup(client, token)
+    fill = get_bd().get_node(database="m-kids", code="fill")
+    ex = next(e for e in fill.exchanges() if e.get("prism_uid") == "fill-1")
+    ex["prism_uid"] = "kids-fill"
+    ex.save()
+    _published(pid)
+
+    def ask(**params) -> dict:
+        return _ok(client.get(f"{API}/model", params=params, headers=H))
+
+    assert ask(database="m-mild")["model"]["state"] == "accepted"
+    assert ask(database="M Mild") == {"database": "M Mild", "model": None}
+    held = ask(uid="kids-fill")
+    assert held["database"] == "m-kids" and held["model"]["state"] == "needs_review"
+    assert ask(uid="fill-1") == {"database": None, "model": None}  # two models hold it: no write reaches one
+    assert ask(uid="nowhere") == {"database": None, "model": None}
+    assert ask(database="no such model") == {"database": "no such model", "model": None}
+    for params in ({}, {"database": "m-mild", "uid": "kids-fill"}):
+        assert client.get(f"{API}/model", params=params, headers=H).status_code == 422
