@@ -250,7 +250,7 @@ describe('the run board', () => {
       target: { value: 'Bottles HDPE; caps PP.' }
     })
     fireEvent.click(within(release).getByRole('button', { name: 'Leave out Soap' }))
-    fireEvent.click(within(release).getByRole('button', { name: 'Release the chosen families' }))
+    fireEvent.click(within(release).getByRole('button', { name: 'Release 1 family and go on' }))
     await waitFor(() =>
       expect(calls.releasePilots).toHaveBeenCalledWith('r1', [
         { family: 'Shampoo', release: true, playbook: 'Bottles HDPE; caps PP.' },

@@ -313,6 +313,8 @@ describe('a batch run', () => {
     expect(req.userText).toContain('You are building the life-cycle model of ONE product')
     expect(req.maxCostUsd).toBe(4)
     expect(req.reviewModel).toBe('anthropic/reviewer')
+    // Its searches stay in the profile's background, not every background installed.
+    expect(req.backgroundDbs).toEqual(['bg'])
     // Every write of the run carries its token; the chat was driven while it worked and handed back after.
     for (const s of orchestrationWrites(seen)) expect(s.headers?.['X-Prism-Reservation']).toBe('tok')
     expect(drivers[0][0]).toBe('chat-1')

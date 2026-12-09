@@ -12,7 +12,7 @@ R  review findings left open ................................ 8 each (at most 24
 A  assumptions by weight: sum over the inputs they touch of min(1, |share|) × 40 × q (at most 40);
    share = the input's part of the lead method's result (1 when it is not known), q = 1 for an estimate,
    0.5 when it rests on a knowledge entry with a source; several assumptions on one input count once
-M  the product data gives neither mass nor volume ........... 15
+M  the product data gives neither net mass nor volume ....... 15 (a gross weight alone does not count)
 D  a deviation from the profile the worker flagged ......... 5 each (at most 15)
 O  outlier in its family (lead method per kg or l of product, family of 8 or more):
    factor 3 from the median → 15, factor 10 → 30, other sign than the median or a zero → 30
@@ -108,9 +108,12 @@ def assumption_points(assumptions: list[dict]) -> dict | None:
     return _line("assumptions", points, detail + ".")
 
 
-def quantity_points(has_quantity: bool) -> dict | None:
+def quantity_points(has_quantity: bool, has_gross_mass: bool = False) -> dict | None:
     if has_quantity:
         return None
+    if has_gross_mass:
+        return _line("mass", 15, "The product data gives only the gross weight, packaging included: the model's "
+                                 "net amount is estimated.")
     return _line("mass", 15, "The product data gives neither mass nor volume: the model's amount is estimated.")
 
 

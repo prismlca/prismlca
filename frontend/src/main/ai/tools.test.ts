@@ -325,7 +325,7 @@ describe('consolidated tools', () => {
     expect([out.succeeded, out.failed]).toEqual([3, 1])
     expect(out.hint).toBe('Some items failed; the rest were applied. Fix and retry only the failed ones.')
     expect(out.not_applied).toEqual(['amount'])
-    expect(out.not_applied_note).toContain('"amount" names a single exchange')
+    expect(out.not_applied_note).toContain('"amount" belongs to each exchange on its own')
   })
 
   it('tells items without an amount that the one at the top of the batch does not reach them', async () => {

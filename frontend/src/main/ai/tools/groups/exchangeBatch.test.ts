@@ -41,6 +41,15 @@ describe('an edit_exchange batch', () => {
     expect(ignoredNote(['comment'])).not.toHaveProperty('hint')
   })
 
+  it('reports tags given for the whole batch and says how to tag what was added without them', () => {
+    expect(expandBatch({ ...call, tags: { 'Life-cycle phase': 'Raw materials' } }).ignored).toEqual(['tags'])
+    expect(expandBatch({ ...call, tags: {} }).ignored).toEqual([])
+    expect(ignoredNote(['tags'])?.not_applied_note).toContain('edit_tags action="assign"')
+    // Only the items without tags of their own: a phase an item set itself is not to be overwritten.
+    expect(ignoredNote(['tags'])?.not_applied_note).toContain('items that carried their own tags kept them')
+    expect(ignoredNote(['comment'])?.not_applied_note).not.toContain('edit_tags')
+  })
+
   it('tells an item that lacks a value where the one given at the top went', () => {
     const { ignored } = expandBatch({ ...call, amount: 1 })
     expect(topLevelOnly(ignored, 'amount', 'formula')).toContain('"amount" at the top level')

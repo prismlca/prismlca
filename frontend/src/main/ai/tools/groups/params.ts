@@ -8,7 +8,7 @@ import { bool, num, obj, objArr, str, strArr } from '../schema'
 import { AI, S, batchResult, runItem } from '../format'
 import { IMPL, delegate } from '../impl'
 import { formulaKept } from '../formulaKept'
-import { RULE_SCHEMA, ruleFor } from '../paramRule'
+import { RULE_SCHEMA, ruleAsOffered, ruleFor } from '../paramRule'
 
 /** compare_scenarios has no default indicator: neither "method" nor "methods" is answered with this. */
 const NO_METHOD =
@@ -83,11 +83,15 @@ export const paramsTools: Tool[] = [
             ...(p.allowed ? { allowed: p.allowed } : {})
           }))
         )
+      // A switch reads back as the kind a new parameter may be given; any other answer passes as it came.
+      const shown = Array.isArray(list)
+        ? list.map((p) => (p.rule ? { ...p, rule: ruleAsOffered(p.rule) } : p))
+        : list
       if (a.with_usage) {
         const unused = list.filter((p) => !(p.used_by_count as number)).map((p) => p.name)
-        return S({ parameters: list, unused: unused.length ? unused : undefined })
+        return S({ parameters: shown, unused: unused.length ? unused : undefined })
       }
-      return S(list)
+      return S(shown)
     }
   },
   {

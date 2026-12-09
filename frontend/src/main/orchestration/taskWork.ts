@@ -259,7 +259,10 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
       userText: text,
       maxCostUsd: left,
       webSearch: web,
-      webSearchAllowed: web
+      webSearchAllowed: web,
+      // The profile's background is the only one released to the worker: its searches stay in it, as the
+      // binding method settings say, instead of reaching every background installed.
+      backgroundDbs: profile.background?.database ? [profile.background.database] : undefined
     }
     const chat = chatId
     env.step('working')

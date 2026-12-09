@@ -40,3 +40,13 @@ export function ruleFor(raw: unknown): Record<string, unknown> | undefined {
   if (r.kind === 'switch') return { kind: 'list', values: [0, 1] }
   return r
 }
+
+/** A stored rule in the words the assistant may write it back in: the list 0, 1 reads as "switch", so a
+ * parameter copied from a listed one is not refused for a kind the schema does not offer. */
+export function ruleAsOffered(rule: unknown): unknown {
+  if (!rule || typeof rule !== 'object') return rule
+  const r = rule as Record<string, unknown>
+  const values = Array.isArray(r.values) ? r.values.map(Number) : []
+  const isSwitch = r.kind === 'list' && values.length === 2 && values.includes(0) && values.includes(1)
+  return isSwitch ? { kind: 'switch' } : rule
+}

@@ -48,6 +48,10 @@ def test_assumptions_weigh_by_their_inputs_share_and_count_one_input_once():
 
 def test_missing_quantity_deviations_and_how_the_run_went():
     assert points(scoring.quantity_points(False)) == 15 and scoring.quantity_points(True) is None
+    # A gross weight alone still leaves the net amount estimated, and the reason says so instead of "no mass".
+    gross = scoring.quantity_points(False, has_gross_mass=True)
+    assert points(gross) == 15 and "gross weight" in gross["detail"] and "neither" not in gross["detail"]
+    assert scoring.quantity_points(True, has_gross_mass=True) is None
     assert points(scoring.deviation_points({"deviations": ["a", "b", "c", "d"]})) == 15
     assert points(scoring.run_points(2, True)) == 20
     assert scoring.run_points(0, False) is None

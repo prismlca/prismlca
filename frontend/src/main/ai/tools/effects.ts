@@ -217,9 +217,16 @@ export function effectOf(tool: string, args: Record<string, unknown> | undefined
   const table = Object.hasOwn(TOOL_EFFECTS, tool) ? TOOL_EFFECTS[tool] : undefined
   if (!table) return 'irreversible'
   if (Object.hasOwn(table, '*')) return table['*']
+  const actions = namedActions(tool, args)
+  if (!actions.length) return worst(Object.values(table))
+  return worst(actions.map((a) => (Object.hasOwn(table, a) ? table[a] : 'irreversible')))
+}
+
+/** The actions one call names — its own and its batch items' — or none when it names no action at the top. */
+function namedActions(tool: string, args: Record<string, unknown> | undefined): string[] {
   const param = Object.hasOwn(ACTION_PARAM, tool) ? ACTION_PARAM[tool] : undefined
   const top = param ? named(args?.[param]) : undefined
-  if (!param || !top) return worst(Object.values(table))
+  if (!param || !top) return []
   const actions = [top]
   for (const v of Object.values(args ?? {})) {
     if (!Array.isArray(v)) continue
@@ -228,7 +235,19 @@ export function effectOf(tool: string, args: Record<string, unknown> | undefined
       if (a) actions.push(a)
     }
   }
-  return worst(actions.map((a) => (Object.hasOwn(table, a) ? table[a] : 'irreversible')))
+  return actions
+}
+
+/** What a known tool's call names as an action that the tool does not have, with the actions it does have;
+ * null when every action is known (or the tool is unknown, or has none). */
+export function unknownActions(
+  tool: string,
+  args: Record<string, unknown> | undefined
+): { unknown: string[]; known: string[] } | null {
+  const table = Object.hasOwn(TOOL_EFFECTS, tool) ? TOOL_EFFECTS[tool] : undefined
+  if (!table || Object.hasOwn(table, '*')) return null
+  const unknown = [...new Set(namedActions(tool, args).filter((a) => !Object.hasOwn(table, a)))]
+  return unknown.length ? { unknown, known: Object.keys(table) } : null
 }
 
 /**

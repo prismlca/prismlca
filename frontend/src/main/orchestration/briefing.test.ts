@@ -81,3 +81,31 @@ describe('the briefing of an outdated model', () => {
     expect(text).not.toContain('<previous_attempt')
   })
 })
+
+describe('the distribution line of the profile', () => {
+  const profile = (body: Record<string, unknown>): Briefing['profile'] => ({
+    rev: 3,
+    body: { transport_defaults: { distribution_km: 300, mode: 'lorry, unspecified' }, ...body }
+  })
+  const brief = (body: Record<string, unknown>): string =>
+    briefingText(briefing({ profile: profile(body), previous_attempt: null }), {
+      model: 'Shampoo',
+      capUsd: 3
+    })
+
+  it('tells the worker not to model distribution when the boundary ends at the gate', () => {
+    for (const boundary of ['cradle-to-gate', 'gate-to-gate']) {
+      const text = brief({ boundary })
+      expect(text).toContain(`Distribution: outside the system boundary (${boundary}); do not model it.`)
+      expect(text).not.toContain('300 km')
+    }
+  })
+
+  it('keeps the default distance for a boundary that reaches the shop, or none set', () => {
+    for (const boundary of ['cradle-to-grave', undefined]) {
+      const text = brief({ boundary })
+      expect(text).toContain('distribution 300 km by lorry, unspecified')
+      expect(text).not.toContain('outside the system boundary')
+    }
+  })
+})

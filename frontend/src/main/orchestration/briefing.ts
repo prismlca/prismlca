@@ -58,6 +58,9 @@ const list = (items: unknown[] | undefined): string =>
 export const allowedSources = (p: Profile): string[] =>
   p.allowed_sources ?? ['product data', 'knowledge base', 'background database']
 
+/** System boundaries that end at the factory gate, so the product never travels to the shop inside them. */
+const BOUNDARIES_WITHOUT_DISTRIBUTION = new Set(['cradle-to-gate', 'gate-to-gate'])
+
 function profileBlock(rev: number, p: Profile): string {
   const fu = p.functional_unit ?? {}
   const td = p.transport_defaults ?? {}
@@ -71,7 +74,11 @@ function profileBlock(rev: number, p: Profile): string {
     `Electricity: ${p.electricity || '(not set)'}. Country of sale: ${p.country_of_sale || '(not set)'}. ` +
       `Web research: ${p.web_research ? 'on' : 'off'}.`,
     `Allowed sources, use no other: ${list(allowedSources(p))}.`,
-    `Defaults (only where the product data says nothing): distribution ${td.distribution_km ?? '?'} km by ${td.mode || '(not set)'}.`,
+    // A boundary that ends at the factory gate leaves distribution out; the distance kept in the profile
+    // would otherwise read as an order to model it.
+    BOUNDARIES_WITHOUT_DISTRIBUTION.has(p.boundary ?? '')
+      ? `Distribution: outside the system boundary (${p.boundary}); do not model it.`
+      : `Defaults (only where the product data says nothing): distribution ${td.distribution_km ?? '?'} km by ${td.mode || '(not set)'}.`,
     '</profile>'
   ].join('\n')
 }
