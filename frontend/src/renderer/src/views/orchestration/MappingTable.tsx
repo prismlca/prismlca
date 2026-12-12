@@ -1,7 +1,7 @@
 /**
  * The column mapping to confirm: for each column of the list, the product field it feeds (with its unit
- * or category level), and below the table the fields that identify a product from one delivery to the
- * next.
+ * or category level, and for the one category column whose cells hold paths, which end is the top
+ * level), and below the table the fields that identify a product from one delivery to the next.
  */
 import {
   EXTRA_FIELD,
@@ -13,6 +13,7 @@ import {
   type MappingColumnSpec
 } from '../../../../shared/orchestration'
 import type { ColumnInfo, Mapping } from './api'
+import { categorySpec } from './categorySpec'
 
 const KIND = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.kind]))
 const LABEL = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.label]))
@@ -51,6 +52,8 @@ export default function MappingTable({ columns, mapping, why, onChange }: Props)
   const taken = new Map<string, string>()
   for (const [label, spec] of Object.entries(mapping.columns))
     if (KIND.has(spec.field) && spec.field !== 'category') taken.set(spec.field, label)
+  // A path in one cell is split into levels only while a single column is the category (normalize.py).
+  const oneCategory = Object.values(mapping.columns).filter((s) => s.field === 'category').length === 1
 
   const options = keyOptions(mapping)
   return (
@@ -87,7 +90,7 @@ export default function MappingTable({ columns, mapping, why, onChange }: Props)
                       value={spec.field}
                       onChange={(e) => {
                         const field = e.target.value
-                        setColumn(c.key, field === 'category' ? { field, level: 1 } : { field })
+                        setColumn(c.key, field === 'category' ? categorySpec(c, 1) : { field })
                       }}
                     >
                       {PRODUCT_FIELDS.map((f) => (
@@ -121,20 +124,52 @@ export default function MappingTable({ columns, mapping, why, onChange }: Props)
                         ))}
                       </select>
                     ) : kind === 'category' ? (
-                      <select
-                        className="orch-select"
-                        aria-label={`Category level for ${c.key}`}
-                        value={spec.level ?? 1}
-                        onChange={(e) =>
-                          setColumn(c.key, { field: 'category', level: Number(e.target.value) })
-                        }
-                      >
-                        {Array.from({ length: MAX_CATEGORY_LEVELS }, (_, i) => (
-                          <option key={i + 1} value={i + 1}>
-                            Level {i + 1}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="orch-mapping-level">
+                        <select
+                          className="orch-select"
+                          aria-label={`Category level for ${c.key}`}
+                          value={spec.level ?? 1}
+                          onChange={(e) => setColumn(c.key, { ...spec, level: Number(e.target.value) })}
+                        >
+                          {Array.from({ length: MAX_CATEGORY_LEVELS }, (_, i) => (
+                            <option key={i + 1} value={i + 1}>
+                              Level {i + 1}
+                            </option>
+                          ))}
+                        </select>
+                        {oneCategory && c.path_order ? (
+                          <>
+                            <select
+                              className="orch-select"
+                              aria-label={`Path order for ${c.key}`}
+                              title="Which end of the path in each cell is the top level"
+                              value={spec.path_order ?? 'root_first'}
+                              onChange={(e) =>
+                                setColumn(c.key, {
+                                  field: 'category',
+                                  level: spec.level ?? 1,
+                                  ...(e.target.value === 'leaf_first' ? { path_order: 'leaf_first' } : {})
+                                })
+                              }
+                            >
+                              <option value="root_first">Top level first</option>
+                              <option value="leaf_first">Top level last</option>
+                            </select>
+                            {c.path_example ? (
+                              <span className="hint-sm">
+                                Tree:{' '}
+                                {(spec.path_order === 'leaf_first'
+                                  ? [...c.path_example].reverse()
+                                  : c.path_example
+                                ).join(' › ')}
+                              </span>
+                            ) : null}
+                            {c.path_order === 'leaf_first' && spec.path_order !== 'leaf_first' ? (
+                              <span className="hint-sm">The values read top level last</span>
+                            ) : null}
+                          </>
+                        ) : null}
+                      </div>
                     ) : null}
                   </td>
                 </tr>

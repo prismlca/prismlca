@@ -340,3 +340,135 @@ def test_page_and_filters(client, project):
     nodes = {n["name"]: n["id"] for n in client.get(f"{API}/portfolios/{pid}/tree", headers=H).json()["nodes"]}
     assert len(products(client, pid, node=nodes["Cat"])) == 30
     assert len(products(client, pid, node=nodes["Sub"])) == 15
+
+
+# -- category paths written leaf first ----------------------------------------------------------------
+PATH_HEADER = ["Article no", "Name", "Category"]
+#: A shop export that writes the category before its parent, one product's path a level deeper than the rest.
+LEAF_FIRST_ROWS = [
+    ["B-1", "Shampoo Mild", "Shampoo > Hair care"],
+    ["B-2", "Shampoo Kids", "Shampoo > Hair care"],
+    ["B-3", "Conditioner Repair", "Conditioner > Shampoo > Hair care"],
+    ["B-4", "Hair soap", "Hair soap > Hair care"],
+    ["B-5", "Liquid soap", "Liquid soap > Soap"],
+    ["B-6", "Bar soap", "Bar soap > Soap"],
+    ["B-7", "Toothpaste", "Toothpaste > Oral care"],
+    ["B-8", "Shower gel", "Shower gel > Body wash"],
+]
+
+
+def _edges(client, pid) -> list[tuple[str, str | None]]:
+    """(node name, parent name) for every node, a name appearing once per place in the tree."""
+    nodes = client.get(f"{API}/portfolios/{pid}/tree", headers=H).json()["nodes"]
+    names = {n["id"]: n["name"] for n in nodes}
+    return [(n["name"], names.get(n["parent_id"])) for n in nodes]
+
+
+def _tree(client, pid) -> dict[str, str | None]:
+    """Each node's name → its parent's name, for a tree in which every name appears once."""
+    edges = _edges(client, pid)
+    tree = dict(edges)
+    assert len(tree) == len(edges), f"a name appears in several places: {sorted(edges, key=str)}"
+    return tree
+
+
+def test_path_order_reads_the_tree_not_the_words():
+    from prism_lca.orchestration.mapping import path_order
+
+    leaf_first = [r[2] for r in LEAF_FIRST_ROWS]
+    assert path_order(leaf_first) == "leaf_first"
+    root_first = [" > ".join(reversed(v.split(" > "))) for v in leaf_first]
+    assert path_order(root_first) == "root_first"
+    assert path_order([r[3] for r in ROWS]) == "root_first"
+    # Nothing to turn round: no cell holds a path.
+    assert path_order(["Shampoo", "Soap", None, ""]) is None
+    # Cannot tell: one leaf name under several departments, or every category with one child. Root first stays.
+    assert path_order(["Men > Socks", "Women > Socks"]) == "root_first"
+    assert path_order(["Men > Socks", "Women > Socks", "Kids > Socks"]) == "root_first"
+    assert path_order(["Men > Socks", "Women > Socks", "Kids > Socks", "Men > Shirts"]) == "root_first"
+    assert path_order(["Shampoo > Hair care", "Soap > Body care"]) == "root_first"
+    # A grid of departments and kinds is no tree either way: root first stays.
+    grid = [f"{d} > {k}" for d in ("Men", "Women", "Kids") for k in ("Socks", "Shirts")]
+    assert path_order(grid) == "root_first"
+    # A repeated row is one pair, not evidence.
+    assert path_order(["Shampoo > Hair care"] * 20 + ["Soap > Body care"]) == "root_first"
+
+
+def test_leaf_first_paths_are_proposed_turned_round_and_build_the_tree_upright(client, project):
+    pid = portfolio(client)
+    content = xlsx(LEAF_FIRST_ROWS, PATH_HEADER)
+    uid = upload(client, pid, content)
+    info = inspect(client, pid, uid)
+    column = {c["key"]: c for c in info["columns"]}["Category"]
+    assert column["path_order"] == "leaf_first" and column["path_example"] == ["Shampoo", "Hair care"]
+    assert info["suggestion"]["columns"]["Category"] == {"field": "category", "level": 1, "path_order": "leaf_first"}
+    _, done = run_import(client, pid, content)
+    tree = _tree(client, pid)
+    assert tree["Hair care"] is None and tree["Soap"] is None
+    assert tree["Shampoo"] == "Hair care" and tree["Liquid soap"] == "Soap"
+    assert tree["Conditioner"] == "Shampoo"
+    by_key = {p["key"]: p for p in products(client, pid)}
+    assert by_key["B-3"]["category"] == ["Hair care", "Shampoo", "Conditioner"]
+    # The next delivery keeps the order as it was confirmed, and finds every product unchanged.
+    uid = upload(client, pid, content)
+    again = inspect(client, pid, uid, done["source_id"])["suggestion"]
+    assert again["columns"]["Category"]["path_order"] == "leaf_first" and again["why"]["Category"] == "previous"
+    preview, _ = run_import(client, pid, content, source_id=done["source_id"])
+    assert preview["stats"]["unchanged"] == len(LEAF_FIRST_ROWS)
+
+
+def test_a_confirmed_order_wins_over_the_values_on_the_next_delivery(client, project):
+    """A person who kept a leaf-first list root first is not overruled by the next delivery's proposal."""
+    pid = portfolio(client)
+    content = xlsx(LEAF_FIRST_ROWS, PATH_HEADER)
+    uid = upload(client, pid, content)
+    mapping = mapping_for(client, pid, uid)
+    mapping["columns"]["Category"].pop("path_order")
+    _, done = run_import(client, pid, content, mapping=mapping)
+    # Read as written, the tree stands upside down: the leaves are its top level, "Hair care" hangs below each.
+    edges = _edges(client, pid)
+    roots = {name for name, parent in edges if parent is None}
+    assert roots == {"Shampoo", "Conditioner", "Hair soap", "Liquid soap", "Bar soap", "Toothpaste", "Shower gel"}
+    assert sorted(parent for name, parent in edges if name == "Hair care") == ["Hair soap", "Shampoo", "Shampoo"]
+    uid = upload(client, pid, content)
+    info = inspect(client, pid, uid, done["source_id"])
+    assert info["suggestion"]["columns"]["Category"] == {"field": "category", "level": 1}
+    # The column still says what its values read like, for the mapping table to show.
+    assert {c["key"]: c["path_order"] for c in info["columns"]}["Category"] == "leaf_first"
+
+
+def test_root_first_and_single_level_columns_are_left_as_they_are(client, project):
+    pid = portfolio(client)
+    info = inspect(client, pid, upload(client, pid, xlsx(ROWS)))
+    assert info["suggestion"]["columns"]["Category"] == {"field": "category", "level": 1}
+    single = [[f"C-{i}", f"Product {i}", kind] for i, kind in enumerate(["Shampoo", "Soap", "Shampoo"])]
+    pid = portfolio(client, "Single")
+    info = inspect(client, pid, upload(client, pid, xlsx(single, PATH_HEADER)))
+    column = {c["key"]: c for c in info["columns"]}["Category"]
+    assert column["path_order"] is None and column["path_example"] is None
+    assert info["suggestion"]["columns"]["Category"] == {"field": "category", "level": 1}
+    run_import(client, pid, xlsx(single, PATH_HEADER))
+    assert _tree(client, pid) == {"Shampoo": None, "Soap": None}
+
+
+def test_path_order_in_the_mapping_is_checked_and_only_kept_where_a_path_is_split():
+    from prism_lca.errors import PrismError
+    from prism_lca.orchestration.mapping import validate
+    from prism_lca.orchestration.normalize import normalize
+
+    base = {"columns": {"Name": {"field": "name"}}, "key": ["name"]}
+    one = {**base, "columns": {**base["columns"], "Cat": {"field": "category", "path_order": "leaf_first"}}}
+    assert validate(one)["columns"]["Cat"] == {"field": "category", "level": 1, "path_order": "leaf_first"}
+    root = {**base, "columns": {**base["columns"], "Cat": {"field": "category", "path_order": "root_first"}}}
+    assert validate(root)["columns"]["Cat"] == {"field": "category", "level": 1}
+    with pytest.raises(PrismError, match="not a path order"):
+        validate({**base, "columns": {**base["columns"], "Cat": {"field": "category", "path_order": "upward"}}})
+    two = {**base, "columns": {**base["columns"],
+                               "Group": {"field": "category", "level": 1, "path_order": "leaf_first"},
+                               "Kind": {"field": "category", "level": 2}}}
+    clean = validate(two)["columns"]
+    assert "path_order" not in clean["Group"] and "path_order" not in clean["Kind"]
+    norm = normalize({"Name": "x", "Group": "Hair care > Shampoo", "Kind": "Mild"}, frozenset(), clean)
+    assert norm.fields["category_hints"] == ["Hair care > Shampoo", "Mild"]
+    norm = normalize({"Name": "x", "Cat": "A > B > C > D > E > F > G > H"}, frozenset(), validate(one)["columns"])
+    assert norm.fields["category_hints"] == ["H", "G", "F", "E", "D", "C"]

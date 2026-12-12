@@ -42,6 +42,9 @@ FIELDS = TEXT_FIELDS + QUANTITY_FIELDS + ("category",)
 #: What a column may be mapped to besides a field: kept as a free extra field, or left out.
 EXTRA, IGNORE = "extra", "ignore"
 MAX_CATEGORY_LEVELS = 6
+#: Which end of a category path written into one cell is the top level. Root first ("Hair care > Shampoo")
+#: is what a mapping means when it says nothing; leaf first ("Shampoo > Hair care") is said in the mapping.
+ROOT_FIRST, LEAF_FIRST = "root_first", "leaf_first"
 
 #: Unit → factor to the kind's base unit.
 MASS_UNITS = {"mg": 1e-6, "g": 1e-3, "gr": 1e-3, "kg": 1.0, "t": 1000.0, "lb": 0.45359237, "oz": 0.028349523125}
@@ -157,16 +160,23 @@ def parse_quantity(value: Any, kind: str, column_unit: str | None) -> Quantity:
     return Quantity(float(result), None, note)
 
 
-def category_levels(cells: list[tuple[int, Any]], *, split: bool) -> list[str]:
-    """Category levels from the mapped category columns, ordered by level. With one category column
-    (``split``), a cell holding a whole path ("Personal care > Hair care") is split into its levels."""
+def split_path(value: Any) -> list[str]:
+    """The segments of a category path in one cell, in the order they are written."""
+    text = clean_text(value)
+    return [p for p in _PATH_SPLIT.split(text) if p] if text else []
+
+
+def category_levels(cells: list[tuple[int, Any, bool]], *, split: bool) -> list[str]:
+    """Category levels from the mapped category columns, ordered by level, top level first. With one category
+    column (``split``), a cell holding a whole path ("Personal care > Hair care") is split into its levels, and
+    turned round when the column writes it leaf first (the cell's flag)."""
     levels: list[str] = []
-    for _, value in sorted(cells, key=lambda c: c[0]):
+    for _, value, leaf_first in sorted(cells, key=lambda c: c[0]):
         text = clean_text(value)
         if not text:
             continue
-        parts = [p for p in _PATH_SPLIT.split(text) if p] if split else [text]
-        levels.extend(parts)
+        parts = split_path(text) if split else [text]
+        levels.extend(reversed(parts) if leaf_first else parts)
     return levels[:MAX_CATEGORY_LEVELS]
 
 
@@ -180,7 +190,7 @@ class Normalized:
 
 def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict[str, dict]) -> Normalized:
     """One record through the mapping. ``columns`` is the mapping's column part: label → {field, unit?,
-    level?}; a column the mapping does not name is kept as an extra field."""
+    level?, path_order?}; a column the mapping does not name is kept as an extra field."""
     fields: dict[str, Any] = {}
     provenance: dict[str, Any] = {}
     warnings: list[tuple[str, str]] = []
@@ -212,7 +222,7 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
         if field == "category":
             category_columns.append(label)
             if value is not None:
-                categories.append((int(spec.get("level") or 1), value))
+                categories.append((int(spec.get("level") or 1), value, spec.get("path_order") == LEAF_FIRST))
             continue
         if value is None:
             provenance[field] = {"column": label, "missing": True}

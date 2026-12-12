@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 
+import type { MappingColumnSpec } from '../../../../shared/orchestration'
 import { renderWithPrism } from '../../test/render'
+import type { ColumnInfo, Inspection } from './api'
 import ImportSheet from './ImportSheet'
 
 /**
@@ -11,7 +13,7 @@ import ImportSheet from './ImportSheet'
  */
 const P = '/api/v1/orchestration/portfolios/pf'
 
-const inspection = {
+const inspection: Inspection = {
   upload_id: 'a'.repeat(64),
   file: 'list.csv',
   kind: 'csv',
@@ -26,7 +28,9 @@ const inspection = {
       filled: 3,
       unique: true,
       gtin: false,
-      kind: null
+      kind: null,
+      path_order: null,
+      path_example: null
     },
     {
       key: 'Bezeichnung',
@@ -35,7 +39,9 @@ const inspection = {
       filled: 3,
       unique: true,
       gtin: false,
-      kind: null
+      kind: null,
+      path_order: null,
+      path_example: null
     },
     {
       key: 'Inhalt',
@@ -44,7 +50,9 @@ const inspection = {
       filled: 3,
       unique: false,
       gtin: false,
-      kind: 'volume'
+      kind: 'volume',
+      path_order: null,
+      path_example: null
     }
   ],
   suggestion: {
@@ -56,6 +64,33 @@ const inspection = {
     },
     key: ['article_no'],
     why: { 'Art.-Nr.': 'data', Bezeichnung: 'none', Inhalt: 'data' }
+  }
+}
+
+/** A list that writes its categories leaf first ("Shampoo > Hair care"), in two columns of the same kind. */
+const pathColumn = (key: string): ColumnInfo => ({
+  key,
+  position: 'D',
+  examples: ['Shampoo > Hair care', 'Liquid soap > Soap'],
+  filled: 3,
+  unique: false,
+  gtin: false,
+  kind: null,
+  path_order: 'leaf_first',
+  path_example: ['Shampoo', 'Hair care']
+})
+const leafFirst: Inspection = {
+  ...inspection,
+  columns: [...inspection.columns, pathColumn('Category'), pathColumn('Warengruppe')],
+  suggestion: {
+    ...inspection.suggestion,
+    columns: {
+      ...inspection.suggestion.columns,
+      Bezeichnung: { field: 'name' },
+      Category: { field: 'category', level: 1, path_order: 'leaf_first' },
+      Warengruppe: { field: 'extra' }
+    },
+    why: { ...inspection.suggestion.why, Category: 'header', Warengruppe: 'none' }
   }
 }
 
@@ -79,17 +114,22 @@ const preview = {
   warnings: []
 }
 
-function setup(sourceId: string | null = null) {
+function setup(
+  sourceId: string | null = null,
+  inspected: Inspection = inspection,
+  orchestration: Record<string, unknown> = {}
+) {
   const onImported = vi.fn()
   const view = renderWithPrism(
     <ImportSheet portfolioId="pf" sourceId={sourceId} onClose={() => {}} onImported={onImported} />,
     {
       routes: {
         [`POST ${P}/uploads`]: { upload_id: inspection.upload_id },
-        [`POST ${P}/inspect`]: inspection,
+        [`POST ${P}/inspect`]: inspected,
         [`POST ${P}/preview`]: preview,
         [`POST ${P}/import`]: { source_id: 's1', stats: preview.stats }
-      }
+      },
+      overrides: { orchestration }
     }
   )
   return { ...view, onImported }
@@ -162,5 +202,71 @@ describe('importing a product list', () => {
     const select = screen.getByLabelText('Field for Bezeichnung') as HTMLSelectElement
     const option = [...select.options].find((o) => o.value === 'article_no')!
     expect(option.disabled).toBe(true)
+  })
+
+  it('a list that writes its paths leaf first is imported with the order turned round', async () => {
+    const { prism } = setup(null, leafFirst)
+    await chooseFile()
+    const order = screen.getByLabelText('Path order for Category') as HTMLSelectElement
+    expect(order.value).toBe('leaf_first')
+    expect(screen.queryByText('The values read top level last')).toBeNull()
+    expect(screen.getByText('Tree: Hair care › Shampoo')).toBeTruthy()
+    // A level change keeps the order.
+    fireEvent.change(screen.getByLabelText('Category level for Category'), { target: { value: '2' } })
+    expect((screen.getByLabelText('Path order for Category') as HTMLSelectElement).value).toBe('leaf_first')
+
+    // Turned back by hand: the values still say otherwise, and the table says so.
+    fireEvent.change(order, { target: { value: 'root_first' } })
+    expect(screen.getByText('The values read top level last')).toBeTruthy()
+    expect(screen.getByText('Tree: Shampoo › Hair care')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Path order for Category'), { target: { value: 'leaf_first' } })
+
+    // A second category column: each is one level, nothing is split, so there is no order to choose.
+    fireEvent.change(screen.getByLabelText('Field for Warengruppe'), { target: { value: 'category' } })
+    expect(screen.queryByLabelText('Path order for Category')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Field for Warengruppe'), { target: { value: 'extra' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }))
+    await screen.findByText(/3 rows read/)
+    const sent = prism.calls.find((c) => c.path.endsWith('/preview'))!.body as {
+      mapping: { columns: Record<string, MappingColumnSpec> }
+    }
+    expect(sent.mapping.columns.Category).toEqual({ field: 'category', level: 2, path_order: 'leaf_first' })
+  })
+
+  it('a column mapped to the category by the model or by hand takes the order its values read in', async () => {
+    // The model sees five values and says nothing about the order.
+    const suggestMapping = vi.fn(async () => ({
+      columns: { Category: { field: 'category', level: 1 } },
+      key: []
+    }))
+    const columns = { ...leafFirst.suggestion.columns, Category: { field: 'extra' } }
+    setup(null, { ...leafFirst, suggestion: { ...leafFirst.suggestion, columns } }, { suggestMapping })
+    await chooseFile()
+    expect(screen.queryByLabelText('Path order for Category')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Suggest with AI/ }))
+    await waitFor(() => expect(screen.getByLabelText('Path order for Category')).toBeTruthy())
+    expect((screen.getByLabelText('Path order for Category') as HTMLSelectElement).value).toBe('leaf_first')
+
+    fireEvent.change(screen.getByLabelText('Field for Category'), { target: { value: 'extra' } })
+    fireEvent.change(screen.getByLabelText('Field for Warengruppe'), { target: { value: 'category' } })
+    expect((screen.getByLabelText('Path order for Warengruppe') as HTMLSelectElement).value).toBe(
+      'leaf_first'
+    )
+  })
+
+  it('a proposal by the model leaves the order of a column that is a category already as it is', async () => {
+    const suggestMapping = vi.fn(async () => ({
+      columns: { Category: { field: 'category', level: 2 } },
+      key: []
+    }))
+    setup(null, leafFirst, { suggestMapping })
+    await chooseFile()
+    fireEvent.change(screen.getByLabelText('Path order for Category'), { target: { value: 'root_first' } })
+    fireEvent.click(screen.getByRole('button', { name: /Suggest with AI/ }))
+    await waitFor(() =>
+      expect((screen.getByLabelText('Category level for Category') as HTMLSelectElement).value).toBe('2')
+    )
+    expect((screen.getByLabelText('Path order for Category') as HTMLSelectElement).value).toBe('root_first')
   })
 })

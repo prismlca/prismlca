@@ -1,6 +1,6 @@
 /** The orchestration page's calls to the backend (`/api/v1/orchestration`), typed. */
 import { api } from '../../lib/api'
-import type { MappingColumnSpec } from '../../../../shared/orchestration'
+import type { MappingColumnSpec, PathOrder } from '../../../../shared/orchestration'
 
 export type Classification = 'pending' | 'proposed' | 'confirmed' | 'unclassifiable'
 export const CLASSIFICATIONS: Classification[] = ['pending', 'proposed', 'confirmed', 'unclassifiable']
@@ -95,6 +95,10 @@ export interface ColumnInfo {
   unique: boolean
   gtin: boolean
   kind: string | null
+  /** Which end of the paths in the cells reads as the top level; null when no cell holds a path. */
+  path_order: PathOrder | null
+  /** The first cell holding a path, its segments as written; null when none does. */
+  path_example: string[] | null
 }
 
 export interface Mapping {

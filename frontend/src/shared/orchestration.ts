@@ -175,10 +175,15 @@ export interface RunLive {
   waitingForBudget: string[]
 }
 
+/** Which end of a category path written into one cell is the top level (backend orchestration/normalize.py). */
+export type PathOrder = 'root_first' | 'leaf_first'
+
 export interface MappingColumnSpec {
   field: string
   unit?: string
   level?: number
+  /** Said only when the paths are written leaf first ("Shampoo > Hair care"); absent is root first. */
+  path_order?: PathOrder
 }
 
 /** One column as the mapping proposal sees it: its label and a few values. */
