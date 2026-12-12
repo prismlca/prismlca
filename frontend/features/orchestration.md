@@ -107,7 +107,10 @@ page writes a model.
   tolerance", "Canary source", "Set the canary reference"), "Change the reference", "No canary", and how far
   the model is off the reference.
 - The import sheet ("Import product list"): file → mapping table ("Field for <column>", "Unit for
-  <column>", "Category level for <column>"; the reason of each proposal next to the column name),
+  <column>", "Category level for <column>"; the reason of each proposal next to the column name; for the one
+  category column whose cells hold paths "Path order for <column>", "Top level first" or "Top level last",
+  proposed from the values, with "Tree: <top> › <below>" for one of them as it will be read and "The values
+  read top level last" when it is set against them),
   "Identify a product by", "Suggest with AI" (one paid request) → "Show changes" (new, changed with each
   change, back again, missing, cannot be imported, warnings) → "Import".
 - Profile tab: every field applies when it is left and makes a new revision ("Revision N" and its local time

@@ -5,12 +5,13 @@ A mapping is keyed by column *label*, never by position, so a list whose columns
 
     {"sheet": "Sheet1", "columns": {"Art.-Nr.": {"field": "article_no"},
                                     "Inhalt": {"field": "volume", "unit": "ml"},
-                                    "Warengruppe": {"field": "category", "level": 1}},
+                                    "Warengruppe": {"field": "category", "level": 1, "path_order": "leaf_first"}},
      "key": ["article_no"]}
 
 The proposal reads the data before the words. A column whose values carry GTIN check digits is a GTIN;
 one whose values read as quantities with a unit is a mass or a volume; a column whose every value is
-filled and unique can carry the key. Header words are matched only against the fields' own English names
+filled and unique can carry the key; a category column whose paths make a tree only when read from the
+right end writes them leaf first. Header words are matched only against the fields' own English names
 ("Brand", "Net weight"), not against a list of synonyms in every language: lists in another language get
 their proposal from a model on request (main/orchestration), and every proposal is confirmed by a person.
 A previous import's mapping is kept for every column whose label is still there.
@@ -18,6 +19,8 @@ A previous import's mapping is kept for every column whose label is still there.
 from __future__ import annotations
 
 import re
+from collections import Counter
+from itertools import pairwise
 from typing import Any
 
 from prism_lca.errors import PrismError
@@ -26,12 +29,15 @@ from prism_lca.orchestration.normalize import (
     EXTRA,
     FIELDS,
     IGNORE,
+    LEAF_FIRST,
     MASS_UNITS,
     MAX_CATEGORY_LEVELS,
     QUANTITY_FIELDS,
+    ROOT_FIRST,
     VOLUME_UNITS,
     field_kind,
     parse_quantity,
+    split_path,
     unit_kind,
 )
 
@@ -93,7 +99,32 @@ def column_facts(records: list[SourceRecord], label: str) -> dict:
         "unique": len(set(codes)) == len(codes) and len(values) == len(records) and bool(values),
         "gtin": bool(codes) and sum(gtin_valid(c) for c in codes) >= 0.9 * len(codes),
         "kind": _quantity_kind(values, header_unit(label)),
+        "path_order": path_order(values),
+        "path_example": next((parts for parts in map(split_path, values) if len(parts) > 1), None),
     }
+
+
+def path_order(values: list[Any]) -> str | None:
+    """Which end of the paths in a column's cells is the top level; None when no cell holds a path.
+
+    A category tree gives every category one parent. Read the right way, the paths come close to that; read the
+    wrong way, every category above the bottom gets as many parents as it has children. So for both readings we
+    count the parents a category has beyond its first, over the distinct neighbouring pairs (a repeated row
+    counts once), and take leaf first only when that reading clearly has fewer, at most half as many, and the
+    evidence comes from at least two categories. One name under several parents reads either way: it can be one
+    leaf name under several departments ("Men > Socks", "Women > Socks", "Kids > Socks"). A list that cannot
+    tell stays root first, the way paths are usually written; the mapping table shows how it reads."""
+    pairs = {pair for value in values for pair in pairwise(split_path(value))}
+    if not pairs:
+        return None
+    parents_if_root_first = Counter(right for _, right in pairs)
+    parents_if_leaf_first = Counter(left for left, _ in pairs)
+    extra_if_root_first = sum(n - 1 for n in parents_if_root_first.values())
+    extra_if_leaf_first = sum(n - 1 for n in parents_if_leaf_first.values())
+    clashing = sum(1 for n in parents_if_root_first.values() if n > 1)
+    if clashing >= 2 and 2 * extra_if_leaf_first <= extra_if_root_first:
+        return LEAF_FIRST
+    return ROOT_FIRST
 
 
 def _quantity_kind(values: list[Any], unit: str | None) -> str | None:
@@ -168,6 +199,10 @@ def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | 
                 continue
         take(label, {"field": EXTRA}, "none")
 
+    categories = [label for label, spec in columns.items() if spec["field"] == "category"]
+    if len(categories) == 1 and why[categories[0]] != "previous" \
+            and facts[categories[0]]["path_order"] == LEAF_FIRST:
+        columns[categories[0]]["path_order"] = LEAF_FIRST  # a previous import's order is kept as it was confirmed
     key = list((previous or {}).get("key") or [])
     if not key or not all(_key_part_mapped(k, columns) for k in key):
         key = _suggest_key(columns, facts)
@@ -224,6 +259,12 @@ def validate(mapping: Any) -> dict:
             if not isinstance(level, int) or not 1 <= level <= MAX_CATEGORY_LEVELS:
                 raise PrismError(f"Category levels run from 1 to {MAX_CATEGORY_LEVELS}.", code="mapping_invalid")
             clean["level"] = level
+            order = spec.get("path_order") or ROOT_FIRST
+            if order not in (ROOT_FIRST, LEAF_FIRST):
+                raise PrismError(f"'{order}' is not a path order (column '{label}').", code="mapping_invalid",
+                                 hint=f"Use {ROOT_FIRST} or {LEAF_FIRST}.")
+            if order == LEAF_FIRST:
+                clean["path_order"] = order
         elif field not in (EXTRA, IGNORE):
             if field in by_field:
                 raise PrismError(
@@ -233,6 +274,10 @@ def validate(mapping: Any) -> dict:
                 )
             by_field[field] = label
         columns[label] = clean
+    categories = [spec for spec in columns.values() if spec["field"] == "category"]
+    if len(categories) > 1:  # each column one level, nothing split: no path to turn round
+        for spec in categories:
+            spec.pop("path_order", None)
     if "name" not in by_field:
         raise PrismError(
             "No column is mapped to the product name.",

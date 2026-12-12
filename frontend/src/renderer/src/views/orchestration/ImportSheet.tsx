@@ -8,6 +8,7 @@ import { useState } from 'react'
 import Overlay from '../../components/Overlay'
 import { SparkleIcon } from '../../components/icons'
 import { orch, readBase64, type Inspection, type Mapping, type Preview } from './api'
+import { categorySpec } from './categorySpec'
 import ImportPreview from './ImportPreview'
 import MappingTable from './MappingTable'
 
@@ -77,10 +78,29 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
       setError(advice.error)
       return
     }
-    setMapping({
-      ...mapping,
-      columns: { ...mapping.columns, ...advice.columns },
-      key: advice.key.length ? advice.key : mapping.key
+    // The model sees five values of a column and says nothing about its path order: a column that is a
+    // category already keeps the order it has, a new one takes the order read from all its values.
+    setMapping((cur) => {
+      if (!cur) return cur
+      const advised = Object.entries(advice.columns).map(([label, spec]) => {
+        if (spec.field !== 'category') return [label, spec]
+        const level = spec.level ?? 1
+        const had = cur.columns[label]
+        return [
+          label,
+          had?.field === 'category'
+            ? { ...had, level }
+            : categorySpec(
+                inspection.columns.find((c) => c.key === label),
+                level
+              )
+        ]
+      })
+      return {
+        ...cur,
+        columns: { ...cur.columns, ...Object.fromEntries(advised) },
+        key: advice.key.length ? advice.key : cur.key
+      }
     })
     setWhy((cur) => ({ ...cur, ...Object.fromEntries(Object.keys(advice.columns).map((k) => [k, 'model'])) }))
     setPreview(null)
