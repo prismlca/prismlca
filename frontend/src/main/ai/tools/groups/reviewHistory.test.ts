@@ -48,6 +48,17 @@ describe('previousReviewSection', () => {
     expect(s).toMatch(/"rejected" finding again only with evidence/)
   })
 
+  it('asks for an open finding again, because only the latest review reaches the report', () => {
+    const s = previousReviewSection({
+      review: 'Should fix: [F1] the tray mass.',
+      resolutions: [{ id: 'F1', finding: 'tray mass', resolution: 'open', reason: 'no supplier data' }]
+    })
+    expect(s).toContain('- F1 open: tray mass — no supplier data')
+    expect(s).toContain(
+      'Raise each finding recorded as "open" again, briefly, unless the dossier above now settles it'
+    )
+  })
+
   it('says when the earlier review was cut off at its deadline', () => {
     expect(previousReviewSection({ review: 'Blocking: half', partial: true })).toContain(
       'cut off at its deadline'

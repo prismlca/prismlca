@@ -57,7 +57,8 @@ export const reviewTools: Tool[] = [
                       'comment or limitation — make the two agree.'
                   },
                   reason: str(
-                    'Why rejected, or what keeps it open. Required in spirit for anything but "fixed".'
+                    'Why rejected, or what keeps it open: your answer to the finding, kept with the review — the ' +
+                      'report prints open findings with it under Limitations. Required in spirit for anything but "fixed".'
                   )
                 },
                 ['finding', 'resolution']

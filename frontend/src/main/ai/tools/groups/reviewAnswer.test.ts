@@ -24,8 +24,19 @@ describe('who reviewed', () => {
 
   it('tells an unattended run that any edit after the review needs another one', () => {
     const run = afterReviewNote({ reviewer: 'vendor/m2', self_review: false }, true)
-    expect(run).toContain('even to a comment or a study field, call review_model again without "resolutions"')
+    expect(run).toContain('even to a comment or a study field, needs another review')
+    expect(run).toContain('call review_model again without "resolutions"')
     expect(afterReviewNote({ reviewer: 'vendor/m2', self_review: false })).not.toContain('unattended')
+  })
+
+  it('tells an unattended run to answer a finding in its outcome and record outcomes before reviewing again', () => {
+    const run = afterReviewNote({ reviewer: 'vendor/m2', self_review: false }, true)
+    expect(run).toContain('answered by its "reason", not by a new comment or limitation')
+    expect(run.indexOf('record the outcomes of this review, then')).toBeLessThan(
+      run.indexOf('call review_model again without "resolutions"')
+    )
+    // A chat has no gate that needs the last review to see the final text: there the advice stays out.
+    expect(afterReviewNote({ reviewer: 'vendor/m2', self_review: false })).not.toContain('by its "reason"')
   })
 })
 

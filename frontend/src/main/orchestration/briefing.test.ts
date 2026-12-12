@@ -109,3 +109,18 @@ describe('the distribution line of the profile', () => {
     }
   })
 })
+
+describe('the order of the review in done_when', () => {
+  it('asks for all text before the first review, answers in the outcome, and outcomes before the next review', () => {
+    const text = briefingText(briefing({ previous_attempt: null }), { model: 'Shampoo', capUsd: 3 })
+    const done = text.slice(text.indexOf('<done_when>'), text.indexOf('</done_when>'))
+    expect(done).toContain('comments, goal and limitations count as edits')
+    expect(done).toContain(
+      "Write all of the model's text — comments, assumptions,\ngoal, limitations — before the first one."
+    )
+    expect(done).toContain('A finding you reject or leave open is\nanswered by its "reason"')
+    expect(done).toContain('Record the outcomes before you review again: the next review reads them.')
+    // The budget stays the block's last line.
+    expect(done.trimEnd().split('\n').at(-1)).toBe('Budget for this product: $3.00.')
+  })
+})
