@@ -259,6 +259,22 @@ function workOrderBlocks(b: Briefing, x: BriefingExtras): string[] {
   ]
 }
 
+/**
+ * The order the review gate makes cheapest. The gate takes only a review that saw the final model, text
+ * included, so an edit after a review costs another one — and many of those edits are only text: a limitation
+ * or a comment written to answer a finding. Such an answer belongs in the finding's outcome, which the report
+ * prints, and an outcome recorded before the next review is one that review reads: it checks what was recorded
+ * as fixed, and raises a rejected point again only with new evidence (reviewHistory.ts). The gate stays as it
+ * is: the review vouches for the text the acceptance shows.
+ */
+const REVIEW_ORDER = [
+  "So every edit after a review needs another review. Write all of the model's text — comments, assumptions,",
+  'goal, limitations — before the first one. After a review, change the model where a finding calls for it',
+  '(a figure, a dataset, a scenario, a sentence that is wrong or stale). A finding you reject or leave open is',
+  'answered by its "reason" — the report prints open findings with it under Limitations — not by a new comment',
+  'or limitation. Record the outcomes before you review again: the next review reads them.'
+]
+
 export function briefingText(b: Briefing, x: BriefingExtras): string {
   const intro = b.work_order
     ? `You are changing the existing life-cycle model of ONE product for a work order: ${b.work_order.title}.`
@@ -291,8 +307,9 @@ export function briefingText(b: Briefing, x: BriefingExtras): string {
     b.work_order
       ? 'model; review_model reviewed the final state (with the reference process and a method)'
       : 'is written into the model; review_model reviewed the final state (with the reference process and a method)',
-    'after your last edit — goal and limitations count as edits, and a call with "resolutions" only records —',
-    'and each of its findings has an outcome on record. Then call orchestration with action "finish".',
+    'after your last edit — comments, goal and limitations count as edits, and a call with "resolutions" only',
+    'records — and each of its findings has an outcome on record. Then call orchestration with action "finish".',
+    ...REVIEW_ORDER,
     `Budget for this product: $${x.capUsd.toFixed(2)}.`,
     '</done_when>'
   ].join('\n')

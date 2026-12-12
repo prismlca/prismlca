@@ -24,7 +24,8 @@ export function reviewerIdentity(
 }
 
 /** The note on a finished review. `unattended`: a batch run, which accepts a model only when its last review
- *  saw it as it is finished — so there any edit after a review, prose included, needs another one. */
+ *  saw it as it is finished — so there any edit after a review, prose included, needs another one, and an
+ *  answer to a finding goes into its outcome rather than into the model. */
 export function afterReviewNote(who: ReviewerIdentity, unattended = false): string {
   const kind =
     who.self_review === true
@@ -46,8 +47,11 @@ export function afterReviewNote(who: ReviewerIdentity, unattended = false): stri
     `${kind}: it does not go into critical_review.` +
     (unattended
       ? ' This run is unattended: it accepts the model only if the last review saw it exactly as you finish ' +
-        'it. So after any edit, even to a comment or a study field, call review_model again without ' +
-        '"resolutions" before you record the outcomes and finish.'
+        'it, so any edit after this review, even to a comment or a study field, needs another review. Edit ' +
+        'only where a finding calls for a change to the model; a finding you reject or leave open is answered ' +
+        'by its "reason", not by a new comment or limitation. If you edited anything, record the outcomes of ' +
+        'this review, then call review_model again without "resolutions" — it reads them — and record the ' +
+        'outcomes of that review before you finish.'
       : '')
   )
 }

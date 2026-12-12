@@ -5,7 +5,10 @@
  *
  * Without it a second review starts from zero: in one run three reviews in a row opened with the same
  * finding, because the reviewer could not know it had raised it before, and nothing told it to check
- * that the points reported as fixed really were. Only the same chat's review counts: in another chat,
+ * that the points reported as fixed really were. An open point is asked for again: the report and the batch
+ * gate read only the latest review, so one the next review leaves out would drop from the limitations — and a
+ * builder that answers a finding in its outcome, as a batch worker is told to, has written it nowhere else.
+ * Only the same chat's review counts: in another chat,
  * "rejected, because …" was never part of the conversation, and a reviewer anchored on an older
  * stranger's findings argues points nobody here raised.
  */
@@ -57,6 +60,8 @@ export function previousReviewSection(r: LoggedReview): string {
       ? `The assistant's recorded outcome per finding:\n${capText(outcomes.join('\n'), 4_000)}`
       : 'No outcome was recorded for any of its findings.',
     'Check each finding recorded as "fixed" against the dossier above and say so if it is not fixed. ' +
-      'Raise a "rejected" finding again only with evidence its reason does not answer, and quote that evidence.'
+      'Raise a "rejected" finding again only with evidence its reason does not answer, and quote that evidence. ' +
+      'Raise each finding recorded as "open" again, briefly, unless the dossier above now settles it: only ' +
+      "your review's findings reach the report, so an open point you leave out drops from its limitations."
   ].join('\n')
 }

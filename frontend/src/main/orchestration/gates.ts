@@ -192,7 +192,8 @@ async function reviewed(api: Transport, db: string, measured: Measured): Promise
         'The model was edited after the last review; a review_model call with "resolutions" only records ' +
         'outcomes, it is not a review. Run review_model again without "resolutions" (the reference process as ' +
         "code, a method of the profile) after your last edit, then record each finding's outcome. If that " +
-        'review asks for a change you make, review once more: the last review has to see the final model.'
+        'review asks for a change you make, review once more: the last review has to see the final model. A ' +
+        'finding you reject or leave open is answered by its "reason", not by a new comment or limitation.'
     }
   if (!ev.complete || ev.partial)
     return {
