@@ -8,7 +8,8 @@ import RunsTab from './RunsTab'
 /**
  * The run board: a working run with what it has spent, holds back and can overrun, its products in hand
  * (a click opens the model's chat, Take over asks first), Pause, Stop now and Cancel remaining (asked
- * first); a paused run says why it waits and offers Resume; Batch health shows what the records say.
+ * first); a paused run says why it waits and offers Resume; built pilots wait for their release, one row per
+ * family, a family with a red light open; Batch health shows what the records say.
  */
 const B = '/api/v1/orchestration'
 
@@ -87,6 +88,7 @@ const health = {
 
 const pilot = (id: string, product: string, family: string) => ({
   task_id: id,
+  product_id: `p-${id}`,
   product,
   state: 'finished',
   result: 'done',
@@ -137,7 +139,10 @@ const pilotView = {
     ]
   },
   forecast: {
-    families: [],
+    families: [
+      { family: 'Shampoo', followers: 3, perFollowerUsd: 1.2 },
+      { family: 'Soap', followers: 2, perFollowerUsd: 1.2 }
+    ],
     expectedUsd: 6,
     worstUsd: 7.5,
     leftUsd: 17.6,
@@ -156,12 +161,20 @@ function mount(opts: { state: string; active: string | null; extra?: Record<stri
     releasePilots: vi.fn(async (_runId: string, _decisions: unknown) => ({ runId: 'r1' }))
   }
   const onGoToChat = vi.fn()
-  renderWithPrism(<RunsTab portfolioId="pf" onGoToChat={onGoToChat} />, {
+  const { prism } = renderWithPrism(<RunsTab portfolioId="pf" onGoToChat={onGoToChat} />, {
     routes: {
       [`GET ${B}/portfolios/pf/runs`]: { runs: [{ ...run(opts.state, opts.extra), tasks: 2, finished: 0 }] },
       [`GET ${B}/runs/r1/health`]: health,
       [`GET ${B}/runs/r1`]: asRead(run(opts.state, opts.extra)),
-      [`GET ${B}/runs/r1/tasks`]: taskPage(run(opts.state, opts.extra))
+      [`GET ${B}/runs/r1/tasks`]: taskPage(run(opts.state, opts.extra)),
+      // The pilots' lights: Shampoo's is red, so its family starts open.
+      [`GET ${B}/portfolios/pf/scores`]: {
+        scores: {
+          'p-t1': { priority: 81, light: 'red', self_score: 80 },
+          'p-t2': { priority: 12, light: 'green', self_score: 80 }
+        },
+        methods: []
+      }
     },
     overrides: {
       orchestration: {
@@ -171,7 +184,17 @@ function mount(opts: { state: string; active: string | null; extra?: Record<stri
       }
     }
   })
-  return { calls, onGoToChat }
+  return { calls, onGoToChat, prism }
+}
+
+/** A run paused as its last pilots ended, its families waiting for the release. */
+const waitingForRelease = {
+  // Paused by a person as the last pilots ended: what it waits for is still the release.
+  phase: 'pilots',
+  pause_rule: 'user',
+  waiting_for_release: true,
+  note: 'The pilots are built. Look at them and release their families; the followers start then.',
+  pilots: { total: 2, built: 2, families: 2, released: 0 }
 }
 
 describe('the run board', () => {
@@ -179,10 +202,15 @@ describe('the run board', () => {
     const { calls, onGoToChat } = mount({ state: 'running', active: 'r1' })
     const board = await screen.findByRole('region', { name: 'Run board' })
     await within(board).findByText('Being built now')
-    expect(within(board).getByLabelText('Run cost').textContent).toBe(
-      '$1.25 of $20.00 · $3.90 held back · at most $1.50 over'
+    const cost = within(board).getByRole('group', { name: 'Run cost' })
+    expect(cost.textContent).toContain('$1.25 of $20.00')
+    expect(within(cost).getByText('$3.90 held back · at most $1.50 over')).toBeTruthy()
+    const atATime = within(board).getByRole('group', { name: 'Products at a time' })
+    expect(atATime.textContent).toContain('3 of 4')
+    expect(atATime.textContent).toContain('Fewer: the provider was overloaded')
+    expect(within(board).getByRole('group', { name: 'Run progress' }).textContent).toContain(
+      '0 of 2 finished'
     )
-    expect(within(board).getByText(/3 of 4 at a time \(the provider was overloaded\)/)).toBeTruthy()
 
     const workers = within(board).getByRole('region', { name: 'Products being built' })
     expect(within(workers).getByText('Building')).toBeTruthy()
@@ -222,24 +250,27 @@ describe('the run board', () => {
   })
 
   it('shows built pilots for release instead of Resume, and releases what you chose', async () => {
-    const { calls, onGoToChat } = mount({
-      state: 'interrupted',
-      active: null,
-      extra: {
-        // Paused by a person as the last pilots ended: what it waits for is still the release.
-        phase: 'pilots',
-        pause_rule: 'user',
-        waiting_for_release: true,
-        note: 'The pilots are built. Look at them and release their families; the followers start then.'
-      }
-    })
+    const { calls, onGoToChat } = mount({ state: 'interrupted', active: null, extra: waitingForRelease })
     const release = await screen.findByRole('region', { name: 'Pilot release' })
     expect(screen.queryByRole('button', { name: 'Resume batch run' })).toBeNull()
-    const shampoo = within(release).getByRole('group', { name: 'Family Shampoo' })
-    expect(within(shampoo).getByText(/1 pilot · 3 follow/)).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'Pilots' }).textContent).toContain(
+      'All built: they wait for your release'
+    )
+    // One row per family with its figures; the family whose pilot has a red light is open.
+    const shampoo = within(release).getByRole('rowgroup', { name: 'Family Shampoo' })
+    expect(await within(shampoo).findAllByLabelText('Red, priority 81')).toHaveLength(2) // in its row and at its pilot
+    expect(within(shampoo).getByText('≈ $3.60')).toBeTruthy()
+    expect(
+      within(shampoo).getByRole('button', { name: 'Pilots of Shampoo' }).getAttribute('aria-expanded')
+    ).toBe('true')
     expect(within(shampoo).getByLabelText('Knowledge from the pilots of Shampoo').textContent).toContain(
       'Shampoo bottles are HDPE.'
     )
+    const soap = within(release).getByRole('rowgroup', { name: 'Family Soap' })
+    expect(within(soap).queryByRole('button', { name: 'Open the pilot Liquid soap' })).toBeNull()
+    fireEvent.click(within(soap).getByRole('button', { name: 'Pilots of Soap' }))
+    expect(within(soap).getByRole('button', { name: 'Open the pilot Liquid soap' })).toBeTruthy()
+    expect(within(soap).getByText('The pilots wrote no knowledge entry.')).toBeTruthy()
     fireEvent.click(within(shampoo).getByRole('button', { name: 'Open the pilot Shampoo Repair' }))
     expect(onGoToChat).toHaveBeenCalledWith('Shampoo Repair', 'chat-t1')
     expect(within(release).getByRole('status', { name: 'Followers forecast' }).textContent).toContain(
@@ -250,6 +281,11 @@ describe('the run board', () => {
       target: { value: 'Bottles HDPE; caps PP.' }
     })
     fireEvent.click(within(release).getByRole('button', { name: 'Leave out Soap' }))
+    // The forecast follows the choice: only the released family's followers.
+    expect(within(release).getByRole('status', { name: 'Followers forecast' }).textContent).toContain(
+      'about $3.60, at most $4.50'
+    )
+    expect(within(soap).getByText('cancelled')).toBeTruthy()
     fireEvent.click(within(release).getByRole('button', { name: 'Release 1 family and go on' }))
     await waitFor(() =>
       expect(calls.releasePilots).toHaveBeenCalledWith('r1', [
@@ -257,6 +293,26 @@ describe('the run board', () => {
         { family: 'Soap', release: false, playbook: '' }
       ])
     )
+  })
+
+  it('says when the review lights cannot be read, and reads them again on Try again', async () => {
+    const { prism } = mount({ state: 'interrupted', active: null, extra: waitingForRelease })
+    let fail = true
+    prism.setRoute(`GET ${B}/portfolios/pf/scores`, () =>
+      fail
+        ? { status: 500, body: { error: { message: 'busy' } } }
+        : { scores: { 'p-t1': { priority: 81, light: 'red' } }, methods: [] }
+    )
+    const release = await screen.findByRole('region', { name: 'Pilot release' })
+    const alert = await within(release).findByRole('alert')
+    expect(alert.textContent).toContain('The review lights could not be read')
+    fail = false
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(within(release).queryByRole('alert')).toBeNull())
+    // The red light read now opens its family.
+    expect(
+      await within(release).findByRole('table', { name: 'Knowledge from the pilots of Shampoo' })
+    ).toBeTruthy()
   })
 
   it('says a pause of yours once', async () => {
@@ -269,7 +325,10 @@ describe('the run board', () => {
     mount({ state: 'interrupted', active: null })
     const health = await screen.findByRole('region', { name: 'Batch health' })
     expect(within(health).getByText('An exchange has no amount.')).toBeTruthy()
-    expect(within(health).getByText(/Which fill volume\?/).textContent).toBe('2 products: Which fill volume?')
+    const questions = within(health).getByRole('table', { name: 'Open questions' })
+    expect(within(questions).getByText('Which fill volume?').closest('tr')?.textContent).toBe(
+      '2Which fill volume?'
+    )
     expect(within(health).getByRole('table', { name: 'Cost per part of a turn' }).textContent).toContain(
       'Research'
     )

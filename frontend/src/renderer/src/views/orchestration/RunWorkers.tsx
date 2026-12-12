@@ -20,44 +20,68 @@ const since = (ms: number): string => {
 
 export default function RunWorkers({ live, now, onOpen, onTakeOver }: Props): JSX.Element {
   return (
-    <section className="orch-board-section" aria-label="Products being built">
-      <h4>Being built now</h4>
+    <section className="orch-card" aria-label="Products being built">
+      <div className="orch-card-head">
+        <h4>Being built now</h4>
+        <span className="orch-card-count">
+          {live.products.length} product{live.products.length === 1 ? '' : 's'} in hand
+        </span>
+      </div>
       {live.products.length === 0 ? (
-        <p className="empty">No product in hand right now.</p>
+        <p className="orch-card-hint">No product in hand right now.</p>
       ) : (
-        <ul className="orch-workers">
-          {live.products.map((w) => (
-            <li key={w.taskId} className="orch-worker">
-              {w.database && w.chatId ? (
-                <button
-                  className="link-btn orch-worker-name"
-                  aria-label={`Open the chat of ${w.product}`}
-                  title="Open the model and watch its chat"
-                  onClick={() => onOpen(w.database!, w.chatId!)}
-                >
-                  {w.product || w.database}
-                </button>
-              ) : (
-                <span className="orch-worker-name">{w.product}</span>
-              )}
-              <span className="orch-task busy">{WORKER_STEP_LABEL[w.step]}</span>
-              <span className="orch-worker-time">{since(now - w.since)}</span>
-              <span className="orch-num">{usd(w.costUsd)}</span>
-              <button
-                className="btn sm"
-                aria-label={`Take over ${w.product}`}
-                disabled={w.step === 'handing over'}
-                title="Stop this product where it is and make its model yours to edit; the other products go on"
-                onClick={() => onTakeOver(w.taskId, w.product)}
-              >
-                Take over
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="orch-card-table">
+          <table className="orch-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Step</th>
+                <th className="orch-num">For</th>
+                <th className="orch-num">Cost</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {live.products.map((w) => (
+                <tr key={w.taskId}>
+                  <td className="orch-name">
+                    {w.database && w.chatId ? (
+                      <button
+                        className="link-btn"
+                        aria-label={`Open the chat of ${w.product}`}
+                        title="Open the model and watch its chat"
+                        onClick={() => onOpen(w.database!, w.chatId!)}
+                      >
+                        {w.product || w.database}
+                      </button>
+                    ) : (
+                      w.product
+                    )}
+                  </td>
+                  <td>
+                    <span className="orch-task busy">{WORKER_STEP_LABEL[w.step]}</span>
+                  </td>
+                  <td className="orch-num">{since(now - w.since)}</td>
+                  <td className="orch-num">{usd(w.costUsd)}</td>
+                  <td className="orch-num">
+                    <button
+                      className="btn sm"
+                      aria-label={`Take over ${w.product}`}
+                      disabled={w.step === 'handing over'}
+                      title="Stop this product where it is and make its model yours to edit; the other products go on"
+                      onClick={() => onTakeOver(w.taskId, w.product)}
+                    >
+                      Take over
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {live.waitingForBudget.length ? (
-        <p className="orch-run-note">
+        <p className="orch-card-foot">
           Waiting for budget: {live.waitingForBudget.join(', ')}. Each starts once the products being built
           leave room for its cap and margin.
         </p>

@@ -1,20 +1,12 @@
 /**
- * The head of the run board: which run, where it stands, what it has spent against its budget and holds
- * back now, and its operations — Pause, Stop now and Cancel remaining while it works, Resume and Cancel
- * remaining while it waits. A run that waits for its pilots' release goes on by the release below, not by
- * Resume.
+ * The head of the run board: which run, where it stands, its figures (RunFigures) and why it waits, and its
+ * operations — Pause, Stop now and Cancel remaining while it works, Resume and Cancel remaining while it
+ * waits. A run that waits for its pilots' release goes on by the release below, not by Resume.
  */
 import { StopIcon } from '../../components/icons'
 import type { RunLive } from '../../../../shared/orchestration'
-import {
-  pauseReason,
-  RUN_STATE_LABEL,
-  runProgress,
-  usd,
-  waitsForRelease,
-  type RunDetail,
-  type RunSummary
-} from './runApi'
+import RunFigures from './RunFigures'
+import { pauseReason, RUN_STATE_LABEL, waitsForRelease, type RunDetail, type RunSummary } from './runApi'
 
 const PHASE_LABEL: Record<RunLive['phase'], string> = {
   working: 'Working',
@@ -39,9 +31,6 @@ interface Props {
 export default function RunBoardHead(p: Props): JSX.Element {
   const { run, live } = p
   const working = run.id === p.active
-  const { finished, attention, total } = runProgress(run)
-  const budget = live?.budget.usd ?? run.limits?.budget_usd ?? 0
-  const spent = live?.budget.spent ?? run.spent_usd
   const state = working ? PHASE_LABEL[live?.phase ?? 'working'] : RUN_STATE_LABEL[run.state]
   const why =
     working && live?.why
@@ -53,7 +42,7 @@ export default function RunBoardHead(p: Props): JSX.Element {
           : null
 
   return (
-    <div className="orch-board-head">
+    <div className="orch-card orch-board-head">
       <div className="orch-run-head">
         {p.runs.length > 1 ? (
           <select
@@ -120,27 +109,8 @@ export default function RunBoardHead(p: Props): JSX.Element {
           </button>
         ) : null}
       </div>
-      <div className="orch-board-figures">
-        <span className="orch-progress">
-          {finished} of {total} finished{attention ? ` · ${attention} need you` : ''}
-        </span>
-        <span className="orch-board-money" aria-label="Run cost">
-          {usd(spent)} {budget ? `of ${usd(budget)}` : 'spent'}
-          {live && budget ? ` · ${usd(live.budget.heldBack)} held back` : ''}
-          {live && budget ? ` · at most ${usd(live.workers.now * live.budget.surcharge)} over` : ''}
-        </span>
-        {live ? (
-          <span className="orch-board-workers">
-            {live.workers.now < live.workers.started
-              ? `${live.workers.now} of ${live.workers.started} at a time (the provider was overloaded)`
-              : `${live.workers.started} at a time`}
-            {live.providerPauseMs > 0
-              ? ` · requests wait ${Math.ceil(live.providerPauseMs / 1000)} s for the provider`
-              : ''}
-          </span>
-        ) : null}
-      </div>
-      {why ? <div className="orch-run-note">{why}</div> : null}
+      <RunFigures run={run} live={live} />
+      {why ? <div className="orch-board-note">{why}</div> : null}
     </div>
   )
 }

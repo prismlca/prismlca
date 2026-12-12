@@ -13,6 +13,8 @@ const pf = (id: string): string => `${BASE}/portfolios/${encodeURIComponent(id)}
 export const ACCEPT_AT_ONCE = 100
 /** Items of one queue group on a page (backend review.py `GROUP_PAGE`). */
 export const GROUP_PAGE = 50
+/** The most products one scores request may name (backend review_routes.py `product_scores`). */
+const SCORES_AT_ONCE = 500
 
 export type Light = 'red' | 'yellow' | 'green'
 
@@ -218,11 +220,19 @@ export const reviewApi = {
     const qs = params.toString()
     return api<ReviewQueue>('GET', `${pf(portfolioId)}/review${qs ? `?${qs}` : ''}`)
   },
-  /** The scores of these products; none asked for, none sent. */
-  scores: (portfolioId: string, ids: string[]) =>
-    ids.length
-      ? api<Scores>('GET', `${pf(portfolioId)}/scores?${new URLSearchParams(ids.map((id) => ['ids', id]))}`)
-      : Promise.resolve<Scores>({ scores: {}, methods: [] }),
+  /** The scores of these products; none asked for, none sent. More than one request takes are asked for in
+   *  parts side by side (a pilot release of a large run names more pilots than that), and the parts add up. */
+  scores: async (portfolioId: string, ids: string[]): Promise<Scores> => {
+    if (!ids.length) return { scores: {}, methods: [] }
+    const parts: string[][] = []
+    for (let i = 0; i < ids.length; i += SCORES_AT_ONCE) parts.push(ids.slice(i, i + SCORES_AT_ONCE))
+    const read = await Promise.all(
+      parts.map((part) =>
+        api<Scores>('GET', `${pf(portfolioId)}/scores?${new URLSearchParams(part.map((id) => ['ids', id]))}`)
+      )
+    )
+    return { ...read[0], scores: Object.assign({}, ...read.map((r) => r.scores)) }
+  },
   /** How many of the outdated models (these, or all of the portfolio's) would go back without a run. */
   backPreview: (portfolioId: string, ids?: string[]) =>
     api<BackPreview>(
