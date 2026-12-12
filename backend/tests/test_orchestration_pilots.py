@@ -109,6 +109,7 @@ def test_a_run_builds_its_pilots_first_waits_for_their_release_and_its_followers
     assert set(built) == pilots
     run = _ok(client.get(f"{API}/runs/{run['id']}", headers=H))
     assert run["state"] == "interrupted" and run["pause_rule"] == "pilots"
+    assert run["pilots"] == {"total": 4, "built": 4, "families": 2, "released": 0}  # the board's head
     # Resume is not the way on: the families wait for a person.
     refused = client.post(f"{API}/runs/{run['id']}/state", json={"to": "running"}, headers=H)
     assert refused.status_code == 409 and refused.json()["error"]["code"] == "run_pilots_waiting"
@@ -130,6 +131,7 @@ def test_a_run_builds_its_pilots_first_waits_for_their_release_and_its_followers
     states = {t["product_name"]: (t["role"], t["state"]) for t in released["tasks"]}
     assert states["Hand soap Lemon"][1] == "cancelled" or states["Hand soap Mint"][1] == "cancelled"
     assert released["state"] == "running" and released["phase"] == "series"
+    assert _ok(client.get(f"{API}/runs/{run['id']}?tasks=false", headers=H))["pilots"]["released"] == 1
     entries = {e["topic"]: e for e in _ok(client.get(f"{API}/portfolios/{pid}/knowledge", headers=H))["entries"]}
     assert entries["Playbook"]["scope"]["family"] == "Shampoo" and entries["Shampoo bottle material"]["seen"]
 
@@ -214,8 +216,24 @@ def test_without_pilots_or_with_released_families_a_run_starts_in_its_series(cli
     run = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": list(by_name.values())},
                           headers=H))["run"]
     assert run["phase"] == "series" and {t["role"] for t in run["tasks"]} == {"follower"}
+    assert run["pilots"] == {"total": 0, "built": 0, "families": 0, "released": 0}
     start = _ok(client.post(f"{API}/tasks/{run['tasks'][0]['id']}/start", headers=H))
     assert start["strategy"] == "new" and "no released pilot" in start["reason"]
+
+
+def test_the_board_counts_the_pilots_without_a_family_as_one_released_family(client, project):
+    pid, by_name = _setup(client, pilots_per_family=1)
+    _ok(client.post(f"{API}/portfolios/{pid}/classify/decide",
+                    json={"product_ids": [by_name["Hand soap Rose"]], "family": None, "state": "unclassifiable"},
+                    headers=H))
+    run = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": list(by_name.values())},
+                          headers=H))["run"]
+    while (task := _take(client, run["id"])) is not None:
+        _build(client, task)
+    assert _ok(client.get(f"{API}/runs/{run['id']}?tasks=false", headers=H))["pilots"]["families"] == 3
+    _ok(client.post(f"{API}/runs/{run['id']}/release", json={"decisions": []}, headers=H))  # all released
+    wave = _ok(client.get(f"{API}/runs/{run['id']}?tasks=false", headers=H))["pilots"]
+    assert wave["families"] == wave["released"] == 3
 
 
 def test_sharing_precedents_off_starts_every_follower_new(client, project):

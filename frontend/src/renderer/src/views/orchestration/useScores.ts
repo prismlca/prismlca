@@ -13,20 +13,30 @@ export function useScores(
   portfolioId: string,
   rev: number,
   ids: string[]
-): { scores: Scores; reload: () => void } {
+): { scores: Scores; failed: boolean; reload: () => void } {
   const [scores, setScores] = useState<Scores>(EMPTY)
+  const [failed, setFailed] = useState(false)
   const [own, setOwn] = useState(0)
   const key = ids.join(',')
   useEffect(() => {
     let live = true
     reviewApi
       .scores(portfolioId, key ? key.split(',') : [])
-      .then((s) => live && setScores(s))
-      // The columns stay empty when the review cannot be read; the table itself still works.
-      .catch(() => live && setScores(EMPTY))
+      .then((s) => {
+        if (!live) return
+        setScores(s)
+        setFailed(false)
+      })
+      // The columns stay empty when the review cannot be read; the table itself still works, and a page that
+      // leans on the lights says so (`failed`).
+      .catch(() => {
+        if (!live) return
+        setScores(EMPTY)
+        setFailed(true)
+      })
     return () => {
       live = false
     }
   }, [portfolioId, rev, own, key])
-  return { scores, reload: () => setOwn((n) => n + 1) }
+  return { scores, failed, reload: () => setOwn((n) => n + 1) }
 }

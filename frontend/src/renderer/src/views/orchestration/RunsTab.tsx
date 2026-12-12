@@ -81,6 +81,9 @@ export default function RunsTab({ portfolioId, onGoToChat }: Props): JSX.Element
       {live ? <RunWorkers live={live} now={now} onOpen={onGoToChat} onTakeOver={askTakeOver} /> : null}
       {!working && waitsForRelease(run) ? (
         <PilotRelease
+          // A run of its own: what you opened and chose for one run's families is not carried to another's.
+          key={run.id}
+          portfolioId={portfolioId}
           runId={run.id}
           updatedAt={run.updated_at}
           busy={board.busy}
@@ -90,8 +93,11 @@ export default function RunsTab({ portfolioId, onGoToChat }: Props): JSX.Element
         />
       ) : null}
       {board.health ? <RunHealth health={board.health} working={working} /> : null}
-      <section className="orch-board-section">
-        <h4>Products</h4>
+      <section className="orch-card">
+        <div className="orch-card-head">
+          <h4>Products</h4>
+          <span className="orch-card-count">{run.total.toLocaleString('en')} in this run</span>
+        </div>
         <RunTasks
           runId={run.id}
           counts={run.counts}

@@ -1,18 +1,22 @@
 /**
- * The pilots' release: a run that built its pilots first waits here until you have looked at them. Each
- * family shows its pilots — model, cost, how sure the worker was and what it says it did — and the
- * knowledge entries they wrote, which every follower of the family will read. You release a family (its
- * followers start, as copies of or beside the closest pilot, as the profile says) or leave it out (its
- * followers are cancelled), and may give the followers a playbook: a few lines of what to do alike. The
- * forecast says what the followers are expected to cost, from what the pilots cost.
+ * The pilots' release: a run that built its pilots first waits here until you have looked at them. One row
+ * per family (PilotFamily) gives the overview — the pilots' review lights, own scores and cost, the
+ * followers and what they are expected to cost, the knowledge the pilots wrote — and opens to the pilots'
+ * summaries, the knowledge entries every follower will read and the playbook. A family whose pilots have a
+ * red light starts open. You release a family (its followers start, as copies of or beside the closest
+ * pilot, as the profile says) or leave it out (its followers are cancelled); the bar at the bottom of the
+ * card says what the followers are expected to cost and lets the run go on.
  */
 import { useEffect, useState } from 'react'
 
 import type { PilotSummary, ReleaseDecision, RunForecast } from '../../../../shared/orchestration'
-import { MODEL_STATE_LABEL, TASK_STATE, usd } from './runApi'
-import { scopeText, valueText } from './knowledgeApi'
+import PilotFamily, { worstLight, type Choice } from './PilotFamily'
+import { releasedForecast } from './pilotForecast'
+import { usd } from './runApi'
+import { useScores } from './useScores'
 
 interface Props {
+  portfolioId: string
   runId: string
   /** The run record's last change: the pilots are read again when it moves. */
   updatedAt: string
@@ -23,17 +27,24 @@ interface Props {
   onRelease: (decisions: ReleaseDecision[]) => void
 }
 
-type Choice = { release: boolean; playbook: string }
 const familyName = (f: string | null): string => f ?? 'Products without a family'
 const keyOf = (f: string | null): string => f ?? ''
+const NO_CHOICE: Choice = { release: true, playbook: '' }
 
-function ForecastLine({ forecast }: { forecast: RunForecast }): JSX.Element {
+function ForecastLine({
+  forecast,
+  released
+}: {
+  forecast: RunForecast
+  released: (family: string | null) => boolean
+}): JSX.Element {
+  const { expectedUsd, worstUsd, basis } = releasedForecast(forecast, released)
   return (
     <div className="orch-pilot-forecast" role="status" aria-label="Followers forecast">
-      <b>Followers:</b> {forecast.expectedUsd !== null ? `about ${usd(forecast.expectedUsd)}, ` : ''}
-      at most {usd(forecast.worstUsd)}
+      <b>Followers:</b> {expectedUsd !== null ? `about ${usd(expectedUsd)}, ` : ''}
+      at most {usd(worstUsd)}
       {forecast.leftUsd !== null ? ` · ${usd(forecast.leftUsd)} of the budget left` : ''}
-      <div className="hint-sm">{forecast.basis}</div>
+      <div className="hint-sm">{basis}</div>
     </div>
   )
 }
@@ -41,6 +52,8 @@ function ForecastLine({ forecast }: { forecast: RunForecast }): JSX.Element {
 export default function PilotRelease(p: Props): JSX.Element | null {
   const [view, setView] = useState<{ summary: PilotSummary; forecast: RunForecast } | null>(null)
   const [choice, setChoice] = useState<Record<string, Choice>>({})
+  // Families you opened or closed; the others are open when their pilots have a red light.
+  const [opened, setOpened] = useState<Record<string, boolean>>({})
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -56,124 +69,111 @@ export default function PilotRelease(p: Props): JSX.Element | null {
     }
   }, [p.runId, p.updatedAt])
 
-  if (error) return <div className="wb-error">{error}</div>
-  if (!view) return null
-  const waiting = view.summary.families.filter((f) => !f.released)
-  if (!view.summary.waiting_for_release || !waiting.length) return null
+  const waiting = view?.summary.families.filter((f) => !f.released) ?? []
+  const {
+    scores,
+    failed: noLights,
+    reload: readLights
+  } = useScores(
+    p.portfolioId,
+    0,
+    waiting.flatMap((f) => f.pilots.map((t) => t.product_id))
+  )
 
-  const chosen = (f: string | null): Choice => choice[keyOf(f)] ?? { release: true, playbook: '' }
+  if (error) return <div className="wb-error">{error}</div>
+  if (!view || !view.summary.waiting_for_release || !waiting.length) return null
+
+  const chosen = (f: string | null): Choice => choice[keyOf(f)] ?? NO_CHOICE
   const set = (f: string | null, c: Partial<Choice>): void =>
     setChoice({ ...choice, [keyOf(f)]: { ...chosen(f), ...c } })
+  const isOpen = (f: (typeof waiting)[number]): boolean =>
+    opened[keyOf(f.family)] ?? worstLight(f, scores.scores) === 'red'
+  const allOpen = waiting.every(isOpen)
+  const perFollower = new Map(view.forecast.families.map((f) => [keyOf(f.family), f.perFollowerUsd]))
   const decisions: ReleaseDecision[] = waiting.map((f) => ({
     family: f.family,
     release: chosen(f.family).release,
     playbook: chosen(f.family).playbook.trim()
   }))
   const released = decisions.filter((d) => d.release).length
+  const pilots = waiting.reduce((n, f) => n + f.pilots.length, 0)
+  const followers = waiting.reduce((n, f) => n + f.followers, 0)
 
   return (
-    <section className="orch-board-section orch-pilots" role="region" aria-label="Pilot release">
-      <h4>Pilots built: release their families</h4>
-      <p className="hint-sm">
-        Look at each family&apos;s pilots and the knowledge they wrote: every follower of a released family
+    <section className="orch-card" role="region" aria-label="Pilot release">
+      <div className="orch-card-head">
+        <h4>Pilot release</h4>
+        <span className="orch-card-count">
+          {waiting.length} famil{waiting.length === 1 ? 'y' : 'ies'} · {pilots} pilot{pilots === 1 ? '' : 's'}{' '}
+          · {followers} follower{followers === 1 ? '' : 's'} wait
+        </span>
+        <span className="spacer" />
+        <button
+          className="link-btn orch-quiet-link"
+          onClick={() => setOpened(Object.fromEntries(waiting.map((f) => [keyOf(f.family), !allOpen])))}
+        >
+          {allOpen ? 'Close all families' : 'Open all families'}
+        </button>
+      </div>
+      <p className="orch-card-hint">
+        Open a family to see its pilots and the knowledge they wrote: every follower of a released family
         reads it and starts from the closest pilot. A family you leave out has its followers cancelled; a
         later run can take them.
       </p>
-      {waiting.map((f) => {
-        const c = chosen(f.family)
-        const name = familyName(f.family)
-        return (
-          <div key={keyOf(f.family)} className="orch-pilot-family" role="group" aria-label={`Family ${name}`}>
-            <div className="orch-pilot-family-head">
-              <b>{name}</b>
-              <span className="hint-sm">
-                {f.pilots.length} pilot{f.pilots.length === 1 ? '' : 's'} · {f.followers} follow
-              </span>
-              <span className="spacer" />
-              <span className="seg" role="group" aria-label={`Decision for ${name}`}>
-                <button
-                  className={`seg-btn${c.release ? ' on' : ''}`}
-                  aria-label={`Release ${name}`}
-                  onClick={() => set(f.family, { release: true })}
-                >
-                  Release
-                </button>
-                <button
-                  className={`seg-btn${c.release ? '' : ' on'}`}
-                  aria-label={`Leave out ${name}`}
-                  onClick={() => set(f.family, { release: false })}
-                >
-                  Leave out
-                </button>
-              </span>
-            </div>
-            <ul className="orch-pilot-list">
-              {f.pilots.map((t) => {
-                const product = t.product ?? t.database ?? 'a product'
-                const state = t.binding_state
-                  ? MODEL_STATE_LABEL[t.binding_state]
-                  : TASK_STATE[t.state]?.label
-                return (
-                  <li key={t.task_id}>
-                    {t.database && t.chat_id ? (
-                      <button
-                        className="link-btn"
-                        aria-label={`Open the pilot ${product}`}
-                        onClick={() => p.onOpen(t.database!, t.chat_id!)}
-                      >
-                        {product}
-                      </button>
-                    ) : (
-                      product
-                    )}{' '}
-                    {state ? <span className="orch-chip">{state}</span> : null}
-                    <span className="hint-sm">
-                      {' '}
-                      {usd(t.cost_usd)}
-                      {t.self_score != null ? ` · the worker's own score ${t.self_score} of 100` : ''}
-                    </span>
-                    {t.summary || t.note ? (
-                      <div className="orch-pilot-summary">{t.summary ?? t.note}</div>
-                    ) : null}
-                  </li>
-                )
-              })}
-            </ul>
-            {f.knowledge.length ? (
-              <div className="orch-pilot-knowledge" aria-label={`Knowledge from the pilots of ${name}`}>
-                <span className="hint-sm">Knowledge they wrote:</span>
-                <ul>
-                  {f.knowledge.map((k) => (
-                    <li key={k.id}>
-                      <b>{k.id}</b> {k.topic}: {k.statement}
-                      {valueText(k) ? ` (${valueText(k)})` : ''}
-                      <span className="hint-sm"> · {scopeText(k.scope)}</span>
-                      {k.estimated ? <span className="orch-chip">Estimate</span> : null}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <p className="hint-sm">The pilots wrote no knowledge entry.</p>
-            )}
-            {c.release && f.family ? (
-              <label className="orch-field">
-                <span>Playbook</span>
-                <textarea
-                  className="orch-input wide"
-                  aria-label={`Playbook for ${name}`}
-                  placeholder="Optional: what every follower of this family should do alike"
-                  value={c.playbook}
-                  maxLength={2000}
-                  onChange={(e) => set(f.family, { playbook: e.target.value })}
-                />
-              </label>
-            ) : null}
-          </div>
-        )
-      })}
-      <ForecastLine forecast={view.forecast} />
-      <div className="orch-knowledge-actions">
+      {noLights ? (
+        <p className="orch-board-note orch-release-warn" role="alert">
+          The review lights could not be read, so no family opens for a red light: open the families to look
+          at their pilots.{' '}
+          <button className="link-btn" onClick={readLights}>
+            Try again
+          </button>
+        </p>
+      ) : null}
+      <div className="orch-card-table">
+        <table className="orch-table orch-fam-table" aria-label="Families and their pilots">
+          <thead>
+            <tr>
+              <th>Family</th>
+              <th className="orch-num">Pilots</th>
+              <th title="Each pilot's review priority, coloured by the portfolio's thresholds">Review</th>
+              <th className="orch-num" title="What the workers gave their own models, of 100">
+                Own score
+              </th>
+              <th className="orch-num">Pilot cost</th>
+              <th className="orch-num">Followers</th>
+              <th className="orch-num" title="What the family's followers are expected to cost">
+                Expected
+              </th>
+              <th>Knowledge</th>
+              <th>Decision</th>
+            </tr>
+          </thead>
+          {waiting.map((f) => {
+            const key = keyOf(f.family)
+            const open = isOpen(f)
+            return (
+              <PilotFamily
+                key={key}
+                family={f}
+                name={familyName(f.family)}
+                choice={chosen(f.family)}
+                open={open}
+                scores={scores.scores}
+                perFollowerUsd={perFollower.get(key) ?? null}
+                onToggle={() => setOpened({ ...opened, [key]: !open })}
+                onChoose={(c) => set(f.family, c)}
+                onOpen={p.onOpen}
+              />
+            )
+          })}
+        </table>
+      </div>
+      <div className="orch-release-bar">
+        <ForecastLine forecast={view.forecast} released={(f) => chosen(f).release} />
+        <span className="spacer" />
+        <span className="orch-card-count">
+          {released} released · {waiting.length - released} left out
+        </span>
         <button
           className="btn sm primary"
           disabled={p.busy || p.blocked}

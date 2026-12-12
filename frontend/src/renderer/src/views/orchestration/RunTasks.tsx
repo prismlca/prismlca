@@ -8,20 +8,19 @@
 import { useEffect, useState } from 'react'
 
 import Pager from './Pager'
-import { MODEL_STATE_LABEL, TASK_STATE, runApi, usd, type RunTask, type TaskShow } from './runApi'
+import {
+  groupCount,
+  MODEL_STATE_LABEL,
+  TASK_GROUPS,
+  TASK_STATE,
+  runApi,
+  usd,
+  type RunTask,
+  type TaskShow
+} from './runApi'
 import { OUTCOME_LABEL } from './workOrderText'
 
 const PAGE = 100
-
-/** The filter buttons over the table, with the task states each one counts (backend runs.py `SHOW`). */
-const SHOWS: Array<{ key: TaskShow; label: string; states: string[] | null }> = [
-  { key: 'all', label: 'All', states: null },
-  { key: 'working', label: 'Working', states: ['provisioning', 'running', 'gating', 'publishing'] },
-  { key: 'attention', label: 'Need you', states: ['waiting_for_decision', 'needs_attention', 'failed'] },
-  { key: 'waiting', label: 'Waiting', states: ['queued', 'interrupted'] },
-  { key: 'finished', label: 'Finished', states: ['finished'] },
-  { key: 'other', label: 'Taken over or cancelled', states: ['taken_over', 'cancelled'] }
-]
 
 /** A product's role in a few words, and why it got it and how its model started (the cell's title). */
 function role(t: RunTask): { label: string; why: string } {
@@ -94,17 +93,12 @@ export default function RunTasks({ runId, counts, version, ended, onOpen, onTake
     }
   }, [runId, show, q, offset, version])
 
-  const count = (states: string[] | null): number =>
-    states
-      ? states.reduce((n, s) => n + (counts[s] ?? 0), 0)
-      : Object.values(counts).reduce((a, b) => a + b, 0)
-
   return (
     <>
-      <div className="orch-filters">
+      <div className="orch-filters orch-card-filters">
         <div className="seg" role="group" aria-label="Which products of the run">
-          {SHOWS.map((f) => {
-            const n = count(f.states)
+          {TASK_GROUPS.map((f) => {
+            const n = groupCount(counts, f.states)
             return f.key === 'all' || n ? (
               <button
                 key={f.key}
@@ -127,7 +121,9 @@ export default function RunTasks({ runId, counts, version, ended, onOpen, onTake
         />
       </div>
       {error ? <p className="wb-error">{error}</p> : null}
-      <RunTaskTable tasks={page?.tasks ?? []} ended={ended} onOpen={onOpen} onTakeOver={onTakeOver} />
+      <div className="orch-card-table">
+        <RunTaskTable tasks={page?.tasks ?? []} ended={ended} onOpen={onOpen} onTakeOver={onTakeOver} />
+      </div>
       {page && !page.tasks.length ? <p className="empty">No product here.</p> : null}
       <Pager offset={offset} limit={PAGE} total={page?.total ?? 0} what="products" onPage={setOffset} />
     </>

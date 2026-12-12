@@ -77,10 +77,30 @@ export interface RunDetail extends Omit<RunSummary, 'tasks' | 'finished'> {
   /** Tasks per state, and how many there are: the board pages the tasks themselves (`runApi.tasks`). */
   counts: Record<string, number>
   total: number
+  /** The pilot wave in figures: pilots, how many are built, their families and how many were released. */
+  pilots?: { total: number; built: number; families: number; released: number }
 }
 
 /** Which tasks the board's table shows (backend runs.py `SHOW`). */
 export type TaskShow = 'all' | 'working' | 'attention' | 'waiting' | 'finished' | 'other'
+
+/** The groups of a run's products, with the task states each one counts (backend runs.py `SHOW`): the
+ *  filter over the board's table and the bar in its head. */
+export const TASK_GROUPS: Array<{ key: TaskShow; label: string; states: string[] | null }> = [
+  { key: 'all', label: 'All', states: null },
+  { key: 'working', label: 'Working', states: ['provisioning', 'running', 'gating', 'publishing'] },
+  { key: 'attention', label: 'Need you', states: ['waiting_for_decision', 'needs_attention', 'failed'] },
+  { key: 'waiting', label: 'Waiting', states: ['queued', 'interrupted'] },
+  { key: 'finished', label: 'Finished', states: ['finished'] },
+  { key: 'other', label: 'Taken over or cancelled', states: ['taken_over', 'cancelled'] }
+]
+
+/** How many of a run's products a group holds, from its counts per state. */
+export function groupCount(counts: Record<string, number>, states: string[] | null): number {
+  return states
+    ? states.reduce((n, s) => n + (counts[s] ?? 0), 0)
+    : Object.values(counts).reduce((a, b) => a + b, 0)
+}
 
 /** Finished, needing a person, and in all: from the run's counts per state. */
 export function runProgress(run: RunDetail): { finished: number; attention: number; total: number } {

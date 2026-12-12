@@ -92,6 +92,8 @@ export interface PilotSummary {
     knowledge: PilotEntry[]
     pilots: Array<{
       task_id: string
+      /** The product, for its review score and light. */
+      product_id: string
       product: string | null
       state: string
       result: string | null

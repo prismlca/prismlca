@@ -62,25 +62,33 @@ page writes a model.
   else the latest, with its state, products finished, money spent; "Pause batch run" while it works,
   "Resume batch run" when it is paused ("Review the pilots" instead when its pilots wait for their
   release), "Open run board" opens the Runs tab.
-- Runs tab ("Run board"): the head with "Batch run shown" (more than one run), the state ("Working",
-  "Pausing", "Stopping", "Paused" with the reason it waits), products finished, "Run cost" (spent, of the
-  budget, held back, at most how much over), how many products at a time (fewer after the provider was
-  overloaded); "Pause batch run" (no new attempt, the ones in flight end with their checks), "Stop batch
-  run now", "Cancel the rest of the batch run" (asks first), "Resume batch run". "Products being built"
-  lists each product in hand with its step, time and cost: "Open the chat of <product>" opens the model
-  with the worker's chat, "Take over <product>" (asks first) stops that product and hands its model to you
-  while the others go on. "Batch health" shows checks that failed repeatedly, open questions many
-  products ask, and "Cost per part of a turn". "Products of the batch run" lists every product (role —
-  "Pilot", "Follower" or "Follower, copy", why in its title —, state, model, attempts, cost, note) with
-  "Open the chat of …" and "Take over …", in pages, with "Which products of the run" ("All", "Working",
-  "Need you", "Waiting", "Finished", "Taken over or cancelled") and "Search the run's products".
+- Runs tab ("Run board"), one card per part: the head with "Batch run shown" (more than one run), the state
+  ("Working", "Pausing", "Stopping", "Paused" with the reason it waits) and its figures as tiles: "Run
+  progress" (finished of all, with a bar and the counts working, needing you and waiting), "Run cost" (spent,
+  of the budget, held back, at most how much over; else what is left), "Pilots" (how many in how many
+  families, how far built or released; only for a run with pilots) and "Products at a time" (fewer after the
+  provider was overloaded); "Pause batch run" (no new attempt, the ones in flight end with their checks),
+  "Stop batch run now", "Cancel the rest of the batch run" (asks first), "Resume batch run". "Products being
+  built" ("Being built now") is a table of the products in hand with step, time and cost: "Open the chat of
+  <product>" opens the model with the worker's chat, "Take over <product>" (asks first) stops that product
+  and hands its model to you while the others go on. "Batch health" shows "Checks that failed" repeatedly,
+  "Open questions" many products ask and "Cost per part of a turn", three tables side by side. "Products of
+  the batch run" lists every product (role — "Pilot", "Follower" or "Follower, copy", why in its title —,
+  state, model, attempts, cost, note) with "Open the chat of …" and "Take over …", in pages, with "Which
+  products of the run" ("All", "Working", "Need you", "Waiting", "Finished", "Taken over or cancelled") and
+  "Search the run's products".
 - Pilot release ("Pilot release" on the run board, while a run waits with "Pilots built" instead of
-  Resume): each family as a group ("Family Shampoo") with its pilots ("Open the pilot <product>", cost,
-  the worker's own score, its summary), "Knowledge from the pilots of <family>", "Release <family>" or
-  "Leave out <family>", and "Playbook for <family>" (optional, becomes the family's knowledge entry);
-  "Followers forecast" says what the followers are expected to cost and at most; "Release <n> families and
-  go on" (named by its text, "Leave all out and finish" when every family is left out) lets the run go on
-  with the released ones and cancels the followers of the others.
+  Resume): the table "Families and their pilots", one row group per family ("Family Shampoo") with the
+  pilots' review lights (their priority), their own scores, the pilots' cost, the followers and what they
+  are expected to cost, how many knowledge entries the pilots wrote, and "Release <family>" or "Leave out
+  <family>". "Pilots of <family>" (or a click on the row) opens the family: its pilots ("Open the pilot
+  <product>", light, own score, cost, the summary cut to two lines with "Show all of the summary of
+  <product>"), "Knowledge from the pilots of <family>" (a table) and "Playbook for <family>" (optional,
+  becomes the family's knowledge entry). A family whose pilots have a red light starts open; "Open all
+  families" opens the rest. The bar at the card's bottom stays in sight while the families scroll:
+  "Followers forecast" says what the followers of the released families are expected to cost and at most;
+  "Release <n> families and go on" (named by its text, "Leave all out and finish" when every family is left
+  out) lets the run go on with the released ones and cancels the followers of the others.
 - While a run works, each model it builds has its chat driven by the run (see chat.md: "Take over"). Those
   chats put no "Assistant finished in …" row above the views; a chat taken over does again.
 - Review queue tab ("Review queue (n)": models waiting for review, decisions to answer, pilots to release):
@@ -240,7 +248,8 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   and `"role=button:Pause batch run"` or `"role=button:Stop batch run now"` halts it.
 - Product names in the board's buttons come from data: `"role=button:/^Take over /"`,
   `"role=button:/^Open the chat of /"`, `"role=button:/^Open the pilot /"`; families in the release too:
-  `"role=group:/^Family / >> role=button:/^Leave out /"`.
+  `"role=rowgroup:/^Family / >> role=button:/^Leave out /"`. A closed family shows its row only: open it
+  with `"role=button:/^Pilots of /"` before driving its pilots or its playbook.
 - The review's buttons carry counts and product names: `"role=button:/^Accept all green/"`,
   `"role=button:/^Accept selected/"`, `"role=button:/^Why .* has its priority$/"`,
   `"role=button:Send outdated models back to review"`, `"role=button:/^Send .* back to review$/"`; decisions by their id,

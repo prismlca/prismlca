@@ -192,6 +192,16 @@ def get_run(run_id: str, with_tasks: bool = True) -> dict:
         profile = conn.execute("SELECT body FROM profile_revision WHERE id = ?", (row["profile_revision_id"],)).fetchone()
         dearest, requests = ledger.dearest_request(conn, row["portfolio_id"])
         waiting = pilots.waiting_for_release(conn, run_id)
+        # The pilot wave in figures, for the board's head: how many pilots, how many built, in how many
+        # families, and how many of those a person has released — as the release said it, which counts the
+        # pilots without a family as one family, as the release table shows them.
+        wave = conn.execute(
+            "SELECT COUNT(*) AS total, COALESCE(SUM(state = 'finished'), 0) AS built, "
+            "COUNT(DISTINCT COALESCE(family_key, '')) AS families FROM task WHERE run_id = ? AND role = 'pilot'",
+            (run_id,)).fetchone()
+        said = conn.execute("SELECT detail FROM event WHERE run_id = ? AND kind = 'released' ORDER BY id DESC "
+                            "LIMIT 1", (run_id,)).fetchone()
+        released = len((_load(said["detail"]) or {}).get("released") or []) if said else 0
     body = _load(profile["body"]) if profile else {}
     caps = body.get("cost_cap_per_product_usd") or {}
     out = {
@@ -206,6 +216,8 @@ def get_run(run_id: str, with_tasks: bool = True) -> dict:
                    "follower_cap_usd": float(caps.get("follower") or caps.get("pilot") or 0)},
         "dearest_request_usd": dearest, "ledger_requests": requests,
         "counts": counts, "total": sum(counts.values()),
+        "pilots": {"total": wave["total"], "built": wave["built"],
+                   "families": wave["families"] if wave["total"] else 0, "released": released},
     }
     if tasks is not None:
         out["tasks"] = tasks
