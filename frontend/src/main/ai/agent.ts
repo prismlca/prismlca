@@ -652,7 +652,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
     // twice; `runOne` clears it after the call.
     beforeRun: async (name, args, effect) => {
       session.ctx.preApproved = false
-      if (unattended) return refuseIrreversible(effect)
+      if (unattended) return refuseIrreversible(effect, name, args)
       if (!needsChatApproval(req.approval, name, effect)) return
       let r: unknown
       try {

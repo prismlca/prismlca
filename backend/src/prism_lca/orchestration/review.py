@@ -240,13 +240,14 @@ class _Portfolio:
         return int(rounds), bool(capped)
 
     def quantities(self, revision_id: str | None) -> dict[str, float]:
-        """The product's net mass (kg) and volume (l), as far as its data gave them."""
+        """The product's net mass (kg) and volume (l), as far as its data gave them, and its gross mass
+        (``gross_kg``). Results are put per net mass or volume only: the gross mass holds the packaging too."""
         data = _load(self._revisions.get(revision_id)) if revision_id else None
         out = {}
-        for field in ("mass_net", "volume"):
+        for field in ("mass_net", "volume", "mass_gross"):
             q = (data or {}).get(field)
             if isinstance(q, dict) and _num(q.get("value")) and q.get("unit") in ("kg", "l"):
-                out[q["unit"]] = float(q["value"])
+                out["gross_kg" if field == "mass_gross" else q["unit"]] = float(q["value"])
         return out
 
     def results(self, model: str, fingerprint: str | None) -> dict[str, dict]:
@@ -346,7 +347,7 @@ def _score_all(entries: list[dict], lead: list[str] | None, limits: dict) -> Non
             scoring.health_points(s),
             scoring.review_points(s),
             scoring.assumption_points(s.get("assumptions") or []),
-            scoring.quantity_points(e["quantity"] is not None),
+            scoring.quantity_points(e["quantity"] is not None, bool((e.get("quantities") or {}).get("gross_kg"))),
             scoring.deviation_points(s),
             scoring.run_points(e["gate_rounds"], e["capped"]),
         ]

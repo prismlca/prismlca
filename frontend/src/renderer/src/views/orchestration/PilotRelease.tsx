@@ -176,7 +176,6 @@ export default function PilotRelease(p: Props): JSX.Element | null {
       <div className="orch-knowledge-actions">
         <button
           className="btn sm primary"
-          aria-label="Release the chosen families"
           disabled={p.busy || p.blocked}
           title={p.blocked ? 'Another batch run is working.' : undefined}
           onClick={() => p.onRelease(decisions)}

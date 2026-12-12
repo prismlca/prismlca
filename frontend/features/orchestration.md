@@ -78,8 +78,9 @@ page writes a model.
   Resume): each family as a group ("Family Shampoo") with its pilots ("Open the pilot <product>", cost,
   the worker's own score, its summary), "Knowledge from the pilots of <family>", "Release <family>" or
   "Leave out <family>", and "Playbook for <family>" (optional, becomes the family's knowledge entry);
-  "Followers forecast" says what the followers are expected to cost and at most; "Release the chosen
-  families" lets the run go on with the released ones and cancels the followers of the others.
+  "Followers forecast" says what the followers are expected to cost and at most; "Release <n> families and
+  go on" (named by its text, "Leave all out and finish" when every family is left out) lets the run go on
+  with the released ones and cancels the followers of the others.
 - While a run works, each model it builds has its chat driven by the run (see chat.md: "Take over"). Those
   chats put no "Assistant finished in …" row above the views; a chat taken over does again.
 - Review queue tab ("Review queue (n)": models waiting for review, decisions to answer, pilots to release):

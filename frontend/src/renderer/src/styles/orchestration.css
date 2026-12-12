@@ -159,8 +159,9 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-run-tasks { margin-top: 8px; }
 .orch-run-tasknote { max-width: 48ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .orch-run-pick { max-width: 48ch; }
-/* The run board (Runs tab): head with figures, the products in hand, batch health. */
-.orch-board { display: flex; flex-direction: column; gap: 12px; }
+/* The run board (Runs tab): head with figures, the products in hand, batch health. It scrolls on its own, like
+   the other tabs: the page around it does not, and a pilot release with many families is many screens long. */
+.orch-board { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; overflow-y: auto; padding: 4px 2px 30px; }
 .orch-board-head { padding: 8px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
 .orch-board-figures { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; font-size: var(--fs-sec); color: var(--muted); font-variant-numeric: tabular-nums; }
 .orch-board-money { color: var(--text); }

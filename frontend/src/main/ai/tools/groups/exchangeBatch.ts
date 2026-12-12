@@ -28,7 +28,7 @@ export const BATCH_WIDE = [
   'type',
   'input_database'
 ] as const
-const PER_EXCHANGE = ['uid', 'input_code', 'amount', 'formula', 'comment'] as const
+const PER_EXCHANGE = ['uid', 'input_code', 'amount', 'formula', 'comment', 'tags'] as const
 
 export interface ExchangeBatch {
   items: any[]
@@ -48,7 +48,8 @@ export function expandBatch(a: any): ExchangeBatch {
   // nobody had given (V335).
   const ignored = PER_EXCHANGE.filter((key) => {
     const v = a[key]
-    return v !== undefined && v !== null && v !== '' && !(key === 'amount' && v === 0)
+    const empty = typeof v === 'object' && v !== null && !Object.keys(v).length
+    return v !== undefined && v !== null && v !== '' && !empty && !(key === 'amount' && v === 0)
   })
   const items = a.exchanges.map((it: any) => {
     const item = { ...shared, ...it }
@@ -71,8 +72,15 @@ export function ignoredNote(ignored: string[]): Record<string, unknown> | null {
   return {
     not_applied: ignored,
     not_applied_note:
-      `${ignored.map((k) => `"${k}"`).join(', ')} names a single exchange and was given for the ` +
+      `${ignored.map((k) => `"${k}"`).join(', ')} belongs to each exchange on its own and was given for the ` +
       'whole batch, so it was not applied to anything. Put it on the items it belongs to. ' +
+      // Inputs a batch added without their tags are already in the model: a resent batch would add them twice.
+      // Only the untagged items are named, so a phase an item set itself is not overwritten by the batch's.
+      (ignored.includes('tags')
+        ? 'Items without tags of their own were added without these: tag those with edit_tags action="assign", ' +
+          'keys [{ "uid": … }] with their uids from this answer plus group and value, instead of adding them ' +
+          'again; items that carried their own tags kept them. '
+        : '') +
       `Fields that may sit at the top level and act as defaults: ${BATCH_WIDE.join(', ')}.`
   }
 }

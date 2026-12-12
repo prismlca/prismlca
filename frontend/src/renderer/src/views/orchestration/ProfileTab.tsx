@@ -12,6 +12,8 @@ import { Row } from './ProfileRow'
 import { useProfile } from './useProfile'
 
 const BOUNDARIES = ['cradle-to-gate', 'cradle-to-grave', 'gate-to-gate']
+/** Boundaries that end at the factory gate: the product never travels to the shop inside them. */
+const GATE_BOUNDARIES = new Set(['cradle-to-gate', 'gate-to-gate'])
 const SOURCES = ['product data', 'knowledge base', 'background database', 'web research']
 const ROLES: { key: keyof ProfileBody['roles']; label: string }[] = [
   { key: 'classify', label: 'Classification' },
@@ -181,7 +183,11 @@ export default function ProfileTab({ portfolioId }: { portfolioId: string }): JS
       </Row>
       <Row
         label="Distribution"
-        hint="Distance in km and the transport mode, unless a product says otherwise."
+        hint={
+          GATE_BOUNDARIES.has(draft.boundary)
+            ? `Not used: distribution lies outside a ${draft.boundary} boundary, so the AI leaves it out.`
+            : 'Distance in km and the transport mode, unless a product says otherwise.'
+        }
         group
       >
         <span className="orch-pair">

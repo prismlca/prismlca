@@ -13,7 +13,7 @@
  * This module only knows what "nobody is there" means for the chat's own tools.
  */
 import type { Tool } from './tools'
-import type { ToolEffect } from './tools/effects'
+import { unknownActions, type ToolEffect } from './tools/effects'
 
 /** How a run meets its user: a chat with someone at the window, or nobody until it ends. */
 export type Interaction = 'chat' | 'unattended'
@@ -53,7 +53,25 @@ export const UNATTENDED_IRREVERSIBLE =
   'Not run: this action cannot be undone, and nobody can confirm it during an unattended run. ' +
   'Leave it out and finish without it; if the result depends on it, say so when you finish.'
 
-/** Throws the refusal for an irreversible action; every other effect passes. */
-export function refuseIrreversible(effect: ToolEffect): void {
-  if (effect === 'irreversible') throw new Error(UNATTENDED_IRREVERSIBLE)
+/** Throws the refusal for an irreversible action; every other effect passes. An action the tool does not have
+ * also rates irreversible (the effects table fails closed), and then the refusal names it: "cannot be undone"
+ * sent a worker after the wrong cause on a call that only misspelt "set". */
+export function refuseIrreversible(effect: ToolEffect, tool?: string, args?: Record<string, unknown>): void {
+  if (effect !== 'irreversible') return
+  const bad = tool ? unknownActions(tool, args) : null
+  if (bad) {
+    // A parameter written as the action ("add_limitations" both as action and as the list to append) is the
+    // usual slip. Without this sentence a model swapped the appending parameter for the replacing one.
+    const asParam = bad.unknown.filter((a) => args && Object.hasOwn(args, a))
+    throw new Error(
+      `Not run: ${tool} has no action ${bad.unknown.map((a) => `"${a}"`).join(', ')}. ` +
+        `Its actions are ${bad.known.map((a) => `"${a}"`).join(', ')}. ` +
+        (asParam.length
+          ? `${asParam.map((a) => `"${a}"`).join(', ')} is one of its parameters, not an action: change only ` +
+            `"action" to one of those, and leave ${asParam.map((a) => `"${a}"`).join(', ')} and every other ` +
+            'argument exactly as you sent them.'
+          : 'Send the call again with one of them.')
+    )
+  }
+  throw new Error(UNATTENDED_IRREVERSIBLE)
 }

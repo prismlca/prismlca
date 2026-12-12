@@ -92,12 +92,14 @@ export const knowledgeApi = {
     api<{ seen: number }>('POST', `${B}/portfolios/${enc(portfolioId)}/knowledge/seen`, { ids })
 }
 
-/** An entry's scope in a few words: the parts it names; none means every product of the portfolio. */
+/** An entry's scope in a few words: its family, or every family, then the other parts it names. */
 export function scopeText(scope: Record<string, string>): string {
+  // An entry without a family reaches the followers of every family, also when it names a process or a
+  // material: that is said first, so a pilot release does not read like it concerns one family.
   const parts = Object.entries(scope)
-    .filter(([, v]) => v)
-    .map(([k, v]) => (k === 'family' ? v : `${k} ${v}`))
-  return parts.length ? parts.join(' · ') : 'every family'
+    .filter(([k, v]) => v && k !== 'family')
+    .map(([k, v]) => `${k} ${v}`)
+  return [scope.family || 'every family', ...parts].join(' · ')
 }
 
 /** The number an entry gives, with its range and unit, or nothing. */

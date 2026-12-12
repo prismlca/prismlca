@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { MCP_ONLY_TOOLS, ORIENTATION_TOOL } from '../../mcp/ownTools'
 import { MUTATING_TOOLS, PARALLEL_SAFE_TOOLS, TOOLS } from './registry'
-import { ACTION_PARAM, TOOL_EFFECTS, changesStructure, effectOf, toolAnnotations } from './effects'
+import {
+  ACTION_PARAM,
+  TOOL_EFFECTS,
+  changesStructure,
+  effectOf,
+  toolAnnotations,
+  unknownActions
+} from './effects'
 
 type Props = Record<string, { description?: string; enum?: string[]; items?: { properties?: Props } }>
 
@@ -173,5 +180,35 @@ describe('changesStructure', () => {
     expect(Object.keys(TOOL_EFFECTS.edit_exchange)).toEqual(
       expect.arrayContaining(['add', 'remove', 'replace_input'])
     )
+  })
+})
+
+describe('an action the tool does not have', () => {
+  it('rates irreversible, and the unattended refusal names it with the actions the tool has', async () => {
+    const { refuseIrreversible, UNATTENDED_IRREVERSIBLE } = await import('../unattended')
+    const call = { action: 'add_limitations', limitations: 'no sensitivity run' }
+    expect(effectOf('model_info', call)).toBe('irreversible')
+    expect(unknownActions('model_info', call)).toEqual({
+      unknown: ['add_limitations'],
+      known: ['get', 'set']
+    })
+    expect(() => refuseIrreversible('irreversible', 'model_info', call)).toThrow(
+      'Not run: model_info has no action "add_limitations". Its actions are "get", "set". Send the call again with one of them.'
+    )
+    // The run's actual slip: the appending parameter also written as the action. It is to stay as it is.
+    const slip = { action: 'add_limitations', add_limitations: [{ text: 'No sensitivity run.' }] }
+    expect(() => refuseIrreversible('irreversible', 'model_info', slip)).toThrow(
+      '"add_limitations" is one of its parameters, not an action: change only "action" to one of those, and ' +
+        'leave "add_limitations" and every other argument exactly as you sent them.'
+    )
+    // A known action, no action at all, or a tool without actions: nothing to name.
+    expect(unknownActions('model_info', { action: 'set' })).toBeNull()
+    expect(unknownActions('model_info', {})).toBeNull()
+    expect(unknownActions('history', { action: 'undo' })).toBeNull()
+    // A truly irreversible action keeps the refusal it had.
+    const del = { action: 'delete', family: 'Mine' }
+    expect(() =>
+      refuseIrreversible(effectOf('manage_method_family', del), 'manage_method_family', del)
+    ).toThrow(UNATTENDED_IRREVERSIBLE)
   })
 })

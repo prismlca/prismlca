@@ -3,7 +3,8 @@
 **Who is a pilot.** When a run is created, each family of its products that has not been released before
 (``pilot_release``) gets up to ``pilots_per_family`` pilots (profile, 0–3, default 2): the products with the
 most complete data, the first of typical size, the second from the other end of the family's sizes (where the
-family's questions differ most), then the next most complete. A product without a family has nothing to learn
+family's questions differ most), then the next most complete. A product with the same ingredient list as a pilot
+already chosen (its refill pack, its larger bottle) comes after the others: it would build the same recipe again. A product without a family has nothing to learn
 from and is a pilot of its own. Every other product is a follower. With no pilot, the run starts in its series.
 
 **The wave.** While a run is in its ``pilots`` phase it takes pilots only; once none is left to build, it
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sqlite3
 from typing import Any
 
@@ -58,6 +60,22 @@ def _complete(fields: dict) -> int:
     return sum(1 for f in COMPLETENESS if fields.get(f) not in (None, "", [], {}))
 
 
+def _recipe(fields: dict) -> str | None:
+    """The ingredient list in its order, compared without case and spacing (also around the commas and
+    semicolons between ingredients); None when the data gives none."""
+    value = fields.get("ingredients")
+    if isinstance(value, list):
+        value = ", ".join(str(v) for v in value)
+    parts = (" ".join(p.split()) for p in re.split(r"[,;]", str(value or "").lower()))
+    return ", ".join(p for p in parts if p) or None
+
+
+def _repeats(member: dict, chosen: list[tuple[dict, str]]) -> bool:
+    """Whether a pilot already chosen has the same, known ingredient list."""
+    recipe = _recipe(member["fields"])
+    return recipe is not None and any(_recipe(c["fields"]) == recipe for c, _ in chosen)
+
+
 def _distance(a: tuple[str, float] | None, b: tuple[str, float] | None) -> float:
     if a is None or b is None or a[0] != b[0]:
         return 0.0
@@ -89,7 +107,7 @@ def plan_roles(conn: sqlite3.Connection, portfolio_id: str, products: list[dict]
         chosen: list[tuple[dict, str]] = []
         if ranked:
             chosen.append((ranked[0], "The most complete data of its family, at a typical size."))
-        rest = ranked[1:]
+        rest = [m for m in ranked[1:] if not _repeats(m, chosen)] or ranked[1:]
         if n >= 2 and rest:
             first = size_of(chosen[0][0]["fields"])
             top = max(_complete(m["fields"]) for m in rest)
@@ -101,7 +119,8 @@ def plan_roles(conn: sqlite3.Connection, portfolio_id: str, products: list[dict]
                 chosen.append((rest[0], "The next most complete data of its family."))
         while len(chosen) < min(n, len(members)):
             left = [m for m in ranked if all(m is not c for c, _ in chosen)]
-            chosen.append((left[0], "The next most complete data of its family."))
+            fresh = [m for m in left if not _repeats(m, chosen)] or left
+            chosen.append((fresh[0], "The next most complete data of its family."))
         picked = {id(c) for c, _ in chosen}
         for c, why in chosen:
             out[c["id"]] = {"role": "pilot", "reason": why}

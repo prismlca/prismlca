@@ -428,3 +428,28 @@ def test_a_follower_copies_its_precedent_by_its_current_name_and_inherits_the_ve
     _ok(client.post(f"{API}/tasks/{follower['id']}/inherit", json={"lease": follower["lease"]}, headers=H))
     models = {m["database"]: m["version"] for m in _ok(client.get(f"{API}/knowledge/K-0001", headers=H))["models"]}
     assert models == {"Pilot renamed": 2, "Copy": 1}  # the copy holds what the precedent was when copied
+
+
+def test_a_refill_with_the_same_recipe_is_not_the_second_pilot(monkeypatch):
+    """The far end of the sizes is often the first pilot's own refill pack: the same recipe built twice."""
+    from prism_lca.orchestration import pilots
+
+    monkeypatch.setattr(pilots, "released_families", lambda conn, pid: set())
+
+    def soap(pid, litres, ingredients):
+        return {"id": pid, "family": "Liquid soap",
+                "fields": {"volume": {"value": litres, "unit": "l"}, "ingredients": ingredients, "brand": "Kleen"}}
+
+    milk = "Aqua, Sodium Laureth Sulfate, Glycerin, Lactose"
+    members = [soap("milk", 0.5, milk), soap("milk-refill", 1.0, f"  {milk.upper().replace(', ', ' ,')} ;"), soap("lemon", 0.3, "Aqua, Citric Acid"),
+               soap("rose", 0.4, "Aqua, Parfum")]
+    roles = pilots.plan_roles(None, "pf", members, {"pilots_per_family": 2})
+    assert {k for k, v in roles.items() if v["role"] == "pilot"} == {"milk", "lemon"}
+
+    # With nothing else to learn from, the refill is a pilot after all.
+    roles = pilots.plan_roles(None, "pf", members[:2], {"pilots_per_family": 2})
+    assert {k for k, v in roles.items() if v["role"] == "pilot"} == {"milk", "milk-refill"}
+    # Without a known recipe the sizes decide, as before.
+    plain = [dict(m, fields={k: v for k, v in m["fields"].items() if k != "ingredients"}) for m in members]
+    roles = pilots.plan_roles(None, "pf", plain, {"pilots_per_family": 2})
+    assert {k for k, v in roles.items() if v["role"] == "pilot"} == {"milk", "milk-refill"}
