@@ -239,15 +239,20 @@ class _Portfolio:
         rounds, capped = self._facts.get(task_id, (0, False)) if task_id else (0, False)
         return int(rounds), bool(capped)
 
-    def quantities(self, revision_id: str | None) -> dict[str, float]:
-        """The product's net mass (kg) and volume (l), as far as its data gave them, and its gross mass
-        (``gross_kg``). Results are put per net mass or volume only: the gross mass holds the packaging too."""
+    def quantities(self, revision_id: str | None) -> dict[str, Any]:
+        """The product's net mass (kg) and volume (l), as far as its data gave them, its gross mass
+        (``gross_kg``) and its declared count (``count``: value and unit). Results are put per net mass or
+        volume, else per counted unit, never per gross mass: that holds the packaging too."""
         data = _load(self._revisions.get(revision_id)) if revision_id else None
-        out = {}
+        out: dict[str, Any] = {}
         for field in ("mass_net", "volume", "mass_gross"):
             q = (data or {}).get(field)
             if isinstance(q, dict) and _num(q.get("value")) and q.get("unit") in ("kg", "l"):
                 out["gross_kg" if field == "mass_gross" else q["unit"]] = float(q["value"])
+        count = (data or {}).get("count")
+        if isinstance(count, dict) and _num(count.get("value")) and isinstance(count.get("unit"), str) \
+                and count["unit"]:
+            out["count"] = {"value": float(count["value"]), "unit": count["unit"]}
         return out
 
     def results(self, model: str, fingerprint: str | None) -> dict[str, dict]:
@@ -255,12 +260,13 @@ class _Portfolio:
         return dict(self._results.get((model, fingerprint), {})) if fingerprint else {}
 
 
-def _quantity(quantities: dict[str, float]) -> dict | None:
-    """The quantity a result is put per: the mass, or without one the volume."""
+def _quantity(quantities: dict[str, Any]) -> dict | None:
+    """The quantity a result is put per: the mass, without one the volume, without either the declared count."""
     for unit in ("kg", "l"):
         if unit in quantities:
             return {"value": quantities[unit], "unit": unit}
-    return None
+    count = quantities.get("count")
+    return {"value": count["value"], "unit": count["unit"], "kind": "count"} if count else None
 
 
 def _lead_method(profile_body: dict, entries: list[dict]) -> list[str] | None:
@@ -330,11 +336,12 @@ def _score_all(entries: list[dict], lead: list[str] | None, limits: dict) -> Non
         per, basis = scoring.per_quantity(result.get("score") if result else None, e.get("quantity"),
                                           (e.get("signals") or {}).get("reference"))
         e["per_quantity"] = {"value": per, "basis": basis} if per is not None else None
-    # Family medians per basis (kg or l), over the models that have one.
+    # Family medians per basis (kg, l or a counted unit, the latter without case), over the models that have one.
     family_values: dict[tuple, list[float]] = {}
     for e in published:
         if e["per_quantity"] and e["family"]:
-            family_values.setdefault((e["family"], e["per_quantity"]["basis"]), []).append(e["per_quantity"]["value"])
+            key = (e["family"], scoring.basis_key(e["per_quantity"]["basis"]))
+            family_values.setdefault(key, []).append(e["per_quantity"]["value"])
     by_product = {e["product_id"]: e for e in entries}
     partners: dict[str, set[str]] = {}
     for e in entries:
@@ -343,22 +350,24 @@ def _score_all(entries: list[dict], lead: list[str] | None, limits: dict) -> Non
             partners.setdefault(e["near_duplicate_of"], set()).add(e["product_id"])
     for e in published:
         s = e["signals"]
+        quantities = e.get("quantities") or {}
         lines = [
             scoring.health_points(s),
             scoring.review_points(s),
             scoring.assumption_points(s.get("assumptions") or []),
-            scoring.quantity_points(e["quantity"] is not None, bool((e.get("quantities") or {}).get("gross_kg"))),
+            scoring.quantity_points("kg" in quantities or "l" in quantities, bool(quantities.get("gross_kg")),
+                                    quantities.get("count")),
             scoring.deviation_points(s),
             scoring.run_points(e["gate_rounds"], e["capped"]),
         ]
         pq = e["per_quantity"]
         if pq and e["family"]:
-            values = family_values.get((e["family"], pq["basis"]), [])
+            values = family_values.get((e["family"], scoring.basis_key(pq["basis"])), [])
             lines.append(scoring.outlier_points(pq["value"], scoring.median(values), len(values), pq["basis"]))
         for pid in sorted(partners.get(e["product_id"], ())):
             other = by_product[pid]
             opq = other.get("per_quantity") if other["kind"] == "published" else None
-            if pq and opq and opq["basis"] == pq["basis"]:
+            if pq and opq and scoring.basis_key(opq["basis"]) == scoring.basis_key(pq["basis"]):
                 line = scoring.near_duplicate_points(pq["value"], opq["value"], other["name"] or other["key"],
                                                      pq["basis"])
                 if line:

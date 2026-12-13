@@ -105,7 +105,8 @@ page writes a model.
   <product> has its priority" (opens the reasons, "Why this priority"), the lead result, the worker's own
   score, "Open the model <product>", "Accept <product>", "Select <product> for accepting".
 - Results tab: "Spread per family" (median, lowest and highest of the lead indicator, per piece as built,
-  per kg and per l) and "Results per product" (each indicator; a product without a result says why; 100
+  per kg, per l and "Per counted unit" — per wash load or piece where the data declare the content only as a
+  count, one spread per unit) and "Results per product" (each indicator; a product without a result says why; 100
   products a page, "Search results" by name, "Family" with "Every family"), "Export layout" ("One row per
   product and indicator" or "One row per product", a column per indicator — refused, with the long layout as the
   way out, while one indicator's values come in two units), "Export XLSX" and "Export CSV" (always every product).
@@ -115,12 +116,15 @@ page writes a model.
   tolerance", "Canary source", "Set the canary reference"), "Change the reference", "No canary", and how far
   the model is off the reference.
 - The import sheet ("Import product list"): file → mapping table ("Field for <column>", "Unit for
-  <column>", "Category level for <column>"; the reason of each proposal next to the column name; for the one
+  <column>" — a choice for a mass or volume, typed for "Count of pieces, wash loads"; "Content, mixed units"
+  takes none, each value keeps its own unit —, "Category level for <column>"; the reason of each proposal next
+  to the column name; for the one
   category column whose cells hold paths "Path order for <column>", "Top level first" or "Top level last",
   proposed from the values, with "Tree: <top> › <below>" for one of them as it will be read and "The values
   read top level last" when it is set against them),
   "Identify a product by", "Suggest with AI" (one paid request) → "Show changes" (new, changed with each
-  change, back again, missing, cannot be imported, warnings) → "Import".
+  change, back again, missing, cannot be imported, warnings; "Contents read as counts" names each counted unit
+  with its rows, so a misspelt unit shows) → "Import".
 - Profile tab: every field applies when it is left and makes a new revision ("Revision N" and its local time
   at the top). Rows with several controls are named groups ("Allowed sources", "Indicators", "Distribution"):
   `"role=group:Allowed sources >> role=checkbox:web research"`. "Products at a time" (1 to 8, 4 at first) sets

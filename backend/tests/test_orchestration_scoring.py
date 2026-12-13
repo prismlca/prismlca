@@ -104,3 +104,17 @@ def test_per_kg_divides_a_piece_by_the_product_and_a_mass_reference_by_itself():
     assert scoring.per_quantity(0.5, {"value": 0, "unit": "kg"}, None) == (None, None)
     assert scoring.per_quantity(0.5, bottle, {"amount": 0, "unit": "kg"}) == (None, None)
     assert scoring.per_quantity(None, bottle, None) == (None, None)
+
+
+def test_a_declared_count_is_a_basis_of_its_own_and_leaves_the_amount_estimated():
+    count = {"value": 20.0, "unit": "Wl", "kind": "count"}
+    assert scoring.per_quantity(0.8, count, {"amount": 1, "unit": "unit"}) == (0.04, "Wl")
+    assert scoring.per_quantity(0.8, count, {"amount": 2, "unit": "piece"}) == (0.02, "Wl")
+    # Only a quantity marked as a count is one: an unknown unit is never taken for a basis.
+    assert scoring.per_quantity(0.8, {"value": 20.0, "unit": "Wl"}, {"amount": 1, "unit": "unit"}) == (None, None)
+    # A model of a mass stays per kg, whatever the data count.
+    assert scoring.per_quantity(2.0, count, {"amount": 1, "unit": "kg"}) == (2.0, "kg")
+    assert scoring.basis_key("WL") == scoring.basis_key("Wl")
+    line = scoring.quantity_points(False, True, {"value": 20.0, "unit": "Wl"})
+    assert line["points"] == 15 and "only as a count (20 Wl)" in line["detail"]
+    assert scoring.quantity_points(True, False, {"value": 20.0, "unit": "Wl"}) is None

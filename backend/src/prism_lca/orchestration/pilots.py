@@ -27,7 +27,7 @@ from prism_lca.orchestration import knowledge, runs, store  # runs as a module: 
 DEFAULT_PILOTS = 2
 MAX_PILOTS = 3
 #: The fields whose presence makes a product's data "complete" for choosing pilots.
-COMPLETENESS = ("mass_net", "mass_gross", "volume", "ingredients", "materials", "packaging", "description",
+COMPLETENESS = ("mass_net", "mass_gross", "volume", "count", "ingredients", "materials", "packaging", "description",
                 "dimensions", "origin_country", "manufacturer", "brand")
 NOT_RELEASED = "Its family was not released after the pilots; a later run builds it with new pilots."
 PLAYBOOK_TOPIC = "Playbook"
@@ -48,10 +48,13 @@ def released_families(conn: sqlite3.Connection, portfolio_id: str) -> set[str]:
 
 
 def size_of(fields: dict) -> tuple[str, float] | None:
-    """The product's size as one number of one kind: net mass in kg, else volume in l."""
-    for name, kind in (("mass_net", "mass"), ("volume", "volume"), ("mass_gross", "mass")):
+    """The product's size as one number of one kind: net mass in kg, else volume in l, else the declared
+    count in its unit (sizes in different units are not compared), else the gross mass."""
+    for name in ("mass_net", "volume", "count", "mass_gross"):
         q = fields.get(name)
         if isinstance(q, dict) and isinstance(q.get("value"), int | float) and q["value"] > 0:
+            kind = f"count:{str(q.get('unit') or '').casefold()}" if name == "count" else \
+                ("volume" if name == "volume" else "mass")
             return kind, float(q["value"])
     return None
 
@@ -101,7 +104,8 @@ def plan_roles(conn: sqlite3.Connection, portfolio_id: str, products: list[dict]
     for members in families.values():
         known = [s for m in members if (s := size_of(m["fields"]))]
         kinds = {s[0] for s in known}
-        # The family's typical size: the median, when its sizes are of one kind (all masses, or all volumes).
+        # The family's typical size: the median, when its sizes are of one kind (all masses, all volumes, or all
+        # counted in one unit).
         typical = (known[0][0], sorted(s[1] for s in known)[len(known) // 2]) if known and len(kinds) == 1 else None
         ranked = sorted(members, key=lambda m: (-_complete(m["fields"]), _distance(size_of(m["fields"]), typical)))
         chosen: list[tuple[dict, str]] = []

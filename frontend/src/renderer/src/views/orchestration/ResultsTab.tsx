@@ -118,6 +118,7 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
               <th>Per piece as built</th>
               <th>Per kg</th>
               <th>Per l</th>
+              <th>Per counted unit</th>
             </tr>
           </thead>
           <tbody>
@@ -130,6 +131,11 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
                 <td className="orch-num">{spreadText(f.per_piece, f.unit ?? '')}</td>
                 <td className="orch-num">{spreadText(f.per_kg, f.unit ?? '')}</td>
                 <td className="orch-num">{spreadText(f.per_l, f.unit ?? '')}</td>
+                <td className="orch-num">
+                  {f.per_count?.length
+                    ? f.per_count.map((c) => `${spreadText(c, f.unit ?? '')} per ${c.unit}`).join('; ')
+                    : '—'}
+                </td>
               </tr>
             ))}
           </tbody>

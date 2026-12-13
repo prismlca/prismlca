@@ -12,11 +12,12 @@ R  review findings left open ................................ 8 each (at most 24
 A  assumptions by weight: sum over the inputs they touch of min(1, |share|) × 40 × q (at most 40);
    share = the input's part of the lead method's result (1 when it is not known), q = 1 for an estimate,
    0.5 when it rests on a knowledge entry with a source; several assumptions on one input count once
-M  the product data gives neither net mass nor volume ....... 15 (a gross weight alone does not count)
+M  the product data gives neither net mass nor volume ....... 15 (a gross weight or a count alone does not count)
 D  a deviation from the profile the worker flagged ......... 5 each (at most 15)
-O  outlier in its family (lead method per kg or l of product, family of 8 or more):
+O  outlier in its family (lead method per kg or l of product, or per counted unit such as a wash load where the
+   data declare only a count; family of 8 or more):
    factor 3 from the median → 15, factor 10 → 30, other sign than the median or a zero → 30
-X  near-duplicate differs from its partner by more than 30 % (per kg or l) ... 15
+X  near-duplicate differs from its partner by more than 30 % (per kg, l or counted unit) ... 15
 L  how the run went: 5 per failed gate round, 10 when the cost cap stopped an attempt
 
 The light: red when G applies or P reaches the red threshold, yellow from the yellow threshold, green below.
@@ -108,9 +109,14 @@ def assumption_points(assumptions: list[dict]) -> dict | None:
     return _line("assumptions", points, detail + ".")
 
 
-def quantity_points(has_quantity: bool, has_gross_mass: bool = False) -> dict | None:
+def quantity_points(has_quantity: bool, has_gross_mass: bool = False, count: dict | None = None) -> dict | None:
+    """M: whether the model's net amount had to be estimated. ``has_quantity``: the data give a net mass or a
+    volume; a declared count (20 wash loads) still leaves the amount to the model."""
     if has_quantity:
         return None
+    if count:
+        return _line("mass", 15, f"The product data give the content only as a count ({count['value']:g} "
+                                 f"{count['unit']}), no mass or volume: the model's net amount is estimated.")
     if has_gross_mass:
         return _line("mass", 15, "The product data gives only the gross weight, packaging included: the model's "
                                  "net amount is estimated.")
@@ -193,12 +199,18 @@ VOLUME_UNITS = {"l": 1.0, "litre": 1.0, "liter": 1.0, "ml": 0.001, "millilitre":
                 "m3": 1000.0, "cubic meter": 1000.0}
 
 
+def basis_key(basis: str) -> str:
+    """A basis as bases are compared: without case, so "Wl" and "WL" count the same wash loads."""
+    return basis.casefold()
+
+
 def per_quantity(score_value: Any, quantity: dict | None, reference: dict | None = None) -> tuple[float | None, str | None]:
-    """A result per kg or l of product.
+    """A result per kg or l of product, or per counted unit.
 
     A model whose reference is itself a mass or volume (1 kg, 250 ml) is divided by that; a model of a piece
-    as sold is divided by the product data's quantity (net mass in kg, else volume in l). No density: per kg
-    and per l never meet. Missing, zero or negative amounts give nothing."""
+    as sold is divided by the product data's quantity (net mass in kg, else volume in l, else the declared count
+    in its unit: per Wl, per St). No density: per kg and per l never meet, nor does a count meet either. Missing,
+    zero or negative amounts give nothing."""
     if not isinstance(score_value, (int, float)) or isinstance(score_value, bool):
         return None, None
     ref = reference or {}
@@ -212,7 +224,8 @@ def per_quantity(score_value: Any, quantity: dict | None, reference: dict | None
     if not quantity:
         return None, None
     amount, unit = quantity.get("value"), quantity.get("unit")
-    if not isinstance(amount, (int, float)) or amount <= 0 or unit not in ("kg", "l"):
+    counted = quantity.get("kind") == "count" and isinstance(unit, str) and unit != ""
+    if not isinstance(amount, (int, float)) or amount <= 0 or (unit not in ("kg", "l") and not counted):
         return None, None
     pieces = ref.get("amount") if isinstance(ref.get("amount"), (int, float)) and ref.get("amount") > 0 else 1.0
     return float(score_value) / (float(amount) * float(pieces)), unit

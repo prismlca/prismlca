@@ -9,6 +9,10 @@ import io
 import pytest
 from openpyxl import Workbook
 
+from prism_lca.errors import PrismError
+from prism_lca.orchestration import mapping as mapping_module
+from prism_lca.orchestration.normalize import external_key, normalize, parse_content, parse_quantity
+
 H = {"X-Prism-Token": "test-token"}
 API = "/api/v1/orchestration"
 
@@ -472,3 +476,93 @@ def test_path_order_in_the_mapping_is_checked_and_only_kept_where_a_path_is_spli
     assert norm.fields["category_hints"] == ["Hair care > Shampoo", "Mild"]
     norm = normalize({"Name": "x", "Cat": "A > B > C > D > E > F > G > H"}, frozenset(), validate(one)["columns"])
     assert norm.fields["category_hints"] == ["H", "G", "F", "E", "D", "C"]
+
+
+def test_a_declared_content_feeds_mass_volume_or_count_by_its_own_unit(client, project):
+    pid = portfolio(client)
+    header = ["SKU", "Name", "Content", "Net weight", "Price"]
+    rows = [
+        ["1", "Soap bar", "100 g", "105 g", "1.99 EUR"],
+        ["2", "Shampoo", "300 ml", None, "2.49 EUR"],
+        ["3", "Detergent gel 20", "20 Wl", None, "4.95 EUR"],
+        ["4", "Detergent gel 50", "50 WL", None, "9.95 EUR"],
+        ["5", "Toilet paper", "10 St", None, "3.25 EUR"],
+        ["6", "Tooth tablets", "125 st", None, "7.95 EUR"],
+        ["7", "Mystery", "abc", None, "0.99 EUR"],
+    ]
+    content = xlsx(rows, header)
+    suggestion = inspect(client, pid, upload(client, pid, content))["suggestion"]
+    assert suggestion["columns"]["Content"] == {"field": "content"}
+    assert suggestion["columns"]["Price"] == {"field": "extra"}  # prices read as counts, but nothing says so
+    preview, done = run_import(client, pid, content)
+    by_key = {p["key"]: p for p in products(client, pid)}
+    assert by_key["1"]["mass_net"] == {"value": 0.105, "unit": "kg"}  # the column that names the net mass wins
+    assert by_key["2"]["volume"] == {"value": 0.3, "unit": "l"} and by_key["2"]["count"] is None
+    assert by_key["3"]["count"] == {"value": 20, "unit": "Wl"} and by_key["3"]["mass_net"] is None
+    assert by_key["6"]["count"] == {"value": 125, "unit": "st"}  # kept as written; compared without case
+    assert by_key["7"]["count"] is None and by_key["7"]["volume"] is None
+    assert preview["counted"] == [{"unit": "St", "rows": 2}, {"unit": "Wl", "rows": 2}]
+    messages = [w["message"] for w in preview["warnings"]]
+    assert "Content says 100 g, Net weight says 105 g: the value of Net weight is used" in messages
+    assert "Content: could not read 'abc' as one quantity" in messages
+    again, _ = run_import(client, pid, content, source_id=done["source_id"])
+    assert again["stats"]["unchanged"] == 7
+
+
+def test_a_count_keeps_its_unit_and_a_mass_or_volume_is_never_one():
+    assert parse_quantity("20 Wl", "count", None).unit == "Wl"
+    assert parse_quantity("3 Stück", "count", None).unit == "Stück"
+    assert parse_quantity("20 Stk.", "count", None).unit == "Stk"
+    assert parse_quantity(10, "count", "rolls").value == 10 and parse_quantity(10, "count", "rolls").unit == "rolls"
+    assert parse_quantity("2 kg", "count", None).problem == "'kg' is a unit of mass, not a count"
+    assert parse_quantity("20", "count", None).value is None  # nothing says what is counted
+    assert parse_quantity("2 m3", "volume", None).value == 2000 and parse_quantity("2 m³", "volume", None).value == 2000
+    assert parse_content("300 ml")[0] == "volume" and parse_content("100 g")[0] == "mass_net"
+    assert parse_content("20 Wl")[0] == "count"
+    assert parse_content(20)[0] is None and parse_content("6 x 250 ml")[0] is None
+
+
+def test_a_key_on_the_content_takes_what_the_content_declared():
+    columns = {"Name": {"field": "name"}, "Content": {"field": "content"}, "Net mass": {"field": "mass_net"}}
+
+    def key(**values):
+        record = normalize({"Name": "Gel", **values}, frozenset(), columns)
+        return external_key(record.fields, ["name", "content"], record.content)
+
+    # Two packs of one net mass are told apart by the wash loads they declare, not by the other column.
+    assert key(Content="20 Wl", **{"Net mass": "1 kg"}) == "Gel | 20 Wl"
+    assert key(Content="50 Wl", **{"Net mass": "1 kg"}) == "Gel | 50 Wl"
+    assert key(Content="300 ml") == "Gel | 0.3 l"
+    assert key(**{"Net mass": "1 kg"}) is None  # no content declared: no key, whatever else is there
+
+
+def test_the_proposal_reads_mixed_contents_and_leaves_a_lone_odd_unit_alone():
+    kind = mapping_module._quantity_kind
+    assert kind(["300 ml", "100 g", "20 Wl", "25 Wl", "500 ml"], None) == "content"
+    assert kind(["100 g"] * 5 + ["200 ml"], None) == "content"
+    assert kind(["300 ml"] * 9 + ["300 mll"], None) == "volume"  # one misspelt unit is no content
+    assert kind(["20 Wl", "50 WL", "25 Wl"], None) == "count"
+    assert kind(["S", "M", "L"], None) is None
+    # A content takes mixed or counted values; plain masses or volumes go to their own field, which keeps a
+    # unit only the header names.
+    fits = mapping_module._fits
+    assert fits("content", "content") and fits("content", "count")
+    assert not fits("content", "volume") and not fits("content", "mass") and not fits("content", None)
+
+
+def test_a_content_header_over_plain_numbers_keeps_the_headers_unit(client, project):
+    pid = portfolio(client)
+    content = xlsx([["1", "Shampoo", 300], ["2", "Lotion", 500]], ["SKU", "Name", "Content (ml)"])
+    suggestion = inspect(client, pid, upload(client, pid, content))["suggestion"]
+    assert suggestion["columns"]["Content (ml)"] == {"field": "volume", "unit": "ml"}
+
+
+def test_a_count_unit_in_the_mapping_is_checked_and_a_content_takes_none():
+    def mapped(spec):
+        return mapping_module.validate({"columns": {"Name": {"field": "name"}, "Size": spec},
+                                        "key": ["name", spec["field"]]})["columns"]["Size"]
+
+    assert mapped({"field": "count", "unit": " rolls "}) == {"field": "count", "unit": "rolls"}
+    assert mapped({"field": "content", "unit": "ml"}) == {"field": "content"}
+    with pytest.raises(PrismError, match="unit of mass, not a count"):
+        mapped({"field": "count", "unit": "kg"})

@@ -63,6 +63,12 @@ export default function ImportPreview({ preview }: { preview: Preview }): JSX.El
         ) : null}
         .
       </p>
+      {preview.counted?.length ? (
+        <p className="hint-sm orch-preview-counted" aria-label="Contents read as counts">
+          Contents read as counts: {preview.counted.map((c) => `${c.rows} in ${c.unit}`).join(', ')}. Should
+          one of them be a mass or a volume, its unit is misspelt in the list.
+        </p>
+      ) : null}
       <Section title="Cannot be imported" count={s.invalid} shown={preview.invalid.length} open>
         {preview.invalid.map((i) => (
           <li key={`i${i.row}`}>

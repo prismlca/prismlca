@@ -27,9 +27,14 @@ const FIELD_LINES = PRODUCT_FIELDS.map((f) => {
       ? ` (unit: one of ${MASS_UNITS.join(', ')}, when the header or the values say it)`
       : f.kind === 'volume'
         ? ` (unit: one of ${VOLUME_UNITS.join(', ')}, when the header or the values say it)`
-        : f.kind === 'category'
-          ? ` (level: 1 for the top level, 2 for the one below, …; several columns may be categories)`
-          : ''
+        : f.kind === 'count'
+          ? ` (what one product holds, counted: 20 wash loads, 10 rolls; not how many products a case holds;` +
+            ` unit: what is counted, as the list writes it, e.g. Wl, St, rolls; when the header says it)`
+          : f.kind === 'content'
+            ? ` (a column whose values mix kinds, each with its own unit: 300 ml, 100 g, 20 Wl; no unit)`
+            : f.kind === 'category'
+              ? ` (level: 1 for the top level, 2 for the one below, …; several columns may be categories)`
+              : ''
   return `- ${f.id}: ${f.label}${unit}`
 })
 
@@ -61,6 +66,20 @@ export function mappingMessage(columns: MappingColumnSample[]): string {
 
 const KNOWN = new Map<string, (typeof PRODUCT_FIELDS)[number]>(PRODUCT_FIELDS.map((f) => [f.id, f]))
 const UNITS: Record<string, readonly string[]> = { mass: MASS_UNITS, volume: VOLUME_UNITS }
+/** Every spelling of a mass or volume the backend reads, which a count's unit therefore cannot be. */
+const MEASURED = new Set<string>([...MASS_UNITS, ...VOLUME_UNITS, 'gr', 'ltr', 'm³'])
+const MAX_COUNT_UNIT = 24
+
+/** The unit a reply gives a field, where it fits the field: one of the kind's units, or for a count any
+ *  short name of what is counted, kept as written. */
+function unitFor(kind: string, raw: unknown): string | undefined {
+  const unit = typeof raw === 'string' ? raw.trim() : ''
+  if (kind === 'count') {
+    return unit && unit.length <= MAX_COUNT_UNIT && !MEASURED.has(unit.toLowerCase()) ? unit : undefined
+  }
+  const units = UNITS[kind]
+  return units && units.includes(unit.toLowerCase()) ? unit.toLowerCase() : undefined
+}
 
 /** The reply as a mapping the table can show: unknown headers and fields dropped, a field claimed by a
  *  second column demoted to an extra field, units only where they fit, key parts only if mapped. */
@@ -95,9 +114,8 @@ export function adviceFrom(reply: string, columns: MappingColumnSample[]): Mappi
       continue
     }
     taken.add(field)
-    const unit = typeof spec.unit === 'string' ? spec.unit.trim().toLowerCase() : ''
-    const units = UNITS[known.kind]
-    out[header] = units && units.includes(unit) ? { field, unit } : { field }
+    const unit = unitFor(known.kind, spec.unit)
+    out[header] = unit ? { field, unit } : { field }
   }
   const key = Array.isArray(parsed.key)
     ? parsed.key.filter((k): k is string => typeof k === 'string' && taken.has(k))
