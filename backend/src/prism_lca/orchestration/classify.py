@@ -35,7 +35,7 @@ def _clip(text: str | None, limit: int) -> str | None:
 
 def _size(fields: dict) -> str | None:
     parts = []
-    for name in ("volume", "mass_net"):
+    for name in ("volume", "mass_net", "count"):
         q = fields.get(name)
         if q:
             parts.append(f"{q['value']:g} {q['unit']}")

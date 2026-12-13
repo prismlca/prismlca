@@ -197,7 +197,7 @@ def _families(g: dict) -> list[dict]:
     fams: dict[str | None, dict] = {}
     for e in g["entries"]:
         f = fams.setdefault(e["family"], {"family": e["family"], "products": 0, "with_result": 0,
-                                          "per_piece": [], "per_kg": [], "per_l": [], "unit": None})
+                                          "per_piece": [], "per_kg": [], "per_l": [], "per_count": {}, "unit": None})
         f["products"] += 1
         v = e["values"].get(lead) if lead else None
         if v and isinstance(v.get("score"), (int, float)):
@@ -205,15 +205,20 @@ def _families(g: dict) -> list[dict]:
             f["per_piece"].append(float(v["score"]))
             f["unit"] = f["unit"] or v.get("unit")
             per, basis = scoring.per_quantity(v["score"], e.get("quantity"), (e.get("signals") or {}).get("reference"))
-            if per is not None:
+            if per is not None and basis in ("kg", "l"):
                 f["per_kg" if basis == "kg" else "per_l"].append(per)
+            elif per is not None and basis:  # a counted unit: one spread per unit, units compared without case
+                f["per_count"].setdefault(scoring.basis_key(basis), [basis, []])[1].append(per)
     out = []
     for f in fams.values():
-        spread = {}
-        for key in ("per_piece", "per_kg", "per_l"):
-            vals = sorted(f.pop(key))
-            spread[key] = {"n": len(vals), "min": vals[0], "median": scoring.median(vals), "max": vals[-1]} if vals \
-                else None
+        spread = {key: _spread(f.pop(key)) for key in ("per_piece", "per_kg", "per_l")}
+        counted = sorted(f.pop("per_count").values(), key=lambda c: (-len(c[1]), scoring.basis_key(c[0])))
+        spread["per_count"] = [{"unit": unit} | _spread(vals) for unit, vals in counted]
         out.append(f | spread)
     out.sort(key=lambda f: (f["family"] is None, str(f["family"] or "").lower()))
     return out
+
+
+def _spread(values: list[float]) -> dict | None:
+    vals = sorted(values)
+    return {"n": len(vals), "min": vals[0], "median": scoring.median(vals), "max": vals[-1]} if vals else None

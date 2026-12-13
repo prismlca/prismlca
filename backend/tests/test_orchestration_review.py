@@ -461,3 +461,39 @@ def test_results_keep_the_latest_acceptance_and_the_background_they_were_calcula
     column = results_export.LONG_COLUMNS.index("background")
     assert _ok(client.get(f"{API}/portfolios/{pid}/results", headers=H))["background"] == "Newer background"
     assert {line[column] for line in lines[1:]} == {""}
+
+
+def test_contents_declared_as_counts_are_compared_per_counted_unit(client, project):
+    pid = portfolio(client)
+    rows = [["W-1", "Detergent gel 20", "K", "Laundry", "20 Wl"],
+            ["W-2", "Detergent gel 50", "K", "Laundry", "50 WL"]]
+    run_import(client, pid, xlsx(rows, ["Article no", "Name", "Brand", "Category", "Content"]))
+    cur = client.get(f"{API}/portfolios/{pid}/profile", headers=H).json()
+    _ok(client.post(f"{API}/portfolios/{pid}/profile",
+                    json={"body": dict(cur["body"], background={"database": ""}, pilots_per_family=0)}, headers=H))
+    by_name = {p["name"]: p["id"] for p in products(client, pid)}
+    _ok(client.post(f"{API}/portfolios/{pid}/classify/decide",
+                    json={"product_ids": list(by_name.values()), "family": "Detergent", "state": "confirmed"},
+                    headers=H))
+    with store.writing() as conn:
+        conn.execute("UPDATE product SET near_duplicate_of = ? WHERE id = ?",
+                     (by_name["Detergent gel 20"], by_name["Detergent gel 50"]))
+    # Per wash load 0.04 against 0.06: the same gel, half as much again per wash in the larger pack.
+    _build_all(client, pid, list(by_name.values()), lambda n: _signals(0.8) if n.endswith("20") else _signals(3.0))
+    scores = _ok(client.get(f"{API}/portfolios/{pid}/scores", headers=H))["scores"]
+    small, large = scores[by_name["Detergent gel 20"]], scores[by_name["Detergent gel 50"]]
+    assert small["per_quantity"] == {"value": pytest.approx(0.04), "basis": "Wl"}
+    assert large["per_quantity"] == {"value": pytest.approx(0.06), "basis": "WL"}
+    for s in (small, large):
+        # The count says nothing about the mass: the amount is still the model's estimate.
+        assert [r["signal"] for r in s["reasons"]] == ["mass", "near_duplicate"]
+    assert "per Wl" in small["reasons"][1]["detail"]
+    family = next(f for f in _ok(client.get(f"{API}/portfolios/{pid}/results", headers=H))["families"]
+                  if f["family"] == "Detergent")
+    assert family["per_kg"] is None and family["per_l"] is None
+    assert family["per_count"] == [{"unit": "Wl", "n": 2, "min": pytest.approx(0.04), "median": pytest.approx(0.05),
+                                    "max": pytest.approx(0.06)}]
+    out = _ok(client.get(f"{API}/portfolios/{pid}/results/export", params={"format": "csv"}, headers=H))
+    lines = list(csv.reader(io.StringIO(base64.b64decode(out["base64"]).decode("utf-8"))))
+    basis = results_export.LONG_COLUMNS.index("quantity_basis")
+    assert {line[basis] for line in lines[1:]} == {"Wl", "WL"}

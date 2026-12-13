@@ -262,6 +262,7 @@ def _row(r: sqlite3.Row) -> dict:
         "category": fields.get("category_hints") or [],
         "mass_net": fields.get("mass_net"),
         "volume": fields.get("volume"),
+        "count": fields.get("count"),
         "family": r["family_key"],
         "classification": r["classification"],
         "classification_note": r["classification_note"],

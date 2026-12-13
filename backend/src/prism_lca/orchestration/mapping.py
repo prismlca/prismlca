@@ -9,7 +9,8 @@ A mapping is keyed by column *label*, never by position, so a list whose columns
      "key": ["article_no"]}
 
 The proposal reads the data before the words. A column whose values carry GTIN check digits is a GTIN;
-one whose values read as quantities with a unit is a mass or a volume; a column whose every value is
+one whose values read as quantities with a unit is a mass or a volume, or the content as declared when the
+kinds are mixed ("300 ml", "100 g", "20 Wl"); a column whose every value is
 filled and unique can carry the key; a category column whose paths make a tree only when read from the
 right end writes them leaf first. Header words are matched only against the fields' own English names
 ("Brand", "Net weight"), not against a list of synonyms in every language: lists in another language get
@@ -26,15 +27,15 @@ from typing import Any
 from prism_lca.errors import PrismError
 from prism_lca.orchestration.connectors.base import SchemaSample, SourceRecord
 from prism_lca.orchestration.normalize import (
+    CONTENT,
     EXTRA,
     FIELDS,
     IGNORE,
     LEAF_FIRST,
-    MASS_UNITS,
     MAX_CATEGORY_LEVELS,
     QUANTITY_FIELDS,
     ROOT_FIRST,
-    VOLUME_UNITS,
+    count_unit,
     field_kind,
     parse_quantity,
     split_path,
@@ -55,6 +56,8 @@ LABELS: dict[str, tuple[str, ...]] = {
     "mass_net": ("net weight", "weight", "net mass", "mass"),
     "mass_gross": ("gross weight", "gross mass"),
     "volume": ("volume",),
+    "count": ("count", "pieces", "number of pieces"),
+    CONTENT: ("content", "contents", "net content", "size"),
     "packaging": ("packaging",),
     "origin_country": ("country of origin", "origin"),
     "manufacturer": ("manufacturer",),
@@ -127,23 +130,54 @@ def path_order(values: list[Any]) -> str | None:
     return ROOT_FIRST
 
 
+def _cell_kind(value: Any, column_unit: str | None) -> tuple[str | None, str | None]:
+    """What a cell reads as — 'mass', 'volume' or 'count' — and a count's unit; (None, None) when it does not
+    read as a quantity. A bare number has the header's unit or says nothing about its kind."""
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return unit_kind(column_unit), None
+    for kind in ("mass", "volume"):
+        if parse_quantity(value, kind, column_unit).value is not None:
+            return kind, None
+    counted = parse_quantity(value, "count", None)
+    return ("count", counted.unit) if counted.value is not None else (None, None)
+
+
 def _quantity_kind(values: list[Any], unit: str | None) -> str | None:
     """'mass' or 'volume' when nearly all values read as such a quantity — by their own unit, or by the
-    header's when the cells are plain numbers."""
+    header's when the cells are plain numbers; 'content' when nearly all read as quantities of mixed kinds,
+    a mass or volume among them ("300 ml", "100 g", "20 Wl"); 'count' when nearly all are counted ("20 Wl").
+    A counted unit takes part only when two cells or more write it: one alone is likelier a misspelt unit
+    ("300 mll") than a content. A count is proposed only where the header says so (:func:`_fits`): prices
+    ("2.99 EUR") read as counts too."""
     if not values:
         return None
-    for kind in ("mass", "volume"):
-        units = MASS_UNITS if kind == "mass" else VOLUME_UNITS
-        column_unit = unit if unit and unit.lower() in units else None
-        good = 0
-        for value in values:
-            if not column_unit and isinstance(value, int | float):
-                continue  # a bare number says nothing about its kind
-            if parse_quantity(value, kind, column_unit).value is not None:
-                good += 1
-        if good >= 0.8 * len(values):
-            return kind
-    return None
+    column_unit = unit if unit_kind(unit) else None
+    cells = [_cell_kind(value, column_unit) for value in values]
+    repeated = Counter((u or "").casefold() for k, u in cells if k == "count")
+    kinds = Counter(k for k, u in cells if k in ("mass", "volume") or (k and repeated[(u or "").casefold()] > 1))
+    if sum(kinds.values()) < 0.8 * len(values):
+        return None
+    if len(kinds) == 1 or not (kinds["mass"] or kinds["volume"]):
+        return "count" if "count" in kinds else next(iter(kinds))
+    return CONTENT
+
+
+def _fits(field: str, kind: str | None) -> bool:
+    """Whether the field a header names fits what the values read as; where it does not, the data wins
+    ("Weight" over volumes). A content needs values that carry their units and are not all of one measured
+    kind: mixed or counted. Plain masses or volumes go to their own field, which also keeps a unit only the
+    header names ("Content (ml)" over 300, 500); "Size" over S, M, L fits nothing. A count takes counted
+    values or bare numbers, whose unit the person names."""
+    if field == CONTENT:
+        return kind in (CONTENT, "count")
+    expected = field_kind(field)
+    return expected is None or kind is None or expected == kind
+
+
+def _header_unit_for(field: str, label: str) -> str | None:
+    """The unit the header names, when it is one of the field's kind ("Weight (g)")."""
+    unit = header_unit(label)
+    return unit if unit and field in QUANTITY_FIELDS and unit_kind(unit) == field_kind(field) else None
 
 
 def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | None = None) -> dict:
@@ -175,8 +209,8 @@ def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | 
         plain = _plain_header(label)
         by_header = next((f for f, names in LABELS.items() if plain in names and f not in taken), None)
         kind = fact["kind"]
-        if by_header and field_kind(by_header) and kind and field_kind(by_header) != kind:
-            by_header = None  # "Weight" over volumes: the data wins
+        if by_header and not _fits(by_header, kind):
+            by_header = None
         if by_header == "category":
             if level <= MAX_CATEGORY_LEVELS:
                 take(label, {"field": "category", "level": level}, "header")
@@ -185,16 +219,16 @@ def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | 
             by_header = None
         if by_header:
             spec: dict[str, Any] = {"field": by_header}
-            if by_header in QUANTITY_FIELDS and header_unit(label):
-                spec["unit"] = header_unit(label)
+            if _header_unit_for(by_header, label):
+                spec["unit"] = _header_unit_for(by_header, label)
             take(label, spec, "header")
             continue
         if kind:
-            target = "mass_net" if kind == "mass" else "volume"
-            if target not in taken:
+            target = {"mass": "mass_net", "volume": "volume", CONTENT: CONTENT}.get(kind)
+            if target and target not in taken:
                 spec = {"field": target}
-                if header_unit(label):
-                    spec["unit"] = header_unit(label)
+                if _header_unit_for(target, label):
+                    spec["unit"] = _header_unit_for(target, label)
                 take(label, spec, "data")
                 continue
         take(label, {"field": EXTRA}, "none")
@@ -228,7 +262,7 @@ def _suggest_key(columns: dict[str, dict], facts: dict[str, dict]) -> list[str]:
         if field in by_field:
             return [field]  # not unique: the preview names the duplicates
     composite = [f for f in ("name", "brand") if f in by_field]
-    size = next((f for f in ("volume", "mass_net") if f in by_field), None)
+    size = next((f for f in ("volume", "mass_net", CONTENT, "count") if f in by_field), None)
     return composite + ([size] if size and composite else [])
 
 
@@ -245,7 +279,17 @@ def validate(mapping: Any) -> dict:
         if field not in FIELDS and field not in (EXTRA, IGNORE):
             raise PrismError(f"'{field}' is not a product field.", code="mapping_invalid")
         clean: dict[str, Any] = {"field": field}
-        if field in QUANTITY_FIELDS and spec.get("unit"):
+        if field_kind(field) == "count" and spec.get("unit"):
+            unit, problem = count_unit(str(spec["unit"]))
+            if unit is None:
+                raise PrismError(
+                    f"{problem[0].upper()}{problem[1:]} (column '{label}').",
+                    code="mapping_invalid",
+                    hint="A count's unit names what is counted: Wl, St, rolls. A mass or volume goes to Net mass "
+                         "or Volume.",
+                )
+            clean["unit"] = unit
+        elif field in QUANTITY_FIELDS and spec.get("unit"):
             unit = str(spec["unit"]).strip()
             if unit_kind(unit) != field_kind(field):
                 raise PrismError(

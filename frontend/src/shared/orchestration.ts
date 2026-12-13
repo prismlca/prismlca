@@ -211,6 +211,8 @@ export const PRODUCT_FIELDS = [
   { id: 'mass_net', label: 'Net mass', kind: 'mass' },
   { id: 'mass_gross', label: 'Gross mass', kind: 'mass' },
   { id: 'volume', label: 'Volume', kind: 'volume' },
+  { id: 'count', label: 'Count of pieces, wash loads', kind: 'count' },
+  { id: 'content', label: 'Content, mixed units', kind: 'content' },
   { id: 'description', label: 'Description', kind: 'text' },
   { id: 'ingredients', label: 'Ingredients', kind: 'text' },
   { id: 'materials', label: 'Materials', kind: 'text' },

@@ -123,6 +123,22 @@ export default function MappingTable({ columns, mapping, why, onChange }: Props)
                           </option>
                         ))}
                       </select>
+                    ) : kind === 'count' ? (
+                      <input
+                        className="orch-input orch-unit-input"
+                        aria-label={`Unit for ${c.key}`}
+                        placeholder="from the values"
+                        title="What is counted, for values without a unit: Wl, St, rolls"
+                        value={spec.unit ?? ''}
+                        onChange={(e) =>
+                          setColumn(c.key, {
+                            field: spec.field,
+                            unit: e.target.value.trim() ? e.target.value : undefined
+                          })
+                        }
+                      />
+                    ) : kind === 'content' ? (
+                      <span className="hint-sm">Each value keeps its own unit</span>
                     ) : kind === 'category' ? (
                       <div className="orch-mapping-level">
                         <select

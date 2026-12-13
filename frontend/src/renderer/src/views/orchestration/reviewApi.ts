@@ -81,7 +81,8 @@ export interface ReviewItem {
   chat_id: string | null
   note: string | null
   lead_result: { score: number | null; unit: string } | null
-  per_quantity: { value: number; basis: 'kg' | 'l' } | null
+  /** Per kg or l of product, or per counted unit (Wl, St) where the data declare only a count. */
+  per_quantity: { value: number; basis: string } | null
   canary: Canary | null
   canary_check: CanaryCheck | null
   accepted_at: string | null
@@ -188,6 +189,8 @@ export interface FamilySpread {
   per_piece: Spread | null
   per_kg: Spread | null
   per_l: Spread | null
+  /** Per counted unit (Wl, St), one spread per unit, the most used first. */
+  per_count?: (Spread & { unit: string })[]
 }
 
 export interface ResultsTable {

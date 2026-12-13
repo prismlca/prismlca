@@ -343,3 +343,5 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-after-build { color: var(--wait); }
 /* The mapping table's category cell: the level, and the path order where one column holds whole paths. */
 .orch-mapping-level { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.orch-input.orch-unit-input { width: 120px; }
+.orch-preview > .orch-preview-counted { margin: -4px 0 10px; }

@@ -196,6 +196,26 @@ describe('importing a product list', () => {
     expect(screen.queryByText('Name of the list')).toBeNull()
   })
 
+  it('a column of counts takes the unit named for it, and the preview says what was read as counts', async () => {
+    const { prism, onImported } = setup()
+    prism.setRoute(`POST ${P}/preview`, { ...preview, counted: [{ unit: 'Wl', rows: 3 }] })
+    await chooseFile()
+    fireEvent.change(screen.getByLabelText('Field for Bezeichnung'), { target: { value: 'name' } })
+    fireEvent.change(screen.getByLabelText('Field for Inhalt'), { target: { value: 'count' } })
+    fireEvent.change(screen.getByLabelText('Unit for Inhalt'), { target: { value: 'Wl' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }))
+    expect((await screen.findByLabelText('Contents read as counts')).textContent).toContain('3 in Wl')
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }))
+    await waitFor(() => expect(onImported).toHaveBeenCalled())
+    const commit = prism.calls.find((c) => c.path.endsWith('/import'))!
+    expect((commit.body as { mapping: { columns: Record<string, unknown> } }).mapping.columns.Inhalt).toEqual(
+      {
+        field: 'count',
+        unit: 'Wl'
+      }
+    )
+  })
+
   it('switching a column to a field another column holds is not offered', async () => {
     setup()
     await chooseFile()

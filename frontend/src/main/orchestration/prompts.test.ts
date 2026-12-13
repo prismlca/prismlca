@@ -108,6 +108,17 @@ describe('mapping answers', () => {
     expect(advice.columns).toEqual({ Inhalt: { field: 'volume' } })
   })
 
+  it('a count keeps the unit as written unless it is a mass or volume; a content takes none', () => {
+    const count = (unit: string): unknown =>
+      adviceFrom(JSON.stringify({ columns: { Inhalt: { field: 'count', unit } }, key: [] }), columns).columns
+        .Inhalt
+    expect(count(' Wl ')).toEqual({ field: 'count', unit: 'Wl' })
+    expect(count('KG')).toEqual({ field: 'count' })
+    expect(count('ltr')).toEqual({ field: 'count' })
+    const content = adviceFrom('{"columns":{"Inhalt":{"field":"content","unit":"ml"}},"key":[]}', columns)
+    expect(content.columns).toEqual({ Inhalt: { field: 'content' } })
+  })
+
   it('no mapping in the reply is said, not guessed', () => {
     expect(adviceFrom('Sorry.', columns).error).toBeTruthy()
   })
@@ -123,7 +134,15 @@ describe('the field list', () => {
       const m = py.match(new RegExp(`^${name} = \\(([^)]*)\\)`, 'm'))
       return m ? [...m[1].matchAll(/"([a-z_]+)"/g)].map((x) => x[1]) : []
     }
-    const backend = [...tuple('TEXT_FIELDS'), ...tuple('MASS_FIELDS'), ...tuple('VOLUME_FIELDS'), 'category']
+    const content = py.match(/^CONTENT = "([a-z_]+)"/m)?.[1] ?? ''
+    const backend = [
+      ...tuple('TEXT_FIELDS'),
+      ...tuple('MASS_FIELDS'),
+      ...tuple('VOLUME_FIELDS'),
+      ...tuple('COUNT_FIELDS'),
+      'category',
+      content
+    ]
     expect(backend.length).toBeGreaterThan(10)
     expect(PRODUCT_FIELDS.map((f) => f.id).sort()).toEqual([...backend].sort())
   })

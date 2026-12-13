@@ -87,7 +87,7 @@ export default function ProductTable(p: Props): JSX.Element {
               </td>
               <td>{r.brand ?? ''}</td>
               <td className="orch-key">{r.key}</td>
-              <td className="orch-num">{quantityText(r.volume ?? r.mass_net)}</td>
+              <td className="orch-num">{quantityText(r.volume ?? r.mass_net ?? r.count)}</td>
               <td>
                 {r.family ?? ''}
                 {r.near_duplicate_of ? (

@@ -136,6 +136,9 @@ class Plan:
     missing: list[tuple[str, str, str | None]] = field(default_factory=list)
     invalid: list[dict] = field(default_factory=list)
     warnings: list[dict] = field(default_factory=list)
+    #: Contents read as counts, by unit without case: (the unit as first written, rows). The preview names
+    #: them, so that a misspelt mass or volume unit read as a count ("300 mll") is seen before the import.
+    counted: dict[str, list] = field(default_factory=dict)
 
 
 def _existing(conn: sqlite3.Connection | None, source_id: str | None) -> dict[str, sqlite3.Row]:
@@ -161,7 +164,7 @@ def plan(conn: sqlite3.Connection | None, source_id: str | None, connector: File
         for record in page.records:
             out.rows += 1
             norm = normalize(record.values, record.unevaluated, columns)
-            key = external_key(norm.fields, key_fields)
+            key = external_key(norm.fields, key_fields, norm.content)
             reasons = []
             if key is None:
                 reasons.append("the key (" + ", ".join(key_fields) + ") is empty")
@@ -173,6 +176,9 @@ def plan(conn: sqlite3.Connection | None, source_id: str | None, connector: File
             row = Row(record.position, key, norm.fields, norm.provenance, dict(record.values),
                       content_hash(norm.fields))
             by_key.setdefault(key, []).append(row)
+            count = norm.fields.get("count")
+            if count:
+                out.counted.setdefault(count["unit"].casefold(), [count["unit"], 0])[1] += 1
             for fname, message in norm.warnings:
                 out.warnings.append({"row": record.position, "key": key, "field": fname, "message": message})
         if page.next_cursor is None:
@@ -239,6 +245,8 @@ def describe(p: Plan, mapping: dict) -> dict:
         "missing": [{"product_id": pid, "key": k, "name": n} for pid, k, n in p.missing[:LIST_LIMIT]],
         "invalid": p.invalid[:LIST_LIMIT],
         "warnings": p.warnings[:LIST_LIMIT],
+        "counted": [{"unit": unit, "rows": rows}
+                    for unit, rows in sorted(p.counted.values(), key=lambda c: (-c[1], c[0].casefold()))],
     }
 
 
