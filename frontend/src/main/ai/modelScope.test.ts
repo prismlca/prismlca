@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createToolSession, type ApiRaw } from './execute'
 import {
   namedDatabases,
+  NOT_IN_CHAT,
   resolveDatabase,
   scopedDatabaseList,
   scopeRefusal,
@@ -324,6 +325,18 @@ describe('what the chat is offered and told', () => {
     expect(mcp).toContain(
       'Model-level operations (create/duplicate/rename/**delete** a model) are **NOT undoable**'
     )
+  })
+
+  it('tells an empty model from a full one by a tool the chat is offered', () => {
+    // "Create a new model of X" in the chat of an empty model is built there, not refused; the check
+    // that the model is empty has to be one the chat can make.
+    expect(SCOPE_RULE).toContain(
+      'while the active model is still empty (`get_model_graph` lists no processes)'
+    )
+    const chatTools = toolSpecs(true)
+      .map((t) => t.function.name)
+      .filter((n) => !NOT_IN_CHAT.has(n))
+    expect(chatTools).toContain('get_model_graph')
   })
 
   it('still has delete_model in the shared catalogue — the chat filters it at its call site', () => {
