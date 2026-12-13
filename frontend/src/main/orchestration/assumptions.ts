@@ -36,17 +36,19 @@ import type { ToolDeps } from './tool'
 
 const MARKER = /\[(A-[0-9a-f]{6})\]/g
 const oneLine = (s: unknown): string => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '')
+/** A part of the block as a sentence: its own full stop, never a second one after the worker's. */
+const sentence = (s: string): string => (/[.!?…]$/.test(s) ? s : `${s}.`)
 
 /** The block for one assumption: one line, starting with its marker. */
 export function assumptionBlock(
   id: string,
   a: { statement: string; value?: number | null; unit?: string; basis?: string; knowledge_id?: string }
 ): string {
-  const parts = [`[${id}] ${oneLine(a.statement)}`]
+  const parts = [`[${id}] ${sentence(oneLine(a.statement))}`]
   if (typeof a.value === 'number' && Number.isFinite(a.value))
     parts.push(`Value: ${a.value}${a.unit ? ` ${oneLine(a.unit)}` : ''}.`)
-  if (a.basis) parts.push(`Basis: ${oneLine(a.basis)}.`)
-  if (a.knowledge_id) parts.push(`Knowledge: ${oneLine(a.knowledge_id)}.`)
+  if (a.basis) parts.push(`Basis: ${sentence(oneLine(a.basis))}`)
+  if (a.knowledge_id) parts.push(`Knowledge: ${sentence(oneLine(a.knowledge_id))}`)
   return parts.join(' ')
 }
 

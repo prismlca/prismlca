@@ -168,7 +168,8 @@ def test_an_assumption_resting_on_an_entry_uses_it_and_a_correction_names_its_mo
     assert assume("K-0001").status_code == 200
     corrected = _ok(client.post(f"{API}/attempts/{a['attempt']}/knowledge/K-0001/replace",
                                 json={"version": 1, "entry": {"statement": "PET."}, "reason": "Label."}, headers=H))
-    assert b["database"] in {m["database"] for m in corrected["affected"]}
+    # The writer's own model used v1 too, and is on v2 now: it is not among the models the correction names.
+    assert {m["database"] for m in corrected["affected"]} == {b["database"]}
     # The same call again keeps the version it used then; a version named that has moved on is refused.
     assert assume("K-0001").status_code == 200
     detail = _ok(client.get(f"{API}/knowledge/K-0001", headers=H))

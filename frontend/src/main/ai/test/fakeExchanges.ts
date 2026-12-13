@@ -12,7 +12,7 @@ export interface FakeExchange {
   formula: string | null
   comment: string | null
   type: string
-  input: { database: string; code: string }
+  input: { database: string; code: string; name?: string; location?: string }
 }
 
 export function fakeExchanges(

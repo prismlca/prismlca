@@ -71,7 +71,11 @@ describe('an assumption in a comment', () => {
       unit: 'g',
       basis: 'similar bottles'
     })
-    expect(block).toBe('[A-1a2b3c] Cap is PP Value: 3 g. Basis: similar bottles.')
+    expect(block).toBe('[A-1a2b3c] Cap is PP. Value: 3 g. Basis: similar bottles.')
+    // A basis that ends its own sentence keeps one full stop.
+    expect(assumptionBlock('A-1a2b3c', { statement: 'Cap is PP.', basis: 'Web research off.' })).toBe(
+      '[A-1a2b3c] Cap is PP. Basis: Web research off.'
+    )
     const once = mergeBlock('Measured by the supplier.', 'A-1a2b3c', block)
     expect(once).toBe(`Measured by the supplier.\n${block}`)
     const again = mergeBlock(once, 'A-1a2b3c', '[A-1a2b3c] Cap is PE Basis: label.')
@@ -679,7 +683,7 @@ describe('the orchestration tool', () => {
     expect(out.id).toBe('A-123abc')
     const write = model.find(([, p]) => p === '/api/v1/model/exchanges/comment')!
     expect((write[2] as any).comment).toBe(
-      'Supplier note.\n[A-123abc] The cap is PP Value: 3 g. Basis: similar bottles.'
+      'Supplier note.\n[A-123abc] The cap is PP. Value: 3 g. Basis: similar bottles.'
     )
     expect(seen.map((s) => s.path)).toEqual([
       '/api/v1/orchestration/attempts/a-1/assumptions',
