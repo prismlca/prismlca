@@ -15,7 +15,7 @@ process.env.OPENROUTER_API_KEY = 'test-key'
 const { streamChat } = await import('../client')
 const { estimateUnreported, learnFrom, resetLearnedRates } = await import('./unreportedUsage')
 const { getModels } = await import('../models')
-const { MISTRAL_EU_PRICE_FACTOR, priceFor } = await import('../directModels')
+const { MISTRAL_EU_PRICE_FACTOR, priceFor, priceOn } = await import('../directModels')
 const { mistralTransport } = await import('./mistral')
 import type { ChatMessage, StreamChatOpts, StreamEvent } from './types'
 
@@ -163,10 +163,36 @@ describe('the estimate', () => {
   const direct = getModels().find((m) => m.provider === 'openai' && m.pricing)!
 
   it('prices a model that has not reported yet at its list price: the prompt uncached, plus what streamed', () => {
+    // 1,000 tokens: below the 1,024 OpenAI caches from, so nothing is written either.
     const price = priceFor(direct, 1_000)!
     const usage = estimateUnreported('openai', { model: direct.id, messages: prompt(1_000) }, 400)
     expect(usage.cost).toBeCloseTo((1_000 * price.input + 100 * price.output) / 1e6, 9)
     expect(usage.estimated).toBe(true)
+  })
+
+  it('books a cold prompt the vendor writes into its cache at the write rate: OpenAI from 1,024 tokens', () => {
+    // The first request of a conversation reads nothing from the cache and writes all of it, at 1.25× input.
+    const price = priceFor(direct, 2_000)!
+    const usage = estimateUnreported('openai', { model: direct.id, messages: prompt(2_000) }, 0)
+    expect(usage.cost).toBeCloseTo((2_000 * price.input * 1.25) / 1e6, 9)
+  })
+
+  it('books a cold Gemini 4 prompt as written only from the day Google bills the write', () => {
+    const hydrogen = getModels().find((m) => m.id === 'gemini-4-hydrogen' && m.provider === 'google')!
+    const cost = (day: string, tokens: number): number | undefined => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date(`${day}T12:00:00Z`))
+      try {
+        return estimateUnreported('google', { model: hydrogen.id, messages: prompt(tokens) }, 0).cost
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+    const input = priceOn(hydrogen)!.input
+    expect(cost('2027-01-11', 10_000)).toBeCloseTo((10_000 * input) / 1e6, 9)
+    expect(cost('2027-01-12', 10_000)).toBeCloseTo((10_000 * input * 1.25) / 1e6, 9)
+    // Below the floor Gemini 4 caches from, nothing is written.
+    expect(cost('2027-01-12', 4_000)).toBeCloseTo((4_000 * input) / 1e6, 9)
   })
 
   it('counts the tool definitions as prompt', () => {

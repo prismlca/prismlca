@@ -14,8 +14,9 @@
  *    request's prompt. The rate carries what no list price does: the host OpenRouter routed to, how much of a
  *    prompt its cache served, and how much output a request of this model runs to;
  * 2. before the model has reported a cost, at its hand-kept list price (directModels.ts): the prompt as
- *    uncached input — the first request of a conversation finds nothing in the cache — plus what streamed,
- *    times what the endpoint adds (`ChatTransport.listPriceFactor`: Mistral's EU endpoint);
+ *    uncached input — the first request of a conversation finds nothing in the cache — and, where the vendor
+ *    bills writing it into the cache, as written (`unreportedWriteFactor`), plus what streamed, times what the
+ *    endpoint adds (`ChatTransport.listPriceFactor`: Mistral's EU endpoint);
  * 3. otherwise not at all. An OpenRouter model has no list price here (its prices are fetched only for the
  *    Models table), so its first request of the session, if that is the unreported one, is counted as a call
  *    without a cost.
@@ -28,7 +29,7 @@
  * ledger's columns and the context meter hold only figures a provider measured.
  */
 import { estimateChars } from '../contextBudget'
-import { priceFor } from '../directModels'
+import { priceFor, unreportedWriteFactor } from '../directModels'
 import { getModels } from '../models'
 import type { ProviderId, StreamChatOpts, StreamEvent } from './types'
 
@@ -75,9 +76,10 @@ export function estimateUnreported(
   if (seen) return { cost: (seen.usd / seen.tokens) * prompt, estimated: true }
   const entry = getModels().find((m) => m.id === opts.model && (m.provider ?? 'openrouter') === provider)
   const price = entry ? priceFor(entry, prompt) : undefined
-  if (!price) return {}
+  if (!entry || !price) return {}
   const output = Math.round(Math.max(0, outputChars) / CHARS_PER_TOKEN)
-  return { cost: (factor * (prompt * price.input + output * price.output)) / 1e6, estimated: true }
+  const input = prompt * price.input * unreportedWriteFactor(entry, prompt)
+  return { cost: (factor * (input + output * price.output)) / 1e6, estimated: true }
 }
 
 /** Test seam: forget every rate learned so far. */

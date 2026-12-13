@@ -9,9 +9,10 @@
  *    keeps no response object (the 30-day abuse retention window still applies; per-request ZDR does
  *    not exist here, which is why the Settings privacy switch is inert under this provider).
  *  - **Cost is synthesized, not reported**: the API returns token counts only, and there is no
- *    pricing endpoint. `finishUsage` prices the tokens against the catalogue's hand-maintained list
- *    prices (directModels.ts) plus the per-call web-search fee, and marks the figure `estimated`. The cost
- *    breaker, the ledger and the per-message cost all keep working off that one field.
+ *    pricing endpoint. `finishUsage` prices the tokens — uncached, written to the cache, read from it,
+ *    output — against the catalogue's hand-maintained list prices (directModels.ts) plus the per-call
+ *    web-search fee, and marks the figure `estimated`. The cost breaker, the ledger and the per-message
+ *    cost all keep working off that one field.
  *  - **429 is two different things**: `insufficient_quota` arrives as HTTP 429 but is a hard
  *    out-of-credits condition — mapped to 'credits' and never retried; a plain 429 stays 'rate_limit'.
  *  - Reasoning summaries are NOT requested (they need per-org verification on some models and would
@@ -22,7 +23,13 @@
  * live smoke before release re-checks them — this file is where stale training knowledge would hide.
  */
 import { clampMaxTokens } from '../../../shared/aiDefaults'
-import { OPENAI_STT_USD_PER_MINUTE, OPENAI_WEB_SEARCH_USD_PER_CALL, priceFor } from '../directModels'
+import {
+  OPENAI_CACHE_WRITE_12H_FACTOR,
+  OPENAI_CACHE_WRITE_FACTOR,
+  OPENAI_STT_USD_PER_MINUTE,
+  OPENAI_WEB_SEARCH_USD_PER_CALL,
+  priceFor
+} from '../directModels'
 import { getModels } from '../models'
 import { TRANSCRIBE_TIMEOUT, withDeadline } from './engine'
 import {
@@ -273,6 +280,13 @@ function finishUsage(state: OaiState, response: any): StreamEvent {
   const u = response?.usage ?? {}
   const prompt: number | undefined = u.input_tokens
   const cached: number = u.input_tokens_details?.cached_tokens ?? 0
+  // Tokens written into the cache are billed at the write rate INSTEAD of the input price, by lifetime:
+  // the 30-minute one, which is all PrismLCA asks for, and a 12-hour one priced as what it is.
+  const written: number = u.input_tokens_details?.cache_write_tokens ?? 0
+  const longLived: number = Math.min(
+    written,
+    u.input_tokens_details?.cache_write_tokens_details?.ttl_12h_tokens ?? 0
+  )
   const completion: number | undefined = u.output_tokens
   const entry = getModels().find((m) => m.id === state.model && m.provider === 'openai')
   // Above 272K input tokens the whole request costs the long-prompt prices. A reply that searched reports
@@ -284,7 +298,9 @@ function finishUsage(state: OaiState, response: any): StreamEvent {
   let cost: number | undefined
   if (pricing && typeof prompt === 'number' && typeof completion === 'number') {
     cost =
-      (Math.max(0, prompt - cached) * pricing.input +
+      (Math.max(0, prompt - cached - written) * pricing.input +
+        (written - longLived) * pricing.input * OPENAI_CACHE_WRITE_FACTOR +
+        longLived * pricing.input * OPENAI_CACHE_WRITE_12H_FACTOR +
         cached * pricing.cachedInput +
         completion * pricing.output) /
         1e6 +

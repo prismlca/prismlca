@@ -437,6 +437,46 @@ describe('the event stream', () => {
     })
   })
 
+  describe('cache writes on Gemini 4, billed from 2027-01-12 and not reported', () => {
+    // Hydrogen: $1.50 in, $0.075 cached, $7.50 out per 1M; a write costs 1.25× input.
+    const cost = async (day: string, usage: Record<string, unknown>): Promise<number | undefined> => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date(`${day}T12:00:00Z`))
+      try {
+        capture(() => sse([created, completed('completed', usage)]))
+        const ev = (await run({ model: 'gemini-4-hydrogen' })).find((e) => e.type === 'usage')
+        return ev?.type === 'usage' ? ev.usage.cost : undefined
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+    const turn = {
+      total_input_tokens: 10_000,
+      total_cached_tokens: 2_000,
+      total_tool_use_tokens: 1_000,
+      total_output_tokens: 1_000
+    }
+
+    it('books every uncached token as written from that day on, and none the day before', async () => {
+      // 9,000 uncached (8,000 of the conversation + 1,000 of the search tool), 2,000 read, 1,000 out.
+      expect(await cost('2027-01-11', turn)).toBeCloseTo(
+        (9_000 * 1.5 + 2_000 * 0.075 + 1_000 * 7.5) / 1e6,
+        10
+      )
+      expect(await cost('2027-01-12', turn)).toBeCloseTo(
+        (9_000 * 1.5 * 1.25 + 2_000 * 0.075 + 1_000 * 7.5) / 1e6,
+        10
+      )
+    })
+
+    it('books no write for a prompt below the floor Gemini 4 caches from', async () => {
+      const short = { total_input_tokens: 4_095, total_output_tokens: 0 }
+      expect(await cost('2027-02-01', short)).toBeCloseTo((4_095 * 1.5) / 1e6, 10)
+      const atFloor = { total_input_tokens: 4_096, total_output_tokens: 0 }
+      expect(await cost('2027-02-01', atFloor)).toBeCloseTo((4_096 * 1.5 * 1.25) / 1e6, 10)
+    })
+  })
+
   it('counts the pages url_context opened, without a fee, and hands the opened ones on as delivered', async () => {
     capture(() =>
       sse([
