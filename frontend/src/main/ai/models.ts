@@ -22,6 +22,8 @@
  *   - GLM 5.3 / 5.4: Z.AI recommends 1 (top_p 0.95); never tune temperature and top_p together → 1.0.
  *   - Qwen3.8 2.4T A95B: model card recommends 1.0 (top_p 0.95, top_k 20) → 1.0.
  *   - Amazon Ergo: model card recommends 1.0 (top_p 0.99) → 1.0.
+ *   - Step 5: StepFun states no value for it and its client guides leave temperature at the default; the
+ *     1.0 (top_p 0.95) on Step 5 Preview's card is the Preview's → null (omit).
  *   - GPT-6.3 Astra / 6.2 Sol / 6.1 Terra / Luna, MiMo-V2.6-Pro, GLM 5.3 Flash, Hy4: reasoning models
  *     without a stated vendor value → null (omit).
  *

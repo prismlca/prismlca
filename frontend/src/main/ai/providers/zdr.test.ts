@@ -40,6 +40,7 @@ describe('zdrForModel', () => {
       'moonshotai/kimi-k3.1-pro',
       'deepseek/deepseek-v4.1-flash-1017',
       'amazon/ergo-1.0',
+      'stepfun/step-5',
       'qwen/qwen3.8-max',
       'vendor/a-model-the-user-added'
     ]) {
