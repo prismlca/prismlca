@@ -5,8 +5,9 @@
  */
 import type { BrowserWindow } from 'electron'
 
-import { isDirectOnlyId, modelBelongsTo } from '../ai/models'
+import { getModels, isDirectOnlyId, modelBelongsTo } from '../ai/models'
 import { getActiveProvider } from '../ai/providers/state'
+import { successorOf } from '../ai/retiredModels'
 
 export interface AiIpcDeps {
   apiRequest: (
@@ -31,9 +32,14 @@ export type RunControllers = Map<string, AbortController>
 /** A stored model choice that belongs to the INACTIVE provider reads as "not set" — the role's
  *  provider default takes over (subagent.ts, critic.ts and reportWriter.ts resolve it), instead of an id
  *  travelling to an API that answers 404 for it. The choice itself stays stored for the switch
- *  back. OpenRouter keeps today's permissive reading: any non-empty id passes through. */
-export const modelForActive = (id: string | undefined): string => {
-  if (!id) return ''
+ *  back. OpenRouter keeps today's permissive reading: any non-empty id passes through.
+ *
+ *  A choice of a retired catalogue row reads as its successor (ai/retiredModels.ts). settings.json is
+ *  migrated once, but choices live elsewhere too — an orchestration profile, a run frozen with one — and
+ *  without this an OpenRouter id would pass through here and fall to the default in `findModel`. */
+export const modelForActive = (stored: string | undefined): string => {
+  if (!stored) return ''
+  const id = successorOf(stored, getModels())
   const p = getActiveProvider()
   if (p === 'openrouter') {
     // Permissive, except for an id the catalogue knows as a DIRECT model (OpenAI, Google) and not as

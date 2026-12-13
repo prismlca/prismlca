@@ -10,10 +10,10 @@ import { renderWithPrism } from '../../test/render'
 import { setAS } from '../../lib/appSettings'
 
 const MODELS = [
-  { id: 'gpt-6.1-sol', provider: 'openai', label: 'GPT-6.1 Sol (OpenAI)', descriptor: 'default' },
+  { id: 'gpt-6.2-sol', provider: 'openai', label: 'GPT-6.2 Sol (OpenAI)', descriptor: 'default' },
   { id: 'gpt-6-luna', provider: 'openai', label: 'GPT-6 Luna (OpenAI)', descriptor: 'cheapest' },
-  { id: 'gemini-3.8-flash', provider: 'google', label: 'Gemini 3.8 Flash (Google)', descriptor: 'default' },
-  { id: 'gemini-4-argon', provider: 'google', label: 'Gemini 4 Argon (Google)', descriptor: 'strongest' }
+  { id: 'gemini-4-hydrogen', provider: 'google', label: 'Gemini 4 Hydrogen (Google)', descriptor: 'default' },
+  { id: 'gemini-4-neon', provider: 'google', label: 'Gemini 4 Neon (Google)', descriptor: 'strongest' }
 ]
 
 const SELF = /This is the same model that builds the study\. It will review its own work/
@@ -24,7 +24,7 @@ describe('AiModelsPanel review model', () => {
     // OpenAI, nothing chosen: chat and review both default to Sol — a self-review, said on the page.
     act(() => setAS({ provider: 'openai', model: '', reviewModel: '' }))
     const review = await screen.findByRole('combobox', { name: 'Review model' })
-    await waitFor(() => expect(review).toHaveDisplayValue('Default (GPT-6.1 Sol (OpenAI))'))
+    await waitFor(() => expect(review).toHaveDisplayValue('Default (GPT-6.2 Sol (OpenAI))'))
     expect(screen.getByText(SELF)).toBeInTheDocument()
 
     // Another reviewer: a second opinion, nothing to say.
@@ -40,7 +40,7 @@ describe('AiModelsPanel review model', () => {
     renderWithPrism(<AiModelsPanel />, { overrides: { ai: { models: async () => MODELS } } })
     act(() => setAS({ provider: 'google', model: '', reviewModel: '' }))
     const review = await screen.findByRole('combobox', { name: 'Review model' })
-    await waitFor(() => expect(review).toHaveDisplayValue('Default (Gemini 4 Argon (Google))'))
+    await waitFor(() => expect(review).toHaveDisplayValue('Default (Gemini 4 Neon (Google))'))
     expect(screen.queryByText(SELF)).toBeNull()
   })
 })

@@ -32,18 +32,18 @@ const MODELS = [
     selectable: true
   },
   {
-    id: 'moonshotai/kimi-k3',
-    label: 'Kimi K3 (Moonshot)',
+    id: 'moonshotai/kimi-k3.1-pro',
+    label: 'Kimi K3.1 Pro (Moonshot)',
     descriptor: 'strongest open weight',
     selectable: true
   },
   {
-    id: 'gpt-6.1-sol',
+    id: 'gpt-6.2-sol',
     provider: 'openai',
-    label: 'GPT-6.1 Sol (OpenAI)',
+    label: 'GPT-6.2 Sol (OpenAI)',
     descriptor: 'balanced (default)',
     selectable: true,
-    pricing: { input: 2, cachedInput: 0.2, output: 12 },
+    pricing: { input: 2, cachedInput: 0.1, output: 10 },
     pricingSource: 'list'
   }
 ]
@@ -64,9 +64,9 @@ describe('Settings → AI', () => {
     await user.click(screen.getByRole('button', { name: 'AI' })) // the group starts folded
     await user.click(screen.getByRole('button', { name: 'Models' }))
     const select = await screen.findByRole('combobox', { name: 'Chat model' })
-    await user.selectOptions(select, 'moonshotai/kimi-k3')
+    await user.selectOptions(select, 'moonshotai/kimi-k3.1-pro')
 
-    expect(prism.settings.model).toBe('moonshotai/kimi-k3')
+    expect(prism.settings.model).toBe('moonshotai/kimi-k3.1-pro')
     expect(screen.queryByRole('button', { name: /^Save/i })).toBeNull()
   })
 
@@ -139,13 +139,13 @@ describe('Settings → AI', () => {
     // The Models page follows: only OpenAI models are offered…
     await user.click(screen.getByRole('button', { name: 'Models' }))
     const chatNow = await screen.findByRole('combobox', { name: 'Chat model' })
-    expect(chatNow).toHaveTextContent('GPT-6.1 Sol')
+    expect(chatNow).toHaveTextContent('GPT-6.2 Sol')
     expect(chatNow).not.toHaveTextContent('Sonnet 5')
     // …and the stored Sonnet-5 choice is NOT rewritten — the setting survives, and the picker falls
     // back to the row that names the model actually in force. The paragraph that used to spell this
     // out under every one of the six pickers is gone: the row says it already.
     expect(prism.settings.model).toBe('anthropic/claude-sonnet-5.5')
-    expect(chatNow).toHaveTextContent(/Default \(GPT-6\.1 Sol/)
+    expect(chatNow).toHaveTextContent(/Default \(GPT-6\.2 Sol/)
     expect((chatNow as HTMLSelectElement).value).toBe('')
     expect(screen.queryByText(/belongs to the other provider/i)).toBeNull()
   })
@@ -350,7 +350,7 @@ describe('a model the user added themselves', () => {
     const select = await screen.findByRole('combobox', { name: 'Chat model' })
     const own = [...select.querySelectorAll('option')].find((o) => o.value === 'vendor/mine')
     expect(own?.textContent).toMatch(/added by you/)
-    const builtin = [...select.querySelectorAll('option')].find((o) => o.value === 'moonshotai/kimi-k3')
+    const builtin = [...select.querySelectorAll('option')].find((o) => o.value === 'moonshotai/kimi-k3.1-pro')
     expect(builtin?.textContent).not.toMatch(/added by you/)
   })
 

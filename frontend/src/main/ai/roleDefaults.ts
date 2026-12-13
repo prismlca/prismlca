@@ -43,9 +43,10 @@ export function providerDefaults(p: AiProviderId): {
       writerFallback: 'gpt-6-luna',
       match: 'gpt-6-luna'
     }
-  // Under Google the cheap roles run on 3.8 Flash: it is the cheap tier and the only chat model a
-  // free-tier key reaches. Unmeasured as matcher (the OpenRouter/OpenAI choice was measured on four
-  // import sets); the first paid run says. Under Anthropic the cheap roles go to Haiku 5.5, as they go to
+  // Under Google the cheap roles run on the chat default, Gemini 4 Hydrogen: with 3.8 Flash the only
+  // models a free-tier key reaches, Google's recommended everyday model, and from 2027-01-01 no dearer
+  // than Flash. Unmeasured as matcher (the OpenRouter/OpenAI choice was measured on four import sets);
+  // the first paid run says. Under Anthropic the cheap roles go to Haiku 5.5, as they go to
   // Luna under OpenAI: the cheapest class, and Anthropic's strongest model at that price. Unmeasured as
   // matcher. The reviewer is not a cheap role on any of them (defaultReviewModelFor).
   if (p === 'anthropic')
@@ -59,10 +60,10 @@ export function providerDefaults(p: AiProviderId): {
   if (p === 'google')
     return {
       chat: DEFAULT_GOOGLE_MODEL_ID,
-      research: 'gemini-3.8-flash',
+      research: 'gemini-4-hydrogen',
       review: defaultReviewModelFor('google'),
-      writerFallback: 'gemini-3.8-flash',
-      match: 'gemini-3.8-flash'
+      writerFallback: 'gemini-4-hydrogen',
+      match: 'gemini-4-hydrogen'
     }
   // Under Mistral, research needs one of the two models its web search takes (Large 4 and GLM 5.3; the
   // others answer "does not support builtin connectors", measured 2026-12-03). Large 4 is the cheaper one
@@ -84,7 +85,7 @@ export function providerDefaults(p: AiProviderId): {
     // different model than the researcher.
     research: 'z-ai/glm-5.3-flash',
     review: defaultReviewModelFor('openrouter'),
-    writerFallback: 'deepseek/deepseek-v4.1-flash',
+    writerFallback: 'deepseek/deepseek-v4.1-flash-1017',
     match: 'openai/gpt-6-luna'
   }
 }

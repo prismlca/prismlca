@@ -110,12 +110,12 @@ describe.each(['anthropic', 'google', 'mistral', 'openai'] as const)(
 )
 
 describe('list prices by date', () => {
-  const argon = AI_MODELS.find((m) => m.id === 'gemini-4-argon' && m.provider === 'google')!
+  const flash = AI_MODELS.find((m) => m.id === 'gemini-3.8-flash' && m.provider === 'google')!
 
   it('bills the price that applies on the day — the announced step included', () => {
-    expect(priceOn(argon, '2026-11-30')?.input).toBe(2)
-    expect(priceOn(argon, '2026-12-01')?.input).toBe(4)
-    expect(priceOn(argon, '2027-06-01')?.output).toBe(20)
+    expect(priceOn(flash, '2026-12-31')?.input).toBe(0.75)
+    expect(priceOn(flash, '2027-01-01')?.input).toBe(1.5)
+    expect(priceOn(flash, '2027-06-01')?.output).toBe(7.5)
   })
 
   it('is undefined for a row without hand-kept prices', () => {
@@ -132,12 +132,12 @@ describe('provider-aware model resolution', () => {
   it('never lets an id cross to the wrong API — it degrades to the active provider’s default', () => {
     // A stored Sonnet-5 choice under the OpenAI provider is not an error, it is inactive there.
     expect(findModel('anthropic/claude-sonnet-5.5', 'openai').id).toBe(DEFAULT_OPENAI_MODEL_ID)
-    expect(findModel('gpt-6.1-sol', 'openrouter').id).toBe(DEFAULT_MODEL_ID)
-    expect(findModel('gpt-6.1-sol', 'openai').id).toBe('gpt-6.1-sol')
+    expect(findModel('gpt-6.2-sol', 'openrouter').id).toBe(DEFAULT_MODEL_ID)
+    expect(findModel('gpt-6.2-sol', 'openai').id).toBe('gpt-6.2-sol')
     // The same model under two ids: OpenRouter's prefixed row and Google's bare one never mix.
     expect(findModel('google/gemini-3.8-flash', 'google').id).toBe(DEFAULT_GOOGLE_MODEL_ID)
-    expect(findModel('gemini-4-argon', 'openrouter').id).toBe(DEFAULT_MODEL_ID)
-    expect(findModel('gemini-4-argon', 'google').id).toBe('gemini-4-argon')
+    expect(findModel('gemini-4-neon', 'openrouter').id).toBe(DEFAULT_MODEL_ID)
+    expect(findModel('gemini-4-neon', 'google').id).toBe('gemini-4-neon')
     expect(findModel('anthropic/claude-sonnet-5.5', 'anthropic').id).toBe(DEFAULT_ANTHROPIC_MODEL_ID)
     expect(findModel('claude-opus-5-5', 'openrouter').id).toBe(DEFAULT_MODEL_ID)
     expect(findModel('claude-opus-5-5', 'anthropic').id).toBe('claude-opus-5-5')
@@ -172,7 +172,7 @@ describe('provider-aware model resolution', () => {
       (['openrouter', 'anthropic', 'google', 'mistral', 'openai'] as const).map(
         (p) => providerDefaults(p).review
       )
-    ).toEqual(['z-ai/glm-5.3', 'claude-sonnet-5-5', 'gemini-4-argon', 'zai-glm-5-3', 'gpt-6.1-sol'])
+    ).toEqual(['z-ai/glm-5.3', 'claude-sonnet-5-5', 'gemini-4-neon', 'zai-glm-5-3', 'gpt-6.2-sol'])
     for (const p of ['openrouter', 'anthropic', 'google', 'mistral', 'openai'] as const)
       expect(providerDefaults(p).review).toBe(defaultReviewModelFor(p))
   })
@@ -247,13 +247,15 @@ describe('reasoning effort per row', () => {
     }
   })
 
-  // OpenAI's model pages and reasoning guide, and OpenRouter's listing for the same models: 6.1 Sol and
-  // Astra take neither `none` nor `minimal`, Luna takes `none` but not `minimal`, all three take `max`;
-  // 6.1 Sol and Luna default to medium. The two routes to one model offer the same levels.
+  // OpenAI's model pages and reasoning guide, and OpenRouter's listing for the same models: 6.2 Sol and
+  // 6.3 Astra take neither `none` nor `minimal`, Terra and Luna take `none` but not `minimal`, all four
+  // take `max`; OpenAI documents medium as the default for Terra and Luna only. The two routes to one
+  // model offer the same levels.
   it.each([
-    ['gpt-6.1-sol', ['low', 'medium', 'high', 'xhigh', 'max'], 'medium'],
+    ['gpt-6.2-sol', ['low', 'medium', 'high', 'xhigh', 'max'], undefined],
+    ['gpt-6.1-terra', ['none', 'low', 'medium', 'high', 'xhigh', 'max'], 'medium'],
     ['gpt-6-luna', ['none', 'low', 'medium', 'high', 'xhigh', 'max'], 'medium'],
-    ['gpt-6-astra', ['low', 'medium', 'high', 'xhigh', 'max'], undefined]
+    ['gpt-6.3-astra', ['low', 'medium', 'high', 'xhigh', 'max'], undefined]
   ] as const)('%s offers the documented levels on both routes', (id, levels, dflt) => {
     const direct = findModel(id, 'openai')
     const routed = findModel(`openai/${id}`, 'openrouter')

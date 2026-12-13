@@ -276,11 +276,12 @@ describe('runReview', () => {
 
 describe('restartEffort', () => {
   it('asks for "low" only where the catalogue row lists it', () => {
-    // GLM 5.3 Flash lists low; MiMo-V2.6-Pro lists none; DeepSeek V4.1 Flash only higher ones; an
-    // unknown id has no row.
+    // GLM 5.3 Flash and DeepSeek V4.1 Flash list low; MiMo-V2.6-Pro and Ergo list none; an unknown id
+    // has no row.
     expect(restartEffort('z-ai/glm-5.3-flash', 'openrouter')).toBe('low')
     expect(restartEffort('xiaomi/mimo-v2.6-pro', 'openrouter')).toBeUndefined()
-    expect(restartEffort('deepseek/deepseek-v4.1-flash', 'openrouter')).toBeUndefined() // high/xhigh only
+    expect(restartEffort('deepseek/deepseek-v4.1-flash-1017', 'openrouter')).toBe('low')
+    expect(restartEffort('amazon/ergo-1.0', 'openrouter')).toBeUndefined()
     expect(restartEffort('nobody/unknown-model', 'openrouter')).toBeUndefined()
   })
 })

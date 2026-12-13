@@ -244,9 +244,9 @@ const RUNS: RunSpec[] = [
     // Sonnet gets the rest of the budget, less one round's margin — the breaker checks AFTER a round.
     maxCostUsd: (left) => Math.max(0.5, Math.min(14, left - 1))
   },
-  // GPT-6.1 Sol through OpenRouter, as the catalogue ships it (no plan tool) — measured
-  // before it became the OpenRouter chat default, against C on the same task.
-  { key: 'f-sol', model: 'openai/gpt-6.1-sol', planTool: null, maxCostUsd: 5 },
+  // GPT-6.2 Sol through OpenRouter, as the catalogue ships it (no plan tool). Its predecessor 6.1 Sol was
+  // measured here before it became the OpenRouter chat default, against C on the same task.
+  { key: 'f-sol', model: 'openai/gpt-6.2-sol', planTool: null, maxCostUsd: 5 },
   // Compaction forced: the real GLM runs peaked at 75–105k prompt tokens per round, far below the
   // 1M window, so A and B never compacted. 100k as the window → threshold 50k tokens of history.
   {
