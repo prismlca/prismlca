@@ -7,10 +7,10 @@
  *
  *     PRISM_GOOGLE_LIVE=1 GEMINI_API_KEY=… npx vitest run src/main/ai/providers/google.live.test.ts
  *
- * PRISM_GOOGLE_LIVE_MODEL picks the chat model (default gemini-3.8-flash; the free tier sometimes
- * answers "high demand" for it, gemini-3.6-flash speaks the same API). The search check runs on
- * PRISM_GOOGLE_LIVE_SEARCH_MODEL, default gemini-2.5-flash, because a free-tier key grounds on 2.5
- * only; on a paid key set it to gemini-3.8-flash. PRISM_GOOGLE_LIVE_AUDIO names a short recording
+ * PRISM_GOOGLE_LIVE_MODEL picks the chat model (default gemini-4-hydrogen, the catalogue's free-tier row;
+ * should the free tier answer "high demand" for it, gemini-3.6-flash speaks the same API). The search
+ * check runs on PRISM_GOOGLE_LIVE_SEARCH_MODEL, default gemini-2.5-flash, because a free-tier key grounds
+ * on 2.5 only; on a paid key set it to gemini-4-hydrogen. PRISM_GOOGLE_LIVE_AUDIO names a short recording
  * (webm/wav/mp3/ogg) for the voice check, which is skipped without one.
  */
 import { readFileSync } from 'node:fs'
@@ -23,7 +23,7 @@ vi.mock('electron', () => ({
 
 const KEY = process.env.GEMINI_API_KEY?.trim() ?? ''
 const LIVE = process.env.PRISM_GOOGLE_LIVE === '1' && !!KEY
-const MODEL = process.env.PRISM_GOOGLE_LIVE_MODEL || 'gemini-3.8-flash'
+const MODEL = process.env.PRISM_GOOGLE_LIVE_MODEL || 'gemini-4-hydrogen'
 const SEARCH_MODEL = process.env.PRISM_GOOGLE_LIVE_SEARCH_MODEL || 'gemini-2.5-flash'
 const AUDIO = process.env.PRISM_GOOGLE_LIVE_AUDIO || ''
 

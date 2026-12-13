@@ -17,6 +17,7 @@ vi.mock('electron', () => ({ app: { getPath: () => userData } }))
 
 const s = await import('./settings')
 const { planToolOn, sanitisePlanToolOverrides } = await import('../shared/aiDefaults')
+const { RETIRED_BY_SCHEMA } = await import('./ai/retiredModels')
 const FILE = join(userData, 'settings.json')
 
 beforeEach(() => {
@@ -739,7 +740,10 @@ describe('schema 8: a role set to a retired model moves to its successor', () =>
     expect(got.reasoningEffort['openai/gpt-6.2-sol']).toBe('high')
     expect(got.reasoningEffort['moonshotai/kimi-k3.1-pro']).toBeUndefined()
     expect(got.planToolByModel['openai/gpt-6.3-astra']).toBe(true)
-    expect(JSON.parse(readFileSync(FILE, 'utf-8'))).toMatchObject({ schema: 8, model: 'openai/gpt-6.2-sol' })
+    expect(JSON.parse(readFileSync(FILE, 'utf-8'))).toMatchObject({
+      schema: currentSchema(),
+      model: 'openai/gpt-6.2-sol'
+    })
   })
 
   it('keeps a choice the successor already has of its own, and moves direct ids to direct successors', () => {
@@ -762,5 +766,80 @@ describe('schema 8: a role set to a retired model moves to its successor', () =>
     writeFileSync(FILE, JSON.stringify({ schema: 8, provider: 'openrouter', model: 'openai/gpt-6.1-sol' }))
     s.resetSettingsCache()
     expect(s.getSettings().model).toBe('')
+  })
+})
+
+describe('schema 9: a role set to Gemini 3.8 Flash moves to Gemini 4 Hydrogen', () => {
+  it('moves the OpenRouter id, with an effort Hydrogen offers and without one it does not', () => {
+    writeFileSync(
+      FILE,
+      JSON.stringify({
+        schema: 8,
+        provider: 'openrouter',
+        researchModel: 'google/gemini-3.8-flash',
+        writerModel: 'google/gemini-3.8-flash',
+        reasoningEffort: { 'google/gemini-3.8-flash': 'minimal' },
+        planToolByModel: { 'google/gemini-3.8-flash': false }
+      })
+    )
+    s.resetSettingsCache()
+    const got = s.getSettings()
+    expect(got).toMatchObject({
+      researchModel: 'google/gemini-4-hydrogen',
+      writerModel: 'google/gemini-4-hydrogen'
+    })
+    // Hydrogen has no `minimal`: carried over, it would be a level the model cannot take.
+    expect(got.reasoningEffort['google/gemini-4-hydrogen']).toBeUndefined()
+    expect(got.planToolByModel['google/gemini-4-hydrogen']).toBe(false)
+  })
+
+  it('moves the direct id to the direct row', () => {
+    writeFileSync(
+      FILE,
+      JSON.stringify({
+        schema: 8,
+        provider: 'google',
+        model: 'gemini-3.8-flash',
+        reasoningEffort: { 'gemini-3.8-flash': 'high' }
+      })
+    )
+    s.resetSettingsCache()
+    const got = s.getSettings()
+    expect(got.model).toBe('gemini-4-hydrogen')
+    expect(got.reasoningEffort['gemini-4-hydrogen']).toBe('high')
+  })
+
+  it('moves a file from schema 7 through both groups in one pass', () => {
+    writeFileSync(
+      FILE,
+      JSON.stringify({
+        schema: 7,
+        provider: 'openrouter',
+        model: 'openai/gpt-6-astra',
+        researchModel: 'google/gemini-3.8-flash'
+      })
+    )
+    s.resetSettingsCache()
+    expect(s.getSettings()).toMatchObject({
+      model: 'openai/gpt-6.3-astra',
+      researchModel: 'google/gemini-4-hydrogen'
+    })
+  })
+})
+
+describe('every group of retired rows', () => {
+  // A new group with no schema bump would never reach a file already at the current schema.
+  it('belongs to a schema this version writes or an earlier one', () => {
+    for (const schema of Object.keys(RETIRED_BY_SCHEMA).map(Number))
+      expect(schema).toBeLessThanOrEqual(currentSchema())
+  })
+
+  it('reaches a file written just before its schema', () => {
+    for (const [schema, retired] of Object.entries(RETIRED_BY_SCHEMA)) {
+      const old = Object.keys(retired).find((id) => id.includes('/'))!
+      writeFileSync(FILE, JSON.stringify({ schema: Number(schema) - 1, provider: 'openrouter', model: old }))
+      s.resetSettingsCache()
+      expect(s.getSettings().model, `${old}, schema ${schema}`).toBe(retired[old])
+    }
   })
 })

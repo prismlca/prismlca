@@ -52,7 +52,7 @@ function fail(status: number, body: string): Response {
 
 const created = {
   event_type: 'interaction.created',
-  interaction: { object: 'interaction', model: 'gemini-3.8-flash' }
+  interaction: { object: 'interaction', model: 'gemini-4-hydrogen' }
 }
 const start = (index: number, step: Record<string, unknown>) => ({ event_type: 'step.start', index, step })
 const delta = (index: number, d: Record<string, unknown>) => ({ event_type: 'step.delta', index, delta: d })
@@ -87,7 +87,7 @@ const TWO_CALLS = [
 
 async function run(opts: Partial<Parameters<typeof streamChat>[0]> = {}): Promise<StreamEvent[]> {
   const events: StreamEvent[] = []
-  for await (const ev of streamChat({ model: 'gemini-3.8-flash', messages: [], temperature: null, ...opts }))
+  for await (const ev of streamChat({ model: 'gemini-4-hydrogen', messages: [], temperature: null, ...opts }))
     events.push(ev)
   return events
 }
@@ -108,6 +108,7 @@ beforeEach(() => setActiveProvider('google'))
 afterEach(() => {
   setActiveProvider('openrouter')
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 describe('the request', () => {
@@ -157,7 +158,7 @@ describe('the request', () => {
 
   it('sends a model of another provider nowhere — the id degrades to the Google default', async () => {
     const { calls } = capture(() => sse([created, completed('completed')]))
-    await run({ model: 'google/gemini-3.8-flash' })
+    await run({ model: 'google/gemini-4-neon' })
     expect(JSON.parse(String(calls[0].init.body)).model).toBe(DEFAULT_GOOGLE_MODEL_ID)
   })
 
@@ -400,6 +401,10 @@ describe('the event stream', () => {
   })
 
   it('prices thinking as output, search-tool tokens as input, and every search query', async () => {
+    // A day before Google bills cache writes on Gemini 4 (2027-01-12): this test is about thinking,
+    // search tokens and queries, and today's date must not decide which price list it reads.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-20T18:00:00Z'))
     capture(() =>
       sse([
         created,
@@ -416,11 +421,10 @@ describe('the event stream', () => {
       ])
     )
     const usage = (await run()).find((e) => e.type === 'usage')
-    // Flash list price: $0.75 in, $0.075 cached, $3.75 out (Jan 2027: double — the test pins nothing
-    // about the date, so it reads the price that applies today through the same helper the transport uses).
+    // Hydrogen's list price on that day, read through the same helper the transport uses.
     const { priceOn } = await import('../directModels')
     const { getModels } = await import('../models')
-    const p = priceOn(getModels().find((m) => m.id === 'gemini-3.8-flash' && m.provider === 'google')!)!
+    const p = priceOn(getModels().find((m) => m.id === 'gemini-4-hydrogen' && m.provider === 'google')!)!
     const expected = (700_000 * p.input + 400_000 * p.cachedInput + 200_000 * p.output) / 1e6 + 2 * 0.014
     expect(usage).toEqual({
       type: 'usage',
@@ -592,7 +596,7 @@ describe('the event stream', () => {
     const seen: StreamEvent[] = []
     await expect(
       (async () => {
-        for await (const ev of streamChat({ model: 'gemini-3.8-flash', messages: [], temperature: null }))
+        for await (const ev of streamChat({ model: 'gemini-4-hydrogen', messages: [], temperature: null }))
           seen.push(ev)
       })()
     ).rejects.toMatchObject({ code: 'network' })
@@ -678,7 +682,7 @@ describe('a failed interaction', () => {
       )
       const seen: StreamEvent[] = []
       const run = (async () => {
-        for await (const ev of streamChat({ model: 'gemini-3.8-flash', messages: [], temperature: null }))
+        for await (const ev of streamChat({ model: 'gemini-4-hydrogen', messages: [], temperature: null }))
           seen.push(ev)
       })()
       await vi.advanceTimersByTimeAsync(5_000)
@@ -704,7 +708,7 @@ describe('a failed interaction', () => {
     )
     await expect(
       (async () => {
-        for await (const _ of streamChat({ model: 'gemini-3.8-flash', messages: [], temperature: null }))
+        for await (const _ of streamChat({ model: 'gemini-4-hydrogen', messages: [], temperature: null }))
           void _
       })()
     ).rejects.toMatchObject({ code: 'credits' })
@@ -728,7 +732,7 @@ describe('a failed interaction', () => {
     const seen: StreamEvent[] = []
     await expect(
       (async () => {
-        for await (const ev of streamChat({ model: 'gemini-3.8-flash', messages: [], temperature: null }))
+        for await (const ev of streamChat({ model: 'gemini-4-hydrogen', messages: [], temperature: null }))
           seen.push(ev)
       })()
     ).rejects.toMatchObject({ code: 'http', message: 'Google: Internal error.' })

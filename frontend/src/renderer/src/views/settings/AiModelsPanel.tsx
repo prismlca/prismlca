@@ -357,7 +357,7 @@ export function AiModelsPanel(): JSX.Element {
         value={shownValue(matchModel)}
         onPick={pickMatchModel}
         // Neutral like the rows above: the default differs by provider (GPT-6 Luna on OpenRouter and OpenAI,
-        // Claude Haiku 5.5, Gemini 3.8 Flash), and main's role table is not the renderer's to import.
+        // Claude Haiku 5.5, Gemini 4 Hydrogen), and main's role table is not the renderer's to import.
         blank="Default (a cheap model)"
         models={providerModels}
       />

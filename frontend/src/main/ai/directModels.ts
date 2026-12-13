@@ -8,8 +8,8 @@
  * price is a silently mis-calibrated cost limit, which is why the prices sit together on one page with
  * the date they were checked (`OPENAI_PRICES_CHECKED` / `GOOGLE_PRICES_CHECKED` in shared/aiDefaults.ts,
  * printed by the settings table) and why a price change the vendor has ANNOUNCED is entered as a dated
- * `priceChanges` step rather than remembered: Google doubles Gemini 3.8 Flash's prices on 2027-01-01, and a
- * cost limit that silently counts half after that date is worse than none.
+ * `priceChanges` step rather than remembered: a cost limit that silently counts half from the day the new
+ * price applies is worse than none.
  *
  * The OpenRouter half of the catalogue is openrouterModels.ts; its prices arrive live.
  */
@@ -426,22 +426,21 @@ export const DIRECT_MODELS: AiModel[] = [
   // against the API's own model list the same day. Served through the Interactions API
   // (providers/google.ts). Every chat row is a reasoning model whose sampling parameters Google says to
   // remove, and the Interactions API has no temperature field at all — so temperature stays null, as on
-  // their OpenRouter rows. Thinking levels per Google's table: low, medium and high on all four, and
+  // their OpenRouter rows. Thinking levels per Google's table: low, medium and high on all three, and
   // `xhigh` on Neon and Hydrogen; `minimal` is an error on all of them (OpenRouter maps it, Google
   // direct does not), so it is not offered here. The defaults are Google's: high on Neon and Hydrogen,
-  // medium on Carbon and 3.8 Flash.
+  // medium on Carbon.
   //
   // Gemini 4 Argon is gone: Google has deprecated it and routes its requests to Carbon, at Carbon's
-  // price, from 2026-12-15. Only Hydrogen and 3.8 Flash run on a free-tier key; Neon and Carbon need a
-  // paid one.
+  // price, from 2026-12-15. Gemini 3.8 Flash is gone too: from 2027-01-01 it costs what Hydrogen costs,
+  // at 31 against Hydrogen's 54. Only Hydrogen runs on a free-tier key; Neon and Carbon need a paid one.
   //
   // `intelligence` is the OpenRouter rows' figure: the same model, the same AA reading.
   // Prices: Google's paid tier, standard (not batch, not flex). Cached reads are implicit caching (5 %
-  // of input on Gemini 4); explicit context caching and its storage fee are not used. 3.8 Flash doubles
-  // on a date Google has already published — hence `priceChanges`. From 2027-01-12 Google also bills
-  // cache WRITES on every Gemini 4 row, at GOOGLE_CACHE_WRITE_FACTOR × input; the usage does not report
-  // them, so the rows carry the day (`cacheWritesFrom`) and providers/google.ts books them by the rule
-  // beside that constant.
+  // of input on Gemini 4); explicit context caching and its storage fee are not used. From 2027-01-12
+  // Google also bills cache WRITES on every Gemini 4 row, at GOOGLE_CACHE_WRITE_FACTOR × input; the usage
+  // does not report them, so the rows carry the day (`cacheWritesFrom`) and providers/google.ts books them
+  // by the rule beside that constant.
   {
     id: 'gemini-4-neon',
     provider: 'google',
@@ -488,21 +487,6 @@ export const DIRECT_MODELS: AiModel[] = [
     contextTokens: 1048576,
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
     defaultEffort: 'high'
-  },
-  {
-    id: 'gemini-3.8-flash',
-    provider: 'google',
-    pricing: { input: 0.75, cachedInput: 0.075, output: 3.75 },
-    priceChanges: [{ from: '2027-01-01', input: 1.5, cachedInput: 0.15, output: 7.5 }],
-    label: 'Gemini 3.8 Flash (Google)',
-    descriptor: 'fast, cheap',
-    temperature: null,
-    intelligence: 31,
-    vision: true,
-    planTool: true,
-    contextTokens: 1048576,
-    reasoningEfforts: ['low', 'medium', 'high'],
-    defaultEffort: 'medium'
   },
   {
     // Speech-to-text only (voice input under the Google provider, see GOOGLE_STT_MODEL). Billed per

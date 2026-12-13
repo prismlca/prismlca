@@ -128,31 +128,13 @@ export const OPENROUTER_MODELS: AiModel[] = [
     // (agent.test.ts checks exactly this — the entry had inherited it from its template).
   },
   {
-    // Replaces Gemini 3.5 Flash. $0.75/$3.75 on OpenRouter's Vertex and AI Studio endpoints, Google's
-    // own list price, which the direct row carries (checked 2026-12-13); Google doubles it on
-    // 2027-01-01. Google's docs now call it previous-generation and point everyday work at Gemini 4
-    // Hydrogen below; it stays as the cheapest Google row until its price rises. Privacy for all Google
-    // rows: only Google's own endpoints (Vertex, AI Studio), which log prompts for abuse monitoring —
-    // hence the Google exception to the ZDR rule (shared/aiDefaults.ts).
-    id: 'google/gemini-3.8-flash',
-    label: 'Gemini 3.8 Flash (Google)',
-    descriptor: 'fast, cheap',
-    temperature: null,
-    // AA's "(high)" row — its top effort for this model, and here also the best-scoring one.
-    intelligence: 31,
-    vision: true,
-    planTool: true,
-    // All six OpenRouter endpoints report 1,048,576.
-    contextTokens: 1048576,
-    // Gemini 3.x `thinking_level`; a level the model lacks is moved to the nearest one it has.
-    reasoningEfforts: ['minimal', 'low', 'medium', 'high']
-  },
-  {
     // Google's newest (released 2026-11-18): 62, above Carbon's 60, at $3/$15 against Carbon's $4/$20.
     // Google places it between Hydrogen and Carbon — "Carbon quality at higher speed and lower cost" —
     // and it overtakes Carbon on AA at its top effort only: at medium it scores 55 to Carbon's 58, at
     // high 60 to Carbon's 60. Five OpenRouter endpoints, all Google's own and paid (Vertex, AI Studio,
-    // each with a flex or priority tier; checked 2026-12-13). Privacy as for the other Google rows.
+    // each with a flex or priority tier; checked 2026-12-13). Privacy for all Google rows: only Google's
+    // own endpoints, which log prompts for abuse monitoring — hence the Google exception to the ZDR rule
+    // (shared/aiDefaults.ts).
     // Gemini 4 Argon, the flagship before Carbon, is gone: Google has deprecated it and routes its
     // requests to Carbon from 2026-12-15.
     id: 'google/gemini-4-neon',
@@ -194,10 +176,10 @@ export const OPENROUTER_MODELS: AiModel[] = [
   },
   {
     // The Gemini 4 workhorse (released 2026-11-12), which Google's docs recommend as the default for
-    // everyday work: 54 at $1.50/$7.50 — 23 points above Gemini 3.8 Flash at twice its price, and at
-    // the same price once Flash's rises on 2027-01-01. Five endpoints, all Google's own and paid
-    // (Vertex, AI Studio, each with a flex or priority tier; checked 2026-12-13). Privacy as for the
-    // other Google rows.
+    // everyday work: 54 at $1.50/$7.50. It replaced Gemini 3.8 Flash, which Google calls
+    // previous-generation and prices the same from 2027-01-01, at 31. Five endpoints, all Google's own
+    // and paid (Vertex, AI Studio, each with a flex or priority tier; checked 2026-12-13). Privacy as
+    // for the other Google rows.
     id: 'google/gemini-4-hydrogen',
     label: 'Gemini 4 Hydrogen (Google)',
     descriptor: 'strong, low-mid price',

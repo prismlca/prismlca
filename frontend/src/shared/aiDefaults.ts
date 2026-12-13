@@ -30,12 +30,11 @@ export const DEFAULT_MODEL_ID = 'openai/gpt-6.2-sol'
 export const DEFAULT_OPENAI_MODEL_ID = 'gpt-6.2-sol'
 
 /** Chat default under the direct-Google provider: Gemini 4 Hydrogen, the Gemini 4 workhorse Google's
- *  docs recommend for everyday work, and with Gemini 3.8 Flash the only chat models a free-tier key
- *  reaches — a first try with a fresh AI Studio key must not end in a quota error before the first
- *  answer, which rules out Neon and Carbon. It replaced 3.8 Flash, which Google now calls
- *  previous-generation: 54 against 31 on the AA index, at twice Flash's price until Flash's own rises to
- *  the same on 2027-01-01. Unmeasured in our runs under Google. Id verified against Google's model docs
- *  and model list on 2026-12-13. */
+ *  docs recommend for everyday work, and the only chat model in the catalogue a free-tier key reaches —
+ *  a first try with a fresh AI Studio key must not end in a quota error before the first answer, which
+ *  rules out Neon and Carbon. It replaced Gemini 3.8 Flash, which Google now calls previous-generation
+ *  and which costs the same from 2027-01-01: 54 against 31 on the AA index. Unmeasured in our runs under
+ *  Google. Id verified against Google's model docs and model list on 2026-12-13. */
 export const DEFAULT_GOOGLE_MODEL_ID = 'gemini-4-hydrogen'
 
 /** Chat default under the direct-Anthropic provider: Claude Sonnet 5.5, Anthropic's middle tier — the
