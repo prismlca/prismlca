@@ -10,8 +10,6 @@
  * the parameter at all":
  *   - Claude Sonnet 5.5 / Opus 5.5 / Fable 5.2 / Haiku 5.5: Anthropic REMOVED temperature/top_p/top_k from the
  *     API (non-default values → HTTP 400, since Opus 4.7) → null (omit).
- *   - Gemini 3.8 Flash: Google explicitly recommends REMOVING sampling params on Gemini 3.x —
- *     reasoning is optimised for the defaults → null (omit).
  *   - Gemini 4 Neon / Carbon / Hydrogen: Google's Gemini 4 migration notes say to remove temperature, top_p
  *     and top_k (in-range values are ignored, out-of-range ones are a 400) → null (omit).
  *   - DeepSeek V4.1 Flash 1017: the model card recommends 1.0 (top_p 1.0); the V4 docs warn that LOWERING
@@ -64,8 +62,7 @@
  * offer — the levels the model's API documents (OpenRouter's reasoning-tokens guide and
  * the vendors' pages); a row without it offers only the default, because an unsupported level is a
  * 400 that costs a run. The loop falls back to the default once if the API rejects a level.
- * Gemini 3.8 Flash is AA's "(high)" row — its top effort there, and also its best score; Gemini 4
- * Carbon's "(High)" row is its top effort too, and Neon's and Hydrogen's top is "(Xhigh)".
+ * Gemini 4 Carbon's "(High)" row is its top effort, and Neon's and Hydrogen's top is "(Xhigh)".
  *
  * `null` means AA does not rate it, not that it scored zero, and the table renders it as "–". The
  * speech model carries it for good (AA rates it on its speech leaderboard instead). One chat row

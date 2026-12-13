@@ -16,7 +16,7 @@ vi.mock('electron', () => ({
 
 const LIVE = process.env.PRISM_REPLAY_LIVE === '1'
 const OPENROUTER_KEY = process.env.OPENROUTER_API_KEY?.trim() ?? ''
-const OR_MODELS = (process.env.PRISM_REPLAY_MODELS || 'google/gemini-3.8-flash')
+const OR_MODELS = (process.env.PRISM_REPLAY_MODELS || 'google/gemini-4-hydrogen')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean)

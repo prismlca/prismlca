@@ -130,7 +130,7 @@ function translateStatus(status: number, body: string): AiProviderError {
   if (status === 429 && notInTier(body))
     return new AiProviderError(
       `${detail || 'Not available on this key.'} The key's Google tier does not include this model or ` +
-        'tool — use a key from a Google Cloud project with billing, or pick Gemini 3.8 Flash.',
+        'tool — use a key from a Google Cloud project with billing, or pick Gemini 4 Hydrogen.',
       'credits'
     )
   if (status === 429 && dailyQuota(body))

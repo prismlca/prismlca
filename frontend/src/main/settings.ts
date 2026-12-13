@@ -51,7 +51,7 @@ import { DEFAULT_DISPLAY, sanitiseDisplay } from '../shared/displayDefaults'
 import { sanitiseRecentModels } from '../shared/startPage'
 import { getModels } from './ai/models'
 import { liftChatEffortFloors } from './ai/chatEffort'
-import { moveRetiredChoices } from './ai/retiredModels'
+import { RETIRED_BY_SCHEMA, moveRetiredChoices } from './ai/retiredModels'
 
 /** Bumped only for a change that cannot be read additively. A new setting is a new key.
  *
@@ -93,13 +93,16 @@ import { moveRetiredChoices } from './ai/retiredModels'
  * Kimi K3, the first DeepSeek V4.1 Flash snapshot, and Gemini 4 Argon, which Google retires into Carbon).
  * A role set to one of them would otherwise fall back to its default without a word; the choice moves to
  * the successor instead, with the effort and checklist settings stored for the old id
- * (ai/retiredModels.ts). */
+ * (ai/retiredModels.ts).
+ *
+ * Schema 9: the same move for Gemini 3.8 Flash, which gives way to Gemini 4 Hydrogen — the price of both
+ * from 2027-01-01. */
 //: The stealth model OpenRouter retired on 2026-08-26, and the id it told us to move to. Kept as
 //: named constants because the migration below and any future note about them should not drift apart.
 const RETIRED_STEALTH_ID = 'stealth/ox-alpha'
 const STEALTH_SUCCESSOR_ID = 'z-ai/glm-5.3-flash'
 
-const SCHEMA = 8
+const SCHEMA = 9
 
 // The shape lives in shared/ipc.ts — the renderer's store shows the same fields, and two copies
 // of this interface had to be kept in step by hand. Re-exported because this module owns the file
@@ -261,9 +264,11 @@ function migrate(data: Stored): Stored {
     if (data.webLookupsPerAnswer === 8) data.webLookupsPerAnswer = DEFAULT_WEB_LOOKUPS_PER_ANSWER
     if (data.researchWebLookups === 8) data.researchWebLookups = DEFAULT_RESEARCH_WEB_LOOKUPS
   }
-  if (from < 8) {
-    // Retired catalogue rows — see the SCHEMA note.
-    const moved = moveRetiredChoices(data, MODEL_KEYS, getModels())
+  // Retired catalogue rows — see the SCHEMA note. Each group moves once, as the file passes its schema
+  // (integer keys iterate in ascending order).
+  for (const [schema, retired] of Object.entries(RETIRED_BY_SCHEMA)) {
+    if (from >= Number(schema)) continue
+    const moved = moveRetiredChoices(data, MODEL_KEYS, getModels(), retired)
     if (moved) Object.assign(data, moved)
   }
   data.schema = SCHEMA

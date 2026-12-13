@@ -120,12 +120,16 @@ describe.each(['anthropic', 'google', 'mistral', 'openai'] as const)(
 )
 
 describe('list prices by date', () => {
-  const flash = AI_MODELS.find((m) => m.id === 'gemini-3.8-flash' && m.provider === 'google')!
+  // No catalogue row carries an announced change today; this is the shape the last one had.
+  const row = {
+    pricing: { input: 0.75, cachedInput: 0.075, output: 3.75 },
+    priceChanges: [{ from: '2027-01-01', input: 1.5, cachedInput: 0.15, output: 7.5 }]
+  }
 
   it('bills the price that applies on the day — the announced step included', () => {
-    expect(priceOn(flash, '2026-12-31')?.input).toBe(0.75)
-    expect(priceOn(flash, '2027-01-01')?.input).toBe(1.5)
-    expect(priceOn(flash, '2027-06-01')?.output).toBe(7.5)
+    expect(priceOn(row, '2026-12-31')?.input).toBe(0.75)
+    expect(priceOn(row, '2027-01-01')?.input).toBe(1.5)
+    expect(priceOn(row, '2027-06-01')?.output).toBe(7.5)
   })
 
   it('is undefined for a row without hand-kept prices', () => {
@@ -158,7 +162,7 @@ describe('provider-aware model resolution', () => {
     expect(findModel('gpt-6.2-sol', 'openrouter').id).toBe(DEFAULT_MODEL_ID)
     expect(findModel('gpt-6.2-sol', 'openai').id).toBe('gpt-6.2-sol')
     // The same model under two ids: OpenRouter's prefixed row and Google's bare one never mix.
-    expect(findModel('google/gemini-3.8-flash', 'google').id).toBe(DEFAULT_GOOGLE_MODEL_ID)
+    expect(findModel('google/gemini-4-neon', 'google').id).toBe(DEFAULT_GOOGLE_MODEL_ID)
     expect(findModel('gemini-4-neon', 'openrouter').id).toBe(DEFAULT_MODEL_ID)
     expect(findModel('gemini-4-neon', 'google').id).toBe('gemini-4-neon')
     expect(findModel('anthropic/claude-sonnet-5.5', 'anthropic').id).toBe(DEFAULT_ANTHROPIC_MODEL_ID)
@@ -173,8 +177,8 @@ describe('provider-aware model resolution', () => {
 
   it('knows which ids must never travel to OpenRouter', () => {
     expect(isDirectOnlyId('gpt-6-luna')).toBe(true)
-    expect(isDirectOnlyId('gemini-3.8-flash')).toBe(true)
-    expect(isDirectOnlyId('google/gemini-3.8-flash')).toBe(false)
+    expect(isDirectOnlyId('gemini-4-hydrogen')).toBe(true)
+    expect(isDirectOnlyId('google/gemini-4-hydrogen')).toBe(false)
     expect(isDirectOnlyId('claude-haiku-5-5')).toBe(true)
     expect(isDirectOnlyId('anthropic/claude-haiku-5.5')).toBe(false)
     expect(isDirectOnlyId('some/unknown-model')).toBe(false)

@@ -43,12 +43,12 @@ export function providerDefaults(p: AiProviderId): {
       writerFallback: 'gpt-6-luna',
       match: 'gpt-6-luna'
     }
-  // Under Google the cheap roles run on the chat default, Gemini 4 Hydrogen: with 3.8 Flash the only
-  // models a free-tier key reaches, Google's recommended everyday model, and from 2027-01-01 no dearer
-  // than Flash. Unmeasured as matcher (the OpenRouter/OpenAI choice was measured on four import sets);
-  // the first paid run says. Under Anthropic the cheap roles go to Haiku 5.5, as they go to
-  // Luna under OpenAI: the cheapest class, and Anthropic's strongest model at that price. Unmeasured as
-  // matcher. The reviewer is not a cheap role on any of them (defaultReviewModelFor).
+  // Under Google the cheap roles run on the chat default, Gemini 4 Hydrogen: the cheapest Google row,
+  // the only one a free-tier key reaches, and Google's recommended everyday model. Unmeasured as matcher
+  // (the OpenRouter/OpenAI choice was measured on four import sets); the first paid run says. Under
+  // Anthropic the cheap roles go to Haiku 5.5, as they go to Luna under OpenAI: the cheapest class, and
+  // Anthropic's strongest model at that price. Unmeasured as matcher. The reviewer is not a cheap role on
+  // any of them (defaultReviewModelFor).
   if (p === 'anthropic')
     return {
       chat: DEFAULT_ANTHROPIC_MODEL_ID,

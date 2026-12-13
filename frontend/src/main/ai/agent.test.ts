@@ -83,7 +83,7 @@ describe('compactThreshold', () => {
       problems: []
     })
     try {
-      expect(compactThreshold(findModel('google/gemini-3.8-flash').contextTokens)).toBeGreaterThan(
+      expect(compactThreshold(findModel('google/gemini-4-hydrogen').contextTokens)).toBeGreaterThan(
         compactThreshold(findModel('test/small-window').contextTokens)
       )
     } finally {
