@@ -224,8 +224,8 @@ describe('the app settings store', () => {
  *  an invented one would be blanked before these assertions ever ran. The subject of these three
  *  is the inheritance rule, not the vocabulary, so the ids are incidental. */
 const A = 'z-ai/glm-5.3'
-const B = 'moonshotai/kimi-k3'
-const C = 'deepseek/deepseek-v4.1-flash'
+const B = 'moonshotai/kimi-k3.1-pro'
+const C = 'deepseek/deepseek-v4.1-flash-1017'
 
 describe('splitting the sub-agent model into research and review', () => {
   it('lets a file written before the split keep governing the reviewer', () => {
@@ -304,9 +304,9 @@ describe('a stored model the catalogue does not carry', () => {
   it('leaves a stored choice from the OTHER provider alone', () => {
     // Inactive is not unknown: the id is in the catalogue, just under the other provider, and it
     // has to survive so switching back restores it.
-    s.setSettings({ provider: 'openrouter', model: 'gpt-6.1-sol' })
+    s.setSettings({ provider: 'openrouter', model: 'gpt-6.2-sol' })
     s.resetSettingsCache()
-    expect(s.getSettings().model).toBe('gpt-6.1-sol')
+    expect(s.getSettings().model).toBe('gpt-6.2-sol')
   })
 })
 
@@ -423,7 +423,7 @@ describe('schema 6: GPT-6 Luna chats from high up', () => {
 
     writeFileSync(
       FILE,
-      JSON.stringify({ schema: 5, model: 'openai/gpt-6.1-sol', reasoningEffort: { x: 'low' } })
+      JSON.stringify({ schema: 5, model: 'openai/gpt-6.2-sol', reasoningEffort: { x: 'low' } })
     )
     s.resetSettingsCache()
     expect(s.getSettings()).toMatchObject({ reasoningEffort: {}, chatEffortNotice: '' })
@@ -645,16 +645,16 @@ describe('the chat guardrails', () => {
       FILE,
       JSON.stringify({
         schema: 4,
-        planToolByModel: { 'openai/gpt-6.1-sol': true, 'z-ai/glm-5.3': 'no', '': false }
+        planToolByModel: { 'openai/gpt-6.2-sol': true, 'z-ai/glm-5.3': 'no', '': false }
       })
     )
     s.resetSettingsCache()
-    expect(s.getSettings().planToolByModel).toEqual({ 'openai/gpt-6.1-sol': true })
+    expect(s.getSettings().planToolByModel).toEqual({ 'openai/gpt-6.2-sol': true })
     expect(sanitisePlanToolOverrides([true])).toEqual({})
     // The user's choice wins either way; without one the catalogue row decides, absent meaning on.
-    expect(planToolOn('openai/gpt-6.1-sol', false, { 'openai/gpt-6.1-sol': true })).toBe(true)
+    expect(planToolOn('openai/gpt-6.2-sol', false, { 'openai/gpt-6.2-sol': true })).toBe(true)
     expect(planToolOn('openai/gpt-6-luna', true, { 'openai/gpt-6-luna': false })).toBe(false)
-    expect(planToolOn('openai/gpt-6.1-sol', false, {})).toBe(false)
+    expect(planToolOn('openai/gpt-6.2-sol', false, {})).toBe(false)
     expect(planToolOn('my/own-model', undefined, undefined)).toBe(true)
   })
 })
@@ -707,5 +707,60 @@ describe('schema 7: the lookup caps rise from 8 to 12', () => {
     writeFileSync(FILE, JSON.stringify({ schema: 7, webLookupsPerAnswer: 8, researchWebLookups: 8 }))
     s.resetSettingsCache()
     expect(s.getSettings()).toMatchObject({ webLookupsPerAnswer: 8, researchWebLookups: 8 })
+  })
+})
+
+describe('schema 8: a role set to a retired model moves to its successor', () => {
+  it('moves every role and copies the effort and checklist choices the successor can take', () => {
+    writeFileSync(
+      FILE,
+      JSON.stringify({
+        schema: 7,
+        provider: 'openrouter',
+        model: 'openai/gpt-6.1-sol',
+        reviewModel: 'openai/gpt-6-astra',
+        researchModel: 'moonshotai/kimi-k3',
+        writerModel: 'deepseek/deepseek-v4.1-flash',
+        matchModel: 'z-ai/glm-5.3',
+        reasoningEffort: { 'openai/gpt-6.1-sol': 'high', 'moonshotai/kimi-k3': 'xhigh' },
+        planToolByModel: { 'openai/gpt-6-astra': true }
+      })
+    )
+    s.resetSettingsCache()
+    const got = s.getSettings()
+    expect(got).toMatchObject({
+      model: 'openai/gpt-6.2-sol',
+      reviewModel: 'openai/gpt-6.3-astra',
+      researchModel: 'moonshotai/kimi-k3.1-pro',
+      writerModel: 'deepseek/deepseek-v4.1-flash-1017',
+      matchModel: 'z-ai/glm-5.3'
+    })
+    // Kimi K3.1 Pro offers low and high only: an xhigh carried over would be a level it cannot take.
+    expect(got.reasoningEffort['openai/gpt-6.2-sol']).toBe('high')
+    expect(got.reasoningEffort['moonshotai/kimi-k3.1-pro']).toBeUndefined()
+    expect(got.planToolByModel['openai/gpt-6.3-astra']).toBe(true)
+    expect(JSON.parse(readFileSync(FILE, 'utf-8'))).toMatchObject({ schema: 8, model: 'openai/gpt-6.2-sol' })
+  })
+
+  it('keeps a choice the successor already has of its own, and moves direct ids to direct successors', () => {
+    writeFileSync(
+      FILE,
+      JSON.stringify({
+        schema: 7,
+        provider: 'google',
+        model: 'gemini-4-argon',
+        reasoningEffort: { 'gemini-4-argon': 'low', 'gemini-4-carbon': 'high' }
+      })
+    )
+    s.resetSettingsCache()
+    const got = s.getSettings()
+    expect(got.model).toBe('gemini-4-carbon')
+    expect(got.reasoningEffort['gemini-4-carbon']).toBe('high')
+  })
+
+  it('never migrates twice: a retired id written under schema 8 reads as unknown, not as its successor', () => {
+    writeFileSync(FILE, JSON.stringify({ schema: 8, provider: 'openrouter', model: 'openai/gpt-6.1-sol' }))
+    s.resetSettingsCache()
+    expect(s.getSettings().model).toBe('')
   })
 })

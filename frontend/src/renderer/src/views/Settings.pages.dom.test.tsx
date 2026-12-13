@@ -37,11 +37,16 @@ const MODELS = [
     selectable: true,
     planTool: false
   },
-  { id: 'moonshotai/kimi-k3', label: 'Kimi K3 (Moonshot)', descriptor: 'open weight', selectable: true },
+  {
+    id: 'moonshotai/kimi-k3.1-pro',
+    label: 'Kimi K3.1 Pro (Moonshot)',
+    descriptor: 'open weight',
+    selectable: true
+  },
   {
     id: DEFAULT_MODEL_ID,
     provider: 'openai',
-    label: 'GPT-6.1 Sol (OpenAI)',
+    label: 'GPT-6.2 Sol (OpenAI)',
     descriptor: 'default',
     selectable: true
   }
@@ -231,13 +236,13 @@ describe('Settings → Reset AI settings puts the AI pages back to their default
       overrides: OVERRIDES
     })
     const chat = await screen.findByRole('combobox', { name: 'Chat model' })
-    await user.selectOptions(chat, 'moonshotai/kimi-k3')
-    expect(prism.settings.model).toBe('moonshotai/kimi-k3')
+    await user.selectOptions(chat, 'moonshotai/kimi-k3.1-pro')
+    expect(prism.settings.model).toBe('moonshotai/kimi-k3.1-pro')
 
     await user.click(screen.getByRole('button', { name: 'Reset AI settings' }))
     await waitFor(() => expect(prism.settings.model).toBe(DEFAULT_MODEL_ID))
     const now = await screen.findByRole('combobox', { name: 'Chat model' })
-    expect(now).not.toHaveValue('moonshotai/kimi-k3')
+    expect(now).not.toHaveValue('moonshotai/kimi-k3.1-pro')
   })
 
   it('offers the plan checklist per chat model, in both directions, storing only a deviation', async () => {
@@ -257,11 +262,11 @@ describe('Settings → Reset AI settings puts the AI pages back to their default
     await user.click(box)
     expect(prism.settings.planToolByModel).toEqual({})
     // A model with the tool on by default can be switched off.
-    await user.selectOptions(chat, 'moonshotai/kimi-k3')
+    await user.selectOptions(chat, 'moonshotai/kimi-k3.1-pro')
     const on = await screen.findByRole('checkbox', { name: 'Task plan beside the chat' })
     expect(on).toBeChecked()
     await user.click(on)
-    expect(prism.settings.planToolByModel).toEqual({ 'moonshotai/kimi-k3': false })
+    expect(prism.settings.planToolByModel).toEqual({ 'moonshotai/kimi-k3.1-pro': false })
   })
 
   it('switches voice input and web search back on on the Chat page', async () => {
@@ -350,11 +355,11 @@ describe('Settings → Reset AI settings puts the AI pages back to their default
     })
     setAS({ provider: 'openai' })
     const chat = await screen.findByRole('combobox', { name: 'Chat model' })
-    await waitFor(() => expect(chat).toHaveTextContent('GPT-6.1 Sol'))
+    await waitFor(() => expect(chat).toHaveTextContent('GPT-6.2 Sol'))
     await user.click(screen.getByRole('button', { name: 'Reset AI settings' }))
     await waitFor(() => expect(prism.settings.model).toBe(DEFAULT_MODEL_ID))
     expect(prism.settings.provider).toBe('openai') // the provider is not an AI setting Reset touches
-    expect(await screen.findByRole('combobox', { name: 'Chat model' })).toHaveTextContent('GPT-6.1 Sol')
+    expect(await screen.findByRole('combobox', { name: 'Chat model' })).toHaveTextContent('GPT-6.2 Sol')
   })
 
   it('clears the pre-July browser keys so a stale copy cannot be seeded back', async () => {
@@ -389,8 +394,8 @@ describe('Settings → the AI pages show the store, not a copy of it', () => {
     await user.click(screen.getByRole('button', { name: 'Models' }))
     const chat = await screen.findByRole('combobox', { name: 'Chat model' })
     await waitFor(() => expect(chat).toHaveTextContent('Kimi K3'))
-    act(() => setAS({ model: 'moonshotai/kimi-k3' }))
-    expect(chat).toHaveValue('moonshotai/kimi-k3')
+    act(() => setAS({ model: 'moonshotai/kimi-k3.1-pro' }))
+    expect(chat).toHaveValue('moonshotai/kimi-k3.1-pro')
 
     await user.click(screen.getByRole('button', { name: 'Chat' }))
     act(() => setAS({ voiceEnabled: false, webLookupsPerAnswer: 3 }))
@@ -481,18 +486,20 @@ describe('Settings → AI pages as three components', () => {
     await act(async () => pending[0](MODELS))
     await user.selectOptions(
       await screen.findByRole('combobox', { name: 'Chat model' }),
-      'moonshotai/kimi-k3'
+      'moonshotai/kimi-k3.1-pro'
     )
 
     await user.click(screen.getByRole('button', { name: 'Limits' }))
     await user.click(screen.getByRole('button', { name: 'Models' }))
     expect(models).toHaveBeenCalledTimes(2) // a fresh page: the catalogue is asked for again
     // While it is on its way the picker has nothing to offer, but the stored choice stays as it is.
-    expect(prism.settings.model).toBe('moonshotai/kimi-k3')
+    expect(prism.settings.model).toBe('moonshotai/kimi-k3.1-pro')
     await act(async () => pending[1](MODELS))
-    expect(await screen.findByRole('combobox', { name: 'Chat model' })).toHaveValue('moonshotai/kimi-k3')
+    expect(await screen.findByRole('combobox', { name: 'Chat model' })).toHaveValue(
+      'moonshotai/kimi-k3.1-pro'
+    )
     expect(screen.getByRole('cell', { name: /Kimi K3/ })).toBeInTheDocument() // the table row is back
-    expect(prism.settings.model).toBe('moonshotai/kimi-k3')
+    expect(prism.settings.model).toBe('moonshotai/kimi-k3.1-pro')
   })
 })
 

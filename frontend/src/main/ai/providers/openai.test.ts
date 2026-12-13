@@ -532,7 +532,7 @@ describe('a reply OpenAI never finished', () => {
           ])
         )
       )
-      for await (const ev of streamChat({ model: 'gpt-6.1-sol', messages: [], temperature: null }))
+      for await (const ev of streamChat({ model: 'gpt-6.2-sol', messages: [], temperature: null }))
         if (ev.type === 'usage') return ev.usage.cost
       return undefined
     }

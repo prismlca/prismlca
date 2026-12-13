@@ -12,9 +12,9 @@ const NOTE =
   'Luna models reliably only at high effort or above — at lower settings it can miss whole parts of a model.'
 const MODELS = [
   {
-    id: 'gpt-6.1-sol',
+    id: 'gpt-6.2-sol',
     provider: 'openai',
-    label: 'GPT-6.1 Sol (OpenAI)',
+    label: 'GPT-6.2 Sol (OpenAI)',
     descriptor: 'default',
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
     defaultEffort: 'medium'
@@ -37,7 +37,7 @@ const ticks = (): string[] =>
 describe('AiModelsPanel effort scale', () => {
   it('shows Default (medium) for Sol, and High and up with the reason for Luna as the chat model', async () => {
     renderWithPrism(<AiModelsPanel />, { overrides: { ai: { models: async () => MODELS } } })
-    act(() => setAS({ provider: 'openai', model: 'gpt-6.1-sol', reasoningEffort: {} }))
+    act(() => setAS({ provider: 'openai', model: 'gpt-6.2-sol', reasoningEffort: {} }))
     await waitFor(() =>
       expect(ticks()).toEqual(['Default(medium)', 'Low', 'Medium', 'High', 'X-high', 'Max'])
     )

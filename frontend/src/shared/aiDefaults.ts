@@ -17,31 +17,38 @@
  *  with no rejected call and no error, 0.098 kg CO₂e, $0.64 and 6:40 min — GLM 5.3 Flash 57 rounds,
  *  3 failed calls, 19 min, $0.28; Sonnet 5.5 24 rounds, $1.59. Twice the cheap default's cost
  *  bought a third fewer rounds, a clean run and a third of the time; the cost limit per run stays
- *  the guard. OpenAI models are exempt from the zero-retention request by default
- *  (DEFAULT_ZDR_EXCEPT_OPENAI), so this default sends chats to OpenAI under its own retention
- *  terms — PRIVACY.md says so. Existing installs keep the model stored on their first start. */
-export const DEFAULT_MODEL_ID = 'openai/gpt-6.1-sol'
+ *  the guard. Its successor 6.2 Sol took over without a run of its own: the same tier and price, two
+ *  points higher on the AA index, and 6.1 Sol left the catalogue. OpenAI models are exempt from the
+ *  zero-retention request by default (DEFAULT_ZDR_EXCEPT_OPENAI), so this default sends chats to OpenAI
+ *  under its own retention terms — PRIVACY.md says so. Existing installs keep the model stored on their
+ *  first start. */
+export const DEFAULT_MODEL_ID = 'openai/gpt-6.2-sol'
 
-/** Chat default under the direct-OpenAI provider — the balanced tier of the current family (GPT-6
- *  has no Terra; 6.1 Sol is the middle of Astra / Sol / Luna). Ids verified against
- *  developers.openai.com on 2026-10-01. */
-export const DEFAULT_OPENAI_MODEL_ID = 'gpt-6.1-sol'
+/** Chat default under the direct-OpenAI provider — the balanced tier of the current family: 6.2 Sol,
+ *  between 6.3 Astra above and 6.1 Terra and 6 Luna below, the model OpenAI's docs name "to balance
+ *  intelligence and cost". Ids verified against developers.openai.com on 2026-12-13. */
+export const DEFAULT_OPENAI_MODEL_ID = 'gpt-6.2-sol'
 
-/** Chat default under the direct-Google provider: Gemini 3.8 Flash, Google's strongest Flash. Chosen
- *  over Gemini 4 Argon, the stronger model, because Argon has no free tier — a first try with a fresh
- *  AI Studio key would otherwise end in a quota error before the first answer. Argon stays one click
- *  away in the picker. Id verified against Google's model docs on 2026-11-07. */
-export const DEFAULT_GOOGLE_MODEL_ID = 'gemini-3.8-flash'
+/** Chat default under the direct-Google provider: Gemini 4 Hydrogen, the Gemini 4 workhorse Google's
+ *  docs recommend for everyday work, and with Gemini 3.8 Flash the only chat models a free-tier key
+ *  reaches — a first try with a fresh AI Studio key must not end in a quota error before the first
+ *  answer, which rules out Neon and Carbon. It replaced 3.8 Flash, which Google now calls
+ *  previous-generation: 54 against 31 on the AA index, at twice Flash's price until Flash's own rises to
+ *  the same on 2027-01-01. Unmeasured in our runs under Google. Id verified against Google's model docs
+ *  and model list on 2026-12-13. */
+export const DEFAULT_GOOGLE_MODEL_ID = 'gemini-4-hydrogen'
 
 /** Chat default under the direct-Anthropic provider: Claude Sonnet 5.5, Anthropic's middle tier — the
- *  same class as the OpenAI default (6.1 Sol) at the same list price. Opus 5.5 and Fable 5.2 stay one
+ *  same class as the OpenAI default (6.2 Sol) at the same list price. Opus 5.5 and Fable 5.2 stay one
  *  click away in the picker. Id verified against Anthropic's Models API on 2026-11-08. */
 export const DEFAULT_ANTHROPIC_MODEL_ID = 'claude-sonnet-5-5'
 
 /** Chat default under the direct-Mistral provider: Z.ai's GLM 5.3, which Mistral hosts on its own
- *  servers. The highest-rated model on Mistral's list (31.7 against Mistral Large 4's 26.1), generally
- *  available there, so it falls under zero retention where an account has it. Large 4, GLM 5.4 and the
- *  rest stay one click away in the picker. Id verified against Mistral's model docs on 2026-12-03. */
+ *  servers. Chosen as the highest-rated model on Mistral's list when GLM 5.4 was not yet rated (32
+ *  against Mistral Large 4's 26; GLM 5.4 rates 42 since the 2026-12-13 pull), generally available
+ *  there, so it falls under zero retention where an account has it, and one of the two models Mistral's
+ *  web search takes. Large 4, GLM 5.4 and the rest stay one click away in the picker. Id verified
+ *  against Mistral's model docs on 2026-12-03. */
 export const DEFAULT_MISTRAL_MODEL_ID = 'zai-glm-5-3'
 
 /** The AI providers PrismLCA talks to: OpenRouter, and four vendors directly. One union for main and
@@ -66,8 +73,8 @@ export function defaultChatModelFor(p: AiProviderId): string {
  */
 export function defaultReviewModelFor(p: AiProviderId): string {
   if (p === 'anthropic') return 'claude-sonnet-5-5'
-  if (p === 'openai') return 'gpt-6.1-sol'
-  if (p === 'google') return 'gemini-4-argon'
+  if (p === 'openai') return 'gpt-6.2-sol'
+  if (p === 'google') return 'gemini-4-neon'
   if (p === 'mistral') return 'zai-glm-5-3'
   return 'z-ai/glm-5.3'
 }
@@ -91,7 +98,7 @@ export function asAiProvider(value: unknown): AiProviderId {
 /**
  * The day the hand-maintained OpenAI list prices were last checked against OpenAI's pricing docs.
  *
- * Here rather than in `main/ai/models.ts`, where the prices themselves live, for the one reason that
+ * Here rather than in `main/ai/directModels.ts`, where the prices themselves live, for the one reason that
  * matters: the settings table PRINTS it, and the renderer cannot import from main. A date the reader
  * can see is also the pressure that keeps it honest — "checked when the catalogue changes" is a
  * promise, "as of 30 August 2026" is a fact the reader can weigh.
@@ -99,15 +106,15 @@ export function asAiProvider(value: unknown): AiProviderId {
  * **Bump this in the same commit as any OpenAI price.** `models.test.ts` cannot tell a stale date
  * from a fresh one, so nothing but the habit protects it.
  */
-export const OPENAI_PRICES_CHECKED = '2026-11-08'
+export const OPENAI_PRICES_CHECKED = '2026-12-13'
 
-/** The same date for the hand-maintained Google list prices (aistudio.google.com/docs/pricing), under
+/** The same date for the hand-maintained Google list prices (ai.google.dev/gemini-api/docs/pricing), under
  *  the same rule: bump it in the same commit as any Google price, including a scheduled change. */
-export const GOOGLE_PRICES_CHECKED = '2026-11-07'
+export const GOOGLE_PRICES_CHECKED = '2026-12-13'
 
 /** The same date for the hand-maintained Anthropic list prices (platform.claude.com/docs/en/about-claude/pricing),
  *  under the same rule: bump it in the same commit as any Anthropic price. */
-export const ANTHROPIC_PRICES_CHECKED = '2026-11-12'
+export const ANTHROPIC_PRICES_CHECKED = '2026-12-13'
 
 /** The same date for the hand-maintained Mistral list prices (docs.mistral.ai/inference/pricing, standard
  *  tier) and its EU surcharge, under the same rule: bump it in the same commit as any Mistral price. */
@@ -122,10 +129,10 @@ export const MISTRAL_PRICES_CHECKED = '2026-12-03'
  * only, so "43.8" without "v4.3" beside it is a number the reader cannot place, and v4.1.1 → v4.3
  * moved every model in the catalogue by double digits without any model changing.
  *
- * **Bump both in the same commit as the column in `main/ai/models.ts`**, and move the whole column
+ * **Bump both in the same commit as the column in `main/ai/openrouterModels.ts` and `directModels.ts`**, and move the whole column
  * at once — `backend/local/aa_ratings/` (local, gitignored) pulls it and prints the drift.
  */
-export const AA_RATINGS_PULLED = '2026-11-12'
+export const AA_RATINGS_PULLED = '2026-12-13'
 export const AA_INDEX_VERSION = '5'
 
 export const DEFAULT_MAX_ROUNDS = 150
@@ -353,7 +360,7 @@ export const DEFAULT_ZDR_EXCEPT_GOOGLE = true
  * The reasoning-effort levels a request may ask for, in ascending order — OpenRouter's unified
  * `reasoning.effort` and OpenAI's Responses `reasoning.effort` share this vocabulary, `max` included
  * (checked 2026-11-12). Which of them a MODEL accepts is per catalogue row (`reasoningEfforts` in
- * main/ai/models.ts): Anthropic answers 400 to `none`, GPT-6 Astra and 6.1 Sol have no `none`, GLM maps
+ * main/ai/models.ts): Anthropic answers 400 to `none`, GPT-6.3 Astra and 6.2 Sol have no `none`, GLM maps
  * anything above `high` to its own `max`, and so on.
  * The setting stores one choice per model id; absent or '' = send nothing, the API's own default —
  * which for several models is well below the top row the catalogue's ratings were measured at.

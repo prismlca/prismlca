@@ -184,12 +184,24 @@ describe('the request', () => {
     expect(body.tools.map((t: { type: string }) => t.type)).toEqual(['function'])
   })
 
-  it('maps every effort onto the three thinking levels the Google rows accept', () => {
+  it('maps every effort onto the thinking levels the row accepts — xhigh only where it lists it', () => {
     expect(thinkingLevel(undefined)).toBeUndefined()
     expect(thinkingLevel('none')).toBe('low')
     expect(thinkingLevel('minimal')).toBe('low')
     expect(thinkingLevel('medium')).toBe('medium')
     expect(thinkingLevel('xhigh')).toBe('high')
+    expect(thinkingLevel('max', ['low', 'medium', 'high'])).toBe('high')
+    expect(thinkingLevel('xhigh', ['low', 'medium', 'high', 'xhigh'])).toBe('xhigh')
+    expect(thinkingLevel('max', ['low', 'medium', 'high', 'xhigh'])).toBe('xhigh')
+  })
+
+  it('sends xhigh to Neon, high to Carbon, and asks Carbon for no more output than it allows', async () => {
+    const { calls } = capture(() => sse([created, completed('completed', { total_input_tokens: 5 })]))
+    await run({ model: 'gemini-4-neon', reasoningEffort: 'max', maxTokens: 250_000 })
+    await run({ model: 'gemini-4-carbon', reasoningEffort: 'max', maxTokens: 250_000 })
+    const [neon, carbon] = calls.map((c) => JSON.parse(String(c.init.body)).generation_config)
+    expect(neon).toMatchObject({ thinking_level: 'xhigh', max_output_tokens: 65_536 })
+    expect(carbon).toMatchObject({ thinking_level: 'high', max_output_tokens: 32_768 })
   })
 })
 
@@ -708,13 +720,13 @@ describe('error translation', () => {
     const body = JSON.stringify({
       error: {
         message:
-          'Rate limit exceeded for model gemini-4-argon (limit: 0 input tokens per minute on Free Tier).',
+          'Rate limit exceeded for model gemini-4-neon (limit: 0 input tokens per minute on Free Tier).',
         code: 'too_many_requests'
       }
     })
     const fetchMock = vi.fn(async () => fail(429, body))
     vi.stubGlobal('fetch', fetchMock)
-    await expect(run({ model: 'gemini-4-argon' })).rejects.toMatchObject({ code: 'credits' })
+    await expect(run({ model: 'gemini-4-neon' })).rejects.toMatchObject({ code: 'credits' })
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 

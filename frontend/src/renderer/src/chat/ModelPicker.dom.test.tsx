@@ -14,8 +14,8 @@ const NOTE =
   'Luna models reliably only at high effort or above — at lower settings it can miss whole parts of a model.'
 const MODELS = [
   {
-    id: 'openai/gpt-6.1-sol',
-    label: 'GPT-6.1 Sol (OpenAI)',
+    id: 'openai/gpt-6.2-sol',
+    label: 'GPT-6.2 Sol (OpenAI)',
     descriptor: 'default',
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
     defaultEffort: 'medium'
@@ -38,8 +38,8 @@ describe('ModelPicker effort', () => {
   it('names the documented default, and for Luna offers only High and up with the reason', async () => {
     const user = userEvent.setup()
     const { prism } = renderWithPrism(<ModelPicker />, { overrides: OVERRIDES })
-    act(() => setAS({ model: 'openai/gpt-6.1-sol', reasoningEffort: {} }))
-    await waitFor(() => expect(button()).toHaveTextContent('GPT-6.1 Sol (OpenAI): Default (medium)'))
+    act(() => setAS({ model: 'openai/gpt-6.2-sol', reasoningEffort: {} }))
+    await waitFor(() => expect(button()).toHaveTextContent('GPT-6.2 Sol (OpenAI): Default (medium)'))
 
     // A stored medium from before the floor: shown — and sent — as High.
     act(() => setAS({ model: 'openai/gpt-6-luna', reasoningEffort: { 'openai/gpt-6-luna': 'medium' } }))

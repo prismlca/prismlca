@@ -14,7 +14,7 @@ vi.mock('./client', async () => (await import('./test/fakeStream')).clientModule
 
 const LUNA = findModel('openai/gpt-6-luna', 'openrouter')
 const LUNA_DIRECT = findModel('gpt-6-luna', 'openai')
-const SOL = findModel('openai/gpt-6.1-sol', 'openrouter')
+const SOL = findModel('openai/gpt-6.2-sol', 'openrouter')
 
 describe('the shared rule', () => {
   it('offers the levels from the floor up, and all of them without one', () => {
@@ -107,7 +107,7 @@ describe('the one-time lift of stored choices', () => {
       efforts: { 'openai/gpt-6-luna': 'high' },
       notice: expect.stringContaining('now chats at High')
     })
-    expect(liftChatEffortFloors(undefined, 'openai/gpt-6.1-sol', models)).toEqual({ efforts: {}, notice: '' })
+    expect(liftChatEffortFloors(undefined, 'openai/gpt-6.2-sol', models)).toEqual({ efforts: {}, notice: '' })
   })
 
   it('leaves a level at or above the floor, and anything unreadable, to the run and the sanitiser', () => {

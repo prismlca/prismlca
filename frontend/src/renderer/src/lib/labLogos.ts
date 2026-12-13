@@ -1,3 +1,4 @@
+import amazonLogo from '../assets/logos/amazon.svg'
 import anthropicLogo from '../assets/logos/anthropic.svg'
 import openaiLogo from '../assets/logos/openai.svg'
 import googleLogo from '../assets/logos/google.svg'
@@ -15,6 +16,8 @@ import stealthLogo from '../assets/logos/stealth.svg'
 /** AI-lab logos keyed by the OpenRouter vendor prefix (the part before the "/" in a model id).
  * Shared by the settings tables and the chat bar. */
 export const LAB_LOGOS: Record<string, string> = {
+  // Amazon's AWS mark, the one LobeHub Icons keeps for Amazon's models (Ergo).
+  amazon: amazonLogo,
   anthropic: anthropicLogo,
   openai: openaiLogo,
   google: googleLogo,

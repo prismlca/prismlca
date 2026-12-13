@@ -70,9 +70,9 @@ describe('zero-data-retention routing', () => {
     // rule would 404 it. The exception gives up retention for that vendor — never collection.
     setZeroDataRetention(true, { anthropic: true, openai: true, google: true })
     expect((await chatBody('anthropic/claude-fable-5.2')).provider).toEqual({ data_collection: 'deny' })
-    expect((await chatBody('openai/gpt-6-astra')).provider).toEqual({ data_collection: 'deny' })
+    expect((await chatBody('openai/gpt-6.3-astra')).provider).toEqual({ data_collection: 'deny' })
     // Google likewise: its endpoints log prompts for abuse monitoring.
-    expect((await chatBody('google/gemini-4-argon')).provider).toEqual({ data_collection: 'deny' })
+    expect((await chatBody('google/gemini-4-neon')).provider).toEqual({ data_collection: 'deny' })
     // Everyone else stays strict.
     expect((await chatBody('z-ai/glm-5.3')).provider).toEqual({ data_collection: 'deny', zdr: true })
   })

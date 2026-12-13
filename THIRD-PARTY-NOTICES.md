@@ -1,7 +1,7 @@
 # PrismLCA third-party notices
 
 PrismLCA version 0.9.19.
-Generated from git commit 136112aa by `backend/scripts/third_party_notices.py`.
+Generated from git commit 1d863515 by `backend/scripts/third_party_notices.py`.
 153 Python runtime packages, 267 npm packages.
 
 This file lists the third-party software, fonts, icons, data and models that ship with PrismLCA or that PrismLCA downloads, together with their licence and notice texts. PrismLCA itself is licensed under the GNU Affero General Public License, version 3 only (AGPL-3.0-only); see the LICENSE file. The file is generated; do not edit it by hand.
@@ -43746,7 +43746,7 @@ The pull request of icon removal must be submitted by the Simple Icons maintaine
 
 ### LobeHub Icons — MIT
 
-The Tencent and Google Gemini logos (`frontend/src/renderer/src/assets/logos/tencent.svg`, `google.svg` from `gemini-color.svg`) are taken from LobeHub Icons, Copyright (c) 2023 LobeHub. The marks remain trademarks of Tencent and Google and imply no endorsement or partnership.
+The Tencent, Google Gemini and AWS logos (`frontend/src/renderer/src/assets/logos/tencent.svg`, `google.svg` from `gemini-color.svg`, `amazon.svg` from `aws-color.svg`, which labels Amazon's models) are taken from LobeHub Icons, Copyright (c) 2023 LobeHub. The marks remain trademarks of Tencent, Google and Amazon and imply no endorsement or partnership.
 
 File: `backend/scripts/third_party_texts/lobehub-icons-LICENSE.txt`
 

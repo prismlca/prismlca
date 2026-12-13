@@ -66,7 +66,7 @@ export default function ChatPreview(): JSX.Element {
               <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
             </svg>
           </span>
-          <span className="wt-chat-model">GPT-6.1 Sol</span>
+          <span className="wt-chat-model">GPT-6.2 Sol</span>
           <span className="wt-chat-send" aria-hidden>
             <svg
               width="14"

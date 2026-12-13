@@ -58,8 +58,9 @@ const BASE_URL = 'https://generativelanguage.googleapis.com/v1beta'
  *  and an unannounced switch would arrive as a stream this file no longer understands. */
 const API_REVISION = '2026-05-20'
 
-/** A single streamed hop's output ceiling on Gemini 4 Argon (longer output needs background mode);
- *  thinking counts against it. A higher user setting is clamped rather than bounced. */
+/** A single streamed hop's output ceiling on Gemini 4 (longer output needs background mode);
+ *  thinking counts against it. A higher user setting is clamped rather than bounced. A row whose own
+ *  limit is lower carries it as `maxOutputTokens` (Carbon: 32,768). */
 const MAX_OUTPUT_TOKENS = 65_536
 
 /** Google's documented value for a function call whose real signature does not exist — history from
@@ -195,13 +196,18 @@ function streamError(
 
 // --- request --------------------------------------------------------------------------------------
 
-/** Our effort vocabulary → Google's `thinking_level`. The catalogue offers only low/medium/high for
- *  the Google rows; the rest is mapped to the nearest level rather than sent and bounced, because the
- *  research legs ask every provider for 'low' and a future caller may ask for 'minimal'. */
-export function thinkingLevel(e?: ReasoningEffort): 'low' | 'medium' | 'high' | undefined {
+/** Our effort vocabulary → Google's `thinking_level`. Every Google row takes low/medium/high, and
+ *  Gemini 4 Neon and Hydrogen take `xhigh` too — `offered` is the row's `reasoningEfforts`, so `xhigh` is
+ *  sent only where the row lists it. The rest is mapped to the nearest level rather than sent and
+ *  bounced, because the research legs ask every provider for 'low' and a future caller may ask for
+ *  'minimal' or for a level the row lacks. */
+export function thinkingLevel(
+  e?: ReasoningEffort,
+  offered: readonly ReasoningEffort[] = []
+): 'low' | 'medium' | 'high' | 'xhigh' | undefined {
   if (!e) return undefined
   if (e === 'none' || e === 'minimal') return 'low'
-  if (e === 'xhigh' || e === 'max') return 'high'
+  if (e === 'xhigh' || e === 'max') return offered.includes('xhigh') ? 'xhigh' : 'high'
   return e
 }
 
@@ -504,7 +510,8 @@ export const googleTransport: ChatTransport<GoogleState> = {
       )
     if (search) tools.push({ type: 'google_search' }, { type: 'url_context' })
     const instructions = withDomainHint(system, search ? opts.webDomains : undefined)
-    const level = thinkingLevel(opts.reasoningEffort)
+    const row = getModels().find((m) => m.id === opts.model && m.provider === 'google')
+    const level = thinkingLevel(opts.reasoningEffort, row?.reasoningEfforts)
     const body = JSON.stringify({
       model: opts.model,
       input,
@@ -512,7 +519,10 @@ export const googleTransport: ChatTransport<GoogleState> = {
       store: false,
       ...(instructions ? { system_instruction: instructions } : {}),
       generation_config: {
-        max_output_tokens: Math.min(clampMaxTokens(opts.maxTokens), MAX_OUTPUT_TOKENS),
+        max_output_tokens: Math.min(
+          clampMaxTokens(opts.maxTokens),
+          row?.maxOutputTokens ?? MAX_OUTPUT_TOKENS
+        ),
         // Summaries are what the "Thinking…" indicator counts; the text itself is never shown.
         thinking_summaries: 'auto',
         ...(level ? { thinking_level: level } : {})

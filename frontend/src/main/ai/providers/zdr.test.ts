@@ -37,8 +37,9 @@ describe('zdrForModel', () => {
     on(true, true)
     for (const id of [
       'z-ai/glm-5.3',
-      'moonshotai/kimi-k3',
-      'deepseek/deepseek-v4.1-flash',
+      'moonshotai/kimi-k3.1-pro',
+      'deepseek/deepseek-v4.1-flash-1017',
+      'amazon/ergo-1.0',
       'qwen/qwen3.8-max',
       'vendor/a-model-the-user-added'
     ]) {
@@ -49,25 +50,25 @@ describe('zdrForModel', () => {
   it('exempts the three vendors when their boxes are ticked', () => {
     on(true, true)
     expect(zdrForModel('anthropic/claude-fable-5.2')).toBe(false)
-    expect(zdrForModel('openai/gpt-6.1-sol')).toBe(false)
-    expect(zdrForModel('google/gemini-4-argon')).toBe(false)
+    expect(zdrForModel('openai/gpt-6.2-sol')).toBe(false)
+    expect(zdrForModel('google/gemini-4-neon')).toBe(false)
     expect(zdrForModel('google/gemini-3.8-flash')).toBe(false)
   })
 
   it('makes Google strict on its own when its box is unticked', () => {
     on(true, true, false)
-    expect(zdrForModel('google/gemini-4-argon')).toBe(true)
+    expect(zdrForModel('google/gemini-4-neon')).toBe(true)
     expect(zdrForModel('anthropic/claude-opus-5.5')).toBe(false)
-    expect(zdrForModel('openai/gpt-6-astra')).toBe(false)
+    expect(zdrForModel('openai/gpt-6.3-astra')).toBe(false)
   })
 
   it('exempts them independently', () => {
     on(true, false)
     expect(zdrForModel('anthropic/claude-opus-5.5')).toBe(false)
-    expect(zdrForModel('openai/gpt-6-astra')).toBe(true)
+    expect(zdrForModel('openai/gpt-6.3-astra')).toBe(true)
     on(false, true)
     expect(zdrForModel('anthropic/claude-opus-5.5')).toBe(true)
-    expect(zdrForModel('openai/gpt-6-astra')).toBe(false)
+    expect(zdrForModel('openai/gpt-6.3-astra')).toBe(false)
   })
 
   it('never exempts on a prefix that merely starts the same way', () => {
@@ -81,7 +82,7 @@ describe('zdrForModel', () => {
     // Direct catalogue ids (OpenAI, Google) never reach this transport, but an id without a slash
     // must not accidentally read as a vendor match.
     on(true, true)
-    expect(zdrForModel('gpt-6.1-sol')).toBe(true)
+    expect(zdrForModel('gpt-6.2-sol')).toBe(true)
     expect(zdrForModel('gemini-3.8-flash')).toBe(true)
   })
 })

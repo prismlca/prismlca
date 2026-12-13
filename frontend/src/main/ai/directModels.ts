@@ -8,10 +8,10 @@
  * price is a silently mis-calibrated cost limit, which is why the prices sit together on one page with
  * the date they were checked (`OPENAI_PRICES_CHECKED` / `GOOGLE_PRICES_CHECKED` in shared/aiDefaults.ts,
  * printed by the settings table) and why a price change the vendor has ANNOUNCED is entered as a dated
- * `priceChanges` step rather than remembered: Google doubles Argon's prices on 2026-12-01 and Flash's on
- * 2027-01-01, and a cost limit that silently counts half after that date is worse than none.
+ * `priceChanges` step rather than remembered: Google doubles Gemini 3.8 Flash's prices on 2027-01-01, and a
+ * cost limit that silently counts half after that date is worse than none.
  *
- * The OpenRouter half of the catalogue stays in models.ts; its prices arrive live.
+ * The OpenRouter half of the catalogue is openrouterModels.ts; its prices arrive live.
  */
 import type { AiModel } from './models'
 
@@ -94,7 +94,10 @@ export const DIRECT_MODELS: AiModel[] = [
   // --- Direct-Anthropic catalogue (Settings → AI → provider 'Anthropic') --------------------------
   //
   // Verified on 2026-11-08 (Fable 5.2 on 2026-11-12) against Anthropic's Models API (ids, 1M context,
-  // 128K output, effort low–max, web search, image and PDF input on all four) and its pricing page. Served through the Messages API
+  // 128K output, effort low–max, web search, image and PDF input on all four) and its pricing page; on
+  // 2026-12-13 against its models overview and pricing page again: still the four newest generally
+  // available models (Claude Mythos 5.2 is Fable 5.2 for verified organisations only), at unchanged
+  // prices. Served through the Messages API
   // (providers/anthropic.ts). Thinking is adaptive and always on for these models, and the 2026-10-21 API
   // version rejects sampling parameters — so temperature stays null, as on their OpenRouter rows.
   //
@@ -118,7 +121,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'Claude Sonnet 5.5 (Anthropic)',
     descriptor: 'strong, mid price (default)',
     temperature: null,
-    intelligence: 54.5,
+    intelligence: 55,
     vision: true,
     planTool: false,
     contextTokens: 1000000,
@@ -133,7 +136,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'Claude Opus 5.5 (Anthropic)',
     descriptor: 'top tier, upper-mid price',
     temperature: null,
-    intelligence: 59.1,
+    intelligence: 59,
     vision: true,
     planTool: false,
     contextTokens: 1000000,
@@ -150,7 +153,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'Claude Fable 5.2 (Anthropic)',
     descriptor: 'highest intelligence score, priciest',
     temperature: null,
-    intelligence: 64.6,
+    intelligence: 65,
     vision: true,
     planTool: false,
     contextTokens: 1000000,
@@ -165,7 +168,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'Claude Haiku 5.5 (Anthropic)',
     descriptor: 'cheapest, strongest at that price',
     temperature: null,
-    intelligence: 36.5,
+    intelligence: 37,
     vision: true,
     planTool: true,
     contextTokens: 1000000,
@@ -186,7 +189,8 @@ export const DIRECT_MODELS: AiModel[] = [
   // transport adds (MISTRAL_EU_PRICE_FACTOR); a research leg's web search runs at the global endpoint. The cached
   // price is Mistral's own per row: 10 % of input as a rule, 20 % on GLM 5.3 Flash, about 2 % on DeepSeek.
   // `intelligence`, `planTool` and `temperature` are the OpenRouter rows' — the same models, the same
-  // readings; GLM 5.4 is not in the last ratings pull. No row says "slow": that word needs our own runs,
+  // readings — except GLM 5.4's temperature: Z.ai recommends 1 for it, as for GLM 5.3, but this route has
+  // never been sent one, so it stays omitted here. No row says "slow": that word needs our own runs,
   // and the ones behind Large 4's OpenRouter row are not runs of this route.
   //
   // Effort levels as the API took them on 2026-12-03, every level of the vocabulary sent to every row:
@@ -204,7 +208,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'Mistral Large 4 (Mistral)',
     descriptor: "Mistral's own · open weight · cheap",
     temperature: null,
-    intelligence: 26.1,
+    intelligence: 26,
     vision: true,
     planTool: true,
     contextTokens: 1048576,
@@ -216,23 +220,24 @@ export const DIRECT_MODELS: AiModel[] = [
     provider: 'mistral',
     pricing: { input: 1.4, cachedInput: 0.14, output: 4.4 },
     label: 'GLM 5.3 (Z.AI, on Mistral)',
-    descriptor: 'highest-rated here · open weight (default)',
+    descriptor: 'open weight (default)',
     temperature: 1.0,
-    intelligence: 31.7,
+    intelligence: 32,
     vision: false,
     planTool: true,
     contextTokens: 1048576,
     reasoningEfforts: ['low', 'high', 'max']
   },
   {
-    // Z.ai's newest, the first on its Loop Transformer architecture. Not in the last ratings pull.
+    // Z.ai's newest, the first on its Loop Transformer architecture, and the highest-rated row here (42).
+    // Its weights are announced, not yet published, so it does not say "open weight".
     id: 'zai-glm-5-4',
     provider: 'mistral',
     pricing: { input: 1.4, cachedInput: 0.14, output: 4.4 },
     label: 'GLM 5.4 (Z.AI, on Mistral)',
-    descriptor: 'newest GLM · open weight',
+    descriptor: 'highest-rated here · newest GLM',
     temperature: null,
-    intelligence: null,
+    intelligence: 42,
     vision: true,
     planTool: true,
     contextTokens: 1048576,
@@ -246,7 +251,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'GLM 5.3 Flash (Z.AI, on Mistral)',
     descriptor: 'cheapest here · open weight',
     temperature: null,
-    intelligence: 27.8,
+    intelligence: 28,
     vision: true,
     planTool: true,
     contextTokens: 1048576,
@@ -263,7 +268,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'DeepSeek V4.1 Flash (on Mistral)',
     descriptor: 'very cheap · open weight · preview: Mistral may train on it',
     temperature: 1.0,
-    intelligence: null,
+    intelligence: 32,
     vision: true,
     planTool: true,
     contextTokens: 1048576,
@@ -274,22 +279,22 @@ export const DIRECT_MODELS: AiModel[] = [
 
   // --- Direct-OpenAI catalogue (Settings → AI → provider 'OpenAI') --------------------------------
   //
-  // The GPT-6 family, verified against developers.openai.com/api/docs/models on 2026-10-01: Astra
-  // (flagship), 6.1 Sol (the balance of cost and intelligence) and Luna (cheap, high volume). Unlike
-  // GPT-5.6, whose flagship was the bare `gpt-5.6`, every GPT-6 API id carries its name. There is
-  // no GPT-6 Terra. All three: 1,050,000-token context, text+image input, reasoning models — which
-  // in this catalogue means temperature stays null (calibrated to their own defaults), like Kimi K3.
+  // The GPT-6 line as OpenAI's docs recommend it, verified against developers.openai.com/api/docs/models
+  // on 2026-12-13: 6.3 Astra (flagship), 6.2 Sol (the balance of cost and intelligence), 6.1 Terra (the
+  // middle tier, below Sol in price) and 6 Luna (cheap, high volume) — each tier in its newest revision.
+  // Every GPT-6 API id carries its name. All four: 1,050,000-token context, text+image input, reasoning
+  // models — which in this catalogue means temperature stays null (calibrated to their own defaults).
   //
   // `explicitCache` stays unset: OpenAI caches prompt prefixes automatically, and agent.test.ts
   // holds that only Anthropic entries mark cache breakpoints explicitly.
   //
-  // Pricing checked against OpenAI's docs on 2026-11-08 (Standard tier). The page also lists a
-  // "cache writes" price (1.25× input); it is not modelled here — the synthesis in providers/openai.ts
-  // books cached reads and uncached input only, an under-estimate by the write surcharge on the first
-  // turn of a prefix, said here so nobody reads the ledger as exact in that corner. A prompt above
-  // 272K input tokens ("Long" on the page) is billed at the `longPrompt` prices for the whole request:
-  // 2× input and cached input, 1.5× output. A chat under OpenAI is compacted only at about half of its
-  // 1.05M window, so long sessions do cross it.
+  // Pricing checked against OpenAI's docs on 2026-12-13 (Standard tier). The page also lists cache
+  // writes (1.25× input for 30 minutes, 2.5× for 12 hours); they are not modelled here — the synthesis in
+  // providers/openai.ts books cached reads and uncached input only, an under-estimate by the write
+  // surcharge on the first turn of a prefix, said here so nobody reads the ledger as exact in that corner.
+  // A prompt above 272K input tokens ("Long" on the page) is billed at the `longPrompt` prices for the
+  // whole request: 2× input and cached input, 1.5× output. A chat under OpenAI is compacted only at about
+  // half of its 1.05M window, so long sessions do cross it.
   //
   // The same models are also in the OpenRouter list above, under OpenRouter's ids — that is not a
   // duplicate, it is the other route to them, and the table only ever shows the active provider's
@@ -299,36 +304,51 @@ export const DIRECT_MODELS: AiModel[] = [
   // ratings block in the header), not from a separate reading.
   //
   // Effort levels and defaults per model page and reasoning guide (developers.openai.com/api/docs/models/…,
-  // …/guides/reasoning; checked 2026-11-12): all three take `max`, none takes `minimal`, only Luna
-  // takes `none`. The default without a parameter is `medium` for 6.1 Sol and Luna; for Astra the
-  // docs name none, so its row carries no `defaultEffort`.
+  // …/guides/reasoning; checked 2026-12-13): 6.3 Astra takes low | medium | high | xhigh | max; 6.2 Sol
+  // rejects `none`, and its page lists nothing else, so it offers what OpenRouter lists for it — the same
+  // five; Terra and Luna take `none` too. None takes `minimal`. The docs name `medium` as the default for
+  // Terra and Luna and name none for 6.3 Astra and 6.2 Sol, so those two rows carry no `defaultEffort`.
   {
-    id: 'gpt-6-astra',
+    id: 'gpt-6.3-astra',
     provider: 'openai',
-    pricing: { input: 10, cachedInput: 1, output: 50 },
-    longPrompt: { above: 272_000, input: 20, cachedInput: 2, output: 75 },
-    label: 'GPT-6 Astra (OpenAI)',
+    pricing: { input: 8, cachedInput: 0.4, output: 40 },
+    longPrompt: { above: 272_000, input: 16, cachedInput: 0.8, output: 60 },
+    label: 'GPT-6.3 Astra (OpenAI)',
     descriptor: 'strongest (OpenAI), priciest',
     temperature: null,
-    intelligence: 56.9,
+    intelligence: 64,
     vision: true,
     planTool: false,
     contextTokens: 1050000,
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max']
   },
   {
-    id: 'gpt-6.1-sol',
+    id: 'gpt-6.2-sol',
     provider: 'openai',
     pricing: { input: 2, cachedInput: 0.1, output: 10 },
     longPrompt: { above: 272_000, input: 4, cachedInput: 0.2, output: 15 },
-    label: 'GPT-6.1 Sol (OpenAI)',
+    label: 'GPT-6.2 Sol (OpenAI)',
     descriptor: 'strong, mid price (default)',
     temperature: null,
-    intelligence: 54.6,
+    intelligence: 57,
     vision: true,
     planTool: false,
     contextTokens: 1050000,
-    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max']
+  },
+  {
+    id: 'gpt-6.1-terra',
+    provider: 'openai',
+    pricing: { input: 1, cachedInput: 0.05, output: 5 },
+    longPrompt: { above: 272_000, input: 2, cachedInput: 0.1, output: 7.5 },
+    label: 'GPT-6.1 Terra (OpenAI)',
+    descriptor: 'strong, low-mid price',
+    temperature: null,
+    intelligence: 51,
+    vision: true,
+    planTool: false,
+    contextTokens: 1050000,
+    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
     defaultEffort: 'medium'
   },
   {
@@ -339,7 +359,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'GPT-6 Luna (OpenAI)',
     descriptor: 'cheapest',
     temperature: null,
-    intelligence: 27.9,
+    intelligence: 28,
     vision: true,
     planTool: true,
     contextTokens: 1050000,
@@ -352,30 +372,69 @@ export const DIRECT_MODELS: AiModel[] = [
 
   // --- Direct-Google catalogue (Settings → AI → provider 'Google') ------------------------------
   //
-  // Verified against aistudio.google.com/docs (models, thinking, pricing) on 2026-11-07. Served through
-  // the Interactions API (providers/google.ts). Both chat rows are reasoning models whose sampling
-  // parameters Google says to remove, and the Interactions API has no temperature field at all — so
-  // temperature stays null, as on their OpenRouter rows. Thinking levels per Google's table: low,
-  // medium, high on both; `minimal` is an error on 3.8 Flash and Argon (OpenRouter maps it, Google
-  // direct does not), so it is not offered here.
+  // Verified against ai.google.dev/gemini-api/docs (models, thinking, pricing) on 2026-12-13, and the ids
+  // against the API's own model list the same day. Served through the Interactions API
+  // (providers/google.ts). Every chat row is a reasoning model whose sampling parameters Google says to
+  // remove, and the Interactions API has no temperature field at all — so temperature stays null, as on
+  // their OpenRouter rows. Thinking levels per Google's table: low, medium and high on all four, and
+  // `xhigh` on Neon and Hydrogen; `minimal` is an error on all of them (OpenRouter maps it, Google
+  // direct does not), so it is not offered here. The defaults are Google's: high on Neon and Hydrogen,
+  // medium on Carbon and 3.8 Flash.
+  //
+  // Gemini 4 Argon is gone: Google has deprecated it and routes its requests to Carbon, at Carbon's
+  // price, from 2026-12-15. Only Hydrogen and 3.8 Flash run on a free-tier key; Neon and Carbon need a
+  // paid one.
   //
   // `intelligence` is the OpenRouter rows' figure: the same model, the same AA reading.
-  // Prices: Google's paid tier, standard (not batch, not flex). Cached reads are implicit caching;
-  // explicit context caching and its storage fee are not used. Both rows double on a date Google has
-  // already published — hence `priceChanges`.
+  // Prices: Google's paid tier, standard (not batch, not flex). Cached reads are implicit caching (5 %
+  // of input on Gemini 4); explicit context caching and its storage fee are not used. 3.8 Flash doubles
+  // on a date Google has already published — hence `priceChanges`. From 2027-01-12 Google also bills
+  // cache WRITES on the Gemini 4 rows, at 1.25× input; the synthesis in providers/google.ts books cached
+  // reads and uncached input only, so from that day it under-counts by that surcharge on the first turn
+  // of a prefix, as the OpenAI rows already do.
   {
-    id: 'gemini-4-argon',
+    id: 'gemini-4-neon',
     provider: 'google',
-    pricing: { input: 2, cachedInput: 0.1, output: 10 },
-    priceChanges: [{ from: '2026-12-01', input: 4, cachedInput: 0.2, output: 20 }],
-    label: 'Gemini 4 Argon (Google)',
+    pricing: { input: 3, cachedInput: 0.15, output: 15 },
+    label: 'Gemini 4 Neon (Google)',
     descriptor: 'strongest (Google), paid keys only',
     temperature: null,
-    intelligence: 50.4,
+    intelligence: 62,
     vision: true,
     planTool: false,
     contextTokens: 1048576,
-    reasoningEfforts: ['low', 'medium', 'high']
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+    defaultEffort: 'high'
+  },
+  {
+    id: 'gemini-4-carbon',
+    provider: 'google',
+    pricing: { input: 4, cachedInput: 0.2, output: 20 },
+    label: 'Gemini 4 Carbon (Google)',
+    descriptor: 'top tier, paid keys only · Neon scores higher',
+    temperature: null,
+    intelligence: 60,
+    vision: true,
+    planTool: false,
+    contextTokens: 1048576,
+    // Half the other rows' output limit, per the API's own model record (outputTokenLimit, 2026-12-13).
+    maxOutputTokens: 32768,
+    reasoningEfforts: ['low', 'medium', 'high'],
+    defaultEffort: 'medium'
+  },
+  {
+    id: 'gemini-4-hydrogen',
+    provider: 'google',
+    pricing: { input: 1.5, cachedInput: 0.075, output: 7.5 },
+    label: 'Gemini 4 Hydrogen (Google)',
+    descriptor: 'strong, low-mid price (default)',
+    temperature: null,
+    intelligence: 54,
+    vision: true,
+    planTool: false,
+    contextTokens: 1048576,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+    defaultEffort: 'high'
   },
   {
     id: 'gemini-3.8-flash',
@@ -383,13 +442,14 @@ export const DIRECT_MODELS: AiModel[] = [
     pricing: { input: 0.75, cachedInput: 0.075, output: 3.75 },
     priceChanges: [{ from: '2027-01-01', input: 1.5, cachedInput: 0.15, output: 7.5 }],
     label: 'Gemini 3.8 Flash (Google)',
-    descriptor: 'fast, cheap (default)',
+    descriptor: 'fast, cheap',
     temperature: null,
-    intelligence: 30.8,
+    intelligence: 31,
     vision: true,
     planTool: true,
     contextTokens: 1048576,
-    reasoningEfforts: ['low', 'medium', 'high']
+    reasoningEfforts: ['low', 'medium', 'high'],
+    defaultEffort: 'medium'
   },
   {
     // Speech-to-text only (voice input under the Google provider, see GOOGLE_STT_MODEL). Billed per

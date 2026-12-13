@@ -35,7 +35,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
  */
 
 const LIVE = process.env.PRISM_EVAL_LIVE === '1'
-const MODEL = process.env.PRISM_EVAL_MODEL || 'deepseek/deepseek-v4.1-flash'
+const MODEL = process.env.PRISM_EVAL_MODEL || 'deepseek/deepseek-v4.1-flash-1017'
 /**
  * Allow logging providers for this run only (`PRISM_EVAL_ALLOW_DATA_COLLECTION=1`).
  *

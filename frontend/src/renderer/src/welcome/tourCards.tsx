@@ -333,14 +333,14 @@ export const TOUR_CARDS: TourCard[] = [
           token, the priciest here costs about a hundred times the cheapest.
         </p>
         <p>
-          PrismLCA starts you on <b>GPT-6.1 Sol</b>, which is solid in everyday modelling at a moderate cost;{' '}
-          <b>Claude Sonnet 5.5</b> and <b>Gemini 4 Carbon</b> are in the same price range. <b>GPT-6 Luna</b>{' '}
+          PrismLCA starts you on <b>GPT-6.2 Sol</b>, which is solid in everyday modelling at a moderate cost;{' '}
+          <b>Claude Sonnet 5.5</b> and <b>Gemini 4 Hydrogen</b> are in the same price range. <b>GPT-6 Luna</b>{' '}
           and <b>Claude Haiku 5.5</b> cost a fraction of it, enough for simple tasks.
         </p>
         <p>
           <b>If the assistant disappoints you, change the model before you change your plan.</b> The top tier
-          — <b>Claude Opus 5.5</b>, <b>Claude Fable 5.2</b>, <b>GPT-6 Astra</b> — is one dropdown away, and it
-          is usually the difference between an answer you correct line by line and one you only check.
+          — <b>Claude Opus 5.5</b>, <b>Claude Fable 5.2</b>, <b>GPT-6.3 Astra</b> — is one dropdown away, and
+          it is usually the difference between an answer you correct line by line and one you only check.
         </p>
       </>
     ),
@@ -351,14 +351,14 @@ export const TOUR_CARDS: TourCard[] = [
         <div className="wt-lad-row">
           <span className="wt-lad-bar top" />
           <div>
-            <div className="wt-lad-name">Opus 5.5 · Fable 5.2 · GPT-6 Astra</div>
+            <div className="wt-lad-name">Opus 5.5 · Fable 5.2 · GPT-6.3 Astra</div>
             <div className="wt-lad-sub">The top tier — highest bill, for when quality decides</div>
           </div>
         </div>
         <div className="wt-lad-row">
           <span className="wt-lad-bar mid" />
           <div>
-            <div className="wt-lad-name">GPT-6.1 Sol — your default · Claude Sonnet 5.5</div>
+            <div className="wt-lad-name">GPT-6.2 Sol — your default · Claude Sonnet 5.5</div>
             <div className="wt-lad-sub">Solid in practice, moderate cost</div>
           </div>
         </div>
