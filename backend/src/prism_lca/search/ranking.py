@@ -317,6 +317,12 @@ def unanchored_terms(query: str, hit_texts: list[str]) -> list[str]:
     and length, unless the query wrote the term in CAPITALS — which is how a model writes the
     abbreviations that matter ("EPDM", "TPS") and is what lets this catch them without also firing
     on every short word of prose.
+
+    The length filter gives way when no result carries a single word of the query, at the shorter
+    length :func:`best_hit_coverage` counts. Prose cannot be the reason then — nothing of the query
+    matched at all — and it is the case the signal is for: "honey" came back as hay and whey, "aloe vera"
+    as avocado and rape seed, with every field silent, and the model could not tell that the database has
+    no dataset by that name.
     """
     if not query:
         return []
@@ -325,6 +331,8 @@ def unanchored_terms(query: str, hit_texts: list[str]) -> list[str]:
         hay |= _tokens(text)
     # Upper-case runs in the ORIGINAL query: abbreviations are content however short they are.
     shouted = _shouted(query)
+    covered, n_terms = best_hit_coverage(query, hit_texts)
+    min_len = _MIN_COVERAGE_WORD if n_terms and not covered else _MIN_CONTENT_WORD
     out: set[str] = set()
     restated = vocabulary.restated(query)
     for term in _tokens(query):
@@ -332,7 +340,7 @@ def unanchored_terms(query: str, hit_texts: list[str]) -> list[str]:
             continue  # digits are unmatched_terms' business; a restated word's reading stands in the query
         if term in _GENERIC_TERMS or term in _GEO_WORDS:
             continue
-        long_enough = term in _RECOGNISED or len(term) >= (_MIN_ABBREVIATION if term in shouted else _MIN_CONTENT_WORD)
+        long_enough = term in _RECOGNISED or len(term) >= (_MIN_ABBREVIATION if term in shouted else min_len)
         if long_enough and not _carries(term, hay, literal=term in shouted):
             out.add(term)
     return sorted(out)

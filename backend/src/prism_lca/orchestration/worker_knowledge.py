@@ -98,6 +98,9 @@ def replace(attempt_id: str, kid: str, version: Any, raw: dict, reason: Any) -> 
         except knowledge.Refusal as r:
             return _refused(r)
         _use(conn, ctx, kid, out["entry"]["version"], "replaced by this model's worker")
+        # The writer's own model uses the new version from the line above: listed among the models on an older
+        # one, it read as a model the worker had to see to. Its binding is being built, so nothing made it stale.
+        out["affected"] = [m for m in out["affected"] if m["binding_id"] != ctx["binding_id"]]
         event(conn, ctx["run_id"], ctx["task_id"], "knowledge_replaced",
               {"id": kid, "version": out["entry"]["version"], "affected": len(out["affected"])})
     return out

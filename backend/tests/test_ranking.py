@@ -373,3 +373,16 @@ def test_the_dense_cutoff_still_needs_the_pool_to_decide():
     hits, weak = rank(all_weak, limit=5)
     assert [h["code"] for h in hits] == ["a", "b"]  # nothing cut, or there would be nothing left
     assert weak is True
+
+
+def test_a_query_none_of_whose_words_came_back_is_named_however_short_its_words():
+    """Short words stay below the length filter while something of the query matched, and count once
+    nothing did: "honey" came back as hay and whey, "aloe vera" as avocado, with every field silent."""
+    honey = ["market for hay", "market for horn meal", "market for melamine", "market for whey"]
+    assert unanchored_terms("honey", honey) == ["honey"]
+    aloe = ["market for avocado", "market for rape seed, organic", "market for orange, fresh grade"]
+    assert unanchored_terms("aloe vera", aloe) == ["aloe", "vera"]
+    # One word of the query in the list, and a short one that is not stays quiet, as before.
+    sugar = ["market for sugar, from sugar beet", "market for sugar beet"]
+    assert unanchored_terms("sugar syrup", sugar) == []
+    assert unanchored_terms("honey", ["market for honey"]) == []

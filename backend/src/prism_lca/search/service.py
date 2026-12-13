@@ -522,8 +522,8 @@ class SearchService:
             # Said in words only when it is worth saying. Half or less of a multi-word query in the
             # best single hit is the signature of a compound that is not in here; two of three is
             # what an ordinary good search looks like, and a warning there would train the model to
-            # read past all of them.
-            if covered * 2 <= n_terms:
+            # read past all of them. None at all is not a spread: the proxy warning names the words.
+            if 0 < covered and covered * 2 <= n_terms:
                 out["split_match_warning"] = (
                     f"No single result carries more than {covered} of the {n_terms} things your "
                     "query named — the words are spread over different datasets. Check whether the "

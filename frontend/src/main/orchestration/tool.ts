@@ -48,6 +48,13 @@ export const ORCHESTRATION_DESCRIPTION = `orchestration — the batch's shared m
 Before you settle a value or a method choice that the product data, the profile and the fixed rules
 do not settle, search the knowledge base: other products of this batch may have decided it already.
 
+What you settle is recorded one of two ways, by who needs it:
+- assume: a fact about THIS product (its recipe shares, its pack mass). Written into your model as a
+  marked block in a comment or a parameter's description; no other product sees it.
+- knowledge_write: a decision other products of this batch will need too. Stored in the knowledge base,
+  not in your model, and valid at once for every product in its scope.
+apply records neither: it notes that your model follows an entry that is already in the base.
+
 Actions:
 - knowledge_search {query, family?}: entries that apply, most specific first. Read the scope: an entry
   for "shampoo" does not apply to conditioner unless it says so.
@@ -55,15 +62,15 @@ Actions:
   you rely on: if the entry is corrected later, your model is named for review.
 - knowledge_write {topic, statement, basis, estimated, key?, value?, unit?, low?, high?, scope?,
   distinct_from?}: share a decision other products of this batch will need too (a material, a typical
-  share, a transport route, a dataset choice). Valid at once for every product in its scope, and your
-  model uses it. Not for a fact about this product alone: that is an assumption. scope is {family?,
-  material?, process?, region?, period?}; family defaults to yours, "all" means every family. A number
-  needs key (the quantity, e.g. "composition.water_fraction") and unit. estimated: true for an estimate,
-  false when a source states it. If the base already answers the question, it refuses and names the
+  share, a transport route, a dataset choice); your model uses it. scope is {family?, material?,
+  process?, region?, period?}; family defaults to yours, "all" means every family. A number needs key
+  (the quantity, e.g. "composition.water_fraction") and unit. estimated: true for an estimate, false
+  when a source states it. If the base already answers the question, it refuses and names the
   entry: apply that one, or replace it. If yours is a different matter, write it again with
   distinct_from: [the ids it named].
 - knowledge_replace {id, version, reason, ...the fields that change}: correct an entry that is wrong,
-  naming the version you read. Every model that used an older version is named for review.
+  naming the version you read. Every other model that used an older version is named for review; that
+  needs nothing from you.
 - claim {topic, scope?}: before you research a question the whole family will need. "yours": research
   it and write the entry. "held": another product is on it — build everything else first, then
   knowledge_search for its answer before you finish. "settled": the entry exists; apply it.
@@ -80,7 +87,7 @@ Actions:
   name its marker: adapts: "<marker>" records it again (new wording or value; the old block goes;
   without target it stays where it was), and adapts with drop: true and statement = why removes it, if
   it does not apply. If your model started as a copy, the assumptions it inherited carry the original's
-  markers: check each for this product.
+  markers: check each for this product, one assume call each (several in one round are fine).
 - need_decision {question, affects, consequence, options?, info_needed, same_as?, distinct_from?}: a choice
   no basis settles (the data contradicts itself, or it fits products that would be modelled very
   differently), AND that moves the result noticeably. Not for what the profile already decides, and not for

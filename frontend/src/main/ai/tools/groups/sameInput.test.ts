@@ -13,7 +13,7 @@ const seed = [
     amount: 9.66,
     formula: 'mass_t * km_leg1',
     comment: 'Leg 1: plant to retailer',
-    input: { database: 'ei', code: 'lorry' }
+    input: { database: 'ei', code: 'lorry', name: 'market for transport, freight, lorry', location: 'RER' }
   },
   { uid: 'box1', activity: 'dist', amount: 0.4, input: { database: 'ei', code: 'box' } },
   // The same dataset on another process is not this process's business.
@@ -36,8 +36,16 @@ describe('an add from an input the process already has', () => {
     )
     expect(out.error).toBeUndefined()
     expect(fake.on('dist').filter((e) => e.input.code === 'lorry')).toHaveLength(2)
+    // The row names its dataset: without it, an exchange drawn from the same input on purpose reads as a
+    // stray one.
     expect(out.same_input_already).toEqual([
-      { uid: 'lorry1', amount: 9.66, formula: 'mass_t * km_leg1', comment: 'Leg 1: plant to retailer' }
+      {
+        uid: 'lorry1',
+        input: 'market for transport, freight, lorry [RER]',
+        amount: 9.66,
+        formula: 'mass_t * km_leg1',
+        comment: 'Leg 1: plant to retailer'
+      }
     ])
     expect(out.same_input_note).toBe(SAME_INPUT_NOTE)
   })
@@ -123,7 +131,12 @@ describe('an add from an input the process already has', () => {
       again.ctx
     )
     expect(changed.results[0].result.same_input_already).toEqual([
-      { uid: 'lorry1', amount: 10.35, comment: 'Leg 1: plant to retailer' }
+      {
+        uid: 'lorry1',
+        input: 'market for transport, freight, lorry [RER]',
+        amount: 10.35,
+        comment: 'Leg 1: plant to retailer'
+      }
     ])
     expect(changed.same_input_note).toBe(SAME_INPUT_NOTE)
   })

@@ -14,10 +14,17 @@ import { activityRoute } from '../../../../shared/processRoutes'
  * one read; adds of the same input within the call are matched against each other as they land. A batch
  * may also remove or replace the exchange the hint names, so once every item has run the hints are checked
  * against the model as the call left it: what is gone is dropped, what was changed is shown as it is now.
+ *
+ * Each row names its input dataset. Without it the hint read as a stray exchange: a pilot that took one
+ * proxy dataset for two ingredients on purpose was shown its "Emollients" row by uid, amount and comment
+ * alone, and took it for an unrelated exchange — nothing in the row said that both drew from the same
+ * "market for fatty acid".
  */
 
 export interface SameInputRow {
   uid: string
+  /** The input dataset, as "name [location]": the one the add drew from too. */
+  input?: string
   amount?: unknown
   formula?: string
   comment?: string
@@ -45,8 +52,11 @@ const FIELD = 'same_input_already'
 
 function row(e: any): SameInputRow {
   const comment = typeof e?.comment === 'string' ? e.comment.trim() : ''
+  const name = typeof e?.input?.name === 'string' ? e.input.name.trim() : ''
+  const location = typeof e?.input?.location === 'string' ? e.input.location.trim() : ''
   return {
     uid: String(e.uid),
+    ...(name ? { input: location ? `${name} [${location}]` : name } : {}),
     amount: e.amount,
     ...(e.formula ? { formula: String(e.formula) } : {}),
     ...(comment
@@ -123,5 +133,6 @@ export function watchSameInput(ctx: ToolCtx, db: string): SameInputWatch {
 export const SAME_INPUT_NOTE =
   'An exchange added here comes from an input its process already had (listed under same_input_already): ' +
   'the process now has both, and both count in the result. That is right for two separate uses of one ' +
-  'dataset — two transport legs, say. If you meant to change the existing exchange instead, remove the new ' +
-  'one (its uid is in the result) and use set_amount or set_formula on the existing uid.'
+  'dataset — two transport legs, say, or one proxy dataset standing in for two ingredients. If you meant to ' +
+  'change the existing exchange instead, remove the new one (its uid is in the result) and use set_amount or ' +
+  'set_formula on the existing uid.'
