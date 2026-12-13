@@ -104,8 +104,13 @@ describe('the request body', () => {
     expect(body.store).toBe(false)
     expect(body.stream).toBe(true)
     expect(body.max_output_tokens).toBe(30_000)
-    expect(body.instructions).toBe('be terse')
-    expect(body.input).toEqual([{ role: 'user', content: 'hi' }])
+    // The system prompt opens the input as a developer message — top-level `instructions` would go after the
+    // input on GPT-6.2 and later and be billed uncached on every request.
+    expect(body.instructions).toBeUndefined()
+    expect(body.input).toEqual([
+      { role: 'developer', content: [{ type: 'input_text', text: 'be terse' }] },
+      { role: 'user', content: 'hi' }
+    ])
     expect(body.reasoning).toEqual({ effort: 'low' })
     // Tool specs are FLAT here, and web search is the native server tool, not openrouter:*.
     expect(body.tools).toEqual([
@@ -143,14 +148,36 @@ describe('the request body', () => {
       },
       { role: 'tool', tool_call_id: 'call_1', content: '{"ok":true}' }
     ]
-    const { instructions, input } = toResponsesInput(messages)
-    expect(instructions).toBe('sys')
+    const { input } = toResponsesInput(messages)
     expect(input).toEqual([
+      { role: 'developer', content: [{ type: 'input_text', text: 'sys' }] },
       { role: 'user', content: 'build it' },
       { role: 'assistant', content: 'On it.' },
       { type: 'function_call', call_id: 'call_1', name: 'do_it', arguments: '{"a":1}' },
       { type: 'function_call_output', call_id: 'call_1', output: '{"ok":true}' }
     ])
+  })
+
+  it('keeps a later system message where it stands, so the request before it stays a prefix', () => {
+    const opening: ChatMessage[] = [
+      { role: 'system', content: [{ type: 'text', text: 'rules' }] },
+      { role: 'user', content: 'build it' },
+      { role: 'assistant', content: 'Done.' }
+    ]
+    const before = toResponsesInput(opening).input
+    const after = toResponsesInput([
+      ...opening,
+      { role: 'system', content: 'a note for this turn' },
+      { role: 'system', content: '' },
+      { role: 'user', content: 'and now?' }
+    ]).input
+    expect(after.slice(0, before.length)).toEqual(before)
+    // An empty one is dropped, as it always was.
+    expect(after.slice(before.length)).toEqual([
+      { role: 'developer', content: [{ type: 'input_text', text: 'a note for this turn' }] },
+      { role: 'user', content: 'and now?' }
+    ])
+    expect(before[0]).toEqual({ role: 'developer', content: [{ type: 'input_text', text: 'rules' }] })
   })
 
   it('sends {} for arguments a host cut off, and the others byte for byte', () => {
