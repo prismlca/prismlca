@@ -471,6 +471,34 @@ export const OPENROUTER_MODELS: AiModel[] = [
     // listing takes no `reasoning_effort` for it.
   },
   {
+    // StepFun's flagship (released 2026-11-30), in place of Step 5 Preview, which it beats by eleven
+    // points with about half the output tokens per task: a mixture of experts of 600B parameters, 27B
+    // active, that reads images and video. 40, between Ergo and GLM 5.4, at $1/$2.70. Two OpenRouter
+    // endpoints at that price: Together, which is zero-retention and on the provider allowlist, and
+    // StepFun's own (fp8), which is neither (checked 2026-12-13) — so it runs on Together. The Preview's
+    // weights are published under StepFun's own licence; Step 5's are not yet (the Hugging Face repo
+    // OpenRouter links to is not public), hence no "open weight". Not a default for any role: unmeasured
+    // in our runs.
+    id: 'stepfun/step-5',
+    label: 'Step 5 (StepFun)',
+    descriptor: 'solid, low-mid price',
+    // StepFun states no value for Step 5, and its own client guides say to leave temperature at the
+    // default; only the Preview's card named one (1.0, top_p 0.95). A reasoning model without a stated
+    // vendor value → omitted, the catalogue's rule.
+    temperature: null,
+    intelligence: 40,
+    vision: true,
+    // On by class: the tier of GLM 5.4 and Ergo. Unmeasured.
+    planTool: true,
+    // Together reports 1,048,576, StepFun's own endpoint and its docs 1,000,000; the smaller is taken so
+    // the figure holds whichever one routing picks.
+    contextTokens: 1000000,
+    // StepFun's docs: low | medium | high | xhigh | max, reasoning always on; OpenRouter lists the same
+    // five with max as its default, which "Default" keeps. `max` itself is not offered — only the OpenAI
+    // rows have been checked for it.
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh']
+  },
+  {
     // The GPT-6 family through OpenRouter, alongside the direct-OpenAI rows further down: the same
     // models, reachable without a second key and with the price coming live instead of hand-kept.
     // GPT-6.3 Astra sits further up. The line as OpenAI's docs recommend it (checked 2026-12-13): 6.3

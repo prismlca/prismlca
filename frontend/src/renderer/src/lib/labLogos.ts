@@ -11,6 +11,7 @@ import tencentLogo from '../assets/logos/tencent.svg'
 import qwenLogo from '../assets/logos/qwen.svg'
 import nvidiaLogo from '../assets/logos/nvidia.svg'
 import xiaomiLogo from '../assets/logos/xiaomi.svg'
+import stepfunLogo from '../assets/logos/stepfun.svg'
 import stealthLogo from '../assets/logos/stealth.svg'
 
 /** AI-lab logos keyed by the OpenRouter vendor prefix (the part before the "/" in a model id).
@@ -30,6 +31,7 @@ export const LAB_LOGOS: Record<string, string> = {
   qwen: qwenLogo,
   nvidia: nvidiaLogo,
   xiaomi: xiaomiLogo,
+  stepfun: stepfunLogo,
   // OpenRouter's Stealth Program: the provider is deliberately not disclosed, so this is a stand-in
   // rather than a lab mark. No model carries the prefix today — Ox Alpha was retired on 2026-08-26 —
   // and it stays because the next cloaked model will arrive under the same prefix and nothing else

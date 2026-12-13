@@ -717,10 +717,11 @@ def _icons_section() -> list[str]:
     out += _text_block(
         "LobeHub Icons — MIT",
         [
-            "The Tencent, Google Gemini and AWS logos (`frontend/src/renderer/src/assets/logos/tencent.svg`, "
-            "`google.svg` from `gemini-color.svg`, `amazon.svg` from `aws-color.svg`, which labels Amazon's "
-            "models) are taken from LobeHub Icons, Copyright (c) 2023 LobeHub. The marks remain trademarks of "
-            "Tencent, Google and Amazon and imply no endorsement or partnership.",
+            "The Tencent, Google Gemini, AWS and StepFun logos "
+            "(`frontend/src/renderer/src/assets/logos/tencent.svg`, `google.svg` from `gemini-color.svg`, "
+            "`amazon.svg` from `aws-color.svg`, which labels Amazon's models, `stepfun.svg` from "
+            "`stepfun-color.svg`) are taken from LobeHub Icons, Copyright (c) 2023 LobeHub. The marks remain "
+            "trademarks of Tencent, Google, Amazon and StepFun and imply no endorsement or partnership.",
         ],
         [_hand_text("lobehub-icons-LICENSE.txt")],
     )
