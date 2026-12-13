@@ -157,22 +157,26 @@ function partToResponses(p: Record<string, unknown>): Record<string, unknown> | 
 }
 
 /**
- * Our OpenAI-chat-shaped transcript → Responses `instructions` + `input` items.
+ * Our OpenAI-chat-shaped transcript → Responses `input` items.
  *
  * The mapping is mechanical but load-bearing: assistant tool calls become `function_call` items and
  * tool results `function_call_output` items keyed by the SAME call_id, or the model loses the thread
  * of its own work on the very next round.
+ *
+ * A system message becomes a `developer` message where it stands — never top-level `instructions`.
+ * From GPT-6.2 on, the API puts `instructions` AFTER the input and bills them at the uncached rate on
+ * every request, cache hit or not: the whole system prompt, paid in full each round, and read by the
+ * model after the conversation instead of before it. Leading developer messages are part of the cached
+ * prefix (the end of that first group is one of the places a later request can match up to), and they
+ * come first as on every other provider. A system message later in a transcript stays where it is, so
+ * adding one only ever appends and the prefix before it is still read from the cache.
  */
-export function toResponsesInput(messages: ChatMessage[]): {
-  instructions?: string
-  input: unknown[]
-} {
-  let instructions: string | undefined
+export function toResponsesInput(messages: ChatMessage[]): { input: unknown[] } {
   const input: unknown[] = []
   for (const m of messages) {
     if (m.role === 'system') {
       const text = contentToText(m.content)
-      if (text) instructions = instructions ? `${instructions}\n\n${text}` : text
+      if (text) input.push({ role: 'developer', content: [{ type: 'input_text', text }] })
       continue
     }
     if (m.role === 'tool') {
@@ -206,7 +210,7 @@ export function toResponsesInput(messages: ChatMessage[]): {
       input.push({ role: 'user', content: m.content ?? '' })
     }
   }
-  return { instructions, input }
+  return { input }
 }
 
 interface OaiState {
@@ -326,7 +330,7 @@ export const openaiTransport: ChatTransport<OaiState> = {
   retryable: (status, body) => RETRYABLE.has(status) && !(status === 429 && isQuota(body)),
 
   buildRequest(opts: StreamChatOpts, key: string) {
-    const { instructions, input } = toResponsesInput(opts.messages)
+    const { input } = toResponsesInput(opts.messages)
     // Responses tool specs are FLAT (name/description/parameters at the top level), unlike the
     // chat-completions nesting our ToolSpec mirrors. web_search is a server-side tool like
     // OpenRouter's — the model decides, the provider executes, the answer arrives in the same turn.
@@ -346,7 +350,6 @@ export const openaiTransport: ChatTransport<OaiState> = {
 
     const body = JSON.stringify({
       model: opts.model,
-      ...(instructions ? { instructions } : {}),
       input,
       stream: true,
       store: false,
