@@ -39,6 +39,8 @@ MIN_WORD = 4
 SIMILAR = 0.6
 MAX_TEXT = 2000
 MAX_HITS = 12
+#: The topic of a family's playbook, written by a person at the release of its pilots (pilots.py).
+PLAYBOOK_TOPIC = "Playbook"
 
 
 class Refusal(Exception):
@@ -408,7 +410,9 @@ def _uses(conn: sqlite3.Connection, portfolio_id: str) -> dict[str, int]:
 def search(conn: sqlite3.Connection, portfolio_id: str, family: str | None, query: str | None,
            limit: int = MAX_HITS) -> list[dict]:
     """Active entries for a product of ``family``: the family's own before the general ones, the closest to
-    the query first. Without a query, all that apply."""
+    the query first, at most ``limit``. Without a query, all that apply, oldest first — but the family's
+    playbook leads: a briefing reads it first, and as the newest entry of a family with many it would be
+    cut off."""
     words = _words(query or "") or {w for w in norm(query or "").split() if len(w) > 2}
     out = []
     for r in conn.execute("SELECT * FROM knowledge WHERE portfolio_id = ? AND state = 'active' "
@@ -419,8 +423,9 @@ def search(conn: sqlite3.Connection, portfolio_id: str, family: str | None, quer
         hits = sum(1 for w in words if w in text)
         if words and not hits:
             continue
-        out.append((0 if r["family_key"] else 1, -hits, r["created_at"], e))
-    return [e for *_, e in sorted(out, key=lambda t: t[:3])][:limit]
+        lead = 0 if not words and r["family_key"] and norm(e["topic"]) == norm(PLAYBOOK_TOPIC) else 1
+        out.append((lead, 0 if r["family_key"] else 1, -hits, r["created_at"], e))
+    return [e for *_, e in sorted(out, key=lambda t: t[:4])][:limit]
 
 
 #: Entries in one answer of the list; ``total`` counts every one the search keeps.

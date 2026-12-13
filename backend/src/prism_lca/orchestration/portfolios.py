@@ -100,20 +100,22 @@ def _delete_rows(folder: Path, portfolio_id: str) -> set[str]:
                      f"({products}))", (portfolio_id,))
         # A work order's backups go with its runs; their files are removed once the rows are (below).
         removed = [r[0] for r in conn.execute(f"SELECT id FROM backup WHERE task_id IN ({tasks})", (portfolio_id,))]
-        for table in ("assumption", "decision_need", "operation", "attempt", "backup"):
+        # What names an attempt (the ledger's requests, assumptions, decision needs) before the attempts.
+        for table in ("ledger", "assumption", "decision_need", "operation", "attempt", "backup"):
             conn.execute(f"DELETE FROM {table} WHERE task_id IN ({tasks})", (portfolio_id,))
         conn.execute("DELETE FROM work_target WHERE work_order_id IN (SELECT id FROM work_order WHERE portfolio_id = ?)",
                      (portfolio_id,))
         conn.execute("DELETE FROM work_order WHERE portfolio_id = ?", (portfolio_id,))
         conn.execute(f"DELETE FROM event WHERE run_id IN ({runs_})", (portfolio_id,))
         conn.execute(f"DELETE FROM task WHERE run_id IN ({runs_})", (portfolio_id,))
+        conn.execute("DELETE FROM pilot_release WHERE portfolio_id = ?", (portfolio_id,))  # before the run it names
         conn.execute("DELETE FROM run WHERE portfolio_id = ?", (portfolio_id,))
+        conn.execute(f"DELETE FROM accepted_result WHERE product_id IN ({products})", (portfolio_id,))
         conn.execute(f"DELETE FROM binding WHERE product_id IN ({products})", (portfolio_id,))
         conn.execute("DELETE FROM knowledge_version WHERE knowledge_id IN (SELECT id FROM knowledge WHERE "
                      "portfolio_id = ?)", (portfolio_id,))
         conn.execute("DELETE FROM knowledge WHERE portfolio_id = ?", (portfolio_id,))
         conn.execute("DELETE FROM claim WHERE portfolio_id = ?", (portfolio_id,))
-        conn.execute("DELETE FROM pilot_release WHERE portfolio_id = ?", (portfolio_id,))
         conn.execute("UPDATE product SET near_duplicate_of = NULL WHERE portfolio_id = ?", (portfolio_id,))
         conn.execute(f"DELETE FROM product_revision WHERE product_id IN ({products})", (portfolio_id,))
         conn.execute("DELETE FROM product WHERE portfolio_id = ?", (portfolio_id,))

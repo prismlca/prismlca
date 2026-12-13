@@ -23,6 +23,7 @@ from typing import Any
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import knowledge, runs, store  # runs as a module: it imports this one
+from prism_lca.orchestration.knowledge import PLAYBOOK_TOPIC
 
 DEFAULT_PILOTS = 2
 MAX_PILOTS = 3
@@ -30,7 +31,6 @@ MAX_PILOTS = 3
 COMPLETENESS = ("mass_net", "mass_gross", "volume", "count", "ingredients", "materials", "packaging", "description",
                 "dimensions", "origin_country", "manufacturer", "brand")
 NOT_RELEASED = "Its family was not released after the pilots; a later run builds it with new pilots."
-PLAYBOOK_TOPIC = "Playbook"
 
 
 def pilots_per_family(profile: dict) -> int:

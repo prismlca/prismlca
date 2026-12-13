@@ -448,6 +448,32 @@ def test_a_follower_copies_its_precedent_by_its_current_name_and_inherits_the_ve
     assert models == {"Pilot renamed": 2, "Copy": 1}  # the copy holds what the precedent was when copied
 
 
+def test_a_followers_briefing_leads_with_the_playbook_however_many_entries_its_family_has(client, project):
+    """The playbook is written at the release, after the pilots' entries: as the family's newest entry it would be
+    the one the briefing's limit cuts off. A search with a query still ranks by the query."""
+    pid, by_name = _setup(client, pilots_per_family=1)
+    shampoo = [i for n, i in by_name.items() if n.startswith("Shampoo")]
+    run = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": shampoo}, headers=H))["run"]
+    topics = ["Bottle", "Closure", "Label", "Formulation", "Water", "Surfactant", "Fragrance", "Preservative",
+              "Transport", "Pallet", "Carton", "Electricity", "Wastewater", "Disposal"]
+
+    def entries(attempt):
+        for topic in topics:
+            _ok(client.post(f"{API}/attempts/{attempt}/knowledge", json={"entry": {
+                "topic": topic, "statement": "As the pilot found it.", "basis": "Labels.", "estimated": False}},
+                headers=H))
+
+    _build(client, _take(client, run["id"]), during=entries)
+    assert _take(client, run["id"]) is None
+    _ok(client.post(f"{API}/runs/{run['id']}/release",
+                    json={"decisions": [{"family": "Shampoo", "playbook": "Model the bottle first."}]}, headers=H))
+    follower = _take(client, run["id"])
+    brief = _ok(client.get(f"{API}/tasks/{follower['id']}/briefing", headers=H))
+    assert [k["topic"] for k in brief["knowledge"]] == ["Playbook", *topics[:11]]
+    found = _ok(client.get(f"{API}/tasks/{follower['id']}/knowledge", params={"query": "bottle"}, headers=H))
+    assert [k["topic"] for k in found["entries"]] == ["Bottle", "Playbook"]
+
+
 def test_a_refill_with_the_same_recipe_is_not_the_second_pilot(monkeypatch):
     """The far end of the sizes is often the first pilot's own refill pack: the same recipe built twice."""
     from prism_lca.orchestration import pilots

@@ -45,10 +45,14 @@ def _last_resume(conn: sqlite3.Connection, run_id: str) -> int:
 
 
 def _families(conn: sqlite3.Connection, run_id: str) -> dict[str, list[str]]:
-    """Per family, the states of the run's ended tasks in the order they ended."""
+    """Per family, the states of the run's ended tasks in the order they ended. The family is the one the run
+    was planned with (pilots.py ``assign``), so a product moved to another family during the run still counts
+    where it was built. A task that has none (one that maintains or recomputes a model, or one of a run from
+    before the pilot wave) counts under its product's family."""
     out: dict[str, list[str]] = {}
     for r in conn.execute(
-        "SELECT t.state, p.family_key FROM task t JOIN product p ON p.id = t.product_id "
+        "SELECT t.state, COALESCE(t.family_key, p.family_key) AS family_key FROM task t "
+        "JOIN product p ON p.id = t.product_id "
         f"WHERE t.run_id = ? AND t.state IN ({','.join('?' * len(ENDED))}) ORDER BY t.updated_at, t.sort",
         (run_id, *ENDED),
     ):
