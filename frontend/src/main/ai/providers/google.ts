@@ -17,7 +17,8 @@
  *  - **Cost is synthesized**: the usage reports tokens only. Thinking is billed at the output price but
  *    reported apart from it, and the search tool's own prompt tokens apart from the input; all of them
  *    are priced here against the catalogue's list prices (directModels.ts), plus a fee per search
- *    QUERY, and the figure is marked `estimated`.
+ *    QUERY, and the figure is marked `estimated`. Cache writes, billed on Gemini 4 from 2027-01-12, are
+ *    not reported at all and are booked by rule (GOOGLE_CACHE_WRITE_FACTOR).
  *  - **Citations are redirects**: `url_citation` URLs point at vertexaisearch.cloud.google.com, the
  *    title is the bare domain, and the model does not write the URLs into its text. They are resolved
  *    to the real pages once the stream has ended (`finish`), because the research tools match an
@@ -34,7 +35,7 @@
  *    saying "limit: 0" — mapped to 'credits' and never retried.
  */
 import { clampMaxTokens, type ReasoningEffort } from '../../../shared/aiDefaults'
-import { GOOGLE_SEARCH_USD_PER_QUERY, priceOn } from '../directModels'
+import { GOOGLE_SEARCH_USD_PER_QUERY, priceOn, unreportedWriteFactor } from '../directModels'
 import { getModels } from '../models'
 import { TRANSCRIBE_TIMEOUT, withDeadline } from './engine'
 import {
@@ -402,8 +403,13 @@ function usageEvent(state: GoogleState, usage: any): StreamEvent {
   const price = entry ? priceOn(entry) : undefined
   let cost: number | undefined
   if (price && typeof input === 'number') {
+    // The usage names cache reads only. Where writes are billed, every uncached token of a cacheable prompt
+    // is booked as written (the rule and why: GOOGLE_CACHE_WRITE_FACTOR) — the search tool's own prompt too,
+    // which the docs place neither inside nor outside the cache. `input` sums the passes of a reply that
+    // searched, so a short prompt with lookups can cross the floor. Both err high rather than low.
+    const write = entry ? unreportedWriteFactor(entry, input) : 1
     cost =
-      ((Math.max(0, input - cached) + toolUse) * price.input +
+      ((Math.max(0, input - cached) + toolUse) * price.input * write +
         cached * price.cachedInput +
         (output + thought) * price.output) /
         1e6 +

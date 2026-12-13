@@ -332,6 +332,49 @@ describe('the event stream', () => {
     expect(u.server_tool_use).toBeUndefined() // nothing looked up: the prompt is one pass
   })
 
+  it('prices the tokens written to the cache at the write rate, in place of the input price, by lifetime', async () => {
+    // gpt-6-luna: $0.10 input / $0.01 cached per 1M; a write costs 1.25× input for 30 minutes, 2.5× for 12 hours.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        sse([
+          completed({
+            input_tokens: 10_000,
+            input_tokens_details: {
+              cached_tokens: 2_000,
+              cache_write_tokens: 6_000,
+              cache_write_tokens_details: { ttl_30m_tokens: 5_000, ttl_12h_tokens: 1_000 }
+            },
+            output_tokens: 0
+          })
+        ])
+      )
+    )
+    const u = ((await run({})).find((e) => e.type === 'usage') as any).usage
+    // (2,000 uncached·0.10 + 5,000·0.125 + 1,000·0.25 + 2,000 cached·0.01) / 1e6
+    expect(u.cost).toBeCloseTo((200 + 625 + 250 + 20) / 1e6, 10)
+    // The ledger's figures are unchanged: the whole prompt, and what was read from the cache.
+    expect(u.prompt_tokens).toBe(10_000)
+    expect(u.prompt_tokens_details).toEqual({ cached_tokens: 2_000 })
+  })
+
+  it('prices a write without a lifetime breakdown as the 30-minute one, the only one requested', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        sse([
+          completed({
+            input_tokens: 10_000,
+            input_tokens_details: { cached_tokens: 0, cache_write_tokens: 10_000 },
+            output_tokens: 0
+          })
+        ])
+      )
+    )
+    const u = ((await run({})).find((e) => e.type === 'usage') as any).usage
+    expect(u.cost).toBeCloseTo((10_000 * 0.125) / 1e6, 10)
+  })
+
   it('adds the per-call web_search fee to the synthesized cost', async () => {
     vi.stubGlobal(
       'fetch',
@@ -539,6 +582,31 @@ describe('a reply OpenAI never finished', () => {
     // Sol: $2 in / $10 out up to 272K, $4 / $15 above — output included.
     expect(await cost(272_000)).toBeCloseTo(0.544 + 10, 6)
     expect(await cost(300_000)).toBeCloseTo(1.2 + 15, 6)
+  })
+
+  it('bills a cache write in a long prompt at the write rate of the long-context input price', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        sse([
+          {
+            type: 'response.completed',
+            response: {
+              usage: {
+                input_tokens: 300_000,
+                input_tokens_details: { cached_tokens: 0, cache_write_tokens: 300_000 },
+                output_tokens: 0
+              }
+            }
+          }
+        ])
+      )
+    )
+    let cost: number | undefined
+    for await (const ev of streamChat({ model: 'gpt-6.2-sol', messages: [], temperature: null }))
+      if (ev.type === 'usage') cost = ev.usage.cost
+    // Sol above 272K: $4 input, so a write costs $5 per 1M.
+    expect(cost).toBeCloseTo(300_000 * 5e-6, 8)
   })
 
   it('raises instead of releasing the calls it streamed', async () => {

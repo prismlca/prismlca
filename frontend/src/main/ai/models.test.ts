@@ -9,7 +9,7 @@ import {
   defaultReviewModelFor
 } from '../../shared/aiDefaults'
 import { billedBy, labKey } from '../../shared/labKey'
-import { priceFor, priceOn } from './directModels'
+import { priceFor, priceOn, unreportedWriteFactor } from './directModels'
 import { isSlow, MIN_STUDIES, RUN_TIMES, slowdown, type RunTimeMeasurement } from './measuredPace'
 import { DEFAULT_MODEL_ID, findModel, getModels, isDirectOnlyId, modelBelongsTo } from './models'
 import { providerDefaults } from './roleDefaults'
@@ -90,6 +90,16 @@ describe.each(['anthropic', 'google', 'mistral', 'openai'] as const)(
       for (const m of rows) expect(m.explicitCache === true, m.id).toBe(provider === 'anthropic')
     })
 
+    it('dates the unreported cache writes on exactly the Gemini 4 rows, which Google bills for them', () => {
+      // Google bills cache writes on "all Gemini 4 models" from 2027-01-12 and its usage does not report
+      // them; Anthropic and OpenAI report theirs, and the other Google rows have no write charge. A new
+      // Gemini 4 row without the day would book its writes at the input price.
+      for (const m of rows) {
+        const gemini4 = provider === 'google' && /^gemini-4\b/.test(m.id)
+        expect(m.cacheWritesFrom, m.id).toBe(gemini4 ? '2027-01-12' : undefined)
+      }
+    })
+
     it('applies the long-prompt prices only above the threshold, to the whole request', () => {
       for (const m of rows.filter((r) => r.longPrompt)) {
         expect(priceFor(m, m.longPrompt!.above), m.id).toEqual(priceOn(m))
@@ -120,6 +130,19 @@ describe('list prices by date', () => {
 
   it('is undefined for a row without hand-kept prices', () => {
     expect(priceOn({ pricing: undefined })).toBeUndefined()
+  })
+
+  it('counts an uncached token as written where the vendor bills the write and its usage gives no count', () => {
+    // Google: from the row's day on, and only for a prompt it caches at all (4,096 tokens and up).
+    const gemini4 = { provider: 'google' as const, cacheWritesFrom: '2027-01-12' }
+    expect(unreportedWriteFactor(gemini4, 10_000, '2027-01-11')).toBe(1)
+    expect(unreportedWriteFactor(gemini4, 10_000, '2027-01-12')).toBe(1.25)
+    expect(unreportedWriteFactor(gemini4, 4_095, '2027-01-12')).toBe(1)
+    expect(unreportedWriteFactor({ provider: 'google' }, 10_000, '2099-01-01')).toBe(1)
+    // OpenAI: always, from 1,024 tokens; its usage counts the writes, so only a missing report needs this.
+    expect(unreportedWriteFactor({ provider: 'openai' }, 1_024)).toBe(1.25)
+    expect(unreportedWriteFactor({ provider: 'openai' }, 1_023)).toBe(1)
+    expect(unreportedWriteFactor({ provider: 'mistral' }, 100_000)).toBe(1)
   })
 })
 

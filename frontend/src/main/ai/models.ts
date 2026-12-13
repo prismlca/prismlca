@@ -107,6 +107,11 @@ export interface AiModel {
    *  the whole request is then billed at these (Claude Haiku 5.5: five times the short-prompt price above
    *  100,000 tokens). Read by the transport per request; the table shows the short-prompt price. */
   longPrompt?: { above: number; input: number; cachedInput: number; output: number }
+  /** The day (YYYY-MM-DD) from which the vendor bills writing a prompt into its cache WITHOUT reporting how
+   *  many tokens it wrote — Google's Gemini 4 rows from 2027-01-12. The transport then books the writes by
+   *  rule (directModels.ts, GOOGLE_CACHE_WRITE_FACTOR); read through `unreportedWriteFactor`. Vendors that
+   *  report their writes (Anthropic, OpenAI) are priced from the report and need no day here. */
+  cacheWritesFrom?: string
   label: string // human name
   /** Short quality/cost hint, shown in the pickers. Strength first, price second, "open weight"
    *  where the weights are published. Every one was re-checked against the v5 ratings below and the

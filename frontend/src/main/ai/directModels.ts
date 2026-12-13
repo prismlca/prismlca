@@ -50,6 +50,17 @@ export function priceFor(
 export const OPENAI_WEB_SEARCH_USD_PER_CALL = 0.01
 //: Per-minute list price of the transcription model (see OPENAI_STT_MODEL in providers/openai.ts).
 export const OPENAI_STT_USD_PER_MINUTE = 0.0045
+/** Writing a prompt prefix into OpenAI's cache costs this multiple of the input price instead of the input
+ *  price (GPT-5.6 and later, which every OpenAI row is): the 30-minute lifetime, the default and the only
+ *  one PrismLCA asks for. The usage reports the written tokens (`cache_write_tokens`); a later read costs
+ *  the row's `cachedInput`. */
+export const OPENAI_CACHE_WRITE_FACTOR = 1.25
+/** The same for a 12-hour cache entry, which only a request setting PrismLCA does not send would create;
+ *  the usage reports those tokens apart (`ttl_12h_tokens`), so they are priced as what they are. */
+export const OPENAI_CACHE_WRITE_12H_FACTOR = 2.5
+/** The shortest prompt GPT-5.6 and later cache at all (visible input tokens, the docs' "minimum cacheable
+ *  prompt length"): a shorter one is neither read from nor written to the cache. */
+export const OPENAI_CACHE_MIN_PROMPT = 1024
 
 /**
  * Google's search grounding bills per QUERY the model runs, not per request: "a customer-submitted
@@ -59,6 +70,45 @@ export const OPENAI_STT_USD_PER_MINUTE = 0.0045
  * synthesis does not know where the month stands and books every query, so a figure is an upper bound.
  */
 export const GOOGLE_SEARCH_USD_PER_QUERY = 0.014
+
+/**
+ * From a row's `cacheWritesFrom` on (2027-01-12 for every Gemini 4 model), Google bills the tokens it writes
+ * into its implicit cache at this multiple of the input price instead of the input price (ai.google.dev/
+ * gemini-api/docs/caching, "Upcoming Gemini 4 caching and pricing changes", checked with
+ * GOOGLE_PRICES_CHECKED). Caching stays on by default: without a request change, eligible context is written
+ * for five minutes, and a later read costs the row's `cachedInput`.
+ *
+ * The usage says how many tokens were read from the cache (`total_cached_tokens`) but not how many were
+ * written, so providers/google.ts books every uncached token of a prompt at or above GOOGLE_CACHE_MIN_PROMPT
+ * as written. Each request of a conversation is the previous one plus what came since, so that is what a
+ * write covers; where Google writes less, the figure is high by a quarter of the input price of each token
+ * it did not write — the side a cost limit can bear. Should the usage start to report the written tokens,
+ * the transport reads them instead, as providers/openai.ts does.
+ */
+export const GOOGLE_CACHE_WRITE_FACTOR = 1.25
+/** The shortest prompt Gemini 4 caches at all (the docs' "minimum input tokens"): a shorter one is neither
+ *  read from nor written to the cache. */
+export const GOOGLE_CACHE_MIN_PROMPT = 4096
+
+/**
+ * The multiple of the input price at which a prompt token that was NOT read from the cache is booked when no
+ * count of written tokens stands behind the figure: Google's usage on a Gemini 4 row (it never says what was
+ * written), and a request that ended without any usage report (providers/unreportedUsage.ts). Where the vendor
+ * writes such a token into its cache and bills that on `day` (YYYY-MM-DD, default today; the same day rule as
+ * `priceOn`) — every OpenAI row, a row's `cacheWritesFrom` once begun — it counts as written, provided the
+ * prompt of `promptTokens` reaches the vendor's caching floor; otherwise, and on every other row, 1. A usage
+ * that does count its writes (OpenAI's, Anthropic's) is priced from that count instead.
+ */
+export function unreportedWriteFactor(
+  m: Pick<AiModel, 'provider' | 'cacheWritesFrom'>,
+  promptTokens: number,
+  day: string = new Date().toISOString().slice(0, 10)
+): number {
+  if (m.provider === 'openai') return promptTokens >= OPENAI_CACHE_MIN_PROMPT ? OPENAI_CACHE_WRITE_FACTOR : 1
+  if (m.cacheWritesFrom != null && m.cacheWritesFrom <= day)
+    return promptTokens >= GOOGLE_CACHE_MIN_PROMPT ? GOOGLE_CACHE_WRITE_FACTOR : 1
+  return 1
+}
 
 /**
  * Anthropic's non-token list prices (platform.claude.com/docs/en/about-claude/pricing, checked with
@@ -288,10 +338,10 @@ export const DIRECT_MODELS: AiModel[] = [
   // `explicitCache` stays unset: OpenAI caches prompt prefixes automatically, and agent.test.ts
   // holds that only Anthropic entries mark cache breakpoints explicitly.
   //
-  // Pricing checked against OpenAI's docs on 2026-12-13 (Standard tier). The page also lists cache
-  // writes (1.25× input for 30 minutes, 2.5× for 12 hours); they are not modelled here — the synthesis in
-  // providers/openai.ts books cached reads and uncached input only, an under-estimate by the write
-  // surcharge on the first turn of a prefix, said here so nobody reads the ledger as exact in that corner.
+  // Pricing checked against OpenAI's docs on 2026-12-13 (Standard tier). Cache reads are 0.05× input on
+  // Astra, Sol and Terra and 0.1× on Luna. A token written to the cache costs OPENAI_CACHE_WRITE_FACTOR ×
+  // input in place of the input price (OPENAI_CACHE_WRITE_12H_FACTOR × for a 12-hour entry), and the usage
+  // reports the written tokens, so providers/openai.ts prices them as reported.
   // A prompt above 272K input tokens ("Long" on the page) is billed at the `longPrompt` prices for the
   // whole request: 2× input and cached input, 1.5× output. A chat under OpenAI is compacted only at about
   // half of its 1.05M window, so long sessions do cross it.
@@ -389,13 +439,14 @@ export const DIRECT_MODELS: AiModel[] = [
   // Prices: Google's paid tier, standard (not batch, not flex). Cached reads are implicit caching (5 %
   // of input on Gemini 4); explicit context caching and its storage fee are not used. 3.8 Flash doubles
   // on a date Google has already published — hence `priceChanges`. From 2027-01-12 Google also bills
-  // cache WRITES on the Gemini 4 rows, at 1.25× input; the synthesis in providers/google.ts books cached
-  // reads and uncached input only, so from that day it under-counts by that surcharge on the first turn
-  // of a prefix, as the OpenAI rows already do.
+  // cache WRITES on every Gemini 4 row, at GOOGLE_CACHE_WRITE_FACTOR × input; the usage does not report
+  // them, so the rows carry the day (`cacheWritesFrom`) and providers/google.ts books them by the rule
+  // beside that constant.
   {
     id: 'gemini-4-neon',
     provider: 'google',
     pricing: { input: 3, cachedInput: 0.15, output: 15 },
+    cacheWritesFrom: '2027-01-12',
     label: 'Gemini 4 Neon (Google)',
     descriptor: 'strongest (Google), paid keys only',
     temperature: null,
@@ -410,6 +461,7 @@ export const DIRECT_MODELS: AiModel[] = [
     id: 'gemini-4-carbon',
     provider: 'google',
     pricing: { input: 4, cachedInput: 0.2, output: 20 },
+    cacheWritesFrom: '2027-01-12',
     label: 'Gemini 4 Carbon (Google)',
     descriptor: 'top tier, paid keys only · Neon scores higher',
     temperature: null,
@@ -426,6 +478,7 @@ export const DIRECT_MODELS: AiModel[] = [
     id: 'gemini-4-hydrogen',
     provider: 'google',
     pricing: { input: 1.5, cachedInput: 0.075, output: 7.5 },
+    cacheWritesFrom: '2027-01-12',
     label: 'Gemini 4 Hydrogen (Google)',
     descriptor: 'strong, low-mid price (default)',
     temperature: null,
