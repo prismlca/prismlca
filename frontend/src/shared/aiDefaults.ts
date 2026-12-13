@@ -43,13 +43,15 @@ export const DEFAULT_GOOGLE_MODEL_ID = 'gemini-4-hydrogen'
  *  click away in the picker. Id verified against Anthropic's Models API on 2026-11-08. */
 export const DEFAULT_ANTHROPIC_MODEL_ID = 'claude-sonnet-5-5'
 
-/** Chat default under the direct-Mistral provider: Z.ai's GLM 5.3, which Mistral hosts on its own
- *  servers. Chosen as the highest-rated model on Mistral's list when GLM 5.4 was not yet rated (32
- *  against Mistral Large 4's 26; GLM 5.4 rates 42 since the 2026-12-13 pull), generally available
- *  there, so it falls under zero retention where an account has it, and one of the two models Mistral's
- *  web search takes. Large 4, GLM 5.4 and the rest stay one click away in the picker. Id verified
- *  against Mistral's model docs on 2026-12-03. */
-export const DEFAULT_MISTRAL_MODEL_ID = 'zai-glm-5-3'
+/** Chat default under the direct-Mistral provider: Z.ai's GLM 5.4, which Mistral hosts on its own
+ *  servers. The highest-rated model on Mistral's list (42 against GLM 5.3's 32 and Mistral Large 4's 26
+ *  in the 2026-12-13 pull), at GLM 5.3's list price, generally available there, so it falls under zero
+ *  retention where an account has it, and it takes images, which GLM 5.3 on Mistral does not (no canvas
+ *  screenshots, no attached pictures). Mistral's web search refuses it, which costs the chat nothing: under
+ *  Mistral the chat never searches itself, and its research legs run on the research role's model (Large 4,
+ *  main/ai/roleDefaults.ts). Unmeasured in our runs, as GLM 5.3 was before it. GLM 5.3, Large 4 and the
+ *  rest stay one click away in the picker. Id verified against Mistral's model docs on 2026-12-13. */
+export const DEFAULT_MISTRAL_MODEL_ID = 'zai-glm-5-4'
 
 /** The AI providers PrismLCA talks to: OpenRouter, and four vendors directly. One union for main and
  *  renderer, so a new provider is a compile error at every place that has to decide about it. */
@@ -75,7 +77,7 @@ export function defaultReviewModelFor(p: AiProviderId): string {
   if (p === 'anthropic') return 'claude-sonnet-5-5'
   if (p === 'openai') return 'gpt-6.2-sol'
   if (p === 'google') return 'gemini-4-neon'
-  if (p === 'mistral') return 'zai-glm-5-3'
+  if (p === 'mistral') return 'zai-glm-5-4'
   return 'z-ai/glm-5.3'
 }
 

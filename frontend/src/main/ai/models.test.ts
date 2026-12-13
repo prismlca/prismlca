@@ -172,7 +172,7 @@ describe('provider-aware model resolution', () => {
       (['openrouter', 'anthropic', 'google', 'mistral', 'openai'] as const).map(
         (p) => providerDefaults(p).review
       )
-    ).toEqual(['z-ai/glm-5.3', 'claude-sonnet-5-5', 'gemini-4-neon', 'zai-glm-5-3', 'gpt-6.2-sol'])
+    ).toEqual(['z-ai/glm-5.3', 'claude-sonnet-5-5', 'gemini-4-neon', 'zai-glm-5-4', 'gpt-6.2-sol'])
     for (const p of ['openrouter', 'anthropic', 'google', 'mistral', 'openai'] as const)
       expect(providerDefaults(p).review).toBe(defaultReviewModelFor(p))
   })
