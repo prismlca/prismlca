@@ -254,18 +254,24 @@ ${CHART_RULE}${langLine}${webLine}${webTextLine}${titleLine}`
   return `${withSkills}\n\n${COMPARISON_RULE}\n\n${briefs.join('\n\n')}`
 }
 
+/** The chat's question rule — an unattended run gets its caller's rules in its place. */
+const ASK_RULE = `- To ask the user a question with a small set of concrete choices (confirmations, functional unit, geography, method variants, which search match to use), call \`ask_user\` — it shows clickable options plus a field for the user's own words, and pauses until they answer. Prefer it over guessing when a decision materially shapes the work, but don't overuse it: one focused question beats a chain of trivial ones, and genuinely open questions stay plain text.
+`
+
 /**
  * The chat's model fence in words (modelScope.ts holds it in code, the backend for every write). Static —
  * no model name — so the cached prefix does not move; the readable comparison models are named in
  * their briefs at the end. It says what stays allowed as plainly as what does not — read a comparison
  * model, rebuild rather than link — because a bare prohibition also stops a model from making the reads
  * a consistent comparison needs.
+ *
+ * The empty-model sentence covers a common first message: the user makes a model with + Model, opens
+ * its chat and asks to "create a new model of X". Read against "you cannot create models" alone, that is
+ * a refusal — the background datasets get calculated and the model stays empty. Its "unless" keeps an
+ * empty model the user set aside for another product, which a bare "an empty model is the new one" would
+ * fill; "otherwise" keeps the refusal for a model that already holds other work.
  */
-/** The chat's question rule — an unattended run gets its caller's rules in its place. */
-const ASK_RULE = `- To ask the user a question with a small set of concrete choices (confirmations, functional unit, geography, method variants, which search match to use), call \`ask_user\` — it shows clickable options plus a field for the user's own words, and pauses until they answer. Prefer it over guessing when a decision materially shapes the work, but don't overuse it: one focused question beats a chain of trivial ones, and genuinely open questions stay plain text.
-`
-
-export const SCOPE_RULE = `- **This chat works on the active model only.** You read and change it, and you may rename it. You cannot open, create, copy or delete models, change any other model, write into the library (you may link its datasets as inputs), or link inputs from another model. Comparison models (described at the end, if any) you may read with the tools, never change. When the user asks for work in another model, say that it is done in that model's own chat.
+export const SCOPE_RULE = `- **This chat works on the active model only.** You read and change it, and you may rename it. You cannot open, create, copy or delete models, change any other model, write into the library (you may link its datasets as inputs), or link inputs from another model. Comparison models (described at the end, if any) you may read with the tools, never change. When the user asks for work in another model, say that it is done in that model's own chat. Asked to create or build a new model while the active model is still empty (\`get_model_graph\` lists no processes), build it here — that is the model the user made for it — unless they say this one is meant for something else. Otherwise say that a new model is made with the *+ Model* button and built in its own chat.
 `
 
 /**

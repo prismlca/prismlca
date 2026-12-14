@@ -33,7 +33,7 @@ const DENIED_ACTIONS: Record<string, Record<string, (own: string) => string>> = 
   manage_model: {
     create: (own) =>
       `This chat cannot create a model — it works only on "${own}". The user creates the model in the ` +
-      `app (New model) and works on it in that model's own chat.`,
+      `app (the + Model button) and works on it in that model's own chat.`,
     duplicate: (own) =>
       `This chat cannot copy a model — it works only on "${own}". The user copies it in the app; the ` +
       `copy then has its own chat.`
