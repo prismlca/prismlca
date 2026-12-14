@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../ai/stream', () => ({ collectText: async () => '' }))
 
-const { classifyMessage, decisionsFrom, estimateTokens, CLASSIFY_BATCH } = await import('./classifyPrompt')
+const { classifyMessage, decisionsFrom, estimateTokens, keyedReason, CLASSIFY_BATCH } = await import(
+  './classifyPrompt'
+)
 const { adviceFrom } = await import('./mappingPrompt')
 const { PRODUCT_FIELDS } = await import('../../shared/orchestration')
 
@@ -40,6 +42,24 @@ describe('classification answers', () => {
       { product_id: 'a', family: 'Liquid hand soap', duplicate_of: 'b', note: 'pump bottle' },
       { product_id: 'c', family: null, duplicate_of: null, note: 'no data' }
     ])
+  })
+
+  it('names a product of the batch by its key, not by the item number only the request knew', () => {
+    const reply = JSON.stringify({
+      answers: [
+        { item: 1, family: 'Soap', reason: 'Same soap as item 3, refill pack' },
+        { item: 2, family: 'Soap', reason: 'Like items 1, 2 and 3; HDPE bottle marked #2' },
+        { item: 3, family: 'Soap', reason: 'Bigger than item 12; like item 1, 2 layers' }
+      ]
+    })
+    expect(decisionsFrom(reply, items).map((d) => d.note)).toEqual([
+      'Same soap as C, refill pack',
+      'Like A, B and C; HDPE bottle marked #2',
+      'Bigger than item 12; like A, 2 layers'
+    ])
+    // A comma-joined number counts only where the list goes on or ends after it.
+    expect(keyedReason('items 1, 3 layers', items)).toBe('A, 3 layers')
+    expect(keyedReason('items 1 and 2.', items)).toBe('A and B.')
   })
 
   it('an unreadable reply decides nothing', () => {

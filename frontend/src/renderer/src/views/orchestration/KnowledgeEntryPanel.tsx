@@ -6,11 +6,13 @@
  */
 import { useEffect, useRef, useState } from 'react'
 
+import { localTime } from './api'
 import { MODEL_STATE_LABEL } from './runApi'
 import { filterString, type WorkOrderSeed } from './workOrderApi'
 import {
   isRefused,
   knowledgeApi,
+  readableText,
   scopeText,
   valueText,
   type KnowledgeDetail,
@@ -164,7 +166,7 @@ export default function KnowledgeEntryPanel({
           Close
         </button>
       </div>
-      <p>{entry.statement}</p>
+      <p>{readableText(entry.statement, entry.datasets)}</p>
       <dl className="orch-knowledge-facts">
         {valueText(entry) ? (
           <>
@@ -178,7 +180,8 @@ export default function KnowledgeEntryPanel({
         <dd>{scopeText(entry.scope)}</dd>
         <dt>Basis</dt>
         <dd>
-          {entry.basis} {entry.estimated ? <span className="orch-chip">Estimate</span> : null}
+          {readableText(entry.basis ?? '', entry.datasets)}{' '}
+          {entry.estimated ? <span className="orch-chip">Estimate</span> : null}
         </dd>
         <dt>Written by</dt>
         <dd>{entry.author.label ?? entry.author.kind ?? ''}</dd>
@@ -294,7 +297,7 @@ export default function KnowledgeEntryPanel({
       <ol className="orch-knowledge-history">
         {entry.history.map((h) => (
           <li key={h.version}>
-            v{h.version} · {new Date(h.created_at).toLocaleString()}
+            v{h.version} · {localTime(h.created_at)}
             {h.reason ? ` · ${h.reason}` : ' · written'}
           </li>
         ))}

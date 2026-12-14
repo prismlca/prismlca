@@ -25,6 +25,8 @@ export interface KnowledgeEntry {
   uses?: number
   created_at: string
   updated_at: string
+  /** The datasets its statement and basis cite by code, by name (backend cited_datasets.py). */
+  datasets?: CitedDatasets
 }
 
 /** A model that used an entry, and where it stands now. */
@@ -107,4 +109,63 @@ export function valueText(e: Pick<KnowledgeEntry, 'value' | 'unit' | 'low' | 'hi
   if (e.value == null) return ''
   const range = e.low != null && e.high != null ? ` (${e.low}–${e.high})` : ''
   return `${e.value}${range}${e.unit ? ` ${e.unit}` : ''}`
+}
+
+/** Datasets an entry's text cites by code: the name and location of each code that names one. */
+export type CitedDatasets = Record<string, { name: string; location?: string | null }>
+
+/** A code alone in brackets; or one in a list (after a comma), perhaps called "code"; or one standing free. */
+const CODE = /(\s*)\(\s*([0-9a-f]{32})\s*\)|(,\s*|\s*)(?:\bcode\s+)?\b([0-9a-f]{32})\b/g
+/** How far before a code, past the dataset's name, the text is searched for it. */
+const NEAR = 40
+/** What may stand between a dataset's name, its location and the code: quotes, brackets, commas, space. */
+const BETWEEN = /^[\s'"‘’“”()[\],:;-]*$/
+
+/** `hay` without the first occurrence of `word` as a word of its own, or null when it has none. */
+function withoutWord(hay: string, word: string): string | null {
+  const edge = (c: string | undefined): boolean => !c || !/[\p{L}\p{N}]/u.test(c)
+  for (let i = hay.indexOf(word); i >= 0; i = hay.indexOf(word, i + 1))
+    if (edge(hay[i - 1]) && edge(hay[i + word.length])) return hay.slice(0, i) + hay.slice(i + word.length)
+  return null
+}
+
+/** Whether the text right before `at` already names the dataset: its name, then its location if it has one, with
+ *  nothing else between them and the code — so a code after other words, or one of two regional variants cited
+ *  after one name, is never taken for said. */
+function named(text: string, at: number, d: CitedDatasets[string]): boolean {
+  const before = text.slice(Math.max(0, at - d.name.length - NEAR), at).toLowerCase()
+  const i = before.lastIndexOf(d.name.toLowerCase())
+  if (i < 0) return false
+  const after = before.slice(i + d.name.length)
+  const rest = d.location ? withoutWord(after, d.location.toLowerCase()) : after
+  return rest !== null && BETWEEN.test(rest)
+}
+
+/**
+ * An entry's text with the dataset codes it cites put by name. Where the name and location already stand right
+ * before the code ("market for glycerine RER (277e…)", "'market for glycerine' (RER, code 277e…)"), the code goes
+ * with its brackets or its comma, since the text says it. Otherwise the name takes the code's place: as an item where the
+ * code was one in a list, in brackets where it stood alone or free after the text's own words for it ("PP
+ * granulate market RER b0ab…" — the dataset's exact name is then beside them). A code no dataset answers to stays.
+ */
+export function readableText(text: string, datasets: CitedDatasets | undefined): string {
+  if (!datasets || !text) return text
+  return text.replace(
+    CODE,
+    (
+      match: string,
+      lead: string | undefined,
+      bracketed: string | undefined,
+      sep: string | undefined, // the comma before a code in a list, or the space before a free one
+      bare: string | undefined,
+      at: number
+    ) => {
+      const d = datasets[bracketed ?? bare ?? '']
+      if (!d) return match
+      const name = d.location ? `${d.name}, ${d.location}` : d.name
+      if (named(text, at, d)) return ''
+      if (bracketed) return `${lead ?? ''}(${name})`
+      return sep?.startsWith(',') ? `${sep}${name}` : `${sep ?? ''}(${name})`
+    }
+  )
 }

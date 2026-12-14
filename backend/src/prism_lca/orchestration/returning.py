@@ -159,14 +159,25 @@ def _held(conn: sqlite3.Connection, product_id: str) -> bool:
         (product_id, *FINAL)).fetchone() is not None
 
 
+#: Why a model stays outdated for now: not a rebuild, the run that holds it has to end first.
+HELD = "a run that has not ended holds it"
+
+
+def _keeps(conn: sqlite3.Connection, b: sqlite3.Row) -> tuple[list[str], bool]:
+    """What keeps an outdated model from going back without a run: what only a new run answers, and — where
+    nothing does — whether a run that has not ended holds it, which passes once that run ends."""
+    why = assess(conn, b)["needs_run"]
+    return why, not why and _held(conn, b["product_id"])
+
+
 def _sorted(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> tuple[list[sqlite3.Row], list[dict]]:
     """The outdated models that may go back, and the others with the first thing that keeps each."""
     go: list[sqlite3.Row] = []
     stay: list[dict] = []
     for b in rows:
-        why = assess(conn, b)["needs_run"]
-        if not why and _held(conn, b["product_id"]):
-            why = ["a run that has not ended holds it"]
+        why, held = _keeps(conn, b)
+        if held:
+            why = [HELD]
         if why:
             stay.append({"binding_id": b["id"], "model": b["database"], "why": why})
         else:
@@ -180,6 +191,22 @@ def _summary(go: list, stay: list[dict]) -> dict:
         reasons[s["why"][0]] = reasons.get(s["why"][0], 0) + 1
     return {"back": len(go), "stay": len(stay),
             "why": [{"reason": r, "models": n} for r, n in sorted(reasons.items(), key=lambda kv: -kv[1])]}
+
+
+def keeps(portfolio_id: str, ids: list[str]) -> dict[str, dict]:
+    """For each of these outdated models, ``needs_run`` (what only a new run answers) and ``held`` (a run that has
+    not ended holds it) — read for the models the review queue shows, so "Back to review" is offered only where it
+    does something, and a model that waits for a run to end is not told it needs a new one."""
+    if not ids:
+        return {}
+    with store.reading() as conn:
+        if conn is None:
+            return {}
+        out = {}
+        for b in _outdated(conn, portfolio_id, ids):
+            why, held = _keeps(conn, b)
+            out[b["id"]] = {"needs_run": why, "held": held}
+    return out
 
 
 def preview(portfolio_id: str, ids: list[str] | None = None) -> dict:

@@ -23,6 +23,8 @@ export interface Reason {
   signal: string
   points: number
   detail: string
+  /** What the reason counts, one by one: the open findings, the assumptions with their share. */
+  items?: { label: string; text: string }[]
 }
 
 export interface Thresholds {
@@ -92,6 +94,11 @@ export interface ReviewItem {
   sampled?: 'drawn' | 'doubted' | null
   /** Given back to review without a run: what changed since a run built it. */
   after_build?: AfterBuild | null
+  /** An outdated model: what only a new run answers, so it cannot go back to review without one; empty when
+   *  nothing does. */
+  needs_run?: string[]
+  /** An outdated model a run that has not ended still holds: it can go back once that run ends. */
+  held_by_run?: boolean
 }
 
 export interface DecisionGroup {

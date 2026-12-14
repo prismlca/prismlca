@@ -42,8 +42,16 @@ FAMILY_MIN = 8
 NEAR_DUPLICATE_SPREAD = 0.30
 
 
-def _line(signal: str, points: int, detail: str) -> dict:
-    return {"signal": signal, "points": int(points), "detail": detail}
+#: Items a reason lists at most (open findings, assumptions); the detail counts them all.
+MAX_REASON_ITEMS = 12
+
+
+def _line(signal: str, points: int, detail: str, items: list[dict] | None = None) -> dict:
+    """One reason; ``items`` (``label`` and ``text`` each) list what it counts, for a person to read them."""
+    line = {"signal": signal, "points": int(points), "detail": detail}
+    if items:
+        line["items"] = items[:MAX_REASON_ITEMS]
+    return line
 
 
 def thresholds(settings: dict | None) -> dict:
@@ -70,19 +78,22 @@ def health_points(signals: dict) -> dict | None:
 
 
 def review_points(signals: dict) -> dict | None:
-    open_ = [f for f in (signals.get("review") or {}).get("open") or [] if isinstance(f, dict)]
+    """R: the findings the model's last AI review (review_model) left open — the review its gate checked, not
+    the earlier ones a worker may count in its summary."""
+    review = signals.get("review") or {}
+    open_ = [f for f in review.get("open") or [] if isinstance(f, dict)]
     if not open_:
         return None
-    ids = ", ".join(str(f.get("id") or "?") for f in open_[:6])
-    if len(open_) > 6:
-        ids += f" and {len(open_) - 6} more"
-    return _line("review", min(24, 8 * len(open_)), f"{len(open_)} review finding(s) left open: {ids}.")
+    n, total = len(open_), int(review.get("findings") or 0)
+    counted = f"{n} of {total} findings" if total >= n else f"{n} finding{'' if n == 1 else 's'}"
+    items = [{"label": str(f.get("id") or "?"), "text": str(f.get("finding") or "")} for f in open_]
+    return _line("review", min(24, 8 * n), f"{counted} of its last AI review left open.", items)
 
 
 def assumption_points(assumptions: list[dict]) -> dict | None:
     """``assumptions``: one entry per assumption with ``input`` (what it touches), ``share`` (that input's
     part of the lead result, None when unknown) and ``sourced`` (it rests on a knowledge entry that is not an
-    estimate)."""
+    estimate); ``statement``, where the caller read it, is listed with its share."""
     by_input: dict[str, dict] = {}
     for a in assumptions:
         key = str(a.get("input") or a.get("id") or "")
@@ -106,7 +117,28 @@ def assumption_points(assumptions: list[dict]) -> dict | None:
              f"{heavy['weight']:.0%} of the lead result"
     if unknown:
         detail += f"; {unknown} input(s) without a known share, counted in full"
-    return _line("assumptions", points, detail + ".")
+    return _line("assumptions", points, detail + ".", _assumption_items(assumptions))
+
+
+def _assumption_items(assumptions: list[dict]) -> list[dict]:
+    """Each assumption as a person reads it: its input's share of the lead result, then what it assumes —
+    weightiest first."""
+    def share(a: dict) -> float | None:
+        s = a.get("share")
+        return abs(float(s)) if isinstance(s, (int, float)) and math.isfinite(s) else None
+
+    items = []
+    for a in sorted(assumptions, key=lambda a: -(share(a) if share(a) is not None else 1.0)):
+        s = share(a)
+        parts = str(a.get("input") or "").split("|")
+        name = parts[3] if len(parts) == 4 and parts[0] == "parameter" else ""
+        text = str(a.get("statement") or "").strip() or name or str(a.get("id") or "")
+        if name and text != name:
+            text = f"{name}: {text}"
+        if a.get("sourced"):
+            text += " (rests on a knowledge entry with a source)"
+        items.append({"label": f"{min(1.0, s):.0%}" if s is not None else "share unknown", "text": text})
+    return items
 
 
 def quantity_points(has_quantity: bool, has_gross_mass: bool = False, count: dict | None = None) -> dict | None:

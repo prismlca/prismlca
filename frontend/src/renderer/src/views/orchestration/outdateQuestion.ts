@@ -1,6 +1,6 @@
 /**
  * The question a profile or rule change asks before it makes models outdated. The backend refuses such a
- * change with how many models were built on the earlier state (409 `revision_outdates_models`); the page
+ * change with how many models were built before it (409 `revision_outdates_models`); the page
  * asks, and writes it again with `confirm` only when the person goes ahead. The pages write a field as soon
  * as it is left, so a slip would otherwise send every model of the portfolio back to be rebuilt.
  */
@@ -27,8 +27,8 @@ export function outdateQuestion(e: unknown, go: () => void, keep: () => void): C
     .join(' and ')
   const what =
     change && counts
-      ? `Changing ${change} makes ${counts} outdated: they were built on the earlier one.`
-      : 'This change makes models outdated: they were built on the earlier state.'
+      ? `Changing ${change} makes ${counts} outdated: they were built before this change.`
+      : 'This change makes models outdated: they were built before it.'
   return {
     title: 'Make models outdated?',
     message: `${what} ${after(without_run ?? 0, (accepted ?? 0) + (waiting ?? 0))}`,

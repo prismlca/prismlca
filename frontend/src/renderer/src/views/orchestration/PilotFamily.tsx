@@ -6,7 +6,7 @@
  */
 import type { PilotSummary } from '../../../../shared/orchestration'
 import ClampText from './ClampText'
-import { scopeText, valueText } from './knowledgeApi'
+import { readableText, scopeText, valueText } from './knowledgeApi'
 import type { Light, ProductScore } from './reviewApi'
 import { MODEL_STATE_LABEL, TASK_STATE, usd } from './runApi'
 import { LightChip } from './ScoreReasons'
@@ -159,7 +159,11 @@ export default function PilotFamily(p: Props): JSX.Element {
                             <td>{k.id}</td>
                             <td>{k.topic}</td>
                             <td className="orch-fam-statement">
-                              <ClampText text={k.statement} lines={2} what={`the statement of ${k.id}`} />
+                              <ClampText
+                                text={readableText(k.statement, k.datasets)}
+                                lines={2}
+                                what={`the statement of ${k.id}`}
+                              />
                             </td>
                             <td>
                               {valueText(k)}

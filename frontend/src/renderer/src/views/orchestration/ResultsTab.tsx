@@ -177,7 +177,7 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
                 <th>Light</th>
                 <th>Reference</th>
                 {t.methods.map((m, i) => (
-                  <th key={t.method_keys[i]} title={m.join(' › ')}>
+                  <th key={t.method_keys[i]} className="orch-indicator" title={m.join(' › ')}>
                     {methodName(m)}
                   </th>
                 ))}
@@ -206,7 +206,7 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
                     <td>
                       <LightChip light={r.light} priority={r.priority} />
                     </td>
-                    <td className="hint-sm">{r.reference ?? ''}</td>
+                    <td className="hint-sm orch-reference">{r.reference ?? ''}</td>
                     {r.empty ? (
                       <td className="hint-sm" colSpan={Math.max(1, t.methods.length)}>
                         {r.empty}

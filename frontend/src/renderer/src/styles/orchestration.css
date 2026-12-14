@@ -300,7 +300,7 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-decision { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); display: flex; flex-direction: column; gap: 4px; }
 .orch-decision-options { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; }
 .orch-decision-foot { display: flex; align-items: center; gap: 8px; }
-.orch-results .orch-table-wrap { flex: none; max-height: 60vh; }
+.orch-results .orch-table-wrap { flex: none; }
 .orch-table.compact { width: auto; }
 .orch-canary .orch-field { grid-template-columns: 110px 1fr; }
 
@@ -345,3 +345,39 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-mapping-level { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .orch-input.orch-unit-input { width: 120px; }
 .orch-preview > .orch-preview-counted { margin: -4px 0 10px; }
+/* What a review reason counts, one by one under it: the open findings, the assumptions with their share. */
+.orch-reason-items { list-style: none; margin: 2px 0 6px 4ch; padding: 0; color: var(--muted); }
+.orch-reason-items li { margin: 1px 0; }
+.orch-reason-item-label { display: inline-block; min-width: 9ch; color: var(--text); font-variant-numeric: tabular-nums; }
+.orch-review-summary { margin-top: 8px; }
+.orch-review-summary > .orch-pilot-summary { margin-top: 2px; }
+/* A knowledge entry opened under its own row of the table. */
+.orch-knowledge-table tr.orch-knowledge-open { cursor: default; }
+.orch-knowledge-table tbody tr.orch-knowledge-open:hover { background: none; }
+.orch-knowledge-table tr.orch-knowledge-open > td { padding: 0 0 12px; white-space: normal; max-width: 0; }
+.orch-knowledge-open .orch-knowledge-entry { margin-top: 2px; }
+.orch-knowledge-text .orch-chip { margin-left: 6px; }
+/* The statement, cut to three lines, would claim its whole length as the column's width: the column takes half
+   the table instead. */
+.orch-knowledge-table td.orch-knowledge-text { width: 50%; max-width: 0; }
+/* The import's file field: only "Choose a file…" shows, not the system's control in the system's language. */
+.orch-drop { position: relative; }
+.orch-drop .orch-file-input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.orch-drop:focus-within { border-color: var(--green); color: var(--text); }
+/* Results: the family spread is short and needs no sticky head; the products' table flows with the page, its
+   indicator heads and references wrap instead of pushing columns out of sight. */
+.orch-results .orch-table.compact thead th { position: static; }
+.orch-results .orch-table th.orch-indicator { min-width: 14ch; max-width: 26ch; white-space: normal; vertical-align: bottom; }
+.orch-results .orch-table td.orch-reference { min-width: 24ch; white-space: normal; }
+/* Products: name, brand and family wrap; where the table has less room than all its columns need (the product
+   open beside it), brand, key and size fold into a line under the name, so Model, Review and Own score stay in
+   view. */
+.orch-product-wrap { container-type: inline-size; container-name: orchproducts; }
+.orch-product-table td.orch-name { min-width: 16ch; white-space: normal; overflow-wrap: anywhere; }
+.orch-product-table td.orch-brand { min-width: 9ch; white-space: normal; }
+.orch-product-table td.orch-family { min-width: 10ch; white-space: normal; }
+.orch-product-table .orch-name-detail { display: none; color: var(--muted); font-size: var(--fs-label); }
+@container orchproducts (max-width: 880px) {
+  .orch-product-table .orch-col-detail { display: none; }
+  .orch-product-table .orch-name-detail { display: block; }
+}

@@ -11,6 +11,8 @@ import { splitAskTranscript } from './askTranscript'
 import { AnsweredQuestions } from './AnsweredQuestions'
 import { AnswerSources } from './WebSources'
 import { ChatChart } from './ChatChart'
+import { WorkerBrief } from './WorkerBrief'
+import { parseWorkerBrief } from '../../../shared/workerBrief'
 import { chartBlockCount, remarkChartBlocks } from './remarkChartBlocks'
 
 /**
@@ -49,7 +51,11 @@ export const MessageRow = memo(function MessageRow({
           provider={m.provider}
         />
       ) : null}
-      {m.role === 'assistant' ? <AssistantText text={m.content} onJump={onJump} /> : m.content}
+      {m.role === 'assistant' ? (
+        <AssistantText text={m.content} onJump={onJump} />
+      ) : (
+        <UserText text={m.content} />
+      )}
       {/* The pages the provider's web search found and the answer cites — read from the stored trace. */}
       {m.role === 'assistant' ? <AnswerSources traces={m.tools} /> : null}
       {/* The reason a run failed, as stored with its answer: the message the window showed at the time
@@ -85,6 +91,12 @@ export const MessageRow = memo(function MessageRow({
     </div>
   )
 })
+
+/** A user's message as typed — or, in a batch worker's chat, the assignment the run gave it, by sections. */
+function UserText({ text }: { text: string }): JSX.Element {
+  const brief = useMemo(() => parseWorkerBrief(text), [text])
+  return brief ? <WorkerBrief brief={brief} /> : <>{text}</>
+}
 
 /**
  * An assistant's text: Markdown, with the questions it asked and the user's answers drawn as such

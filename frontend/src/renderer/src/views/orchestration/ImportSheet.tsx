@@ -147,12 +147,13 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
         {!inspection ? (
           <label className="orch-drop">
             <input
+              className="orch-file-input"
               type="file"
               aria-label="Product list file"
               accept=".xlsx,.xlsm,.csv,.tsv,.txt"
               onChange={(e) => void onFile(e.target.files?.[0])}
             />
-            <span>Choose a file…</span>
+            <span className="btn">Choose a file…</span>
           </label>
         ) : preview ? (
           <ImportPreview preview={preview} />

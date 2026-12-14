@@ -118,6 +118,35 @@ describe('sending outdated models back to review', () => {
     expect(backToReview).toHaveBeenCalledTimes(1)
   })
 
+  it('offers no way back where only a new run answers what changed, and says so on the row', async () => {
+    const why = 'the knowledge entry it used changed: K-0008'
+    const run = (name: string): ReviewItem => item(name, { needs_run: [why] })
+    mount(queue({ stale: [run('Shampoo Mild')] }), () => ({}))
+    const group = await screen.findByRole('region', { name: 'Outdated' })
+    expect(within(group).getByText(`Only a new run brings it back to review: ${why}.`)).toBeTruthy()
+    expect(within(group).queryByRole('button', { name: /back to review/ })).toBeNull()
+    expect(within(group).queryByRole('button', { name: 'Send outdated models back to review' })).toBeNull()
+  })
+
+  it('says a model a run still holds waits for that run, not for a new one', async () => {
+    mount(queue({ stale: [item('Shampoo Mild', { needs_run: [], held_by_run: true })] }), () => ({}))
+    const group = await screen.findByRole('region', { name: 'Outdated' })
+    expect(within(group).getByText(/A run that has not ended holds it/)).toBeTruthy()
+    expect(within(group).queryByText(/Only a new run/)).toBeNull()
+    expect(within(group).queryByRole('button', { name: 'Send Shampoo Mild back to review' })).toBeNull()
+    // The group's question then says why it stays.
+    expect(within(group).getByRole('button', { name: 'Send outdated models back to review' })).toBeTruthy()
+  })
+
+  it('keeps the way back for the group while one of its models can go', async () => {
+    const run = item('Shampoo Kids', { needs_run: ['the product data changed'] })
+    mount(queue({ stale: [item('Shampoo Mild', { needs_run: [] }), run] }), () => ({}))
+    const group = await screen.findByRole('region', { name: 'Outdated' })
+    expect(within(group).getByRole('button', { name: 'Send outdated models back to review' })).toBeTruthy()
+    expect(within(group).getByRole('button', { name: 'Send Shampoo Mild back to review' })).toBeTruthy()
+    expect(within(group).queryByRole('button', { name: 'Send Shampoo Kids back to review' })).toBeNull()
+  })
+
   it('shows a model back without a run first, with what changed since its build', async () => {
     const after = {
       at: '2026-12-08T18:00:00Z',

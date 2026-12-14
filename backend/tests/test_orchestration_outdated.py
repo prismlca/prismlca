@@ -121,7 +121,7 @@ def test_changing_the_indicators_asks_first_then_outdates_every_model_built_on_t
     # All three could go back to review without a run afterwards (returning.py): the page says so.
     assert err["details"] == {"accepted": 2, "waiting": 1, "change": "the indicators", "without_run": 3}
     assert err["message"] == ("Changing the indicators makes 2 accepted models and 1 waiting model outdated: they "
-                              "were built on the earlier one.")
+                              "were built before this change.")
     # Refused means refused: no revision, no model touched.
     assert client.get(f"{API}/portfolios/{pid}/profile", headers=H).json()["rev"] == 1
     assert _binding_states()["m-mild"] == ("accepted", None)

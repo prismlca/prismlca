@@ -76,8 +76,16 @@ def review_queue(portfolio_id: str,
                  group: Literal["back", "red", "odd", "canaries", "sample", "yellow", "deferred", "stale"] | None = None,
                  offset: int = Query(0, ge=0), limit: int = Query(review.GROUP_PAGE, ge=0, le=200)) -> dict:
     """Each group's first ``limit`` items with complete counts (``limit=0``: the counts alone, for a tab's
-    badge); ``group`` + ``offset`` page through one group."""
-    return review.queue(portfolio_id, group=group, offset=offset, limit=limit)
+    badge); ``group`` + ``offset`` page through one group. Each outdated model shown says what keeps it from going
+    back to review without a run: ``needs_run`` (what only a new run answers, empty when nothing does) and
+    ``held_by_run`` (a run that has not ended holds it)."""
+    out = review.queue(portfolio_id, group=group, offset=offset, limit=limit)
+    stale = out["groups"].get("stale") or []
+    keeps = returning.keeps(portfolio_id, [e["binding_id"] for e in stale if e.get("binding_id")])
+    for e in stale:
+        k = keeps.get(e.get("binding_id")) or {}
+        e["needs_run"], e["held_by_run"] = k.get("needs_run", []), bool(k.get("held"))
+    return out
 
 
 @router.get("/portfolios/{portfolio_id}/scores", summary="Each product's review priority and light")

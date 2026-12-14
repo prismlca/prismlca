@@ -2,7 +2,8 @@
  * One product in the review queue: its light and priority, the result of the lead indicator, the worker's
  * own score and summary, why it got its priority (on request), what changed since a run built it when it went
  * back to review without one, and what a person can do with it — open the model with the worker's chat, accept
- * it, or send an outdated one back to review.
+ * it, send an outdated one back to review where that needs no run (else what keeps it), or, for one the checks
+ * gave up on, where to go next.
  */
 import { useState } from 'react'
 
@@ -15,6 +16,17 @@ export function AfterBuildLine({ after }: { after: AfterBuild }): JSX.Element {
   return (
     <div className="hint-sm orch-after-build">
       Back without a run: {after.changes.join('; ')}. Its last AI review saw the model before.
+    </div>
+  )
+}
+
+/** What a person can do with a product the checks gave up on: there is no accepting it as it is. */
+function AttentionLine({ item }: { item: Item }): JSX.Element {
+  return (
+    <div className="hint-sm orch-attention-line">
+      The checks gave up on it, so it cannot be accepted as it stands.{' '}
+      {item.model && item.chat_id ? 'Open shows its model and the worker’s chat, where it stopped. ' : ''}
+      To try again, select it on the Products tab and build it in a new run.
     </div>
   )
 }
@@ -113,7 +125,7 @@ export default function ReviewItem({
             Accept
           </button>
         ) : null}
-        {onBack && e.state === 'stale' && e.binding_id ? (
+        {onBack && e.state === 'stale' && e.binding_id && !e.needs_run?.length && !e.held_by_run ? (
           <button
             className="btn sm"
             aria-label={`Send ${name} back to review`}
@@ -129,6 +141,15 @@ export default function ReviewItem({
         <div className={`orch-canary-line ${e.canary_check.state}`}>Canary: {e.canary_check.detail}</div>
       ) : null}
       {e.stale_reason ? <div className="hint-sm">{e.stale_reason}</div> : null}
+      {e.state === 'stale' && e.needs_run?.length ? (
+        <div className="hint-sm">Only a new run brings it back to review: {e.needs_run.join('; ')}.</div>
+      ) : e.state === 'stale' && e.held_by_run ? (
+        <div className="hint-sm">
+          A run that has not ended holds it: it can go back to review once that run finishes or is cancelled
+          on the Runs tab.
+        </div>
+      ) : null}
+      {e.kind === 'attention' ? <AttentionLine item={e} /> : null}
       {e.after_build && e.state !== 'stale' ? <AfterBuildLine after={e.after_build} /> : null}
       {e.kind !== 'published' && (e.note || e.summary) ? (
         <div className="orch-pilot-summary">{e.note ?? e.summary}</div>
@@ -136,7 +157,12 @@ export default function ReviewItem({
       {open ? (
         <div className="orch-review-more">
           <ScoreReasons reasons={e.reasons} />
-          {e.summary && e.kind === 'published' ? <p className="orch-pilot-summary">{e.summary}</p> : null}
+          {e.summary && e.kind === 'published' ? (
+            <div className="orch-review-summary">
+              <span className="hint-sm">The worker&apos;s summary, in its own words:</span>
+              <p className="orch-pilot-summary">{e.summary}</p>
+            </div>
+          ) : null}
           {e.self_reason ? (
             <p className="hint-sm">The worker&apos;s reason for its score: {e.self_reason}</p>
           ) : null}

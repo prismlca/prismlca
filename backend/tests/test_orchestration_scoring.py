@@ -20,13 +20,31 @@ def test_health_counts_errors_and_warnings_up_to_their_caps():
 
 
 def test_open_review_findings_count_eight_each_at_most_24():
-    found = [{"id": f"F{i}"} for i in range(5)]
+    found = [{"id": f"F{i}", "finding": f"Finding {i}"} for i in range(5)]
     assert points(scoring.review_points({"review": {"open": found[:2]}})) == 16
-    line = scoring.review_points({"review": {"open": found}})
-    assert line["points"] == 24 and "F0" in line["detail"]
-    # Six are named, the rest counted, so the list never reads as all of them.
-    many = scoring.review_points({"review": {"open": [{"id": f"F{i}"} for i in range(8)]}})
-    assert many["detail"] == "8 review finding(s) left open: F0, F1, F2, F3, F4, F5 and 2 more."
+    line = scoring.review_points({"review": {"findings": 11, "open": found}})
+    assert line["points"] == 24
+    # Counted against the last review's own findings, and each open one listed with what it says: a worker's
+    # summary may count the findings of every review it ran, and the two numbers have to be told apart.
+    assert line["detail"] == "5 of 11 findings of its last AI review left open."
+    assert line["items"][0] == {"label": "F0", "text": "Finding 0"} and len(line["items"]) == 5
+    one = scoring.review_points({"review": {"open": found[:1]}})
+    assert one["detail"] == "1 finding of its last AI review left open."
+
+
+def test_the_assumption_reason_lists_each_with_its_share_weightiest_first():
+    line = scoring.assumption_points([
+        {"id": "A-1", "input": "parameter|||w_sles", "share": 0.26, "sourced": False, "statement": "SLES 10 %."},
+        {"id": "A-2", "input": "parameter|||density", "share": 1.0, "sourced": False, "statement": "1.03 kg/l."},
+        {"id": "A-3", "input": "exchange|abc|7|", "share": None, "sourced": True, "statement": "Bottle 29 g."},
+        {"id": "A-4", "input": "parameter|||m_cap", "share": 0.01, "sourced": False},
+    ])
+    assert line["items"] == [
+        {"label": "100%", "text": "density: 1.03 kg/l."},
+        {"label": "share unknown", "text": "Bottle 29 g. (rests on a knowledge entry with a source)"},
+        {"label": "26%", "text": "w_sles: SLES 10 %."},
+        {"label": "1%", "text": "m_cap"},
+    ]
 
 
 def test_assumptions_weigh_by_their_inputs_share_and_count_one_input_once():

@@ -96,7 +96,7 @@ const queue = (extra: Partial<Queue> = {}): Queue => ({
   ...extra
 })
 
-function mount() {
+function mount(q: Queue = queue()) {
   const accept = vi.fn((body: unknown, _path: string) => {
     const ids = (body as { binding_ids: string[] }).binding_ids
     return {
@@ -125,7 +125,7 @@ function mount() {
     <ReviewQueue portfolioId="pf" onGoToChat={onGoToChat} onOpenRuns={onOpenRuns} onCount={onCount} />,
     {
       routes: {
-        [`GET ${B}/portfolios/pf/review`]: queue(),
+        [`GET ${B}/portfolios/pf/review`]: q,
         [`POST ${B}/portfolios/pf/accept`]: accept,
         [`POST ${B}/portfolios/pf/decisions/D-1/answer`]: answer,
         [`PUT ${B}/portfolios/pf/review-settings`]: thresholds
@@ -173,6 +173,23 @@ describe('the review queue', () => {
     expect(within(red).getByRole('list', { name: 'Why this priority' }).textContent).toContain(
       'Outlier in its family'
     )
+  })
+
+  it('says what can be done with a product the checks gave up on, and offers no Accept', async () => {
+    const gaveUp = item('Shampoo Stuck', {
+      kind: 'attention',
+      state: null,
+      binding_id: null,
+      light: 'red',
+      note: 'The worker ended without finishing, on every attempt.'
+    })
+    const base = queue()
+    mount(queue({ groups: { ...base.groups, red: [gaveUp] } }))
+    const row = await screen.findByRole('listitem', { name: 'Review Shampoo Stuck' })
+    expect(row.textContent).toContain('The checks gave up on it, so it cannot be accepted as it stands.')
+    expect(row.textContent).toContain('Open shows its model and the worker’s chat, where it stopped.')
+    expect(row.textContent).toContain('select it on the Products tab and build it in a new run')
+    expect(within(row).queryByRole('button', { name: 'Accept Shampoo Stuck' })).toBeNull()
   })
 
   it('accepts one, a selection, or all green after asking — and says why one was not', async () => {
