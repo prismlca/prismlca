@@ -6,6 +6,7 @@ import hashlib
 from pathlib import Path
 
 from test_orchestration_import import API, ROWS, H, portfolio, products, run_import, xlsx
+from test_orchestration_review import _binding, _end, _ok, _publish, _signals, _start
 
 
 def test_classification_proposals_land_only_on_pending_products(client, project):
@@ -163,6 +164,74 @@ def test_delete_portfolio_keeps_the_others(client, project):
     originals = {p.stem for p in (store.data_dir() / "sources").iterdir() if p.is_file()}
     assert hashlib.sha256(kept_file).hexdigest() in originals
     assert hashlib.sha256(dropped_file).hexdigest() not in originals
+
+
+def _with_history(client, name: str) -> str:
+    """A portfolio whose pilot was built at a cost, released with a playbook, and accepted by a person."""
+    pid = portfolio(client, name)
+    run_import(client, pid, xlsx([[f"S-{n}", f"Shampoo {n}", "Kleen", "Hair care", 250, 2.99] for n in range(3)]))
+    cur = client.get(f"{API}/portfolios/{pid}/profile", headers=H).json()
+    _ok(client.post(f"{API}/portfolios/{pid}/profile",
+                    json={"body": dict(cur["body"], background={"database": ""}, pilots_per_family=1)}, headers=H))
+    ids = [p["id"] for p in products(client, pid)]
+    _ok(client.post(f"{API}/portfolios/{pid}/classify/decide",
+                    json={"product_ids": ids, "family": "Shampoo", "state": "confirmed"}, headers=H))
+    run = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": ids}, headers=H))["run"]
+    pilot = _ok(client.post(f"{API}/runs/{run['id']}/next", headers=H))["task"]
+    _, attempt = _start(client, pilot, f"{name} pilot")
+    _ok(client.post(f"{API}/attempts/{attempt}/ledger",
+                    json={"request_id": f"{name}-req", "leg": "main", "model": "m", "cost_usd": 0.2}, headers=H))
+    _end(client, pilot, attempt, "done")
+    _publish(client, pilot, attempt, _signals(0.25))
+    assert _ok(client.post(f"{API}/runs/{run['id']}/next", headers=H))["task"] is None  # waits for the release
+    _ok(client.post(f"{API}/runs/{run['id']}/release",
+                    json={"decisions": [{"family": "Shampoo", "playbook": "Bottle first."}]}, headers=H))
+    accepted = _ok(client.post(f"{API}/portfolios/{pid}/accept",
+                               json={"binding_ids": [_binding(client, pilot["id"])["id"]]}, headers=H))
+    assert accepted["accepted"] == 1
+    return pid
+
+
+def test_delete_portfolio_with_runs_costs_and_accepted_models(client, project):
+    """Its ledger, accepted results and pilot releases go with it; every other row stays as it was, the index of
+    the models it built among them (the models are the workspace's)."""
+    from prism_lca.orchestration import store
+
+    keep, drop = _with_history(client, "Keep"), _with_history(client, "Drop")
+
+    def tables() -> dict[str, list[tuple]]:
+        with store.reading() as conn:
+            names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' "
+                                                "AND name NOT LIKE 'sqlite_%'")]
+            return {n: sorted((tuple(r) for r in conn.execute(f"SELECT * FROM {n}")), key=repr) for n in names}
+
+    # The ids a row of the dropped portfolio names, one of them at least: its own, its runs', tasks', attempts',
+    # products', sources', models' (bindings) and knowledge entries'.
+    with store.reading() as conn:
+        def ids(sql: str) -> set[str]:
+            return {r[0] for r in conn.execute(sql, (drop,))}
+
+        runs_ = "SELECT id FROM run WHERE portfolio_id = ?"
+        products_ = "SELECT id FROM product WHERE portfolio_id = ?"
+        marks = {drop} | ids(runs_) | ids(products_) | ids("SELECT id FROM source WHERE portfolio_id = ?") \
+            | ids(f"SELECT id FROM task WHERE run_id IN ({runs_})") \
+            | ids(f"SELECT id FROM attempt WHERE task_id IN (SELECT id FROM task WHERE run_id IN ({runs_}))") \
+            | ids(f"SELECT id FROM binding WHERE product_id IN ({products_})") \
+            | ids("SELECT id FROM knowledge WHERE portfolio_id = ?")
+
+    def mentions(row: tuple) -> bool:
+        return any(isinstance(v, str) and (v in marks or any(len(m) == 36 and m in v for m in marks)) for v in row)
+
+    before = tables()
+    for table in ("ledger", "accepted_result", "pilot_release", "attempt", "knowledge"):
+        assert {mentions(r) for r in before[table]} == {True, False}, table  # rows of both portfolios
+    assert client.post(f"{API}/portfolios/{drop}/delete", headers=H).json() == {"deleted": True}
+    after = tables()
+    assert {t: rows for t, rows in after.items() if any(mentions(r) for r in rows)} == {}
+    assert after == {t: [r for r in rows if not mentions(r)] for t, rows in before.items()}
+    assert {r[0] for r in after["idx_result"]} == {"Keep pilot", "Drop pilot"}
+    assert [p["name"] for p in client.get(f"{API}/portfolios", headers=H).json()["portfolios"]] == ["Keep"]
+    assert len(products(client, keep)) == 3
 
 
 def test_a_backup_waits_for_orchestration_writes(client, project):

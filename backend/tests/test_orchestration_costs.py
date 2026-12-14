@@ -169,3 +169,27 @@ def test_more_than_three_red_of_a_familys_first_ten_pause_until_a_person_resumes
     _ok(client.post(f"{API}/runs/{run['id']}/state", json={"to": "running"}, headers=H))
     assert _ok(client.get(f"{API}/runs/{run['id']}/health", headers=H))["pause"] is None  # seen, not again
     assert _state(client, tasks[0]) == "needs_attention"
+
+
+def test_a_family_counts_what_the_run_builds_for_it_though_products_moved_to_another_since(client, project):
+    """The family is the one the run was planned with: a reclassification during the run neither splits a family's
+    red products nor counts them for another."""
+    pid = portfolio(client)
+    rows = [[f"S-{n}", f"Shampoo {n}", "Kleen", "Personal care > Hair care", 250, 2.99] for n in range(5)]
+    run_import(client, pid, xlsx(rows))
+    cur = client.get(f"{API}/portfolios/{pid}/profile", headers=H).json()
+    _ok(client.post(f"{API}/portfolios/{pid}/profile", json={"body": dict(cur["body"], background={"database": ""})},
+                    headers=H))
+    ids = [p["id"] for p in products(client, pid)]
+    _ok(client.post(f"{API}/portfolios/{pid}/classify/decide",
+                    json={"product_ids": ids, "family": "Shampoo", "state": "confirmed"}, headers=H))
+    run = _run(client, pid, ids)
+    with store.writing() as conn:
+        tasks = conn.execute("SELECT id, product_id FROM task WHERE run_id = ? ORDER BY sort", (run["id"],)).fetchall()
+        conn.execute(f"UPDATE task SET state = 'needs_attention' WHERE id IN ({','.join('?' * 4)})",
+                     tuple(t["id"] for t in tasks[:4]))
+    _ok(client.post(f"{API}/portfolios/{pid}/classify/decide",
+                    json={"product_ids": [t["product_id"] for t in tasks[:2]], "family": "Conditioner",
+                          "state": "confirmed"}, headers=H))
+    pause = _ok(client.get(f"{API}/runs/{run['id']}/health", headers=H))["pause"]
+    assert pause and pause["key"] == "family_red:Shampoo" and pause["note"].startswith("4 of the first 4")
