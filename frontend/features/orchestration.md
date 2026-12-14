@@ -60,7 +60,12 @@ page writes a model.
   how far over its budget the run can end at most ("At worst it ends $x over its budget, as long as no
   request costs more than $y"), and which pilots it builds first ("Pilots first: …, then N products
   follow"; or, when every product follows a family released before, that it is built from what that settled),
-  and what goes to which provider ("What goes to <provider>: …"); "Build models" in that dialog starts it.
+  where its models are found ("filed together in the portfolio’s folder on the Overview"), and what goes to
+  which provider ("What goes to <provider>: …"); "Build models" in that dialog starts it.
+- Every model a batch run creates is filed in one folder of the Overview's model list, made with the
+  portfolio's name when the run creates the portfolio's first model. Models built for the portfolio before
+  and filed nowhere go into it at that moment too. It is an ordinary folder: renamed, it is still the one;
+  a model moved out of it stays out; deleted (its models stay, unfiled), the next run makes it again.
 - The batch run strip ("Batch run", above the tree): the run working now, else the latest paused one,
   else the latest, with its state, products finished, money spent; "Pause batch run" while it works,
   "Resume batch run" when it is paused ("Review the pilots" instead when its pilots wait for their

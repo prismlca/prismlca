@@ -13,11 +13,15 @@
  * same journal: the copy carries the birth id and is marked pending until it is whole, so a copy cut off is
  * found half made, deleted and made again. Once bound, what the copy came with is recorded for the follower
  * — its assumptions, moved to the copy's codes, and its knowledge uses — before its first attempt.
+ *
+ * A model the step made is filed in the portfolio's folder of the model list (portfolioFolder.ts) before it
+ * is bound, so a step taken up again files it again; a model already bound stays where a person put it.
  */
 import { randomUUID } from 'node:crypto'
 
 import { modelMarkers } from './assumptions'
 import { precedents } from './consistencyRecords'
+import { fileInPortfolioFolder } from './portfolioFolder'
 import {
   bornState,
   copyMap,
@@ -115,7 +119,16 @@ async function makeCopy(
   return name
 }
 
-export async function provision(api: Transport, task: TaskRecord, briefing: Briefing): Promise<Provisioned> {
+/**
+ * @param halted whether the run was stopped now; asked only while the portfolio's earlier models are taken
+ *   into its new folder, which may be many writes. The step's own few writes finish.
+ */
+export async function provision(
+  api: Transport,
+  task: TaskRecord,
+  briefing: Briefing,
+  halted: () => boolean = () => false
+): Promise<Provisioned> {
   const copyOf = briefing.start?.strategy === 'copy' ? briefing.start.precedent?.database : undefined
   const bound = await tasks.binding(api, task.id)
   if (bound) {
@@ -144,7 +157,7 @@ export async function provision(api: Transport, task: TaskRecord, briefing: Brie
     if (!made?.database || made.pending) {
       if (made?.database) await deleteModel(api, made.database, planned.id)
       await tasks.closeOperation(api, planned.id, 'conflict', 'Its precedent is no longer a released model.')
-      return provision(api, task, briefing)
+      return provision(api, task, briefing, halted)
     }
   }
   let database = target.copy_of ? null : await modelBorn(api, target.birth)
@@ -177,6 +190,7 @@ export async function provision(api: Transport, task: TaskRecord, briefing: Brie
   }
   const prefill = studyPrefill(briefing.profile.body)
   if (Object.keys(prefill).length) await setStudy(api, database, prefill, planned.id)
+  await fileInPortfolioFolder(api, briefing.run.portfolio_id, database, halted)
   try {
     await tasks.bind(api, task, database, target.birth)
   } catch (e) {

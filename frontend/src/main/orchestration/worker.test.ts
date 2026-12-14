@@ -323,6 +323,54 @@ describe('providing the model', () => {
     )
   })
 
+  it('files the model it created in the portfolio’s folder before binding it, and leaves a bound one alone', async () => {
+    const filed: string[] = []
+    const routes = (bound: boolean) =>
+      fakeBackend({
+        'GET /api/v1/orchestration/tasks/t-1/binding': () =>
+          bound ? { binding: { database: 'Shampoo', birth: 'orc-abc' } } : { binding: null },
+        'POST /api/v1/orchestration/tasks/t-1/operations': (b) => ({
+          id: 'op-1',
+          target: b.target,
+          state: 'planned',
+          resumed: false
+        }),
+        'GET /api/v1/orchestration/model-names': () => ({ names: [] }),
+        'GET /api/v1/databases/born/': () => ({ database: bound ? 'Shampoo' : null }),
+        'POST /api/v1/databases/foreground': () => ({}),
+        'POST /api/v1/study': () => ({}),
+        'GET /api/v1/orchestration/portfolios/p-1/folder': () => ({
+          name: 'Drugstore',
+          folder_id: 'f-1',
+          models: []
+        }),
+        'GET /api/v1/databases/folders': () => ({ folders: [{ id: 'f-1', name: 'Drugstore' }], of: {} }),
+        'POST /api/v1/databases/folders/assign': (b) => {
+          filed.push(`${b.database} → ${b.folder_id}`)
+          return {}
+        },
+        'POST /api/v1/orchestration/tasks/t-1/bind': () => ({ id: 'b-1', created: true }),
+        'POST /api/v1/orchestration/operations/op-1/close': () => ({ closed: true })
+      })
+    const inPortfolio = briefing({
+      run: { id: 'run-1', title: 'Build models', settings: {}, portfolio_id: 'p-1' }
+    })
+
+    const fresh = routes(false)
+    expect(await provision(fresh.api, task, inPortfolio)).toEqual({ database: 'Shampoo 250 ml' })
+    expect(filed).toEqual(['Shampoo 250 ml → f-1'])
+    const paths = fresh.seen.map((s) => s.path)
+    expect(paths.indexOf('/api/v1/databases/folders/assign')).toBeLessThan(
+      paths.indexOf('/api/v1/orchestration/tasks/t-1/bind')
+    )
+
+    // Bound before: wherever a person has put the model since, it stays there.
+    filed.length = 0
+    const again = routes(true)
+    expect(await provision(again.api, task, inPortfolio)).toEqual({ database: 'Shampoo' })
+    expect(filed).toEqual([])
+  })
+
   it('after an interruption, finds the model it already created instead of creating another', async () => {
     const { api, seen } = fakeBackend({
       'GET /api/v1/orchestration/tasks/t-1/binding': () => ({ binding: null }),

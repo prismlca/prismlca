@@ -69,6 +69,35 @@ def rename(portfolio_id: str, name: str) -> dict:
     return {"id": portfolio_id, "name": name}
 
 
+def folder(portfolio_id: str) -> dict:
+    """What a run needs to file a portfolio's models together in the model list: the overview folder it made
+    for them before (``folder_id``, none yet for a portfolio no run has built for), the portfolio's name to
+    name a new one after, and the models built for its products so far (as the bindings name them; the route
+    leaves out one that no longer exists).
+
+    The folder itself is the core's (engine/model_folders.py) and an ordinary one: a person may rename it,
+    move models out of it or delete it, and it stays when the portfolio's data is removed. Here is only the
+    note which one it is.
+    """
+    with store.reading() as conn:
+        row = check_portfolio(conn, portfolio_id)
+        models = [
+            r["database"] for r in conn.execute(
+                "SELECT b.database FROM binding b JOIN product p ON p.id = b.product_id "
+                "WHERE p.portfolio_id = ? AND b.state != 'deleted' ORDER BY b.database", (portfolio_id,)
+            )
+        ]
+    return {"name": row["name"], "folder_id": row["overview_folder_id"], "models": models}
+
+
+def set_folder(portfolio_id: str, folder_id: str | None) -> dict:
+    """Note the overview folder a run files this portfolio's models in (none: it is gone)."""
+    with store.writing() as conn:
+        check_portfolio(conn, portfolio_id)
+        conn.execute("UPDATE portfolio SET overview_folder_id = ? WHERE id = ?", (folder_id or None, portfolio_id))
+    return {"folder_id": folder_id or None}
+
+
 def delete(portfolio_id: str) -> dict:
     """Remove a portfolio's rows and the originals no other portfolio's import refers to. No model is
     touched — none belongs to the portfolio's data.

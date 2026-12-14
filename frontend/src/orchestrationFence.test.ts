@@ -67,6 +67,10 @@ const CORE_CALLS: Record<string, string> = {
     'a follower’s model starts as a copy of a released model of its family (journaled, with a birth id)',
   'POST /api/v1/databases/foreground/delete':
     'a copy the run made and found half made is removed and made again',
+  'GET /api/v1/databases/folders': 'the model list’s folders, to find the portfolio’s among them',
+  'POST /api/v1/databases/folders':
+    'the portfolio’s folder, made when a run creates the portfolio’s first model',
+  'POST /api/v1/databases/folders/assign': 'a model the run created is filed in its portfolio’s folder',
   'GET /api/v1/databases/copy-map':
     'which code of the copy is which of its original, for the inherited assumptions',
   'GET /api/v1/study/comparison-brief': 'what a follower reads about the released model it learns from',
