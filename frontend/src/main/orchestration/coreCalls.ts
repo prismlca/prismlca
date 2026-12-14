@@ -4,7 +4,8 @@
  * method and the reason, so a new door is a visible line in the same diff that needs it.
  *
  * A batch run builds models, so unlike the rest of the mode it writes to the core: it creates a model,
- * prefills its study, opens its chat and writes an assumption's block into a comment. It does so only
+ * files it in the portfolio's folder of the model list, prefills its study, opens its chat and writes an
+ * assumption's block into a comment. It does so only
  * while it holds the workspace reservation, with the run's token on every request (workerHost.ts), and
  * only while the mode is switched on — switching it off stops the run before anything else is written.
  * What the agent itself writes goes through the chat's own tools, not through here.
@@ -129,6 +130,23 @@ export const namesLike = (api: Transport, base: string): Promise<string[]> =>
 /** Create the model, carrying its birth id; `turn` files the audit line under the provisioning step. */
 export const createModel = (api: Transport, name: string, birth: string, turn: string): Promise<unknown> =>
   call(api, 'POST', '/api/v1/databases/foreground', { name, birth }, { 'X-Prism-Turn': turn })
+
+// -- the portfolio's folder in the model list ---------------------------------------------------------
+
+export interface ModelFolders {
+  folders: Array<{ id: string; name: string }>
+  /** Which model sits in which folder; a model in none is not in the map. */
+  of: Record<string, string>
+}
+
+export const modelFolders = (api: Transport): Promise<ModelFolders> =>
+  call(api, 'GET', '/api/v1/databases/folders')
+
+export const createFolder = (api: Transport, name: string): Promise<{ id: string; name: string }> =>
+  call(api, 'POST', '/api/v1/databases/folders', { name })
+
+export const fileModel = (api: Transport, database: string, folderId: string): Promise<unknown> =>
+  call(api, 'POST', '/api/v1/databases/folders/assign', { database, folder_id: folderId })
 
 export const setStudy = (
   api: Transport,

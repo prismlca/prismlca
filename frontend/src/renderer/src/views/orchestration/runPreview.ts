@@ -4,8 +4,8 @@
  * when a product's cap trips, which the run holds back from its budget (main/orchestration/costs.ts). That
  * bound rests on what a request has cost so far, so the sentence says so. The requests in flight are limited
  * for the run as a whole, not per product, which the text says where more than one product is built at once.
- * And which products it builds first: a family's pilots, before a person releases the rest of it; and what of
- * the portfolio the run sends to the AI provider.
+ * And which products it builds first: a family's pilots, before a person releases the rest of it; where the
+ * models it creates are found afterwards; and what of the portfolio the run sends to the AI provider.
  */
 import type { RunPreview } from '../../../../shared/orchestration'
 import { usd } from './runApi'
@@ -45,8 +45,13 @@ export function sentText(provider: string): string {
   )
 }
 
+/** Where the models the run creates are found (main/orchestration/portfolioFolder.ts). The folder is named
+ *  after the portfolio when it is made and a person may rename it, so the sentence names no name. */
+export const FILED_TEXT =
+  ' The models it creates are filed together in the portfolio’s folder on the Overview.'
+
 export function previewText(p: RunPreview, provider?: string): string {
-  return moneyText(p) + pilotText(p) + (provider ? sentText(provider) : '')
+  return moneyText(p) + pilotText(p) + FILED_TEXT + (provider ? sentText(provider) : '')
 }
 
 function moneyText(p: RunPreview): string {

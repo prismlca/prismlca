@@ -113,7 +113,7 @@ export interface GateReport {
 }
 
 export interface Briefing {
-  run: { id: string; title: string; settings: Record<string, unknown> }
+  run: { id: string; title: string; settings: Record<string, unknown>; portfolio_id?: string }
   task: { id: string; attempts: number; chat_id: string | null }
   product: {
     id: string

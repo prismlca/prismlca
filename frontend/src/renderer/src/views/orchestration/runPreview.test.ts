@@ -68,6 +68,12 @@ describe('the run preview', () => {
     )
   })
 
+  it('says where the run’s models are found, before what leaves the computer', () => {
+    const text = previewText(base, 'Anthropic')
+    expect(text).toContain('filed together in the portfolio’s folder on the Overview.')
+    expect(text.indexOf('portfolio’s folder')).toBeLessThan(text.indexOf('What goes to Anthropic'))
+  })
+
   it('says what goes to which provider, at the click that sends it', () => {
     const text = previewText(base, 'Anthropic')
     expect(text).toContain('What goes to Anthropic: for each product, all the data delivered for it')

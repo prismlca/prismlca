@@ -164,7 +164,7 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
   const b = await tasks.briefing(api, task.id)
   const profile = b.profile.body
   const cap = capOf(profile, b.role)
-  const provided = await provision(api, task, b)
+  const provided = await provision(api, task, b, env.halted)
   if ('conflict' in provided) {
     await tasks.move(api, task, ['provisioning'], 'needs_attention', { note: provided.conflict })
     return OK

@@ -64,7 +64,8 @@ def for_task(task_id: str) -> dict:
         # family since is built there by a later run.
         family = task["family_key"] or (product["family_key"] if product else None)
         out: dict[str, Any] = {
-            "run": {"id": task["run_id"], "title": task["title"], "settings": json.loads(task["settings"])},
+            "run": {"id": task["run_id"], "title": task["title"], "settings": json.loads(task["settings"]),
+                    "portfolio_id": task["portfolio_id"]},
             "task": {"id": task_id, "attempts": task["attempts"], "chat_id": task["chat_id"]},
             "product": {
                 "id": task["product_id"], "key": product["external_key"] if product else None,

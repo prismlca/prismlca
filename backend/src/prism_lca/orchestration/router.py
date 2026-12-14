@@ -30,6 +30,11 @@ class NameBody(BaseModel):
     name: str = Field(min_length=1, max_length=200)
 
 
+class FolderBody(BaseModel):
+    #: The id of a model folder of the overview; null when the noted one is gone.
+    folder_id: str | None = Field(default=None, max_length=200)
+
+
 class UploadBody(BaseModel):
     file: str = Field(min_length=1, max_length=400)
     #: The file itself, base64, without a data-URL prefix.
@@ -132,6 +137,22 @@ def delete_portfolio(portfolio_id: str) -> dict:
     # Checked again where a starting run cannot slip in between: its records would go with the portfolio.
     with reservation.checked_write("changing the orchestration data"):
         return portfolios.delete(portfolio_id)
+
+
+@router.get("/portfolios/{portfolio_id}/folder", summary="The overview folder a portfolio's models are filed in")
+def portfolio_folder(portfolio_id: str) -> dict:
+    """The models are those that still exist: a folder keeps its members by name and takes any name, so one
+    that is gone would stay in it as an entry for nothing."""
+    from prism_lca.engine.bootstrap import get_bd
+
+    out = portfolios.folder(portfolio_id)
+    existing = set(get_bd().databases)
+    return {**out, "models": [name for name in out["models"] if name in existing]}
+
+
+@router.post("/portfolios/{portfolio_id}/folder", summary="Note the overview folder a run files the models in")
+def note_portfolio_folder(portfolio_id: str, body: FolderBody) -> dict:
+    return portfolios.set_folder(portfolio_id, body.folder_id)
 
 
 # -- import -------------------------------------------------------------------------------------------
