@@ -67,7 +67,7 @@ import { CHAT_OFFLINE_MS } from './providers/retryPolicy'
 import { refusalNote } from './stopNotes'
 import { TurnText } from './turnText'
 import { aiLog } from './aiLog'
-import { noteEcho, turnNote } from './turnNote'
+import { activeModelLine, noteEcho, turnNote } from './turnNote'
 import { createRunTelemetry } from './roundLog'
 import { describeWebLookups, RoundLookups } from './webLookups'
 import { logProviderError, storedError } from './providerErrorLog'
@@ -749,7 +749,10 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
   // because that is what the renderer persists and what `keepTranscript` has to match next turn.
   const attached = req.attachments?.filter((a) => a.id && !a.error) ?? []
   // What changes from turn to turn rides on the USER turn, not in the system prompt (turnNote.ts).
-  const notedText = [turnNote(studyLanguage, req.history.length === 0 && !unattended), req.userText]
+  const notedText = [
+    turnNote(req.activeDb, studyLanguage, req.history.length === 0 && !unattended),
+    req.userText
+  ]
     .filter(Boolean)
     .join('\n\n')
   const userContent: ChatMessage['content'] = attached.length
@@ -1131,7 +1134,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
           roundText = ''
           toolCalls = null
           // A copy of the turn note at the head of the reply is held back and dropped (turnNote.ts).
-          const echo = noteEcho()
+          const echo = noteEcho(activeModelLine(req.activeDb))
           let nextRepeatCheck = REPEAT_MIN_CHARS
           // Per round: the count answers "is this round still moving?", so it starts at zero with
           // the round rather than accumulating across a turn.
