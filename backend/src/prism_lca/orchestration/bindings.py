@@ -284,7 +284,7 @@ def outdate_behind(conn: sqlite3.Connection, portfolio_id: str, change: str, con
         counts = " and ".join(f"{n} {word} model{'' if n == 1 else 's'}"
                               for n, word in ((accepted, "accepted"), (waiting, "waiting")) if n)
         raise PrismError(
-            f"Changing {change} makes {counts} outdated: they were built on the earlier one.",
+            f"Changing {change} makes {counts} outdated: they were built before this change.",
             code="revision_outdates_models", status_code=409,
             hint="A new run rebuilds them. Send the change again with confirm to go ahead, or keep the current one.",
             details={"accepted": accepted, "waiting": waiting, "change": change, "without_run": back})

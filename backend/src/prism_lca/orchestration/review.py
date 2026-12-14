@@ -322,9 +322,21 @@ def evaluate(conn: sqlite3.Connection, portfolio_id: str) -> dict:
     for e in entries:
         if "quantities" in e:
             e["quantity"] = _quantity(e["quantities"])
+    _with_statements(conn, [e for e in entries if e["kind"] == "published"])
     lead = _lead_method(body, [e for e in entries if e["kind"] == "published"])
     _score_all(entries, lead, limits)
     return {"entries": entries, "lead": lead, "thresholds": limits}
+
+
+def _with_statements(conn: sqlite3.Connection, entries: list[dict]) -> None:
+    """Each assumption in these entries' signals with what it assumes, read from its record: the reason that counts
+    them lists them too. The signals keep only what the priority weighs."""
+    assumptions = [a for e in entries for a in (e.get("signals") or {}).get("assumptions") or [] if isinstance(a, dict)]
+    said = dict(_Portfolio._many(conn, "SELECT id, statement FROM assumption WHERE id IN ({})",
+                                 [a.get("id") for a in assumptions]))
+    for a in assumptions:
+        if said.get(a.get("id")):
+            a["statement"] = said[a["id"]]
 
 
 def _score_all(entries: list[dict], lead: list[str] | None, limits: dict) -> None:

@@ -1,6 +1,7 @@
 /**
  * Why a product has its review priority: the light, the priority out of 100 and each signal that added to
- * it, weightiest first. Shown in the review queue and in the product panel.
+ * it, weightiest first, with what a signal counts listed under it (the open findings, the assumptions). Shown in
+ * the review queue and in the product panel.
  */
 import { LIGHT_LABEL, SIGNAL_LABEL, type Light, type Reason } from './reviewApi'
 
@@ -33,6 +34,15 @@ export default function ScoreReasons({ reasons }: { reasons: Reason[] | null | u
           <span className="orch-reason-points">{r.points ? `+${r.points}` : ''}</span>
           <b>{SIGNAL_LABEL[r.signal] ?? r.signal}</b>
           {r.detail ? <span className="orch-reason-detail"> {r.detail}</span> : null}
+          {r.items?.length ? (
+            <ul className="orch-reason-items" aria-label={SIGNAL_LABEL[r.signal] ?? r.signal}>
+              {r.items.map((it, j) => (
+                <li key={j}>
+                  <span className="orch-reason-item-label">{it.label}</span> {it.text}
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </li>
       ))}
     </ul>

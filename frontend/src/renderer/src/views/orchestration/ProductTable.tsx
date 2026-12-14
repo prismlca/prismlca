@@ -1,7 +1,8 @@
 /**
  * The products of the current filter, a page at a time. A row opens the product; the checkboxes collect
  * products for the actions above the table (move, family, confirm, build models) — on this page, or every
- * product the filter matches.
+ * product the filter matches. Where the table has little room (the product open beside it, a narrow window),
+ * brand, key and size fold into a line under the name, so the model's columns stay in view.
  */
 import type { Classification, ProductRow } from './api'
 import { quantityText } from './api'
@@ -16,6 +17,10 @@ export const STATE_LABEL: Record<Classification, string> = {
   confirmed: 'Confirmed',
   unclassifiable: 'Unclassifiable'
 }
+
+/** Brand, key and size on one line, for the name's cell when their own columns are folded away. */
+const detailText = (r: ProductRow): string =>
+  [r.brand, r.key, quantityText(r.volume ?? r.mass_net ?? r.count)].filter(Boolean).join(' · ')
 
 interface Props {
   rows: ProductRow[]
@@ -39,8 +44,8 @@ interface Props {
 export default function ProductTable(p: Props): JSX.Element {
   const allOn = p.rows.length > 0 && p.rows.every((r) => p.selected.has(r.id))
   return (
-    <div className="orch-table-wrap">
-      <table className="orch-table" aria-label="Products">
+    <div className="orch-table-wrap orch-product-wrap">
+      <table className="orch-table orch-product-table" aria-label="Products">
         <thead>
           <tr>
             <th className="orch-check">
@@ -52,9 +57,9 @@ export default function ProductTable(p: Props): JSX.Element {
               />
             </th>
             <th>Product</th>
-            <th>Brand</th>
-            <th>Key</th>
-            <th>Size</th>
+            <th className="orch-col-detail">Brand</th>
+            <th className="orch-col-detail">Key</th>
+            <th className="orch-col-detail">Size</th>
             <th>Family</th>
             <th>State</th>
             <th>Model</th>
@@ -84,11 +89,12 @@ export default function ProductTable(p: Props): JSX.Element {
                     missing
                   </span>
                 ) : null}
+                <span className="orch-name-detail">{detailText(r)}</span>
               </td>
-              <td>{r.brand ?? ''}</td>
-              <td className="orch-key">{r.key}</td>
-              <td className="orch-num">{quantityText(r.volume ?? r.mass_net ?? r.count)}</td>
-              <td>
+              <td className="orch-brand orch-col-detail">{r.brand ?? ''}</td>
+              <td className="orch-key orch-col-detail">{r.key}</td>
+              <td className="orch-num orch-col-detail">{quantityText(r.volume ?? r.mass_net ?? r.count)}</td>
+              <td className="orch-family">
                 {r.family ?? ''}
                 {r.near_duplicate_of ? (
                   <span className="orch-chip" title="A variant of another product in this list">

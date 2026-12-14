@@ -16,7 +16,14 @@ import { backActions } from './backToReview'
 import DecisionGroup from './DecisionGroup'
 import Pager from './Pager'
 import ReviewItem from './ReviewItem'
-import { GROUP_PAGE, methodName, reviewApi, type QueueGroup, type ReviewQueue as Queue } from './reviewApi'
+import {
+  GROUP_PAGE,
+  methodName,
+  reviewApi,
+  type QueueGroup,
+  type ReviewItem as ReviewItemData,
+  type ReviewQueue as Queue
+} from './reviewApi'
 import ThresholdsLine from './ThresholdsLine'
 import { useQueuePages } from './useQueuePages'
 import { useRunReload } from './useRunReload'
@@ -60,6 +67,10 @@ interface Props {
   /** The queue was read or changed: the page updates the tab's count. */
   onCount?: (n: number) => void
 }
+
+/** Every outdated model is listed and each needs a run to come back: "Back to review…" would only say so. */
+const onlyRunsBringBack = (shown: ReviewItemData[], count: number): boolean =>
+  shown.length === count && shown.every((e) => !!e.needs_run?.length)
 
 /** What the tab's count says: models waiting for review, decisions to answer, pilots to release. */
 export const queueCount = (q: Queue): number => q.counts.waiting + q.counts.decisions + q.counts.pilots
@@ -130,12 +141,13 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
   const askAcceptGreen = (): void => {
     if (!q) return
     const n = q.green_waiting.length
+    const one = n === 1
     setConfirm({
-      title: `Accept all ${n} green model${n === 1 ? '' : 's'}?`,
+      title: one ? 'Accept the one green model?' : `Accept all ${n.toLocaleString('en')} green models?`,
       message:
-        'Each is checked first: a model that changed since it was published, or is no longer green, is not ' +
-        'accepted and you are told why. The acceptance is recorded as “accept all green”.',
-      confirmLabel: `Accept ${n}`,
+        `${one ? 'It is' : 'Each is'} checked first: a model that changed since it was published, or is no ` +
+        'longer green, is not accepted and you are told why. The acceptance is recorded as “accept all green”.',
+      confirmLabel: one ? 'Accept' : `Accept ${n.toLocaleString('en')}`,
       onConfirm: () => accept(q.green_waiting, true)
     })
   }
@@ -242,7 +254,7 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
         <section key={g.key} className="orch-board-section" aria-label={g.title}>
           <h4>
             {g.title} ({q.counts[g.key].toLocaleString('en')})
-            {g.key === 'stale' ? (
+            {g.key === 'stale' && !onlyRunsBringBack(q.groups.stale, q.counts.stale) ? (
               <button
                 className="btn sm"
                 aria-label="Send outdated models back to review"

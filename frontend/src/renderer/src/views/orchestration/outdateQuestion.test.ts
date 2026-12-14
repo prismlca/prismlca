@@ -17,7 +17,7 @@ const message = (details: Record<string, unknown>): string =>
 describe('the question before a change outdates models', () => {
   it('says every model can go back without a run when only the indicators changed', () => {
     expect(message({ accepted: 2, waiting: 0, change: 'the indicators', without_run: 2 })).toBe(
-      'Changing the indicators makes 2 accepted models outdated: they were built on the earlier one. ' +
+      'Changing the indicators makes 2 accepted models outdated: they were built before this change. ' +
         'They can go back to review without AI (“Back to review…” in the review queue), or a new run rebuilds them.'
     )
   })

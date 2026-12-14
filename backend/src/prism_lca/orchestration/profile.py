@@ -163,6 +163,8 @@ def validate(body: Any, backgrounds: list[str]) -> dict:
     out["followers_start"] = start
     out["share_precedents"] = body.get("share_precedents", True) is not False
     done = body.get("done") or {}
+    # "review" is kept so a revision reads back as it was written; nothing reads it, and the page no longer offers
+    # it: review_model is a gate for every product, and a person accepts every model.
     review = done.get("review", "required")
     if review not in ("required", "optional"):
         raise _bad("Review is required or optional.")

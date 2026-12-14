@@ -63,7 +63,8 @@ export function ExperimentalFields(): JSX.Element {
       </label>
       <p className="settings-hint">
         Adds an Orchestration page for whole product ranges: import a product list, sort it into a tree and
-        into product families. Unfinished and may change; it never changes a model.
+        into product families, and let AI workers build and update one model per product. Unfinished and may
+        change. Switching it on or off changes no model, and neither does removing its data below.
       </p>
       {exists ? <StorageLine /> : null}
       {exists ? (

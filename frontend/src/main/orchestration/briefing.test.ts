@@ -3,8 +3,10 @@
  * may have changed it since, instead of being told an earlier run left it incomplete.
  */
 import { describe, expect, it } from 'vitest'
+import { parseWorkerBrief } from '../../shared/workerBrief'
 import { briefingText, type ModelNow } from './briefing'
 import type { Briefing, PreviousAttempt } from './runRecords'
+import type { WorkOrderBrief } from './workOrderBriefing'
 
 const built: PreviousAttempt = {
   id: 'a-1',
@@ -122,5 +124,61 @@ describe('the order of the review in done_when', () => {
     expect(done).toContain('Record the outcomes before you review again: the next review reads them.')
     // The budget stays the block's last line.
     expect(done.trimEnd().split('\n').at(-1)).toBe('Budget for this product: $3.00.')
+  })
+})
+
+describe('the briefing as the chat of its worker shows it', () => {
+  it('reads as sections under headings, without the tags and without the ids they carry', () => {
+    const skills = [{ id: 'sk-1', name: 'Glass bottles', content: 'Use cullet 30 %.' }]
+    const text = briefingText(
+      briefing({ outdated: REASON, rules: { rev: 2, rules: [], skills } as Briefing['rules'] }),
+      { model: 'Shampoo', capUsd: 3, modelNow }
+    )
+    const brief = parseWorkerBrief(text)!
+    expect(brief.intro).toMatch(/^You are building the life-cycle model of ONE product/)
+    const titles = brief.sections.map((x) => x.title)
+    expect(titles[0]).toBe('Profile')
+    expect(titles).toContain('Fixed rules')
+    expect(titles).toContain('Model now')
+    expect(titles.at(-1)).toBe('Done when')
+    // The product's id and revision only identify it: no heading carries them.
+    expect(brief.sections.find((x) => x.title === 'Product')?.note).toBe('')
+    // A skill inside the fixed rules is a line naming it, its text below it.
+    expect(brief.sections.find((x) => x.title === 'Fixed rules')?.body).toContain(
+      'Skill: Glass bottles\nUse cullet 30 %.'
+    )
+    for (const x of brief.sections) expect(x.body).not.toMatch(/^<\/?[a-z_]+/m)
+  })
+
+  it('reads a work order the same way', () => {
+    const order: WorkOrderBrief = {
+      title: 'Green power',
+      intent: 'Use French grid electricity.',
+      origin: 'user',
+      plan: null,
+      question: null,
+      found: [],
+      ops: [],
+      product_changes: []
+    }
+    const text = briefingText(briefing({ work_order: order }), {
+      model: 'Shampoo',
+      capUsd: 3,
+      modelNow
+    })
+    const brief = parseWorkerBrief(text)!
+    expect(brief.intro).toMatch(/^You are changing the existing life-cycle model of ONE product/)
+    expect(brief.sections.map((x) => x.title)).toContain('Work order')
+  })
+
+  it('leaves a message a person typed as it is, even one quoting the tags', () => {
+    expect(parseWorkerBrief('Please check <done_when> in the text')).toBeNull()
+    const quoted = 'What does this mean?\n<done_when>\nThe run checks this itself.\n</done_when>'
+    expect(parseWorkerBrief(quoted)).toBeNull()
+  })
+
+  it('shows an assignment with a section left open as written, so nothing in it is lost', () => {
+    const text = briefingText(briefing(), { model: 'Shampoo', capUsd: 3 })
+    expect(parseWorkerBrief(text.replace('</product>', ''))).toBeNull()
   })
 })

@@ -17,7 +17,7 @@ const REFUSED = {
     error: {
       code: 'revision_outdates_models',
       message:
-        'Changing the fixed rules (R1 added) makes 731 accepted models and 269 waiting models outdated: they were built on the earlier one.',
+        'Changing the fixed rules (R1 added) makes 731 accepted models and 269 waiting models outdated: they were built before this change.',
       hint: 'A new run rebuilds them. Send the change again with confirm to go ahead, or keep the current one.',
       details: { accepted: 731, waiting: 269, change: 'the fixed rules (R1 added)' }
     }
@@ -53,7 +53,7 @@ describe('a rule change that makes models outdated', () => {
     // Worded from the details: the hint speaks to an API client, and the buttons say it here.
     within(dialog).getByText(
       'Changing the fixed rules (R1 added) makes 731 accepted models and 269 waiting models outdated: they ' +
-        'were built on the earlier one. A new run rebuilds them.'
+        'were built before this change. A new run rebuilds them.'
     )
     expect(dialog.textContent).not.toContain('confirm')
     fireEvent.click(screen.getByRole('button', { name: 'Change and outdate' }))
@@ -112,7 +112,7 @@ describe('a profile change that makes models outdated', () => {
     body: {
       error: {
         ...REFUSED.body.error,
-        message: `Changing ${change} makes 3 accepted models outdated: they were built on the earlier one.`,
+        message: `Changing ${change} makes 3 accepted models outdated: they were built before this change.`,
         details: { accepted: 3, waiting: 0, change }
       }
     }

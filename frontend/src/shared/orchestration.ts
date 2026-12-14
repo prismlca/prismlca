@@ -74,6 +74,8 @@ export interface PilotEntry {
   unit?: string | null
   estimated?: boolean
   basis?: string
+  /** The datasets its statement and basis cite by code, by name (backend cited_datasets.py). */
+  datasets?: Record<string, { name: string; location?: string | null }>
 }
 
 /** A run's pilots per family, with what they wrote: what a person sees before releasing a family. */

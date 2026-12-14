@@ -652,3 +652,10 @@
 /* A chat something else drives (a batch run, chat/RunDriverBanner.tsx): who, and Take over. */
 .chat-driver { display: flex; align-items: center; gap: 8px; margin: 0 8px 6px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--navy-soft); color: var(--text); font-size: var(--fs-sec); }
 .chat-driver-text { flex: 1; line-height: 1.4; }
+
+/* A batch worker's assignment in its chat (chat/WorkerBrief.tsx): closed to one line, opened to its sections. */
+.chat-brief > summary { cursor: pointer; font-weight: 600; }
+.chat-brief[open] > summary { margin-bottom: 6px; }
+.chat-brief-section h6 { margin: 10px 0 2px; font-size: var(--fs-sec); font-weight: 600; color: var(--muted); }
+.chat-brief-note { font-weight: 400; }
+.chat-brief-text { margin: 0; white-space: pre-wrap; font-size: var(--fs-sec); }

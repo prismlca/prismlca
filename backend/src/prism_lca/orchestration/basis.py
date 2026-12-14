@@ -4,9 +4,9 @@
 functional unit, boundary, stages, background, methods, electricity, defaults, the sources a worker may use.
 A worker gets exactly these as binding method settings in its briefing (main/orchestration/briefing.ts). The
 rest — :data:`RUN_ONLY` — steers how a run works and reaches no model: the models per role, the cost caps, the
-budget, products at a time, pilots and followers, whether a person reviews. Only a change of the first kind
-leaves a model behind; raising the budget so that a paused run can go on must not make the models already built
-unacceptable. A key this build does not know (a newer build's setting, kept by profile.py ``validate``) counts
+budget, products at a time, pilots and followers, the health errors a model may keep. Only a change of the first
+kind leaves a model behind; raising the budget so that a paused run can go on must not make the models already
+built unacceptable. A key this build does not know (a newer build's setting, kept by profile.py ``validate``) counts
 as one of the first kind: what it does is not known here.
 
 **The fixed rules** bind as a whole: a line or a frozen skill added, changed or removed counts.

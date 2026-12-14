@@ -4,7 +4,8 @@
  * when a product's cap trips, which the run holds back from its budget (main/orchestration/costs.ts). That
  * bound rests on what a request has cost so far, so the sentence says so. The requests in flight are limited
  * for the run as a whole, not per product, which the text says where more than one product is built at once.
- * And which products it builds first: a family's pilots, before a person releases the rest of it.
+ * And which products it builds first: a family's pilots, before a person releases the rest of it; and what of
+ * the portfolio the run sends to the AI provider.
  */
 import type { RunPreview } from '../../../../shared/orchestration'
 import { usd } from './runApi'
@@ -21,7 +22,9 @@ export function pilotText(p: RunPreview): string {
   const cap = usd(p.followerCapUsd ?? p.capUsd)
   if (!followers) return ''
   if (!pilots.length)
-    return ` All ${followers} products belong to families released before: they are built from what those settled, each with a cap of ${cap}.`
+    return followers === 1
+      ? ` The product belongs to a family released before: it is built from what that settled, with a cap of ${cap}.`
+      : ` All ${followers} products belong to families released before: they are built from what those settled, each with a cap of ${cap}.`
   const names = pilots.slice(0, MAX_NAMED).map((x) => x.product ?? 'a product')
   const more = pilots.length > MAX_NAMED ? ` and ${pilots.length - MAX_NAMED} more` : ''
   return (
@@ -31,8 +34,19 @@ export function pilotText(p: RunPreview): string {
   )
 }
 
-export function previewText(p: RunPreview): string {
-  return moneyText(p) + pilotText(p)
+/** What leaves the computer once the run starts, and for whom: said at the click that sends it, not only in the
+ *  privacy notice. */
+export function sentText(provider: string): string {
+  return (
+    ` What goes to ${provider}: for each product, all the data delivered for it, the profile, the fixed rules and ` +
+    'the knowledge that applies to it — for a product that follows its family’s pilots also how a released model ' +
+    'of its family is built, unless “Learn from released models” is off. The AI then works on its model the way ' +
+    'the chat does. The privacy notice in Settings says more.'
+  )
+}
+
+export function previewText(p: RunPreview, provider?: string): string {
+  return moneyText(p) + pilotText(p) + (provider ? sentText(provider) : '')
 }
 
 function moneyText(p: RunPreview): string {

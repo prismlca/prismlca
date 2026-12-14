@@ -1,8 +1,8 @@
 /**
  * How a batch run keeps a family alike: how many pilots each family builds first (you look at them and
  * release the family before its followers start), how a follower starts — as a copy of the closest released
- * model of its family, or built new with that model beside it to read — whether products learn from each
- * other's models at all, and what a follower may cost.
+ * model of its family, or built new with that model beside it to read — and whether products learn from
+ * each other's models at all. What a follower may cost stands beside a pilot's cap (BudgetFields).
  */
 import type { ProfileBody } from './api'
 import { Row } from './ProfileRow'
@@ -60,28 +60,6 @@ export default function ConsistencyFields({ draft, edit, apply }: Props): JSX.El
           <option value="copy">as a copy</option>
           <option value="new">new</option>
         </select>
-      </Row>
-      <Row
-        label="Cost cap per follower (USD)"
-        hint="What building one follower's model may cost, over all its attempts. With no pilots per family, every product is a follower."
-      >
-        <input
-          className="orch-input num"
-          type="number"
-          min={0}
-          step={0.5}
-          aria-label="Cost cap per follower in USD"
-          value={draft.cost_cap_per_product_usd.follower}
-          onChange={(e) =>
-            edit({
-              cost_cap_per_product_usd: {
-                ...draft.cost_cap_per_product_usd,
-                follower: Number(e.target.value)
-              }
-            })
-          }
-          onBlur={() => void apply()}
-        />
       </Row>
     </>
   )

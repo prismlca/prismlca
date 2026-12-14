@@ -132,10 +132,28 @@ export function decisionsFrom(reply: string, items: ClassifyItem[]): ClassifyDec
       product_id: items[n - 1].product_id,
       family,
       duplicate_of: duplicate,
-      note: typeof a.reason === 'string' ? a.reason.trim().slice(0, 300) : ''
+      note: typeof a.reason === 'string' ? keyedReason(a.reason.trim(), items).slice(0, 300) : ''
     })
   }
   return out
+}
+
+/** "item 18": one number. "items 3 and 5", "items 3, 5 and 7": a list, whose comma-joined numbers count only where
+ *  the list goes on or ends after them, so "items 2, 3 layers" keeps its 3. A bare "#2" is not taken: it may be a
+ *  resin code or a size, not an item. */
+const ITEM_REF =
+  /\bitem\s+(\d+)\b|\bitems\s+(\d+(?:\s*,\s*\d+(?=\s*(?:,|and\b|&|[.;:)\]]|$)))*(?:\s*,?\s*(?:and|&)\s*\d+\b)?)/gi
+
+/** A reason as a person reads it: the batch's item numbers ("same soap as item 18") exist only in this request,
+ *  so each becomes the product's key ("same soap as DM-011"). A number outside the batch, or a reference the
+ *  pattern cannot be sure of, stays as written. */
+export function keyedReason(reason: string, items: ClassifyItem[]): string {
+  return reason.replace(ITEM_REF, (match: string, one?: string, list?: string) => {
+    const refs = one ?? list ?? ''
+    const numbers = refs.match(/\d+/g) ?? []
+    if (numbers.some((x) => Number(x) < 1 || Number(x) > items.length)) return match
+    return refs.replace(/\d+/g, (x) => items[Number(x) - 1].key)
+  })
 }
 
 /** Tokens a run over these items would take, low to high. Input is counted from the text that goes

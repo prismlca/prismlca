@@ -63,5 +63,15 @@ describe('the run preview', () => {
     expect(previewText({ ...base, pilots: [], followers: 12, followerCapUsd: 1.5 })).toContain(
       'All 12 products belong to families released before'
     )
+    expect(previewText({ ...base, pilots: [], followers: 1, followerCapUsd: 1.5 })).toContain(
+      'The product belongs to a family released before: it is built from what that settled, with a cap of $1.50.'
+    )
+  })
+
+  it('says what goes to which provider, at the click that sends it', () => {
+    const text = previewText(base, 'Anthropic')
+    expect(text).toContain('What goes to Anthropic: for each product, all the data delivered for it')
+    expect(text).toContain('unless “Learn from released models” is off')
+    expect(previewText(base)).not.toContain('What goes to')
   })
 })

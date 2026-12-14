@@ -5,6 +5,7 @@
  */
 import { StopIcon } from '../../components/icons'
 import type { RunLive } from '../../../../shared/orchestration'
+import { localTime } from './api'
 import RunFigures from './RunFigures'
 import { pauseReason, RUN_STATE_LABEL, waitsForRelease, type RunDetail, type RunSummary } from './runApi'
 
@@ -54,7 +55,7 @@ export default function RunBoardHead(p: Props): JSX.Element {
             {p.runs.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.title} · {r.id === p.active ? RUN_STATE_LABEL.running : RUN_STATE_LABEL[r.state]} ·{' '}
-                {new Date(r.created_at).toLocaleString()}
+                {localTime(r.created_at)}
               </option>
             ))}
           </select>

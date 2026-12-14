@@ -67,6 +67,13 @@ def _back(client, pid: str, ids: list[str] | None = None, report: dict | None = 
     return started, ends
 
 
+def _stale_in_queue(client, pid: str) -> list[dict]:
+    """The outdated models as the review queue lists them: it lists a model a run published, with its signals."""
+    with store.writing() as conn:
+        conn.execute("UPDATE binding SET signals = '{}' WHERE signals IS NULL")
+    return _ok(client.get(f"{API}/portfolios/{pid}/review", headers=H))["groups"]["stale"]
+
+
 def _binding(db: str) -> dict:
     with store.reading() as conn:
         row = dict(conn.execute("SELECT * FROM binding WHERE database = ?", (db,)).fetchone())
@@ -91,6 +98,7 @@ def test_an_indicator_added_sends_every_outdated_model_back_to_review_without_a_
     _indicators(client, pid, [GWP, WATER])
     assert {s for s, _ in _binding_states().values()} == {"stale"}
     assert _ok(client.get(f"{API}/portfolios/{pid}/back-to-review", headers=H)) == {"back": 3, "stay": 0, "why": []}
+    assert [e["needs_run"] for e in _stale_in_queue(client, pid)] == [[]] * 3
     started, ends = _back(client, pid)
     assert started["back"] == 3 and [e["outcome"] for e in ends] == ["returned"] * 3
     run = _ok(client.get(f"{API}/runs/{started['run_id']}", headers=H))
@@ -159,9 +167,29 @@ def test_what_only_a_run_answers_keeps_the_model_outdated_and_says_so(client, to
         why = "the fixed rules changed: R1 added"
     preview = _ok(client.get(f"{API}/portfolios/{pid}/back-to-review", headers=H))
     assert preview == {"back": 0, "stay": 3, "why": [{"reason": why, "models": 3}]}
+    # The queue says so at each model, so it offers no "Back to review" that would only be refused.
+    assert [e["needs_run"] for e in _stale_in_queue(client, pid)] == [[why]] * 3
     r = client.post(f"{API}/portfolios/{pid}/back-to-review", json={"binding_ids": None}, headers=H)
     assert r.status_code == 409 and r.json()["error"]["code"] == "recompute_none", r.text
     assert {s for s, _ in _binding_states().values()} == {"stale"}
+
+
+def test_a_model_a_running_run_holds_waits_for_it_and_is_not_told_to_rebuild(client, token, project):
+    """Held by a run without AI that has not ended, a model needs no new run, only that run's end: the queue says
+    so apart from what only a new run answers."""
+    pid, _ids = _setup(client, token)
+    _water()
+    _published(pid)
+    _indicators(client, pid, [GWP, WATER])
+    held = reservation.acquire("Back to review")
+    run_h = {**H, "X-Prism-Reservation": held["token"]}
+    try:
+        _ok(client.post(f"{API}/portfolios/{pid}/back-to-review", json={"binding_ids": ["b-m-mild"]}, headers=run_h))
+        stale = {e["model"]: (e["needs_run"], e["held_by_run"]) for e in _stale_in_queue(client, pid)}
+    finally:
+        reservation.release(held["token"])
+    assert stale.pop("m-mild") == ([], True)
+    assert stale and all(v == ([], False) for v in stale.values()), stale
 
 
 def test_a_run_that_takes_up_an_outdated_model_is_told_why(client, token, project):

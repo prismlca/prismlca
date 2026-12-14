@@ -28,7 +28,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import store
+from prism_lca.orchestration import cited_datasets, store
 
 SCOPE_FIELDS = ("family", "material", "process", "region", "period")
 #: Said for a scope part that is empty: the entry holds for any.
@@ -454,8 +454,8 @@ def listing(portfolio_id: str, query: str | None = None, group: str | None = Non
             if words and not all(w in norm(json.dumps(e, ensure_ascii=False)) for w in words):
                 continue
             out.append(e)
-    return {"entries": out[offset:offset + limit], "total": len(out), "unseen": unseen, "offset": offset,
-            "limit": limit}
+        page = cited_datasets.with_names(conn, out[offset:offset + limit])
+    return {"entries": page, "total": len(out), "unseen": unseen, "offset": offset, "limit": limit}
 
 
 _UNSEEN = "state = 'active' AND author_role = 'follower' AND seen_at IS NULL"
@@ -474,7 +474,8 @@ def detail(kid: str) -> dict:
             for v in conn.execute("SELECT * FROM knowledge_version WHERE knowledge_id = ? ORDER BY version DESC", (kid,))
         ]
         models = affected(conn, kid, None)
-        return {**entry_of(row, len(models)), "history": history, "models": models}
+        entry = cited_datasets.with_names(conn, [entry_of(row, len(models))])[0]
+        return {**entry, "history": history, "models": models}
 
 
 def mark_seen(portfolio_id: str, ids: list[str] | None) -> dict:

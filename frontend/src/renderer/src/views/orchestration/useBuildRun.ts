@@ -6,6 +6,8 @@
 import { useState } from 'react'
 
 import type { RunStart } from '../../../../shared/orchestration'
+import { PROVIDER_CAPS } from '../../../../shared/providerCaps'
+import { useAppSettings } from '../../lib/appSettings'
 import type { ConfirmSpec } from '../ConfirmDialog'
 import { previewText } from './runPreview'
 
@@ -22,6 +24,8 @@ export function useBuildRun(
   portfolioId: string,
   on: { started: (out: RunStart) => void; failed: (e: unknown) => void }
 ): BuildRun {
+  // The provider the run will use: the one Settings names when it starts (main/orchestration/scheduler.ts).
+  const provider = PROVIDER_CAPS[useAppSettings().provider ?? 'openrouter']?.name
   const [starting, setStarting] = useState(false)
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)
 
@@ -43,7 +47,7 @@ export function useBuildRun(
       if (preview.error) throw new Error(preview.error)
       setConfirm({
         title: ids.length === 1 ? 'Build a model for 1 product?' : `Build models for ${ids.length} products?`,
-        message: previewText(preview),
+        message: previewText(preview, provider),
         confirmLabel: 'Build models',
         onConfirm: () => void start(ids)
       })

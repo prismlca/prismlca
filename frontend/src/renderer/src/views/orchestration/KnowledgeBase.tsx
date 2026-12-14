@@ -2,15 +2,22 @@
  * The portfolio's knowledge base: the decisions that hold for many products, written by the batch's
  * workers and by you, valid the moment they are written. Entries the followers added after their family's
  * pilots were released stand in a group of their own until you have read them ("New from followers") —
- * what the pilots wrote you saw at their release. An entry opens with its history and the models that used
- * it; you correct or withdraw it there. A new entry of your own holds for every family unless you name one.
+ * what the pilots wrote you saw at their release. An entry opens under its row with its history and the models
+ * that used it; you correct or withdraw it there. A new entry of your own holds for every family unless you name one.
  */
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 
 import { AddIcon } from '../../components/icons'
 import KnowledgeEntryPanel from './KnowledgeEntryPanel'
 import Pager from './Pager'
-import { isRefused, knowledgeApi, scopeText, valueText, type KnowledgeEntry } from './knowledgeApi'
+import {
+  isRefused,
+  knowledgeApi,
+  readableText,
+  scopeText,
+  valueText,
+  type KnowledgeEntry
+} from './knowledgeApi'
 import type { WorkOrderSeed } from './workOrderApi'
 
 interface Props {
@@ -83,6 +90,17 @@ export default function KnowledgeBase({ portfolioId, onGoToChat, onWorkOrder }: 
       setError(message(e))
     }
   }
+
+  // An entry opens where it was clicked, under its own row; one not on this page opens above the list.
+  const panel = (id: string): JSX.Element => (
+    <KnowledgeEntryPanel
+      id={id}
+      onChanged={() => void load()}
+      onClose={() => setOpen(null)}
+      onGoToChat={onGoToChat}
+      onWorkOrder={onWorkOrder}
+    />
+  )
 
   return (
     <section className="orch-knowledge" role="region" aria-label="Knowledge base">
@@ -168,6 +186,7 @@ export default function KnowledgeBase({ portfolioId, onGoToChat, onWorkOrder }: 
           </div>
         </div>
       ) : null}
+      {open && !entries?.some((e) => e.id === open) ? panel(open) : null}
       {entries === null ? (
         <p className="empty">Loading…</p>
       ) : !entries.length ? (
@@ -191,54 +210,59 @@ export default function KnowledgeBase({ portfolioId, onGoToChat, onWorkOrder }: 
           </thead>
           <tbody>
             {entries.map((e) => (
-              <tr
-                key={e.id}
-                className={`${open === e.id ? 'on' : ''}${e.state === 'withdrawn' ? ' gone' : ''}`}
-                onClick={() => setOpen(e.id)}
-              >
-                <td>
-                  <button className="link-btn" aria-label={`Open knowledge entry ${e.id}`}>
-                    {e.id}
-                  </button>{' '}
-                  <span className="hint-sm">v{e.version}</span>
-                </td>
-                <td>
-                  <b>{e.topic}</b> {e.statement}
-                  {e.estimated ? <span className="orch-chip">Estimate</span> : null}
-                </td>
-                <td>{valueText(e)}</td>
-                <td>{scopeText(e.scope)}</td>
-                <td>{e.author.label ?? e.author.kind ?? ''}</td>
-                <td className="orch-num">{e.uses ?? 0}</td>
-                {group ? (
+              <Fragment key={e.id}>
+                <tr
+                  className={`${open === e.id ? 'on' : ''}${e.state === 'withdrawn' ? ' gone' : ''}`}
+                  onClick={() => setOpen(open === e.id ? null : e.id)}
+                >
                   <td>
                     <button
                       className="link-btn"
-                      aria-label={`Mark ${e.id} as seen`}
-                      onClick={(ev) => {
-                        ev.stopPropagation()
-                        void markSeen([e.id])
-                      }}
+                      aria-label={`Open knowledge entry ${e.id}`}
+                      aria-expanded={open === e.id}
                     >
-                      Seen
-                    </button>
+                      {e.id}
+                    </button>{' '}
+                    <span className="hint-sm">v{e.version}</span>
                   </td>
+                  <td className="orch-knowledge-text">
+                    <b>{e.topic}</b>
+                    {e.estimated ? <span className="orch-chip">Estimate</span> : null}
+                    {/* Cut to three lines: the whole text is in the entry, which opens under the row. */}
+                    <div className="orch-clamp cut" style={{ WebkitLineClamp: 3 }}>
+                      {readableText(e.statement, e.datasets)}
+                    </div>
+                  </td>
+                  <td>{valueText(e)}</td>
+                  <td>{scopeText(e.scope)}</td>
+                  <td>{e.author.label ?? e.author.kind ?? ''}</td>
+                  <td className="orch-num">{e.uses ?? 0}</td>
+                  {group ? (
+                    <td>
+                      <button
+                        className="link-btn"
+                        aria-label={`Mark ${e.id} as seen`}
+                        onClick={(ev) => {
+                          ev.stopPropagation()
+                          void markSeen([e.id])
+                        }}
+                      >
+                        Seen
+                      </button>
+                    </td>
+                  ) : null}
+                </tr>
+                {open === e.id ? (
+                  <tr className="orch-knowledge-open">
+                    <td colSpan={group ? 7 : 6}>{panel(e.id)}</td>
+                  </tr>
                 ) : null}
-              </tr>
+              </Fragment>
             ))}
           </tbody>
         </table>
       )}
       <Pager offset={offset} limit={limit} total={total} what="entries" onPage={(at) => void load(at)} />
-      {open ? (
-        <KnowledgeEntryPanel
-          id={open}
-          onChanged={() => void load()}
-          onClose={() => setOpen(null)}
-          onGoToChat={onGoToChat}
-          onWorkOrder={onWorkOrder}
-        />
-      ) : null}
     </section>
   )
 }

@@ -17,7 +17,8 @@ page writes a model.
   says what the data takes (backups, product lists, records) with "Free … MB" (or "Nothing to free"), which
   deletes what the keeping rules let go: backups older than 30 days that are not their model's newest,
   originals of older deliveries, uploads never imported; never a backup of a run that has not ended, so it
-  works during a run. The General page's Reset switches the mode off and keeps the data.
+  works during a run. The General page's Reset switches the mode off and keeps the data. Neither the switch
+  nor "Remove…" changes a model.
 - Portfolios: "Create a portfolio" on the empty page, later "Portfolio" (plus); the "Portfolio" dropdown,
   "Rename portfolio", "Delete portfolio" (with a confirmation). Names are unique per workspace.
 - Products tab: the source line ("Import product list", later "Import update"); the classification bar (counts
@@ -27,7 +28,8 @@ page writes a model.
   "Classification state" and "Missing only"; ticking rows shows the "Selected products" bar ("Move to node",
   "Family" + "Set family", "Confirm", "Unclassifiable", "Back to pending", "Build models"; with every row of a
   page ticked — "Select all products on this page" — "Select all N matching" ticks the matches on every page);
-  a row opens the "Product" panel (data with the column each value came from, family and why, deliveries). The
+  a row opens the "Product" panel (data with the column each value came from, family and why — a reason that
+  points at another product of the list names it by its key —, deliveries). The
   table's "Model" column says where a product's model stands ("Being built", "Ready for review", "Accepted",
   "Outdated", with what changed in its title). Long lists come in pages, here and in every other table of the
   page: `"role=navigation:/^Pages of /"` with "x–y of N products", "Previous page of products" and "Next
@@ -57,7 +59,8 @@ page writes a model.
 - "Build models" first asks: how many products are built at a time, each product's cap, the budget, and
   how far over its budget the run can end at most ("At worst it ends $x over its budget, as long as no
   request costs more than $y"), and which pilots it builds first ("Pilots first: …, then N products
-  follow"); "Build models" in that dialog starts it.
+  follow"; or, when every product follows a family released before, that it is built from what that settled),
+  and what goes to which provider ("What goes to <provider>: …"); "Build models" in that dialog starts it.
 - The batch run strip ("Batch run", above the tree): the run working now, else the latest paused one,
   else the latest, with its state, products finished, money spent; "Pause batch run" while it works,
   "Resume batch run" when it is paused ("Review the pilots" instead when its pilots wait for their
@@ -70,7 +73,8 @@ page writes a model.
   provider was overloaded); "Pause batch run" (no new attempt, the ones in flight end with their checks),
   "Stop batch run now", "Cancel the rest of the batch run" (asks first), "Resume batch run". "Products being
   built" ("Being built now") is a table of the products in hand with step, time and cost: "Open the chat of
-  <product>" opens the model with the worker's chat, "Take over <product>" (asks first) stops that product
+  <product>" opens the model with the worker's chat (its first message, the run's assignment, is closed to "The
+  worker's assignment" and opens to its parts under headings), "Take over <product>" (asks first) stops that product
   and hands its model to you while the others go on. "Batch health" shows "Checks that failed" repeatedly,
   "Open questions" many products ask and "Cost per part of a turn", three tables side by side. "Products of
   the batch run" lists every product (role — "Pilot", "Follower" or "Follower, copy", why in its title —,
@@ -93,29 +97,39 @@ page writes a model.
   chats put no "Assistant finished in …" row above the views; a chat taken over does again.
 - Review queue tab ("Review queue (n)": models waiting for review, decisions to answer, pilots to release):
   "Review thresholds" ("Yellow from", "Red from"; a value applies when its field is left, and outdates no
-  model); "Accept selected (n)" and "Accept all green (n)" (asks first, "Accept n"; a long list says
+  model); "Accept selected (n)" and "Accept all green (n)" (asks first, "Accept n" — for one green model
+  "Accept the one green model?" and "Accept"; a long list says
   "Accepting… x of n checked" while it goes); each accepting says how many were accepted and why each other
   one was not (changed since it was published, no longer green). Its groups are regions: "Pilots to release"
   ("Review the pilots" opens the run board), "Decisions" (each a group "Decision D-1" with what waits, the
   options as buttons, "Answer to D-1", "Save the answer to D-1 as knowledge", "Answer D-1"), "Needs a look"
-  (red, and products the checks gave up on; "confident but odd" when the worker trusted it), "Confident but
+  (red, and products the checks gave up on — such a row says it cannot be accepted as it stands and how to try
+  again; "confident but odd" when the worker trusted it), "Confident but
   odd", "Canaries", "Sample" (a fixed draw per family, and green ones the worker doubted), "Other yellow
   models", "Deferred", "Outdated" — each 50 rows a page; "Back without a run" comes first when a model waits
-  there. "Outdated" has "Back to review…", each of its rows "Back to review" (see the gotchas). A product's row: the priority in its colour, "Why
-  <product> has its priority" (opens the reasons, "Why this priority"), the lead result, the worker's own
-  score, "Open the model <product>", "Accept <product>", "Select <product> for accepting".
+  there. "Outdated" has "Back to review…" (not while each of its models needs a run), each of its rows "Back to
+  review" where it needs no run, else "Only a new run brings it back to review: …" — or, while a run that has
+  not ended holds it, that it can go back once that run finishes or is cancelled (see the gotchas). A product's row: the priority in its colour, "Why
+  <product> has its priority" (opens the reasons, "Why this priority": a reason that counts open findings or
+  assumptions lists them under it, a list named after the reason — "Review findings left open", "Assumptions";
+  then the worker's summary, in its own words), the lead result, the worker's own score, "Open the model
+  <product>", "Accept <product>", "Select <product> for accepting".
 - Results tab: "Spread per family" (median, lowest and highest of the lead indicator, per piece as built,
   per kg, per l and "Per counted unit" — per wash load or piece where the data declare the content only as a
   count, one spread per unit) and "Results per product" (each indicator; a product without a result says why; 100
-  products a page, "Search results" by name, "Family" with "Every family"), "Export layout" ("One row per
+  products a page, flowing with the page rather than scrolling inside it, "Search results" by name, "Family"
+  with "Every family"), "Export layout" ("One row per
   product and indicator" or "One row per product", a column per indicator — refused, with the long layout as the
   way out, while one indicator's values come in two units), "Export XLSX" and "Export CSV" (always every product).
-- The product table's "Review" column shows the priority in its colour, "Own score" the worker's. The
+- The product table's "Review" column shows the priority in its colour, "Own score" the worker's. Where the
+  table has little room (a product open beside it at 1600 px), "Brand", "Key" and "Size" fold into a line under
+  the product's name, so "Model", "Review" and "Own score" stay in view. The
   "Product" panel's "Review" part shows why, with "Accept this model" while it waits; its "Canary" part
   "Make it a canary" ("Canary reference": "Canary indicator", "Canary value", "Canary unit", "Canary
   tolerance", "Canary source", "Set the canary reference"), "Change the reference", "No canary", and how far
   the model is off the reference.
-- The import sheet ("Import product list"): file → mapping table ("Field for <column>", "Unit for
+- The import sheet ("Import product list"): file ("Choose a file…"; the field "Product list file" itself is
+  hidden) → mapping table ("Field for <column>", "Unit for
   <column>" — a choice for a mass or volume, typed for "Count of pieces, wash loads"; "Content, mixed units"
   takes none, each value keeps its own unit —, "Category level for <column>"; the reason of each proposal next
   to the column name; for the one
@@ -128,9 +142,12 @@ page writes a model.
 - Profile tab: every field applies when it is left and makes a new revision ("Revision N" and its local time
   at the top). Rows with several controls are named groups ("Allowed sources", "Indicators", "Distribution"):
   `"role=group:Allowed sources >> role=checkbox:web research"`. "Products at a time" (1 to 8, 4 at first) sets
-  how many products a batch run builds side by side. "Cost cap per pilot in USD"; under "Pilots and
-  followers": "Pilots per family" (0 to 3, 2 at first), "Learn from released models", "Followers start" ("as a
-  copy" or "new"), "Cost cap per follower in USD". A change under "Goal" or "Data and methods" that leaves
+  how many products a batch run builds side by side. Under "Models and budget" a model per role ("Classification
+  model", "Pilot models model", "Following models model", "AI review model" — the model that checks every built
+  model), "Cost cap per pilot in USD" and "Cost cap per follower in USD" side by side, the budget; under "Pilots
+  and followers": "Pilots per family" (0 to 3, 2 at first), "Learn from released models", "Followers start" ("as
+  a copy" or "new"). There is no setting to skip a person's review: every model waits for acceptance. A change
+  under "Goal" or "Data and methods" that leaves
   models ready for review or accepted behind asks first: the dialog "Make models outdated?" names the change
   and how many models; "Change and outdate" writes it, "Cancel" puts the stored value back. The same holds for
   the fixed rules on the Knowledge tab.
@@ -138,8 +155,10 @@ page writes a model.
   text" after an edit in Settings), and rules of the portfolio ("Rule R1", "Remove rule R1", "Rule" with the
   plus) — above the "Knowledge base": "Search knowledge", "Knowledge shown" ("All", "New from followers (n)"
   with "Mark all as seen" and "Mark K-… as seen"; 200 entries a page), "New knowledge entry" (topic,
-  statement, basis, family; "Add entry"), and the table "Knowledge entries" ("Open knowledge entry K-…"). An
-  open entry ("Knowledge entry K-…") shows its value, scope, basis, the models that used it and its history;
+  statement, basis, family; "Add entry"), and the table "Knowledge entries" ("Open knowledge entry K-…"; the
+  statement cut to three lines, a dataset it cites by code shown by its name). An open entry ("Knowledge entry
+  K-…") opens under its own row (one not on the page above the table) and shows its value, scope, basis, the
+  models that used it and its history (dates as YYYY-MM-DD hh:mm);
   "Correct the entry" and "Withdraw the entry" ask for a reason ("Why it was wrong", "Why it no longer holds")
   and answer with "Models affected" ("Open the model <name>"). "New work order for the models that used K-…"
   opens the Work orders tab with a new draft: the filter `uses_knowledge("K-…")` and the change in words, from

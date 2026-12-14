@@ -251,8 +251,8 @@ export async function runGates(input: GateInput): Promise<GateReport> {
   if (!input.workOrder) gates.push(await matchesProfile(api, db, profile))
   const a = await checkAssumptions(api, db, input.assumptions)
   gates.push({ gate: 'assumptions_in_model', ok: a.ok, detail: a.detail })
-  // Every model passes review_model, whatever the profile says about a person reviewing it afterwards:
-  // that setting decides what happens after publishing, not whether the run checks its own work.
+  // Every model passes review_model: it is a gate for every product. A person accepts each model afterwards
+  // in the review queue; no profile setting skips either.
   gates.push(await reviewed(api, db, measured))
   return verdict(gates)
 }
