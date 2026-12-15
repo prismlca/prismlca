@@ -13,7 +13,7 @@ import { getSettings } from '../settings'
 import type { RunLive } from '../../shared/orchestration'
 import { BatchRun } from './batchRun'
 import { acquireWorkspace, CoreError, type Transport } from './coreCalls'
-import { BudgetBook, DEFAULT_CAP_USD, MAX_WORKERS, surchargeOf } from './costs'
+import { BudgetBook, DEFAULT_CAP_USD, DEFAULT_WORKERS, MAX_WORKERS, surchargeOf } from './costs'
 import { runs } from './runRecords'
 import { OFF, onSwitchedOff } from './runs'
 
@@ -54,7 +54,7 @@ export async function startRun(deps: SchedulerDeps, runId: string): Promise<stri
   const limits = run.limits
   const queued = run.tasks.filter((t) => t.state === 'queued').length
   // Never more workers than products queued.
-  const workers = Math.max(1, Math.min(MAX_WORKERS, limits?.workers ?? 1, Math.max(1, queued)))
+  const workers = Math.max(1, Math.min(MAX_WORKERS, limits?.workers || DEFAULT_WORKERS, Math.max(1, queued)))
   const cap = limits?.cap_usd || DEFAULT_CAP_USD
   const book = new BudgetBook(
     limits?.budget_usd ?? 0,

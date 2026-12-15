@@ -23,13 +23,14 @@ import type {
   PilotSummary,
   ReleaseDecision,
   RunForecast,
+  RunLeft,
   RunLive,
   RunPreview,
   RunStart
 } from '../../shared/orchestration'
 import { pilots } from './consistencyRecords'
 import { CoreError, call } from './coreCalls'
-import { DEFAULT_CAP_USD, previewOf } from './costs'
+import { DEFAULT_CAP_USD, followerCap, previewOf } from './costs'
 import { forecast, type Priced } from './forecast'
 import { runs, tasks, type Profile } from './runRecords'
 import { workerModel } from './taskWork'
@@ -53,6 +54,9 @@ const TOO_MANY = (n: number): string =>
   'Select fewer, e.g. one family at a time.'
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+/** Task states a cancel ends (backend runs.py `_cancel_waiting`): what a run had left to build. */
+const LEFT = ['queued', 'interrupted', 'waiting_for_decision']
 
 /** Why a profile cannot carry a run yet, or null. */
 function unready(
@@ -147,11 +151,12 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
         const costs = await runs.list(deps.apiRequest, portfolioId)
         const body = profile.body ?? {}
         const plan = n ? await pilots.plan(deps.apiRequest, portfolioId, ids) : null
-        const caps = body.cost_cap_per_product_usd
+        const follower = followerCap(body)
         return {
           ...previewOf(body, n, costs.dearest_request_usd ?? 0, costs.ledger_requests ?? 0),
           ...(plan ? { pilots: plan.pilots, followers: plan.followers } : {}),
-          followerCapUsd: caps?.follower || caps?.pilot || DEFAULT_CAP_USD
+          followerCapUsd: follower.usd,
+          followerCapSource: follower.source
         }
       } catch (e) {
         return { ...previewOf({}, n, 0, 0), error: e instanceof CoreError ? e.message : message(e) }
@@ -202,6 +207,22 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
       return { runId }
     } catch (e) {
       return { runId, error: message(e) }
+    }
+  })
+
+  /** Cancel what a waiting run has left, for a new run over those products: one built against the profile and
+   *  rules as they are now. Answers the products it had left; the window asks for the new run's start. */
+  ipcMain.handle('orchestration:run:cancel-for-new', async (_e, runId: string): Promise<RunLeft> => {
+    if (!getSettings().orchestrationEnabled) return { error: OFF }
+    if (activeRunId() === runId) return { error: 'The run is working: pause it first.' }
+    try {
+      const run = await runs.get(deps.apiRequest, runId)
+      // What the cancel takes (backend runs.py `_cancel_waiting`); one that needs a person stays as it is.
+      const left = run.tasks.filter((t) => LEFT.includes(t.state)).map((t) => t.product_id)
+      await runs.setState(deps.apiRequest, runId, 'cancelled')
+      return { productIds: left }
+    } catch (e) {
+      return { error: e instanceof CoreError ? e.message : message(e) }
     }
   })
 

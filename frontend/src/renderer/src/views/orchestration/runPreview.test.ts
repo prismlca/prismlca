@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { previewText } from './runPreview'
+import { previewText, workOrderText } from './runPreview'
 
 /** The confirmation before a run names how far over its budget the run can end at most. */
 const base = {
@@ -45,7 +45,12 @@ describe('the run preview', () => {
   it('without a budget, says what the products may cost in all', () => {
     const text = previewText({ ...base, budgetUsd: 0, workers: 1, products: 3 })
     expect(text).toContain('One product is built at a time')
-    expect(text).toContain('The profile sets no budget for the run: 3 products may cost up to $14.79')
+    expect(text).toContain(
+      'The profile sets no budget for the run: 3 products cost $12.00 if every one spends its whole cap, and each ' +
+        'may end up to $0.93 above it'
+    )
+    // The run's requests in flight are shared: one product may have every worker's share of them.
+    expect(previewText({ ...base, budgetUsd: 0, products: 1 })).toContain('each may end up to $3.72 above it')
   })
 
   it('names the pilots built first and says the rest of a family waits for its release', () => {
@@ -79,5 +84,45 @@ describe('the run preview', () => {
     expect(text).toContain('What goes to Anthropic: for each product, all the data delivered for it')
     expect(text).toContain('unless “Learn from released models” is off')
     expect(previewText(base)).not.toContain('What goes to')
+  })
+
+  it('says when a cap is the default because the profile sets none', () => {
+    // A cap of 0 is no "no cap", unlike a budget of 0: the run holds the default, and the dialog names it.
+    expect(previewText({ ...base, capSource: 'default' })).toContain(
+      'each may spend up to the default cap of $4.00 (the profile sets no cap)'
+    )
+    expect(previewText({ ...base, capSource: 'profile' })).toContain('each may spend up to its cap of $4.00')
+    const pilots = [{ product_id: 'p1', product: 'Shampoo Mild', family: 'Shampoo', reason: '' }]
+    const followers = { ...base, pilots, followers: 3, followerCapUsd: 4 }
+    expect(previewText({ ...followers, followerCapSource: 'pilot' })).toContain(
+      'each with a pilot’s cap of $4.00 (the profile sets none for followers)'
+    )
+    expect(previewText({ ...followers, followerCapSource: 'default' })).toContain(
+      'each with the default cap of $4.00 (the profile sets no cap)'
+    )
+  })
+})
+
+describe('the start of a work order', () => {
+  const order = { ...base, products: 3, workers: 3, planned: 5, ending: 2, modelLabel: 'Claude Sonnet' }
+
+  it('says how many targets go to an AI worker, with which model, and that the plan costs nothing', () => {
+    const text = workOrderText(order)
+    expect(text).toContain('3 targets go to an AI worker (Claude Sonnet), which changes each model')
+    expect(text).toContain('5 targets follow the plan step by step, at no cost.')
+    expect(text).toContain('2 targets end at once')
+    expect(text).toContain('Up to 3 products are changed at a time')
+    expect(text).toContain('Each product being changed holds back another $0.93')
+    const one = workOrderText({ ...order, products: 1, workers: 1, planned: 0, ending: 0 })
+    expect(one).toContain('One target goes to an AI worker (Claude Sonnet), which changes its model')
+    expect(one).not.toContain('plan step by step')
+    expect(one).toContain('One product is changed at a time')
+  })
+
+  it('says what goes to the provider for a target an AI worker changes', () => {
+    expect(workOrderText(order, 'OpenRouter')).toContain(
+      'What goes to OpenRouter: for each target an AI worker changes, its model, all the data delivered for its product'
+    )
+    expect(workOrderText(order)).not.toContain('What goes to')
   })
 })

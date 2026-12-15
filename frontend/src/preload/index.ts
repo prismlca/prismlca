@@ -35,12 +35,16 @@ import type {
   MappingColumnSample,
   PilotSummary,
   PlanSuggestion,
+  ProposalEstimate,
   ReleaseDecision,
   RestoreOutcome,
   RunForecast,
+  RunLeft,
   RunLive,
   RunPreview,
-  RunStart
+  RunStart,
+  StartShown,
+  WorkOrderPreview
 } from '../shared/orchestration'
 
 export type { WritePhaseEvent }
@@ -224,6 +228,9 @@ const api = {
     /** What waits is cancelled; the products in hand end their attempt. */
     cancelRun: (runId: string) =>
       ipcRenderer.invoke('orchestration:run:cancel', runId) as Promise<{ error?: string }>,
+    /** Cancel what a waiting run has left, answering those products for a new run. */
+    cancelForNewRun: (runId: string) =>
+      ipcRenderer.invoke('orchestration:run:cancel-for-new', runId) as Promise<RunLeft>,
     takeOverTask: (runId: string, taskId: string) =>
       ipcRenderer.invoke('orchestration:run:take-over', runId, taskId) as Promise<{ error?: string }>,
     activeRun: () => ipcRenderer.invoke('orchestration:run:active') as Promise<string | null>,
@@ -234,16 +241,24 @@ const api = {
       return () => ipcRenderer.removeListener('orchestration:run-changed', listener)
     },
     /** Work orders (main/orchestration/workOrderIpc.ts): start one's run, put a backup back, propose. */
-    startWorkOrder: (orderId: string) =>
-      ipcRenderer.invoke('orchestration:work-order:start', orderId) as Promise<RunStart>,
-    followUpWorkOrder: (orderId: string) =>
-      ipcRenderer.invoke('orchestration:work-order:follow-up', orderId) as Promise<RunStart>,
+    previewWorkOrder: (orderId: string, follow: boolean) =>
+      ipcRenderer.invoke('orchestration:work-order:preview', orderId, follow) as Promise<WorkOrderPreview>,
+    /** `seen`: what the person was shown before the start (`previewWorkOrder`). */
+    startWorkOrder: (orderId: string, seen?: StartShown) =>
+      ipcRenderer.invoke('orchestration:work-order:start', orderId, seen) as Promise<RunStart>,
+    followUpWorkOrder: (orderId: string, seen?: StartShown) =>
+      ipcRenderer.invoke('orchestration:work-order:follow-up', orderId, seen) as Promise<RunStart>,
     restoreBackup: (backupId: string) =>
       ipcRenderer.invoke('orchestration:work-order:restore', backupId) as Promise<RestoreOutcome>,
     /** Outdated models back to review without a run — these, or every one of the portfolio that may go: the run
      *  that calculates them again, started. */
     backToReview: (portfolioId: string, bindingIds: string[] | null) =>
       ipcRenderer.invoke('orchestration:back-to-review', portfolioId, bindingIds) as Promise<RunStart>,
+    estimateProposals: (portfolioId: string) =>
+      ipcRenderer.invoke(
+        'orchestration:work-order:proposal-estimate',
+        portfolioId
+      ) as Promise<ProposalEstimate>,
     suggestFilter: (portfolioId: string, description: string) =>
       ipcRenderer.invoke(
         'orchestration:work-order:suggest-filter',

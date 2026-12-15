@@ -64,16 +64,16 @@ export default function BudgetFields({ draft, offered, edit, apply }: Props): JS
       {cap(
         'pilot',
         'Cost cap per pilot (USD)',
-        "What building one pilot's model may cost, over all its attempts."
+        "What building one pilot's model may cost, over all its attempts. Left at 0, the default cap holds; Build models names it."
       )}
       {cap(
         'follower',
         'Cost cap per follower (USD)',
-        "What building one follower's model may cost, over all its attempts. With no pilots per family, every product is a follower."
+        "What building one follower's model may cost, over all its attempts. With no pilots per family, every product is a follower. Left at 0, a follower gets a pilot's cap."
       )}
       <Row
         label="Budget (USD)"
-        hint="For one batch run: a product starts only while the budget still holds its whole cost cap, plus a margin for requests still in flight when the cap trips."
+        hint="For one batch run: a product starts only while the budget still holds its whole cost cap, plus a margin for requests still in flight when the cap trips. 0 sets no budget."
       >
         <input
           className="orch-input num"

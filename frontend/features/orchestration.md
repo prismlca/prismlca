@@ -36,27 +36,32 @@ page writes a model.
   page of products" (the noun is what the table lists: "targets", "entries", a review group's name).
 - Work orders tab ("Work orders", region "Work orders"): "New work order"; the list ("Work order list", each
   "Open the work order <title>", with its state and how many targets) beside the open order. The open order:
-  "Work order title"; "Which products" with "Describe the products in words" + "Propose a filter" (asks the
-  chat model, checked by a preview first) and the "Filter" itself, below it "What the filter selects" (how
+  "Work order title"; "Which products" with "Describe the products in words" + "Propose a filter · model ·
+  about $x" (asks the chat model, checked by a preview first; the label names the model and the estimate) and the "Filter" itself, below it "What the filter selects" (how
   many match, do not, cannot be decided — with why for the first five — and the first matches; "Comparing
   models with their current state: N still to go…" while the models' index is brought up to date, the count
-  follows by itself); "What should change" with "The change in words", "Propose a plan", "Ambiguous targets"
+  follows by itself); "What should change" with "The change in words", "Propose a plan · model · about $x", "Ambiguous targets"
   ("wait for my decision" or "go to the AI worker"), "No plan: every target to the AI worker", the "Plan" as
   sentences ("Remove step n") and "Edit the plan as JSON" ("Plan as JSON", "Check and use", "Close"). "Dry
   run" fills the "Targets" table (product, model, the verdict — "Would change", "Already as planned", "Nothing
   matches", "Needs a decision", "No model yet" — with every step from what to what; "Which targets" filters by
   verdict or result, "Search targets" by product or model) and writes nothing; "Start" (only for a dry run of
-  the filter and plan as they are now) runs exactly those targets as a batch run; "Cancel" (asks first) puts a
+  the filter and plan as they are now) runs exactly those targets as a batch run — when some go to an AI worker
+  it first asks "Start “<title>”?": how many targets go to the AI worker and with which model, how many follow
+  the plan at no cost, the money as "Build models" says it, and what goes to which provider; "Start" in that
+  dialog starts it, and an order whose targets all follow the plan starts at once; "Cancel" (asks first) puts a
   draft away. A target that needs a decision offers "Candidate for <product>" + "Use this candidate for
   <product>", "Hand <product> to the AI worker" and "Skip <product>". Once started: each target's result
   ("Changed", "Unchanged", "Skipped", "Needs a decision", "Failed", the lead indicator before → after),
   "Restore the model of <product>" (asks first) for a changed or failed one ("Backup expired." once the
-  keeping time removed it), "Run the answered targets" for decisions answered after the run, "Open in Runs".
+  keeping time removed it), "Run the answered targets" for decisions answered after the run (asks first like
+  Start when one goes to the AI worker), "Open in Runs".
   An import that changes products with a model proposes a draft "Product data updated" here (no plan: the AI
   worker updates each model to the new data), and their models ready for review or accepted turn "Outdated"
   ("The product data changed: volume."). The run board shows a work order target's result as a chip
   beside its state.
-- "Build models" first asks: how many products are built at a time, each product's cap, the budget, and
+- "Build models" first asks: how many products are built at a time, each product's cap (named as the default
+  where the profile leaves it at 0, and a follower's as a pilot's where it has none of its own), the budget, and
   how far over its budget the run can end at most ("At worst it ends $x over its budget, as long as no
   request costs more than $y"), and which pilots it builds first ("Pilots first: …, then N products
   follow"; or, when every product follows a family released before, that it is built from what that settled),
@@ -69,14 +74,19 @@ page writes a model.
 - The batch run strip ("Batch run", above the tree): the run working now, else the latest paused one,
   else the latest, with its state, products finished, money spent; "Pause batch run" while it works,
   "Resume batch run" when it is paused ("Review the pilots" instead when its pilots wait for their
-  release), "Open run board" opens the Runs tab.
+  release), "Open run board" opens the Runs tab. When the profile or the fixed rules changed since the run
+  started (a budget or cap does not count), Resume asks first, "Resume on the old profile?" (or "… rules?",
+  "… profile and rules?"): every model it builds from then on would be Outdated. "Cancel and build anew"
+  cancels what it has left and asks for a new run over those products (the "Build models" dialog); "Resume
+  anyway" resumes; for a work order's run the first choice is "Cancel remaining".
 - Runs tab ("Run board"), one card per part: the head with "Batch run shown" (more than one run), the state
   ("Working", "Pausing", "Stopping", "Paused" with the reason it waits) and its figures as tiles: "Run
   progress" (finished of all, with a bar and the counts working, needing you and waiting), "Run cost" (spent,
   of the budget, held back, at most how much over; else what is left), "Pilots" (how many in how many
   families, how far built or released; only for a run with pilots) and "Products at a time" (fewer after the
   provider was overloaded); "Pause batch run" (no new attempt, the ones in flight end with their checks),
-  "Stop batch run now", "Cancel the rest of the batch run" (asks first), "Resume batch run". "Products being
+  "Stop batch run now", "Cancel the rest of the batch run" (asks first), "Resume batch run" (asks first like
+  the strip's when the profile or rules changed since the run started). "Products being
   built" ("Being built now") is a table of the products in hand with step, time and cost: "Open the chat of
   <product>" opens the model with the worker's chat (its first message, the run's assignment, is closed to "The
   worker's assignment" and opens to its parts under headings), "Take over <product>" (asks first) stops that product
@@ -97,7 +107,9 @@ page writes a model.
   families" opens the rest. The bar at the card's bottom stays in sight while the families scroll:
   "Followers forecast" says what the followers of the released families are expected to cost and at most;
   "Release <n> families and go on" (named by its text, "Leave all out and finish" when every family is left
-  out) lets the run go on with the released ones and cancels the followers of the others.
+  out) lets the run go on with the released ones and cancels the followers of the others. When the profile or
+  rules changed since the run started it asks first, "Release on the old profile?", with "Release anyway" and
+  "Cancel and build anew" (new pilots too; playbooks written here are not kept).
 - While a run works, each model it builds has its chat driven by the run (see chat.md: "Take over"). Those
   chats put no "Assistant finished in …" row above the views; a chat taken over does again.
 - Review queue tab ("Review queue (n)": models waiting for review, decisions to answer, pilots to release):
@@ -284,7 +296,9 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   `"role=group:/^Decision D-/ >> role=button:/^Answer D-/"`.
 - Work orders are named by their title, targets by their product: `"role=button:/^Open the work order /"`,
   `"role=button:/^Restore the model of /"`, `"role=combobox:/^Candidate for /"`. "Start" runs the order's
-  targets as a batch run; one that goes to the AI worker costs money, a plan's steps do not.
+  targets as a batch run; one that goes to the AI worker costs money, a plan's steps do not. With such a target
+  it asks first: `"role=dialog >> role=button:Start"` starts it. The proposal buttons carry the model and the
+  estimate: `"role=button:/^Propose a filter/"`, `"role=button:/^Propose a plan/"`.
 - Knowledge entries are named by their id, matched as a pattern: `"role=button:/^Open knowledge entry /"`;
   the correction's fields by their purpose (`"Corrected statement"`, `"Why it was wrong"`, then
   `"role=button:Save correction"`); the answer is `"role=status:Models affected"`.
@@ -301,7 +315,8 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
 - "Propose families" and "Suggest with AI" send requests to the provider; without a key they end in the
   provider's error. Not for a proof unless the person running it asked.
 - The estimate on the button asks OpenRouter for the model's price when an OpenRouter key is present;
-  without one it names the model only.
+  without one it names the model only. The same holds for "Propose a filter" and "Propose a plan" while a draft
+  work order is open.
 - The page keeps the open portfolio while the app runs; after a restart it opens the first.
 - While a batch run works it holds the workspace: edits from the window, MCP clients or another chat get
   "reserved" refusals, and switching the workspace is refused, until the run is stopped or ends — except

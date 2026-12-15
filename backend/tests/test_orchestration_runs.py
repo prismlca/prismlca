@@ -15,10 +15,13 @@ The task's moves, as tested here:
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 from test_orchestration_import import API, ROWS, H, portfolio, products, run_import, xlsx
 
 from prism_lca.engine import reservation
+from prism_lca.orchestration import store
 
 
 @pytest.fixture(autouse=True)
@@ -288,7 +291,12 @@ def test_a_product_waiting_for_a_decision_is_free_once_its_run_has_ended(client,
     assert client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": ids[:1]}, headers=H).status_code == 409
     _ok(client.post(f"{API}/runs/{run['id']}/state", json={"to": "cancelled"}, headers=H))
     assert _state(client, task["id"]) == "cancelled"
-    assert _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": ids[:1]}, headers=H))["skipped"] == []
+    again = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": ids[:1]}, headers=H))
+    assert again["skipped"] == []
+    # The question it left open goes with the product: the new task may not finish the model while it is open.
+    with store.reading() as conn:
+        owner = conn.execute("SELECT task_id FROM decision_need WHERE question = 'Which cap?'").fetchone()[0]
+    assert owner == again["run"]["tasks"][0]["id"] != task["id"]
 
 
 def test_cancelling_again_cancels_what_the_products_in_hand_left_waiting(client, project):
@@ -418,6 +426,40 @@ def test_a_restart_interrupts_and_only_resume_queues_again(client, project):
     assert _take(client, run["id"]) is None  # nothing starts without resume
     run = _ok(client.post(f"{API}/runs/{run['id']}/state", json={"to": "running"}, headers=H))
     assert _take(client, run["id"])["lease"] == 2
+
+
+def test_a_run_says_what_of_its_basis_moved_on_since_it_started(client, project):
+    """Resume asks first when the profile or the rules a run builds against changed since it started: every model it
+    publishes from then on is outdated. A setting that only steers runs (the budget) is no such change."""
+    pid, ids = _setup(client)
+    run = _run(client, pid, ids[:2])
+    assert _ok(client.get(f"{API}/runs/{run['id']}?tasks=false", headers=H))["moved_on"] == []
+    cur = client.get(f"{API}/portfolios/{pid}/profile", headers=H).json()
+    _ok(client.post(f"{API}/portfolios/{pid}/profile", json={"body": dict(cur["body"], budget_usd=80)}, headers=H))
+    assert _ok(client.get(f"{API}/runs/{run['id']}?tasks=false", headers=H))["moved_on"] == []
+    _ok(client.post(f"{API}/portfolios/{pid}/profile",
+                    json={"body": dict(cur["body"], boundary="cradle-to-gate"), "confirm": True}, headers=H))
+    _ok(client.post(f"{API}/portfolios/{pid}/rules", json={"skills": [], "rules": ["No aerosols"], "confirm": True},
+                    headers=H))
+    got = _ok(client.get(f"{API}/runs/{run['id']}?tasks=false", headers=H))
+    assert got["moved_on"] == ["profile (system boundary)", "fixed rules (R1 added)"]
+    _ok(client.post(f"{API}/runs/{run['id']}/state", json={"to": "cancelled"}, headers=H))
+    assert _ok(client.get(f"{API}/runs/{run['id']}?tasks=false", headers=H))["moved_on"] == []
+
+
+def test_a_profile_without_products_at_a_time_runs_with_the_profiles_default(client, project):
+    """A revision written before the setting existed reads as the profile page's starting value, not as one."""
+    from prism_lca.orchestration.profile import DEFAULT_CONCURRENCY
+
+    pid, ids = _setup(client)
+    run = _run(client, pid, ids[:2])
+    with store.writing() as conn:
+        rev = conn.execute("SELECT profile_revision_id FROM run WHERE id = ?", (run["id"],)).fetchone()[0]
+        body = json.loads(conn.execute("SELECT body FROM profile_revision WHERE id = ?", (rev,)).fetchone()[0])
+        body.pop("concurrency")
+        conn.execute("UPDATE profile_revision SET body = ? WHERE id = ?", (json.dumps(body), rev))
+    got = _ok(client.get(f"{API}/runs/{run['id']}?tasks=false", headers=H))
+    assert got["limits"]["workers"] == DEFAULT_CONCURRENCY == 4
 
 
 def test_while_a_run_holds_the_workspace_others_do_not_change_the_orchestration_data(client, project):

@@ -9,6 +9,7 @@ import { StopIcon } from '../../components/icons'
 import type { ClassifyEstimate } from '../../../../shared/orchestration'
 import type { Classification } from './api'
 import { dismissOutcome, startClassify, stopClassify, useClassifyRun } from './classifyRun'
+import { estimateSuffix } from './estimateText'
 
 interface Props {
   portfolioId: string
@@ -16,10 +17,6 @@ interface Props {
   onConfirmAll: () => void
   /** A run ended: reload the products. */
   onFinished: () => void
-}
-
-function usd(n: number): string {
-  return n < 0.01 ? '< $0.01' : `$${n.toFixed(n < 1 ? 2 : 1)}`
 }
 
 export default function ClassifyBar({ portfolioId, counts, onConfirmAll, onFinished }: Props): JSX.Element {
@@ -47,12 +44,6 @@ export default function ClassifyBar({ portfolioId, counts, onConfirmAll, onFinis
     // Only a run ending is news; the callback changes with every render of the parent.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run.finished])
-
-  const cost = estimate?.usd
-    ? estimate.usd.high - estimate.usd.low < 0.01
-      ? usd(estimate.usd.high)
-      : `${usd(estimate.usd.low)}–${usd(estimate.usd.high)}`
-    : null
 
   return (
     <div className="orch-classify">
@@ -98,9 +89,7 @@ export default function ClassifyBar({ portfolioId, counts, onConfirmAll, onFinis
               onClick={() => void startClassify(portfolioId)}
             >
               Propose families for {counts.pending}
-              {estimate && !estimate.error
-                ? ` · ${estimate.modelLabel}${cost ? ` · about ${cost}` : ''}`
-                : ''}
+              {estimate && !estimate.error ? estimateSuffix(estimate.modelLabel, estimate.usd) : ''}
             </button>
           ) : null}
         </>

@@ -20,6 +20,9 @@ import type { RunPreview } from '../../shared/orchestration'
 
 /** A product's cost cap when the profile names none. */
 export const DEFAULT_CAP_USD = 4
+/** Products built at a time when the profile names no number (backend orchestration/profile.py,
+ *  DEFAULT_CONCURRENCY). */
+export const DEFAULT_WORKERS = 4
 /** Below this, an attempt is not started: the cost guard reads a non-positive limit as "the setting's". */
 export const MIN_ATTEMPT_USD = 0.05
 /** Products built at a time at most: the profile's 1 to 8 (backend orchestration/profile.py). */
@@ -45,26 +48,49 @@ export const worstOverrun = (workers: number, surchargeUsd: number): number => c
 
 export const usd = (n: number): string => `$${n.toFixed(2)}`
 
-/** What a run of `products` would hold back under this profile, said before it starts. */
+/** What a run of `products` would hold back under this profile, said before it starts. `queued`: all the
+ *  products the run takes when some of them cost nothing (a work order's plan steps) — the run's workers and
+ *  its request limit, and so its worst overrun, count them too (scheduler.ts). */
 export function previewOf(
-  profile: { concurrency?: number; budget_usd?: number; cost_cap_per_product_usd?: { pilot?: number } },
+  profile: {
+    concurrency?: number
+    budget_usd?: number
+    cost_cap_per_product_usd?: { pilot?: number; follower?: number }
+  },
   products: number,
   dearestUsd: number,
-  requests: number
+  requests: number,
+  queued: number = products
 ): RunPreview {
-  const workers = Math.max(1, Math.min(profile.concurrency ?? 4, MAX_WORKERS, Math.max(1, products)))
-  const capUsd = profile.cost_cap_per_product_usd?.pilot || DEFAULT_CAP_USD
+  const workers = Math.max(
+    1,
+    Math.min(profile.concurrency || DEFAULT_WORKERS, MAX_WORKERS, Math.max(1, queued))
+  )
+  const ownCap = profile.cost_cap_per_product_usd?.pilot || 0
+  const capUsd = ownCap || DEFAULT_CAP_USD
   const surchargeUsd = surchargeOf(dearestUsd, capUsd)
   return {
     products,
     workers,
     budgetUsd: profile.budget_usd ?? 0,
     capUsd,
+    capSource: ownCap ? 'profile' : 'default',
     surchargeUsd,
     overrunUsd: worstOverrun(workers, surchargeUsd),
     dearestUsd,
     requests
   }
+}
+
+/** A follower's cap under this profile, and where it comes from (taskWork.ts `capOf` for a follower). */
+export function followerCap(profile: { cost_cap_per_product_usd?: { pilot?: number; follower?: number } }): {
+  usd: number
+  source: 'profile' | 'pilot' | 'default'
+} {
+  const caps = profile.cost_cap_per_product_usd
+  if (caps?.follower) return { usd: caps.follower, source: 'profile' }
+  if (caps?.pilot) return { usd: caps.pilot, source: 'pilot' }
+  return { usd: DEFAULT_CAP_USD, source: 'default' }
 }
 
 /** Whether one more attempt fits: it does; not now (wait for another worker's attempt to end); or not at

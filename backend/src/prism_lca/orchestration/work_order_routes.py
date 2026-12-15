@@ -111,16 +111,29 @@ def answer(order_id: str, product_id: str, body: AnswerBody) -> dict:
 
 class StartBody(BaseModel):
     settings: dict[str, Any] = Field(default_factory=dict)
+    ai_targets: int | None = Field(None, ge=0, description="How many targets go to an AI worker by what the person "
+                                   "was shown before the start; the start is refused when more would go now")
+    queued_targets: int | None = Field(None, ge=0, description="How many targets the run takes in all by what was "
+                                       "shown (they share the AI worker's requests); refused when more would now")
+
+    def shown(self) -> tuple[int, int | None] | None:
+        return None if self.ai_targets is None else (self.ai_targets, self.queued_targets)
+
+
+@router.get("/work-orders/{order_id}/start-preview",
+            summary="How many targets a start would hand to an AI worker, and how many to the plan; writes nothing")
+def start_preview(order_id: str, follow: bool = False) -> dict:
+    return work_orders.start_preview(order_id, follow)
 
 
 @router.post("/work-orders/{order_id}/start", summary="Freeze the dry run's targets and start the run")
 def start(order_id: str, body: StartBody) -> dict:
-    return work_orders.start(order_id, body.settings)
+    return work_orders.start(order_id, body.settings, body.shown())
 
 
 @router.post("/work-orders/{order_id}/follow-up", summary="Run the targets answered since the last run")
 def follow_up(order_id: str, body: StartBody) -> dict:
-    return work_orders.follow_up(order_id, body.settings)
+    return work_orders.follow_up(order_id, body.settings, body.shown())
 
 
 # -- carrying a target out (the main process, with the run's token) ---------------------------------------

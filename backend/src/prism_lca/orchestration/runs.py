@@ -17,7 +17,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import claims, ledger, pilots, run_health, store
+from prism_lca.orchestration import basis, claims, ledger, pilots, run_health, store
 from prism_lca.orchestration.portfolios import check_portfolio, contains_pattern
 
 #: Task states a worker is in the middle of; a restart finds them interrupted.
@@ -129,7 +129,11 @@ def create_run(portfolio_id: str, product_ids: list[str], title: str, settings: 
 def _take_over_waiting(conn: sqlite3.Connection, product_id: str, task_id: str, run_id: str) -> None:
     """An earlier task of the product still waiting for a decision (its run has ended) is closed, and its open
     decision needs become the new task's: one task owns a product's open questions, so its worker cannot finish
-    the model as done while one is open, and the answer, when it comes, sends the new task on (decisions.py)."""
+    the model as done while one is open, and the answer, when it comes, sends the new task on (decisions.py). A
+    task cancelled with its run while it waited left its open needs behind; they become the new task's too, or a
+    run started anew after a cancel would publish the model with its questions still open."""
+    conn.execute("UPDATE decision_need SET task_id = ? WHERE state = 'open' AND task_id IN (SELECT id FROM task "
+                 "WHERE product_id = ? AND id != ? AND state = 'cancelled')", (task_id, product_id, task_id))
     title = conn.execute("SELECT title FROM run WHERE id = ?", (run_id,)).fetchone()["title"]
     for old in conn.execute("SELECT id, run_id FROM task WHERE product_id = ? AND id != ? AND state = "
                             "'waiting_for_decision'", (product_id, task_id)).fetchall():
@@ -180,7 +184,14 @@ MAX_TASK_PAGE = 500
 
 def get_run(run_id: str, with_tasks: bool = True) -> dict:
     """The run with its limits, its counts per task state and, unless left out, every task. The board reads it
-    without the tasks and pages them (``task_page``): a run of thousands of products is read at every step."""
+    without the tasks and pages them (``task_page``): a run of thousands of products is read at every step.
+
+    ``moved_on`` says, for a run that has not ended, what of the profile and fixed rules it builds against has
+    changed since it started (basis.py): every model it publishes from now on is outdated for that, so the window
+    asks before it goes on."""
+    # Imported here: profile.py reaches this module through bindings.py.
+    from prism_lca.orchestration.profile import DEFAULT_CONCURRENCY
+
     with store.reading() as conn:
         row = conn.execute("SELECT * FROM run WHERE id = ?", (run_id,)).fetchone() if conn else None
         if row is None:
@@ -202,6 +213,8 @@ def get_run(run_id: str, with_tasks: bool = True) -> dict:
         said = conn.execute("SELECT detail FROM event WHERE run_id = ? AND kind = 'released' ORDER BY id DESC "
                             "LIMIT 1", (run_id,)).fetchone()
         released = len((_load(said["detail"]) or {}).get("released") or []) if said else 0
+        moved = basis.moved_on(conn, row["portfolio_id"], row["profile_revision_id"], row["rule_revision_id"]) \
+            if row["state"] in ("running", "interrupted") else []
     body = _load(profile["body"]) if profile else {}
     caps = body.get("cost_cap_per_product_usd") or {}
     out = {
@@ -211,10 +224,11 @@ def get_run(run_id: str, with_tasks: bool = True) -> dict:
         "phase": row["phase"] or "series", "waiting_for_release": waiting,
         "kind": row["kind"] or "build", "work_order_id": row["work_order_id"],
         # What the run was started under, frozen with its profile revision: the board's limits.
-        "limits": {"workers": int(body.get("concurrency") or 1), "budget_usd": float(body.get("budget_usd") or 0),
+        "limits": {"workers": int(body.get("concurrency") or DEFAULT_CONCURRENCY),
+                   "budget_usd": float(body.get("budget_usd") or 0),
                    "cap_usd": float(caps.get("pilot") or 0),
                    "follower_cap_usd": float(caps.get("follower") or caps.get("pilot") or 0)},
-        "dearest_request_usd": dearest, "ledger_requests": requests,
+        "dearest_request_usd": dearest, "ledger_requests": requests, "moved_on": moved,
         "counts": counts, "total": sum(counts.values()),
         "pilots": {"total": wave["total"], "built": wave["built"],
                    "families": wave["families"] if wave["total"] else 0, "released": released},
