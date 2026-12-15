@@ -56,6 +56,8 @@ export interface RunRecord {
   /** The dearest request the portfolio's runs have booked, and how many they booked. */
   dearest_request_usd?: number
   ledger_requests?: number
+  /** What of the profile and rules the run builds against changed since it started (backend basis.py). */
+  moved_on?: string[]
   tasks: TaskRecord[]
 }
 

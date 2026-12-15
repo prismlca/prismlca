@@ -11,12 +11,20 @@ const SHOWN = 8
 
 interface Props {
   portfolioId: string
+  /** What "Propose a filter" adds to its label: the model and about what it costs (estimateText.ts). */
+  estimate?: string
   value: string
   onChange: (text: string) => void
   disabled?: boolean
 }
 
-export default function FilterEditor({ portfolioId, value, onChange, disabled }: Props): JSX.Element {
+export default function FilterEditor({
+  portfolioId,
+  estimate,
+  value,
+  onChange,
+  disabled
+}: Props): JSX.Element {
   const [preview, setPreview] = useState<SelectionPreview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [words, setWords] = useState('')
@@ -76,7 +84,7 @@ export default function FilterEditor({ portfolioId, value, onChange, disabled }:
           onKeyDown={(e) => e.key === 'Enter' && words.trim() && suggest()}
         />
         <button className="btn sm" disabled={disabled || asking || !words.trim()} onClick={suggest}>
-          {asking ? 'Proposing…' : 'Propose a filter'}
+          {asking ? 'Proposing…' : `Propose a filter${estimate ?? ''}`}
         </button>
       </div>
       <textarea

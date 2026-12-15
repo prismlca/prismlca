@@ -1,7 +1,9 @@
 /**
  * The Runs tab: the board of the portfolio's batch run — where it stands and what it costs, its operations,
  * the products being built now with a click into each one's chat, the release of its pilots once they are
- * built, what its records say across products (Batch health), and every product of the run.
+ * built, what its records say across products (Batch health), and every product of the run. Resume and the
+ * release ask first when the profile or rules changed since the run started (useGoOn); a new run over what it
+ * left asks for its own start (useBuildRun).
  */
 import { useEffect, useState } from 'react'
 
@@ -12,6 +14,8 @@ import RunHealth from './RunHealth'
 import RunTasks from './RunTasks'
 import RunWorkers from './RunWorkers'
 import { waitsForRelease } from './runApi'
+import { useBuildRun } from './useBuildRun'
+import { useGoOn } from './useGoOn'
 import { useRunBoard } from './useRunBoard'
 
 interface Props {
@@ -25,6 +29,15 @@ export default function RunsTab({ portfolioId, onGoToChat }: Props): JSX.Element
   const { run, live, act } = board
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)
   const [now, setNow] = useState(() => Date.now())
+  const build = useBuildRun(portfolioId, {
+    started: (out) => {
+      board.choose(null)
+      if (out.error) board.setError(out.error)
+      void board.reload()
+    },
+    failed: (e) => board.setError(e instanceof Error ? e.message : String(e))
+  })
+  const goOn = useGoOn(act, (ids) => void build.ask(ids))
 
   // The clock of each product's step moves without an event.
   useEffect(() => {
@@ -71,7 +84,7 @@ export default function RunsTab({ portfolioId, onGoToChat }: Props): JSX.Element
         onPause={() => void act(() => orchestration.pauseRun(run.id))}
         onStopNow={() => void act(() => orchestration.stopRun(run.id))}
         onCancel={askCancel}
-        onResume={() => void act(() => orchestration.resumeRun(run.id))}
+        onResume={() => void goOn.ask(run, () => orchestration.resumeRun(run.id))}
       />
       {board.error ? (
         <div className="wb-error" onClick={() => board.setError(null)}>
@@ -89,7 +102,9 @@ export default function RunsTab({ portfolioId, onGoToChat }: Props): JSX.Element
           busy={board.busy}
           blocked={!!board.active}
           onOpen={onGoToChat}
-          onRelease={(decisions) => void act(() => orchestration.releasePilots(run.id, decisions))}
+          onRelease={(decisions) =>
+            void goOn.ask(run, () => orchestration.releasePilots(run.id, decisions), true)
+          }
         />
       ) : null}
       {board.health ? <RunHealth health={board.health} working={working} /> : null}
@@ -108,6 +123,8 @@ export default function RunsTab({ portfolioId, onGoToChat }: Props): JSX.Element
         />
       </section>
       {confirm ? <ConfirmDialog spec={confirm} onClose={() => setConfirm(null)} /> : null}
+      {goOn.confirm ? <ConfirmDialog spec={goOn.confirm} onClose={goOn.close} /> : null}
+      {build.confirm ? <ConfirmDialog spec={build.confirm} onClose={build.closeConfirm} /> : null}
     </div>
   )
 }

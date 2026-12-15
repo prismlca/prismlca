@@ -320,12 +320,18 @@ def test_an_ambiguous_supplier_waits_for_an_answer_and_a_choice_materializes_it(
     mild = t["Shampoo Mild"]["product_id"]
     _ok(client.post(f"{API}/work-orders/{order['id']}/targets/{mild}/answer",
                     json={"kind": "option", "database": "bg", "code": "elec-fr"}, headers=run_h))
+    # Said before the start: the answered target follows the plan, the unanswered one waits for a decision.
+    preview = _ok(client.get(f"{API}/work-orders/{order['id']}/start-preview", headers=H))
+    assert preview == {"portfolio_id": pid, "agent": 0, "plan": 1, "none": 1}
     started = _ok(client.post(f"{API}/work-orders/{order['id']}/start", json={"settings": {}}, headers=run_h))
     _carry_out(client, token, started["run_id"], run_h)
     t = _targets(_ok(client.get(f"{API}/work-orders/{order['id']}", headers=H)))
     assert t["Shampoo Mild"]["task"]["outcome"] == "changed"
     assert t["Shampoo Kids"]["task"]["outcome"] == "needs_decision"  # unanswered, the order says "decide"
     kids = t["Shampoo Kids"]["product_id"]
+    _ok(client.post(f"{API}/work-orders/{order['id']}/targets/{kids}/answer", json={"kind": "agent"}, headers=run_h))
+    preview = _ok(client.get(f"{API}/work-orders/{order['id']}/start-preview?follow=true", headers=H))
+    assert preview == {"portfolio_id": pid, "agent": 1, "plan": 0, "none": 0}
     _ok(client.post(f"{API}/work-orders/{order['id']}/targets/{kids}/answer", json={"kind": "skip"}, headers=run_h))
     follow = _ok(client.post(f"{API}/work-orders/{order['id']}/follow-up", json={"settings": {}}, headers=run_h))
     t = _targets(follow["order"])
@@ -648,9 +654,34 @@ def test_a_change_in_words_without_a_plan_goes_to_the_ai_worker_for_every_target
     order = _ok(client.post(f"{API}/work-orders/{order['id']}/dry-run", headers=H))
     t = _targets(order)["Shampoo Mild"]
     assert t["verdict"] == "ambiguous" and "no plan" in t["question"]["why"]
+    preview = _ok(client.get(f"{API}/work-orders/{order['id']}/start-preview", headers=H))
+    assert preview == {"portfolio_id": pid, "agent": 1, "plan": 0, "none": 0}
+    # A product another run that has not ended still holds is left out: nothing of it goes to the AI worker.
+    with store.writing() as conn:
+        rev = conn.execute("SELECT id FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
+                           (pid,)).fetchone()[0]
+        conn.execute("INSERT INTO run (id, portfolio_id, title, state, profile_revision_id, settings, created_at, "
+                     "updated_at) VALUES ('r-hold', ?, 'Earlier', 'interrupted', ?, '{}', '2026-01-01', '2026-01-01')",
+                     (pid, rev))
+        conn.execute("INSERT INTO task (id, run_id, product_id, product_revision_id, sort, state, updated_at) "
+                     "SELECT 't-hold', 'r-hold', id, current_revision_id, 0, 'interrupted', '2026-01-01' "
+                     "FROM product WHERE id = ?", (t["product_id"],))
+    preview = _ok(client.get(f"{API}/work-orders/{order['id']}/start-preview", headers=H))
+    assert preview == {"portfolio_id": pid, "agent": 0, "plan": 0, "none": 1}
+    with store.writing() as conn:
+        conn.execute("UPDATE run SET state = 'cancelled' WHERE id = 'r-hold'")
     held = reservation.acquire("x")
     run_h = {**H, "X-Prism-Reservation": held["token"]}
-    started = _ok(client.post(f"{API}/work-orders/{order['id']}/start", json={"settings": {}}, headers=run_h))
+    # Shown no AI target, the start is refused now that the holding run has ended, and writes nothing.
+    r = client.post(f"{API}/work-orders/{order['id']}/start", json={"settings": {}, "ai_targets": 0}, headers=run_h)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "start_preview_outdated", r.text
+    assert _ok(client.get(f"{API}/work-orders/{order['id']}", headers=H))["state"] == "draft"
+    # The AI target's requests are shared by every target the run takes: more of them than shown is refused too.
+    r = client.post(f"{API}/work-orders/{order['id']}/start",
+                    json={"settings": {}, "ai_targets": 1, "queued_targets": 0}, headers=run_h)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "start_preview_outdated", r.text
+    started = _ok(client.post(f"{API}/work-orders/{order['id']}/start",
+                              json={"settings": {}, "ai_targets": 1, "queued_targets": 1}, headers=run_h))
     task = _ok(client.post(f"{API}/runs/{started['run_id']}/next", headers=run_h))["task"]
     assert task["strategy"] == "agent"
     brief = _ok(client.get(f"{API}/tasks/{task['id']}/briefing", headers=H))["work_order"]

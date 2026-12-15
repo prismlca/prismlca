@@ -295,6 +295,24 @@ describe('the run board', () => {
     )
   })
 
+  it('asks before the release when the profile changed since the run started', async () => {
+    // The followers would be built on the profile the run started with, and published outdated.
+    const extra = { ...waitingForRelease, moved_on: ['profile (indicators)', 'fixed rules (R2 changed)'] }
+    const { calls } = mount({ state: 'interrupted', active: null, extra })
+    const release = await screen.findByRole('region', { name: 'Pilot release' })
+    fireEvent.click(await within(release).findByRole('button', { name: 'Release 2 families and go on' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Release on the old profile and rules?' })
+    expect(dialog.textContent).toContain(
+      'Since this run started, the profile (indicators) and the fixed rules (R2 changed) changed.'
+    )
+    expect(dialog.textContent).toContain(
+      'Its pilots are built anew too, and playbooks written here are not kept.'
+    )
+    expect(calls.releasePilots).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Release anyway' }))
+    await waitFor(() => expect(calls.releasePilots).toHaveBeenCalled())
+  })
+
   it('says when the review lights cannot be read, and reads them again on Try again', async () => {
     const { prism } = mount({ state: 'interrupted', active: null, extra: waitingForRelease })
     let fail = true

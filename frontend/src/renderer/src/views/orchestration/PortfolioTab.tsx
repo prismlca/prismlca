@@ -198,6 +198,7 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
           review.reload()
         }}
         onOpenBoard={onOpenRuns}
+        onNewRun={(ids) => void build.ask(ids)}
       />
 
       <div className="orch-body">

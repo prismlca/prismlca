@@ -40,6 +40,11 @@ MAX_TEXT = 1_000
 DEFAULT_STAGES = ["raw materials", "manufacturing", "packaging", "distribution", "use", "end of life"]
 
 
+#: Products a batch run builds at a time when the profile names no number: the profile page's starting value, and
+#: what a run reads from a revision written before the setting existed (runs.py ``get_run``).
+DEFAULT_CONCURRENCY = 4
+
+
 def default_body(backgrounds: list[str]) -> dict:
     """The profile a portfolio starts from: four products at a time (eight at most, see :func:`validate`)."""
     return {
@@ -56,7 +61,7 @@ def default_body(backgrounds: list[str]) -> dict:
         "allowed_sources": ["product data", "knowledge base", "background database"],
         "web_research": False,
         "roles": {role: "" for role in ROLES},
-        "concurrency": 4,
+        "concurrency": DEFAULT_CONCURRENCY,
         "budget_usd": 50,
         "cost_cap_per_product_usd": {"pilot": 4.0, "follower": 1.5},
         "pilots_per_family": 2,
@@ -143,7 +148,7 @@ def validate(body: Any, backgrounds: list[str]) -> dict:
     out["web_research"] = body.get("web_research") is True
     roles = body.get("roles") or {}
     out["roles"] = {role: _text(roles.get(role), f"The {role} model", 200) for role in ROLES}
-    concurrency = body.get("concurrency", 4)
+    concurrency = body.get("concurrency", DEFAULT_CONCURRENCY)
     if isinstance(concurrency, bool) or not isinstance(concurrency, int) or not 1 <= concurrency <= 8:
         raise _bad("Products at a time is a whole number from 1 to 8.")
     out["concurrency"] = concurrency

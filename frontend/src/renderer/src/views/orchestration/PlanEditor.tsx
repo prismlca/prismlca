@@ -13,6 +13,8 @@ type Plan = WorkOrder['plan']
 
 interface Props {
   portfolioId: string
+  /** What "Propose a plan" adds to its label: the model and about what it costs (estimateText.ts). */
+  estimate?: string
   intent: string
   plan: Plan
   ambiguous: WorkOrder['ambiguous']
@@ -83,7 +85,7 @@ export default function PlanEditor(p: Props): JSX.Element {
       />
       <div className="orch-wo-row">
         <button className="btn sm" disabled={p.disabled || asking || !p.intent.trim()} onClick={propose}>
-          {asking ? 'Proposing…' : 'Propose a plan'}
+          {asking ? 'Proposing…' : `Propose a plan${p.estimate ?? ''}`}
         </button>
         <label className="hint-sm">
           Ambiguous targets{' '}

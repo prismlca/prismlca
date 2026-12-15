@@ -5,14 +5,20 @@
  * it came to, and a changed model can be put back from its backup.
  *
  * Edits apply as they are made; the draft is saved a moment after the last keystroke (useWorkOrderDraft).
+ * Before targets go to an AI worker, Start says how many, with which model, and what the run may spend, as
+ * Build models does; the buttons that ask a model for a filter or a plan say the model and about what it costs.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { AddIcon } from '../../components/icons'
+import { PROVIDER_CAPS } from '../../../../shared/providerCaps'
+import { useAppSettings } from '../../lib/appSettings'
 import type { ConfirmSpec } from '../ConfirmDialog'
 import FilterEditor from './FilterEditor'
 import PlanEditor from './PlanEditor'
+import { workOrderText } from './runPreview'
 import WorkTargets from './WorkTargets'
+import { useProposalEstimate } from './useProposalEstimate'
 import { useWorkOrderDraft } from './useWorkOrderDraft'
 import { workOrderApi, type WorkOrder, type WorkOrderRow, type WorkOrderSeed } from './workOrderApi'
 import { OUTCOME_LABEL, VERDICT_LABEL } from './workOrderText'
@@ -57,6 +63,9 @@ export default function WorkOrdersTab({
       .catch((e: unknown) => setError(message(e)))
   }, [portfolioId])
   const { order, draft, dirty, show, edit, flush, discard } = useWorkOrderDraft(setError, list)
+  // The provider the run will use: the one Settings names when it starts (main/orchestration/scheduler.ts).
+  const provider = PROVIDER_CAPS[useAppSettings().provider ?? 'openrouter']?.name
+  const proposal = useProposalEstimate(portfolioId, order?.state === 'draft')
 
   const open = useCallback(
     (id: string) => {
@@ -123,12 +132,28 @@ export default function WorkOrdersTab({
       if (!saved) return
       if (!follow && !saved.dry_run_current)
         throw new Error('The work order changed after its dry run: run the dry run again, then start it.')
-      const r = follow
-        ? await window.prism.orchestration.followUpWorkOrder(saved.id)
-        : await window.prism.orchestration.startWorkOrder(saved.id)
-      if (r.error) setError(r.error)
-      open(saved.id)
-      list()
+      const orch = window.prism.orchestration
+      const preview = await orch.previewWorkOrder(saved.id, follow)
+      if (preview.error) throw new Error(preview.error)
+      // The start names what was shown: the backend refuses it when more targets would go to an AI worker or
+      // run beside it by now (a run that held a product ended in between), and the next Start shows it.
+      const go = async (): Promise<void> => {
+        const shown = { ai: preview.products, queued: preview.products + preview.planned }
+        const r = follow
+          ? await orch.followUpWorkOrder(saved.id, shown)
+          : await orch.startWorkOrder(saved.id, shown)
+        if (r.error) setError(r.error)
+        open(saved.id)
+        list()
+      }
+      // A run whose targets all follow the plan or end at once spends nothing: it starts without a question.
+      if (!preview.products) return go()
+      onConfirm({
+        title: follow ? 'Run the answered targets?' : `Start “${saved.title}”?`,
+        message: workOrderText(preview, provider),
+        confirmLabel: follow ? 'Run the answered targets' : 'Start',
+        onConfirm: () => act('start', go)
+      })
     })
 
   const cancel = (): void => {
@@ -200,12 +225,14 @@ export default function WorkOrdersTab({
             </div>
             <FilterEditor
               portfolioId={portfolioId}
+              estimate={proposal?.filter}
               value={draft.selection ?? ''}
               disabled={!draftState}
               onChange={(text) => edit({ selection: text })}
             />
             <PlanEditor
               portfolioId={portfolioId}
+              estimate={proposal?.plan}
               intent={draft.intent ?? ''}
               plan={draft.plan ?? null}
               ambiguous={draft.ambiguous ?? 'decide'}

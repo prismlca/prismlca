@@ -5,9 +5,13 @@
  * bound rests on what a request has cost so far, so the sentence says so. The requests in flight are limited
  * for the run as a whole, not per product, which the text says where more than one product is built at once.
  * And which products it builds first: a family's pilots, before a person releases the rest of it; where the
- * models it creates are found afterwards; and what of the portfolio the run sends to the AI provider.
+ * models it creates are found afterwards; and what of the portfolio the run sends to the AI provider. A cap the
+ * profile leaves at 0 is no "no cap": the default holds then, and the sentence says so.
+ *
+ * The start of a work order says the same of the targets an AI worker changes, and that the plan's steps cost
+ * nothing.
  */
-import type { RunPreview } from '../../../../shared/orchestration'
+import type { RunPreview, WorkOrderPreview } from '../../../../shared/orchestration'
 import { usd } from './runApi'
 
 /** Requests in flight per product being built, shared by all of them (main/orchestration/costs.ts, LEGS_AT_ONCE). */
@@ -19,18 +23,24 @@ const MAX_NAMED = 6
 export function pilotText(p: RunPreview): string {
   const pilots = p.pilots ?? []
   const followers = p.followers ?? 0
-  const cap = usd(p.followerCapUsd ?? p.capUsd)
+  const capUsd = usd(p.followerCapUsd ?? p.capUsd)
+  const cap =
+    p.followerCapSource === 'pilot'
+      ? `a pilot’s cap of ${capUsd} (the profile sets none for followers)`
+      : p.followerCapSource === 'default'
+        ? `the default cap of ${capUsd} (the profile sets no cap)`
+        : `a cap of ${capUsd}`
   if (!followers) return ''
   if (!pilots.length)
     return followers === 1
-      ? ` The product belongs to a family released before: it is built from what that settled, with a cap of ${cap}.`
-      : ` All ${followers} products belong to families released before: they are built from what those settled, each with a cap of ${cap}.`
+      ? ` The product belongs to a family released before: it is built from what that settled, with ${cap}.`
+      : ` All ${followers} products belong to families released before: they are built from what those settled, each with ${cap}.`
   const names = pilots.slice(0, MAX_NAMED).map((x) => x.product ?? 'a product')
   const more = pilots.length > MAX_NAMED ? ` and ${pilots.length - MAX_NAMED} more` : ''
   return (
     ` It builds ${pilots.length === 1 ? 'one pilot' : `${pilots.length} pilots`} first (${names.join(', ')}${more}) ` +
     `and then waits for you: the other ${followers === 1 ? 'product' : `${followers} products`} of a family ` +
-    `are built only once you have looked at its pilots and released it, each with a cap of ${cap}.`
+    `are built only once you have looked at its pilots and released it, each with ${cap}.`
   )
 }
 
@@ -51,12 +61,44 @@ export const FILED_TEXT =
   ' The models it creates are filed together in the portfolio’s folder on the Overview.'
 
 export function previewText(p: RunPreview, provider?: string): string {
-  return moneyText(p) + pilotText(p) + FILED_TEXT + (provider ? sentText(provider) : '')
+  return moneyText(p, 'built') + pilotText(p) + FILED_TEXT + (provider ? sentText(provider) : '')
 }
 
-function moneyText(p: RunPreview): string {
+/** What goes to the provider when a work order's targets go to an AI worker. */
+export function workOrderSentText(provider: string): string {
+  return (
+    ` What goes to ${provider}: for each target an AI worker changes, its model, all the data delivered for its ` +
+    'product, the profile, the fixed rules, the knowledge that applies to it and the work order as written. The AI ' +
+    'then works on the model the way the chat does. The privacy notice in Settings says more.'
+  )
+}
+
+/** The confirmation before a work order's targets go to an AI worker: how many, with which model, which follow
+ *  the plan for free, and the money as a batch run says it. */
+export function workOrderText(p: WorkOrderPreview, provider?: string): string {
+  const ai =
+    p.products === 1
+      ? `One target goes to an AI worker (${p.modelLabel}), which changes its model as the work order says.`
+      : `${p.products} targets go to an AI worker (${p.modelLabel}), which changes each model as the work order says.`
+  const planned = p.planned
+    ? ` ${p.planned === 1 ? 'One target follows' : `${p.planned} targets follow`} the plan step by step, at no cost.`
+    : ''
+  const ending = p.ending
+    ? ` ${p.ending === 1 ? 'One target ends' : `${p.ending} targets end`} at once: skipped, already as planned, ` +
+      'waiting for your decision, or held by another run.'
+    : ''
+  return `${ai}${planned}${ending} ${moneyText(p, 'changed')}${provider ? workOrderSentText(provider) : ''}`
+}
+
+/** A product's cap as the sentence names it: the profile's, or the default where the profile sets none. */
+const capText = (p: RunPreview): string =>
+  p.capSource === 'default'
+    ? `the default cap of ${usd(p.capUsd)} (the profile sets no cap)`
+    : `its cap of ${usd(p.capUsd)}`
+
+function moneyText(p: RunPreview, done: 'built' | 'changed'): string {
   const atOnce =
-    p.workers === 1 ? 'One product is built at a time' : `Up to ${p.workers} products are built at a time`
+    p.workers === 1 ? `One product is ${done} at a time` : `Up to ${p.workers} products are ${done} at a time`
   const basis =
     p.requests > 0 && p.surchargeUsd > p.capUsd * 0.1 + 0.005
       ? `three requests as dear as the dearest so far, ${usd(p.dearestUsd)}`
@@ -66,18 +108,20 @@ function moneyText(p: RunPreview): string {
   // others run fewer: the limit is the run's, so the margin holds for the run, not for each product.
   const shared =
     p.workers > 1
-      ? 'The run lets three requests per product being built run at once, shared by all of them: one ' +
+      ? `The run lets three requests per product being ${done} run at once, shared by all of them: one ` +
         'product can have more in flight and end further above its cap, while the others have fewer. '
       : ''
   if (!p.budgetUsd)
     return (
-      `${atOnce}; each may spend up to its cap of ${usd(p.capUsd)}, plus about ${inFlight}. ${shared}` +
-      `The profile sets no budget for the run: ${p.products} products may cost up to ` +
-      `${usd(p.products * (p.capUsd + p.surchargeUsd))} if every one spends its whole cap.`
+      `${atOnce}; each may spend up to ${capText(p)}, plus about ${inFlight}. ${shared}` +
+      `The profile sets no budget for the run: ${p.products} products cost ${usd(p.products * p.capUsd)} if ` +
+      `every one spends its whole cap, and each may end up to ${usd(p.workers * p.surchargeUsd)} above it with ` +
+      `the requests it has in flight then, as long as no request costs more than ` +
+      `${usd(p.surchargeUsd / LEGS_AT_ONCE)}.`
     )
   return (
-    `${atOnce}; each may spend up to its cap of ${usd(p.capUsd)}. The run’s budget is ${usd(p.budgetUsd)}. ` +
-    `Each product being built holds back another ${inFlight}, so the run starts no product the budget ` +
+    `${atOnce}; each may spend up to ${capText(p)}. The run’s budget is ${usd(p.budgetUsd)}. ` +
+    `Each product being ${done} holds back another ${inFlight}, so the run starts no product the budget ` +
     `cannot hold. ${shared}At worst it ends ${usd(p.overrunUsd)} over its budget, as long as no request costs more ` +
     `than ${usd(p.surchargeUsd / LEGS_AT_ONCE)}; a dearer one raises what the products after it hold back.`
   )

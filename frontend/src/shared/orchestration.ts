@@ -59,6 +59,44 @@ export interface RunPreview {
   followers?: number
   /** A follower's cost cap (the profile's, else a pilot's). */
   followerCapUsd?: number
+  /** Where a product's cap comes from: the profile, or the default because the profile sets none (0). */
+  capSource?: 'profile' | 'default'
+  /** Where a follower's cap comes from: the profile's for followers, a pilot's, or the default. */
+  followerCapSource?: 'profile' | 'pilot' | 'default'
+  error?: string
+}
+
+/** What starting a work order — or running its answered targets — would hand out and hold back, said before it
+ *  starts. `products` counts the targets an AI worker changes; only they cost money. */
+/** What a work order's start showed before it was confirmed: targets for an AI worker, and the run's targets in
+ *  all. The start is refused when either has grown since. */
+export interface StartShown {
+  ai: number
+  queued: number
+}
+
+export interface WorkOrderPreview extends RunPreview {
+  /** Targets the run carries out step by step from the plan: no AI, no cost. */
+  planned: number
+  /** Targets that end at once: skipped, unchanged, waiting for a decision, or held by a run not ended. */
+  ending: number
+  /** The model the AI workers change the models with, as the app lists it. */
+  modelLabel: string
+}
+
+/** What asking for a filter or a plan costs: one request to the chat model, one more after a refusal at most. */
+export interface ProposalEstimate {
+  model: string
+  modelLabel: string
+  /** Dollars, low to high; null when the model's price is not known here. */
+  filterUsd: { low: number; high: number } | null
+  planUsd: { low: number; high: number } | null
+  error?: string
+}
+
+/** What cancelling the rest of a run for a new one answers: the products it had left to build. */
+export interface RunLeft {
+  productIds?: string[]
   error?: string
 }
 

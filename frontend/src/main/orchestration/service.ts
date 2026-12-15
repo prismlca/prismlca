@@ -10,15 +10,11 @@
  */
 import { ipcMain } from 'electron'
 
-import { fetchPricing, getApiKey } from '../ai/client'
-import { priceOn } from '../ai/directModels'
-import { getModels } from '../ai/models'
 import { getActiveProvider } from '../ai/providers/state'
 import { providerDefaults } from '../ai/roleDefaults'
 import { recordUsage } from '../ai/usage'
 import { modelForActive, type AiIpcDeps } from '../ipc/shared'
 import { getSettings } from '../settings'
-import { PROVIDER_CAPS } from '../../shared/providerCaps'
 import type {
   ClassifyEstimate,
   ClassifyProgress,
@@ -34,6 +30,7 @@ import {
   type ClassifyItem
 } from './classifyPrompt'
 import { adviseMapping } from './mappingPrompt'
+import { costOf, modelLabel, priceOf } from './pricing'
 import { OFF, track } from './runs'
 
 /** Batches in flight at once. Two, not the import matcher's four: a batch learns the families the
@@ -86,19 +83,6 @@ async function loadPending(deps: AiIpcDeps, portfolioId: string): Promise<Pendin
   return { total: b?.total ?? 0, items: b?.items ?? [], families }
 }
 
-type Price = { input: number; output: number }
-
-async function priceOf(id: string): Promise<Price | null> {
-  const m = getModels().find((x) => x.id === id)
-  if (m && PROVIDER_CAPS[m.provider ?? 'openrouter'].pricing === 'list') return priceOn(m) ?? null
-  if (!getApiKey('openrouter')) return null
-  try {
-    return (await fetchPricing([id]))[id] ?? null
-  } catch {
-    return null
-  }
-}
-
 export function registerOrchestrationIpc(deps: AiIpcDeps): void {
   ipcMain.handle('orchestration:classify:stop', () => {
     activeRun?.abort()
@@ -113,16 +97,9 @@ export function registerOrchestrationIpc(deps: AiIpcDeps): void {
       const pending = await loadPending(deps, portfolioId)
       if (typeof pending === 'string') return { ...empty, error: pending }
       const model = await classifyModel(deps, portfolioId)
-      const label = getModels().find((m) => m.id === model)?.label ?? model
       const price = pending.items.length ? await priceOf(model) : null
-      const tokens = estimateTokens(pending.items)
-      const usd = price
-        ? {
-            low: (tokens.input.low * price.input + tokens.output.low * price.output) / 1_000_000,
-            high: (tokens.input.high * price.input + tokens.output.high * price.output) / 1_000_000
-          }
-        : null
-      return { products: pending.items.length, model, modelLabel: label, usd }
+      const usd = price ? costOf(estimateTokens(pending.items), price) : null
+      return { products: pending.items.length, model, modelLabel: modelLabel(model), usd }
     }
   )
 

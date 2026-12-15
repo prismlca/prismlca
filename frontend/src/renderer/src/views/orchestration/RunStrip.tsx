@@ -1,10 +1,13 @@
 /**
  * The portfolio's batch run in one line above the products: the one working now, else the latest paused
  * one (its products wait for it), else the latest. It says where the run stands (state, products finished,
- * money spent), pauses it and resumes it, and opens the run board (the Runs tab) for everything else —
- * there a run whose pilots are built is released.
+ * money spent), pauses it and resumes it — asking first when the profile or rules changed since it started
+ * (useGoOn) — and opens the run board (the Runs tab) for everything else: there a run whose pilots are built is
+ * released.
  */
+import ConfirmDialog from '../ConfirmDialog'
 import { RUN_STATE_LABEL, runProgress, usd, waitsForRelease } from './runApi'
+import { useGoOn } from './useGoOn'
 import { useRunBoard } from './useRunBoard'
 
 interface Props {
@@ -15,10 +18,19 @@ interface Props {
   onChanged: () => void
   /** Open the Runs tab. */
   onOpenBoard: () => void
+  /** Ask for a new run over these products: those a run left when it was cancelled to build them anew. */
+  onNewRun: (productIds: string[]) => void
 }
 
-export default function RunStrip({ portfolioId, rev, onChanged, onOpenBoard }: Props): JSX.Element | null {
+export default function RunStrip({
+  portfolioId,
+  rev,
+  onChanged,
+  onOpenBoard,
+  onNewRun
+}: Props): JSX.Element | null {
   const { run, active, live, busy, error, setError, act } = useRunBoard(portfolioId, { rev, onChanged })
+  const goOn = useGoOn(act, onNewRun)
   if (!run) return null
 
   const working = run.id === active
@@ -59,7 +71,7 @@ export default function RunStrip({ portfolioId, rev, onChanged, onOpenBoard }: P
             aria-label="Resume batch run"
             disabled={busy || !!active}
             title={active ? 'Another batch run is working.' : 'Carry on with the products not finished yet'}
-            onClick={() => void act(() => window.prism.orchestration.resumeRun(run.id))}
+            onClick={() => void goOn.ask(run, () => window.prism.orchestration.resumeRun(run.id))}
           >
             Resume
           </button>
@@ -74,6 +86,7 @@ export default function RunStrip({ portfolioId, rev, onChanged, onOpenBoard }: P
           {error}
         </div>
       ) : null}
+      {goOn.confirm ? <ConfirmDialog spec={goOn.confirm} onClose={goOn.close} /> : null}
     </div>
   )
 }

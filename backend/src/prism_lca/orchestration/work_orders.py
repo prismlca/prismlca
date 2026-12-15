@@ -396,8 +396,20 @@ def _plan_task(t: sqlite3.Row, mode: str) -> tuple[str | None, str | None, str |
     return None, "skipped", "; ".join(d.get("note", "") for d in (_load(t["detail"]) or []) if d.get("note"))[:1500]
 
 
+def _held(conn: sqlite3.Connection, product_id: str, run_id: str | None = None) -> bool:
+    """Whether a run that has not ended, other than ``run_id``, still holds the product: its target is skipped."""
+    return conn.execute(
+        "SELECT 1 FROM task k JOIN run r ON r.id = k.run_id WHERE k.product_id = ? AND k.run_id IS NOT ? "
+        f"AND r.state IN ('running','interrupted') AND k.state NOT IN ({','.join('?' * len(FINAL))})",
+        (product_id, run_id, *FINAL)).fetchone() is not None
+
+
 def _create_run(conn: sqlite3.Connection, order: sqlite3.Row, targets: list[sqlite3.Row], settings: dict,
-                title: str) -> str:
+                title: str, shown: tuple[int, int | None] | None) -> str:
+    """The order's run over ``targets``. ``shown``: how many targets go to an AI worker and how many the run takes in
+    all, by what the person was shown before the start (``start_preview``). When more would go now — a run that held
+    a product ended in between — nothing is written and the start is refused: no target costs money it was not shown
+    to cost, and the run has no more workers sharing the AI worker's requests than were shown."""
     profile = conn.execute("SELECT id FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
                            (order["portfolio_id"],)).fetchone()
     if profile is None:
@@ -412,15 +424,11 @@ def _create_run(conn: sqlite3.Connection, order: sqlite3.Row, targets: list[sqli
         (run_id, order["portfolio_id"], title[:200], profile["id"], rules["id"] if rules else None, _dump(settings),
          order["id"], now, now),
     )
-    queued = 0
+    queued = agents = 0
     for t in targets:
         product = conn.execute("SELECT current_revision_id FROM product WHERE id = ?", (t["product_id"],)).fetchone()
         strategy, outcome, note = _plan_task(t, order["ambiguous"])
-        busy = conn.execute(
-            "SELECT 1 FROM task k JOIN run r ON r.id = k.run_id WHERE k.product_id = ? AND k.run_id != ? "
-            f"AND r.state IN ('running','interrupted') AND k.state NOT IN ({','.join('?' * len(FINAL))})",
-            (t["product_id"], run_id, *FINAL)).fetchone()
-        if strategy and busy:
+        if strategy and _held(conn, t["product_id"], run_id):
             strategy, outcome, note = None, "skipped", "Another run that has not ended holds this product."
         state = "queued" if strategy else "finished"
         conn.execute(
@@ -432,6 +440,11 @@ def _create_run(conn: sqlite3.Connection, order: sqlite3.Row, targets: list[sqli
         conn.execute("UPDATE work_target SET run_id = ? WHERE work_order_id = ? AND product_id = ?",
                      (run_id, order["id"], t["product_id"]))
         queued += bool(strategy)
+        agents += strategy == "agent"
+    if shown is not None and (agents > shown[0] or (agents and shown[1] is not None and queued > shown[1])):
+        raise PrismError(f"Something changed since the start was shown: it would now give {agents} target(s) to an AI "
+                         f"worker ({shown[0]} shown) and take {queued} in all. Start again to see what it may cost.",
+                         code="start_preview_outdated", status_code=409)
     if not queued:
         conn.execute("UPDATE run SET state = 'done', updated_at = ? WHERE id = ?", (now, run_id))
     event(conn, run_id, None, "created", {"work_order": order["id"], "targets": len(targets), "queued": queued})
@@ -454,8 +467,9 @@ def _check_fresh(targets: list[sqlite3.Row]) -> None:
                          code="dry_run_outdated", status_code=409, hint="Dry run again, then start.")
 
 
-def start(order_id: str, settings: dict) -> dict:
-    """Freeze the dry run's targets and start the order's run. Starting it again answers with the same run."""
+def start(order_id: str, settings: dict, shown: tuple[int, int | None] | None = None) -> dict:
+    """Freeze the dry run's targets and start the order's run. Starting it again answers with the same run.
+    ``shown``: see ``_create_run``."""
     with store.reading() as conn:
         order = _order(conn, order_id)
         if order["state"] == "started":
@@ -464,8 +478,7 @@ def start(order_id: str, settings: dict) -> dict:
         if not _current(order, _load(order["dry_run"]) or {}):
             raise PrismError("The dry run is not of the selection and plan as they are now.", code="dry_run_outdated",
                              status_code=409, hint="Dry run again, then start.")
-        targets = conn.execute("SELECT * FROM work_target WHERE work_order_id = ? AND run_id IS NULL ORDER BY sort",
-                               (order_id,)).fetchall()
+        targets = _unstarted(conn, order_id)
     if not targets:
         raise PrismError("The dry run found no targets.", code="run_nothing_to_do", status_code=409)
     _check_fresh(targets)
@@ -474,35 +487,60 @@ def start(order_id: str, settings: dict) -> dict:
         if order["state"] == "started":  # a second start got here first
             return {"order": get(order_id), "run_id": order["run_id"]}
         _draft(order)
-        targets = conn.execute("SELECT * FROM work_target WHERE work_order_id = ? AND run_id IS NULL ORDER BY sort",
-                               (order_id,)).fetchall()
-        run_id = _create_run(conn, order, targets, settings, order["title"])
+        targets = _unstarted(conn, order_id)
+        run_id = _create_run(conn, order, targets, settings, order["title"], shown)
         conn.execute("UPDATE work_order SET state = 'started', run_id = ?, updated_at = ? WHERE id = ?",
                      (run_id, now_iso(), order_id))
     storage.tidy()  # each start takes new backups: the ones past their time make room
     return {"order": get(order_id), "run_id": run_id}
 
 
-def follow_up(order_id: str, settings: dict) -> dict:
-    """A run of the targets a person has answered since the order's last run left them waiting for a decision."""
+def _unstarted(conn: sqlite3.Connection, order_id: str) -> list[sqlite3.Row]:
+    """The targets a start freezes: those of the dry run that no run has taken yet."""
+    return conn.execute("SELECT * FROM work_target WHERE work_order_id = ? AND run_id IS NULL ORDER BY sort",
+                        (order_id,)).fetchall()
+
+
+def _answered(conn: sqlite3.Connection, order_id: str) -> list[sqlite3.Row]:
+    """The targets a person has answered since the order's last run left them waiting for a decision."""
+    return conn.execute(
+        "SELECT wt.* FROM work_target wt JOIN task t ON t.run_id = wt.run_id AND t.product_id = wt.product_id "
+        "WHERE wt.work_order_id = ? AND wt.choice IS NOT NULL AND t.outcome = 'needs_decision' ORDER BY wt.sort",
+        (order_id,)).fetchall()
+
+
+def start_preview(order_id: str, follow: bool = False) -> dict:
+    """What starting the order — or, with ``follow``, running its answered targets — would hand out, said before
+    anything is spent: how many targets go to an AI worker (``agent``), how many the run carries out step by step
+    from the plan at no cost (``plan``), and how many end at once (``none``: skipped, unchanged, waiting for a
+    decision, or held by a run that has not ended). Writes nothing."""
+    with store.reading() as conn:
+        order = _order(conn, order_id)
+        rows = _answered(conn, order_id) if follow else _unstarted(conn, order_id)
+        counts = {"agent": 0, "plan": 0, "none": 0}
+        for t in rows:
+            strategy = _plan_task(t, order["ambiguous"])[0]
+            if strategy and _held(conn, t["product_id"]):
+                strategy = None
+            counts["agent" if strategy == "agent" else "plan" if strategy else "none"] += 1
+    return {"portfolio_id": order["portfolio_id"], **counts}
+
+
+def follow_up(order_id: str, settings: dict, shown: tuple[int, int | None] | None = None) -> dict:
+    """A run of the targets a person has answered since the order's last run left them waiting for a decision.
+    ``shown``: see ``_create_run``."""
     with store.reading() as conn:
         order = _order(conn, order_id)
         if order["state"] != "started":
             raise PrismError("Start the work order first.", code="invalid_value", status_code=409)
-        rows = conn.execute(
-            "SELECT wt.* FROM work_target wt JOIN task t ON t.run_id = wt.run_id AND t.product_id = wt.product_id "
-            "WHERE wt.work_order_id = ? AND wt.choice IS NOT NULL AND t.outcome = 'needs_decision' ORDER BY wt.sort",
-            (order_id,)).fetchall()
+        rows = _answered(conn, order_id)
     if not rows:
         raise PrismError("No answered target waits for a run.", code="run_nothing_to_do", status_code=409)
     _check_fresh([r for r in rows if (_load(r["choice"]) or {}).get("kind") == "option"])
     with store.writing() as conn:
         order = _order(conn, order_id)
-        rows = conn.execute(
-            "SELECT wt.* FROM work_target wt JOIN task t ON t.run_id = wt.run_id AND t.product_id = wt.product_id "
-            "WHERE wt.work_order_id = ? AND wt.choice IS NOT NULL AND t.outcome = 'needs_decision' ORDER BY wt.sort",
-            (order_id,)).fetchall()
-        run_id = _create_run(conn, order, rows, settings, f"{order['title']} — answered targets")
+        rows = _answered(conn, order_id)
+        run_id = _create_run(conn, order, rows, settings, f"{order['title']} — answered targets", shown)
         conn.execute("UPDATE work_order SET run_id = ?, updated_at = ? WHERE id = ?", (run_id, now_iso(), order_id))
     storage.tidy()
     return {"order": get(order_id), "run_id": run_id}

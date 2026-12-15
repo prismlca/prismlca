@@ -79,6 +79,11 @@ export interface RunDetail extends Omit<RunSummary, 'tasks' | 'finished'> {
   total: number
   /** The pilot wave in figures: pilots, how many are built, their families and how many were released. */
   pilots?: { total: number; built: number; families: number; released: number }
+  /** A run that builds models, or one that changes them for a work order. */
+  kind?: 'build' | 'maintenance'
+  /** What of the profile and fixed rules it builds against changed since it started, e.g. "profile (system
+   *  boundary)"; empty once it has ended (backend runs.py `get_run`). */
+  moved_on?: string[]
 }
 
 /** Which tasks the board's table shows (backend runs.py `SHOW`). */
