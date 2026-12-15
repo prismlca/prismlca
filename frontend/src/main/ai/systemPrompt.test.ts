@@ -37,9 +37,22 @@ describe('buildSystemPrompt', () => {
     expect(p).not.toMatch(/background database\(s\) available/)
   })
 
-  it('still names the active model', () => {
-    expect(buildSystemPrompt(base)).toContain('window-study')
-    expect(buildSystemPrompt({ ...base, activeDb: null })).toContain('none is open')
+  it('reads the same for every model, so one chat can read the prefix another chat cached', () => {
+    // The model's name arrives in the note that opens each user turn (turnNote.ts). Named here, it made
+    // the block a different one per model: fifty models built in a row paid the tools and the prompt in
+    // full fifty times.
+    const chat = buildSystemPrompt({ ...base, modelScope: true })
+    expect(buildSystemPrompt({ ...base, modelScope: true, activeDb: 'Another model' })).toBe(chat)
+    expect(buildSystemPrompt({ ...base, modelScope: true, activeDb: null })).toBe(chat)
+    expect(chat).not.toContain('window-study')
+    expect(chat).toContain('`[Active model: …]`')
+    expect(chat).toContain('the latest note is the one that holds')
+  })
+
+  it('without the per-turn note (MCP), names the active model itself', () => {
+    expect(buildSystemPrompt({ ...base, perTurnNote: false })).toContain('currently: `window-study`.')
+    expect(buildSystemPrompt({ ...base, perTurnNote: false, activeDb: null })).toContain('none is open')
+    expect(buildSystemPrompt({ ...base, perTurnNote: false })).not.toContain('[Active model:')
   })
 
   it('makes the study language the one source for answers, questions and artifacts (V291)', () => {
@@ -78,10 +91,16 @@ describe('buildSystemPrompt', () => {
     const p = buildSystemPrompt({ ...base, studyLanguage: 'de', perTurnNote: false })
     expect(p).toContain('The study language of this model is **German**')
     expect(p).not.toMatch(/bracketed|\[Study language:|\[No study language/)
-    // Only the language rule differs between the two texts.
-    const [chatBefore, chatAfter] = chat.split(/\n- Every user turn opens with[^\n]*/)
-    expect(p.startsWith(chatBefore)).toBe(true)
-    expect(p.endsWith(chatAfter)).toBe(true)
+    // Only the two rules the note carries differ between the texts: the language, and which model is active.
+    const sameModelLine = (text: string): string =>
+      text.replace(
+        /(That model is the \*\*active model\*\*)(: the bracketed note[^.]*\.| — currently: [^.]*\.)/,
+        '$1.'
+      )
+    const [chatBefore, chatAfter] = sameModelLine(chat).split(/\n- Every user turn opens with[^\n]*/)
+    expect(chatBefore).not.toContain('bracketed note that opens')
+    expect(sameModelLine(p).startsWith(chatBefore)).toBe(true)
+    expect(sameModelLine(p).endsWith(chatAfter)).toBe(true)
   })
 
   it('is byte-identical for a new and a continued chat (V418: the title line rides on the user turn)', () => {

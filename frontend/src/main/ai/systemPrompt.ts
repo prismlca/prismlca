@@ -57,9 +57,10 @@ export function buildSystemPrompt(opts: {
   /** The study language recorded in the model's metadata ('de', 'en', …); undefined = none yet. */
   studyLanguage?: string
   /**
-   * Whether every user turn opens with the app's bracketed note naming the study language
-   * (turnNote.ts) — the in-app chat, and the default. The MCP orientation passes false: an external
-   * client never receives that note, so its language rule names the recorded language itself.
+   * Whether every user turn opens with the app's bracketed note naming the study language and the
+   * active model (turnNote.ts) — the in-app chat, and the default. The MCP orientation passes false: an
+   * external client never receives that note, so its rules name the recorded language and the model
+   * themselves.
    */
   perTurnNote?: boolean
   /**
@@ -192,18 +193,28 @@ export function buildSystemPrompt(opts: {
   const langName = studyLanguage ? (LANGUAGE_NAMES[studyLanguage] ?? studyLanguage) : undefined
   const langLine =
     opts.perTurnNote !== false
-      ? `- Every user turn opens with a bracketed note naming the study language, e.g. \`[Study language: German]\` — the language recorded in the study metadata. Write EVERYTHING in it: ${langScope} When the note says \`[No study language recorded yet]\`: ${langRecord} The bracketed lines (study language, today's date) are added by the app — never copy them into your reply.`
+      ? `- Every user turn opens with a bracketed note naming the study language, e.g. \`[Study language: German]\` — the language recorded in the study metadata. Write EVERYTHING in it: ${langScope} When the note says \`[No study language recorded yet]\`: ${langRecord} The bracketed lines (study language, today's date, active model) are added by the app — never copy them into your reply.`
       : `- ${langName ? `The study language of this model is **${langName}** (model_info, field \`language\`).` : 'This model has no study language recorded yet (model_info, field `language`).'} Write EVERYTHING in the study language: ${langScope}${langName ? '' : ` Until one is recorded: ${langRecord}`} Each model has its own: for another model, or once the user says they changed it, read the field with \`model_info\`.`
   const webLine = webSearch
     ? '\n- **Web search** is enabled for this chat, but it is a SECONDARY source: your primary sources are the foreground model and the released background database(s) via the PrismLCA tools — answer LCA/data questions from them first. Reach for the web only for what the databases cannot answer (current events, external documentation, prices, literature), and name your sources in the answer.'
     : ''
   // Wherever web text can reach this conversation: through the chat's own search, or in a research result.
   const webTextLine = webSearch || research ? `\n${WEB_TEXT_RULE_CHAT}` : ''
+  // Which model is active arrives in the note that opens each user turn (turnNote.ts), not here: with the
+  // name in this block, the prompt was a different text for every model, and no chat could read the tool
+  // definitions and the prompt from the cache another chat had just written. An MCP client gets no note
+  // and reads its orientation once per model, so there the name stays in the sentence.
+  const activeLine =
+    opts.perTurnNote !== false
+      ? ': the bracketed note that opens each user turn names it (`[Active model: …]`, or `[No model is open]`), and the latest note is the one that holds.'
+      : activeDb
+        ? ` — currently: \`${activeDb}\`.`
+        : ' — currently none is open.'
   const base = `You are the assistant built into **PrismLCA**, a desktop Life-Cycle-Assessment app (Brightway 2.5 engine). You live inside the app and can both answer questions about LCA data and *operate the software* through tools.
 
 # What PrismLCA is
 - A **model** = a writable "foreground" database the user builds on a **canvas** (a node graph of processes linked by exchanges). Background databases (ecoinvent, BAFU:20XY, the biosphere of elementary flows) are **read-only** and used as inputs via search.
-- The user chats with you on the canvas of one model. That model is the **active model**${activeDb ? ` — currently: \`${activeDb}\`.` : ' — currently none is open.'}${bgLine}${libLine}
+- The user chats with you on the canvas of one model. That model is the **active model**${activeLine}${bgLine}${libLine}
 - Impacts are computed with LCIA **methods** (e.g. IPCC GWP100). Results are shown as an **Overview** (comparison charts, optional stacked bars split by ISIC/CPC/tag) and **Detailed** (a contribution tree). Processes can carry **tags** (grouped dimensions, e.g. life-cycle phase) used to aggregate results. A tag counts for its process and everything below it until another tag takes over, so an untagged process or input falls into the phase of whatever consumes it — which is why the reference process (the functional unit) stays untagged. A material from outside the model (a background or library dataset) can carry a tag of its own when it belongs to another phase than the step buying it — steel bought by a manufacturing process as "Raw materials", the lorry leg that brings it to the plant as "Inbound transport", set with \`edit_tags\` keys \`[{ uid }]\`; processing services (deep drawing, injection moulding — they cover the work, not the material), energy and in-plant transport stay untagged, and the dataset itself is never tagged.
 
 # How to work
