@@ -58,17 +58,56 @@ describe('the chat and the orchestration mode', () => {
   })
 
   it('a batch run’s turn gets both, from the policy the scheduler hands in', async () => {
-    const policy = batchPolicy({
-      api: async () => ({ status: 200, body: {} }),
-      taskId: 't-1',
-      attemptId: 'a-1',
-      rules: { rev: 0, rules: [], skills: [] },
-      family: null,
-      knowledge: true,
-      sharePrecedents: true
-    })
+    const policy = batchPolicy(
+      {
+        api: async () => ({ status: 200, body: {} }),
+        taskId: 't-1',
+        attemptId: 'a-1',
+        rules: { rev: 0, rules: [], skills: [] },
+        family: null,
+        knowledge: true,
+        sharePrecedents: true
+      },
+      { purpose: 'Screening' }
+    )
     await runAgent(request({ interaction: 'unattended', policy }), deps())
     expect(offered()).toContain('orchestration')
     expect(system()).toContain(RULES_START)
+  })
+
+  it('only a batch run’s review is told what the run settled; a chat’s review reads as ever', async () => {
+    // The turn calls review_model, the reviewer answers, the turn ends: what the reviewer was sent is the dossier.
+    const dossierOf = async (over: Partial<Req>): Promise<string> => {
+      chat.seen.length = 0
+      forgetTranscript()
+      chat.rounds = [
+        { calls: [{ id: 'r1', name: 'review_model', arguments: '{}' }] },
+        { text: '[F0] No findings.' },
+        { text: 'ok' }
+      ]
+      await runAgent(request(over), deps())
+      const sent = chat.seen.map((c) => c.messages.map((m) => String(m.content)).join('\n'))
+      return sent.find((t) => t.includes('GOAL & SCOPE:')) ?? ''
+    }
+    const policy = batchPolicy(
+      {
+        api: async () => ({ status: 200, body: {} }),
+        taskId: 't-1',
+        attemptId: 'a-1',
+        rules: { rev: 0, rules: [], skills: [] },
+        family: null,
+        knowledge: true,
+        sharePrecedents: true
+      },
+      { purpose: 'Screening', boundary: 'cradle-to-gate' }
+    )
+    const batch = await dossierOf({ interaction: 'unattended', policy })
+    expect(batch).toContain('SET BY THE RUN, NOT BY THIS MODEL')
+    expect(batch).toContain('- System boundary: cradle-to-gate')
+    const inChat = await dossierOf({})
+    expect(inChat).toContain('GOAL & SCOPE:')
+    expect(inChat).not.toMatch(/SET BY THE RUN|batch run/)
+    // A policy handed to a turn that is a chat changes nothing: only an unattended turn reads it.
+    expect(await dossierOf({ policy })).not.toContain('SET BY THE RUN')
   })
 })

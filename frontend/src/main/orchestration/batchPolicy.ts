@@ -8,6 +8,8 @@
  * would be wrong). A rule names only actions the tool can do: one it refuses sends the worker on a detour.
  */
 import type { UnattendedPolicy } from '../ai/unattended'
+import { reviewFrame } from './reviewFrame'
+import type { Profile } from './runRecords'
 import { orchestrationTool, type ToolDeps } from './tool'
 
 const RULES = `- **Unattended run.** Nobody answers during this run: there is no ask_user, no confirmation card,
@@ -44,7 +46,16 @@ export function batchRules(deps: Pick<ToolDeps, 'knowledge' | 'sharePrecedents'>
   return RULES + (deps.knowledge ? SHARE : '') + ONLY(deps.sharePrecedents)
 }
 
-/** The policy of one attempt: the rules, and the tool bound to that attempt's records. */
-export function batchPolicy(deps: ToolDeps): UnattendedPolicy {
-  return { rules: batchRules(deps), tools: { orchestration: orchestrationTool(deps) } }
+/**
+ * The policy of one attempt: the rules, the tool bound to that attempt's records, and what its reviews
+ * are told the run's profile settled for every product. A work order hands in no profile: it changes a
+ * model that may have been built under an earlier one, and is to leave alone what it was not sent for —
+ * a reviewer told to hold today's settings against that model would send the worker after the rest.
+ */
+export function batchPolicy(deps: ToolDeps, profile: Profile | null): UnattendedPolicy {
+  return {
+    rules: batchRules(deps),
+    tools: { orchestration: orchestrationTool(deps) },
+    ...(profile ? { reviewFrame: reviewFrame(profile, deps.rules.rules) } : {})
+  }
 }

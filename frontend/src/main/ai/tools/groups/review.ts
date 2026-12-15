@@ -250,6 +250,8 @@ export const reviewTools: Tool[] = [
       const dossier = [
         `MODEL: ${db}`,
         `GOAL & SCOPE: ${study && Object.values(study).some((v) => v) ? JSON.stringify(study) : '(empty — nothing recorded)'}`,
+        // Which of that a batch run settled for every product, so it is not held against this model.
+        ctx.reviewFrame ?? '',
         `HEALTH CHECK: ${health ? capped('health check', healthBesideResearch(health, researched), 8_000) : '(missing)'}`,
         // Larger than the rest on purpose: this is now the only place the reviewer can read a
         // quantity, and it is the part it is asked to challenge.

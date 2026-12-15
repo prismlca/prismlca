@@ -25,6 +25,9 @@ export interface UnattendedPolicy {
   rules: string
   /** Tools of the caller's own, offered beside the chat's (the executor's tool slot). */
   tools?: Readonly<Record<string, Tool>>
+  /** What a review inside the run is told was settled from outside for the model under review: one
+   *  section of the dossier, written for the reviewer. Absent = nothing was; a chat never has one. */
+  reviewFrame?: string
 }
 
 /**

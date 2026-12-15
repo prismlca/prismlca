@@ -231,15 +231,18 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
       recordUsage: usage.record,
       driver: { kind: 'batch-run', id: task.run_id, label: `the batch run “${b.run.title}”` },
       turnId: turn,
-      policy: batchPolicy({
-        api,
-        taskId: task.id,
-        attemptId: attempt.id,
-        rules: b.rules,
-        family: b.family.key,
-        knowledge: allowedSources(profile).includes('knowledge base'),
-        sharePrecedents: profile.share_precedents !== false
-      }),
+      policy: batchPolicy(
+        {
+          api,
+          taskId: task.id,
+          attemptId: attempt.id,
+          rules: b.rules,
+          family: b.family.key,
+          knowledge: allowedSources(profile).includes('knowledge base'),
+          sharePrecedents: profile.share_precedents !== false
+        },
+        b.work_order ? null : profile
+      ),
       skills,
       preferredBackground: profile.background?.database || undefined
     })
