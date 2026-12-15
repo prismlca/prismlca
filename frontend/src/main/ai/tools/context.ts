@@ -222,6 +222,9 @@ export interface ToolCtx {
   /** Who is there to answer (unattended.ts); absent = a chat. An unattended run needs its review on record:
    *  `review_model` fails there when the log entry cannot be written, where a chat goes on without it. */
   interaction?: Interaction
+  /** An unattended run's word to the reviewer about what was settled from outside (unattended.ts): a
+   *  section of the review dossier. Absent in a chat and in an MCP session. */
+  reviewFrame?: string
   /** The provider's web lookups inside this chat's replies, oldest first, as far as its carried rounds
    *  hold them (webLookups.ts) — the review dossier lists them. Absent in an MCP session, whose client
    *  runs its own searches. */
