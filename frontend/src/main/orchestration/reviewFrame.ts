@@ -12,7 +12,7 @@
  * The reviewer still judges freely whether the model FOLLOWS the settings. What it doubts about a setting
  * it says in one finding of the lowest group, so the doubt keeps its place on record — the builder's one
  * answer, the report's limitations, the review page — without counting several times or as the gravest.
- * The place to act on it is the profile.
+ * The place to act on it is the profile, before a run (profileCheck.ts).
  *
  * Text a model reads, so English, and tested on a model before it changed — with the case where the
  * model breaks a setting, which must stay a finding.
@@ -28,9 +28,16 @@ const methodsLine = (p: Profile): string => {
   return p.method_family ? `every indicator of ${p.method_family}` : ''
 }
 
-/** The profile's settings and the portfolio's own rules as lines for the reviewer; a setting nobody made
- *  is left out. */
-export function settingLines(p: Profile, rules: Briefing['rules']['rules'] = []): string[] {
+/** One setting a person made: under the name the Profile page gives it, and, where a model's reviewer
+ *  needs more than the name, under the wording it reads. */
+export interface Setting {
+  label: string
+  forReviewer?: string
+  value: string
+}
+
+/** The profile's settings and the portfolio's own rules; a setting nobody made is left out. */
+export function settingsOf(p: Profile, rules: Briefing['rules']['rules'] = []): Setting[] {
   const fu = p.functional_unit ?? {}
   const td = p.transport_defaults ?? {}
   const sources = allowedSources(p)
@@ -41,36 +48,47 @@ export function settingLines(p: Profile, rules: Briefing['rules']['rules'] = [])
         : { id: r.id ?? `${i + 1}`, text: (r.text ?? '').trim() }
     )
     .filter((r) => r.text)
-  const lines: Array<[string, string]> = [
-    [
-      'Goal of the study, word for word the same in every model of the run',
-      p.purpose ? `“${p.purpose}”` : ''
-    ],
-    [
-      'Functional unit',
-      [fu.primary, fu.secondary ? `also reported ${fu.secondary}` : ''].filter(Boolean).join('; ')
-    ],
-    ['System boundary', p.boundary ?? ''],
-    ['Life-cycle stages', (p.stages ?? []).join(', ')],
-    ['Background database', p.background?.database ?? ''],
-    ['Impact methods', methodsLine(p)],
-    ['Electricity', p.electricity ?? ''],
-    ['Country of sale, recorded as the study’s geography', p.country_of_sale ?? ''],
-    [
-      'Sources the builder may use, and no other',
-      `${sources.join(', ')}${sources.includes('web research') || p.web_research ? '' : ' (no web research)'}`
-    ],
-    [
-      'Distribution',
-      GATE_BOUNDARIES.has(p.boundary ?? '')
+  const all: Setting[] = [
+    {
+      label: 'Purpose',
+      forReviewer: 'Goal of the study, word for word the same in every model of the run',
+      value: p.purpose ? `“${p.purpose}”` : ''
+    },
+    {
+      label: 'Functional unit',
+      value: [fu.primary, fu.secondary ? `also reported ${fu.secondary}` : ''].filter(Boolean).join('; ')
+    },
+    { label: 'System boundary', value: p.boundary ?? '' },
+    { label: 'Life-cycle stages', value: (p.stages ?? []).join(', ') },
+    { label: 'Background database', value: p.background?.database ?? '' },
+    { label: 'Indicators', forReviewer: 'Impact methods', value: methodsLine(p) },
+    { label: 'Electricity', value: p.electricity ?? '' },
+    {
+      label: 'Country of sale',
+      forReviewer: 'Country of sale, recorded as the study’s geography',
+      value: p.country_of_sale ?? ''
+    },
+    {
+      label: 'Allowed sources',
+      forReviewer: 'Sources the builder may use, and no other',
+      value: `${sources.join(', ')}${sources.includes('web research') || p.web_research ? '' : ' (no web research)'}`
+    },
+    {
+      label: 'Distribution',
+      value: GATE_BOUNDARIES.has(p.boundary ?? '')
         ? `outside the system boundary (${p.boundary}), so not to be modelled`
         : td.distribution_km != null || td.mode
           ? `${td.distribution_km ?? '?'} km by ${td.mode || '(mode not set)'}, where the product's data says nothing`
           : ''
-    ],
-    ...own.map((r): [string, string] => [`Fixed rule ${r.id}`, r.text])
+    },
+    ...own.map((r): Setting => ({ label: `Rule ${r.id}`, forReviewer: `Fixed rule ${r.id}`, value: r.text }))
   ]
-  return lines.filter(([, v]) => v.trim()).map(([k, v]) => `- ${k}: ${v}`)
+  return all.filter((x) => x.value.trim())
+}
+
+/** The settings as lines for the reviewer of a model. */
+export function settingLines(p: Profile, rules: Briefing['rules']['rules'] = []): string[] {
+  return settingsOf(p, rules).map((x) => `- ${x.forReviewer ?? x.label}: ${x.value}`)
 }
 
 /** The dossier's section about the run. */

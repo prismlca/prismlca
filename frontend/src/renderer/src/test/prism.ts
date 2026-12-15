@@ -325,6 +325,23 @@ export function makePrism(routes: Routes = {}, overrides: PrismOverrides = {}): 
       estimateProposals: async () => ({ error: 'not in tests' }),
       takeOverTask: async () => ({}),
       onRunChanged: () => () => undefined,
+      estimateProfileCheck: async () => ({
+        workspace: '',
+        rev: 0,
+        rulesRev: 0,
+        model: '',
+        modelLabel: '',
+        usd: null,
+        error: 'not in tests'
+      }),
+      checkProfile: async () => ({
+        workspace: '',
+        rev: 0,
+        rulesRev: 0,
+        points: [],
+        modelLabel: '',
+        error: 'not in tests'
+      }),
       ...(overrides.orchestration ?? {})
     },
     bridge: {

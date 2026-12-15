@@ -381,3 +381,11 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
   .orch-product-table .orch-col-detail { display: none; }
   .orch-product-table .orch-name-detail { display: block; }
 }
+
+/* The profile check under the profile: its hint, and the points it came back with. */
+.orch-check { margin-top: 6px; }
+.orch-check-hint { margin: 0 0 8px; font-size: var(--fs-sec); color: var(--muted); }
+.orch-check-result { margin-top: 10px; }
+.orch-check-result p { margin: 4px 0; }
+.orch-check-points { margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
+.orch-check-points ul { margin: 2px 0 0; padding-left: 18px; color: var(--muted); }

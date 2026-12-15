@@ -10,6 +10,7 @@ import ConfirmDialog from '../ConfirmDialog'
 import { localTime, type ProfileBody } from './api'
 import BudgetFields from './BudgetFields'
 import ConsistencyFields from './ConsistencyFields'
+import ProfileCheck from './ProfileCheck'
 import { Row } from './ProfileRow'
 import { useProfile } from './useProfile'
 
@@ -233,6 +234,7 @@ export default function ProfileTab({ portfolioId }: { portfolioId: string }): JS
 
       <BudgetFields draft={draft} offered={offered} edit={edit} apply={apply} />
       <ConsistencyFields draft={draft} edit={edit} apply={apply} />
+      <ProfileCheck portfolioId={portfolioId} rev={state.rev} />
       {question ? <ConfirmDialog spec={question} onClose={clearQuestion} /> : null}
     </div>
   )

@@ -167,7 +167,14 @@ page writes a model.
   under "Goal" or "Data and methods" that leaves
   models ready for review or accepted behind asks first: the dialog "Make models outdated?" names the change
   and how many models; "Change and outdate" writes it, "Cancel" puts the stored value back. The same holds for
-  the fixed rules on the Knowledge tab.
+  the fixed rules on the Knowledge tab. At the foot, the region "Profile check" ("Before a run"): the button
+  "Check the settings · <model> · about $x" sends one request to the review
+  model, which reads the settings and the portfolio's own rules and says where they do not fit together. The
+  answer is a status below the button: "<model> read revision N." with a numbered list of points (the settings
+  a point is about, what does not fit, ways out), or "The review model found nothing in the settings that does not fit together.". It stays until the app
+  closes; after an edit of the profile or of the rules it reads "read revision N — the profile or the fixed
+  rules have changed since; check again …". Without a revision the button is disabled. A work order's reviews
+  are told nothing of this; a batch run's reviews read the same settings as a section of their dossier.
 - Knowledge tab: the fixed rules — the user's own skills as tick boxes (frozen when ticked; "Take the new
   text" after an edit in Settings), and rules of the portfolio ("Rule R1", "Remove rule R1", "Rule" with the
   plus) — above the "Knowledge base": "Search knowledge", "Knowledge shown" ("All", "New from followers (n)"

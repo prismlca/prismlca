@@ -35,6 +35,8 @@ import type {
   MappingColumnSample,
   PilotSummary,
   PlanSuggestion,
+  ProfileCheckEstimate,
+  ProfileCheckResult,
   ProposalEstimate,
   ReleaseDecision,
   RestoreOutcome,
@@ -206,6 +208,14 @@ const api = {
     },
     suggestMapping: (portfolioId: string, columns: MappingColumnSample[]) =>
       ipcRenderer.invoke('orchestration:suggest-mapping', portfolioId, columns) as Promise<MappingAdvice>,
+    /** The profile check (main/orchestration/profileCheckIpc.ts): its cost, and the one request on a click. */
+    estimateProfileCheck: (portfolioId: string) =>
+      ipcRenderer.invoke(
+        'orchestration:profile-check:estimate',
+        portfolioId
+      ) as Promise<ProfileCheckEstimate>,
+    checkProfile: (portfolioId: string) =>
+      ipcRenderer.invoke('orchestration:profile-check', portfolioId) as Promise<ProfileCheckResult>,
     /** Batch runs (main/orchestration/runIpc.ts): build models for chosen products, unattended. */
     previewRun: (portfolioId: string, productIds: string[]) =>
       ipcRenderer.invoke('orchestration:run:preview', portfolioId, productIds) as Promise<RunPreview>,

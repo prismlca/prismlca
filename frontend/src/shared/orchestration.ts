@@ -289,3 +289,36 @@ export type PlanSuggestion =
 
 /** What putting a backup back came to: the binding's state after it, or why it did not happen. */
 export type RestoreOutcome = { bindingState: string } | { error: string }
+
+/** One place where a profile's settings do not fit together, as the profile check found it. */
+export interface ProfileCheckPoint {
+  /** The settings it is about, by their labels. */
+  settings: string[]
+  problem: string
+  /** Changes to a setting that would settle it. */
+  waysOut: string[]
+}
+
+/** What one profile check would cost, said on its button before anyone clicks it. */
+export interface ProfileCheckEstimate {
+  /** The workspace the portfolio was read in: a restored copy holds a portfolio of the same id. */
+  workspace: string
+  /** The revisions of the profile and of the fixed rules a check would read now. */
+  rev: number
+  rulesRev: number
+  model: string
+  modelLabel: string
+  /** Dollars, low to high; null when the model's price is not known here. */
+  usd: { low: number; high: number } | null
+  error?: string
+}
+
+/** The profile check's answer, for the revisions of the profile and of the fixed rules it read. */
+export interface ProfileCheckResult {
+  workspace: string
+  rev: number
+  rulesRev: number
+  points: ProfileCheckPoint[]
+  modelLabel: string
+  error?: string
+}
