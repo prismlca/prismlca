@@ -9,9 +9,11 @@ page writes a model.
 
 ## Sub-features
 
-- The switch: Settings → General → Experimental, "Orchestration mode" (off at first). On, the navigation
-  gets an "Orchestration" row below the study pages; it opens without a model. Off, the row goes, a page
-  that was open says it is switched off, and a classification run stops before its next request.
+- The switch: Settings → General → Experimental, "Orchestration mode" (off at first). The Experimental
+  section shows once it is unlocked, and from then on stays; with the mode already on it shows. On, the
+  navigation gets an "Orchestration" row below the study pages; it opens without a model. Off, the row
+  goes, a page that was open says it is switched off, and a classification run stops before its next
+  request.
   "Remove…" next to "Orchestration data of this workspace" (shown while there is some) deletes
   `prism_meta/orchestration/` after a confirmation, nothing else. Above it the line "Orchestration data: …"
   says what the data takes (backups, product lists, records) with "Free … MB" (or "Nothing to free"), which
@@ -183,10 +185,19 @@ page writes a model.
 
 ## How to get there
 
-Switch the mode on (Settings → General → Experimental), then the "Orchestration" row in the navigation.
+Switch the mode on (Settings → General → Experimental, once unlocked), then the "Orchestration" row in the
+navigation.
 The row is there with or without a model; the page needs a workspace, so it comes after the setup sheet.
 
 ## Driving it with control-prism
+
+Unlock the Experimental section through the settings bridge and start again, so the window reads it
+(preparation, like the seed — not the proof of the switch):
+
+```sh
+node scripts/control-prism.mjs read 'window.prism.appSettings.set({ experimentalUnlocked: true })'
+node scripts/control-prism.mjs restart
+```
 
 Switch the mode on and create a portfolio:
 

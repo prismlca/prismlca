@@ -209,7 +209,8 @@ export const DEFAULTS: AppSettings = {
   // Nothing chosen: every model gets the plan tool as its catalogue row says.
   planToolByModel: {},
   // Off: the orchestration mode is experimental, its page and menu entry appear only once switched on.
-  orchestrationEnabled: false
+  orchestrationEnabled: false,
+  experimentalUnlocked: false
 }
 
 /** The five roles that name a model. Listed once — the retirement migration below walks the same
@@ -383,16 +384,19 @@ export function getSettings(): AppSettings {
   out.recentModels = sanitiseRecentModels(stored.recentModels)
   // Only a literal true shows the experimental orchestration mode.
   out.orchestrationEnabled = out.orchestrationEnabled === true
+  out.experimentalUnlocked = out.experimentalUnlocked === true || out.orchestrationEnabled
   return out
 }
 
 /** Write through — there are no Save buttons in this app. Keys not sent are left as they are. */
 export function setSettings(patch: Partial<AppSettings>): AppSettings {
   const data = { ...load(), schema: SCHEMA }
+  const unlocked = getSettings().experimentalUnlocked
   for (const [k, v] of Object.entries(patch)) {
     if (v === undefined) continue
     ;(data as Record<string, unknown>)[k] = v
   }
+  if (unlocked || data.orchestrationEnabled === true) data.experimentalUnlocked = true
   // Save first: a write that fails (full disk) must not leave the cache claiming a value the file
   // and the transport mirrors do not have — zero data retention read as ON while requests still
   // went out without it. The throw reaches the caller; nothing was applied.

@@ -7,12 +7,30 @@
 import { useEffect, useState } from 'react'
 
 import { setAS, useAppSettings } from '../../lib/appSettings'
+import { useKeyChord } from '../../lib/keyChord'
 import ConfirmDialog, { type ConfirmSpec } from '../ConfirmDialog'
 import { orch } from './api'
 import { standingsChanged } from './ModelStandingBar'
 import StorageLine from './StorageLine'
 
-export function ExperimentalFields(): JSX.Element {
+const CHORD = 0x746033d0
+
+export function ExperimentalFields(): JSX.Element | null {
+  const unlocked = useAppSettings().experimentalUnlocked === true
+  useKeyChord(CHORD, !unlocked, () => setAS({ experimentalUnlocked: true }))
+  useEffect(() => {
+    if (unlocked) return
+    void orch
+      .dataState()
+      .then((r) => {
+        if (r.exists) setAS({ experimentalUnlocked: true })
+      })
+      .catch(() => undefined)
+  }, [unlocked])
+  return unlocked ? <OrchestrationFields /> : null
+}
+
+function OrchestrationFields(): JSX.Element {
   const on = useAppSettings().orchestrationEnabled === true
   const [exists, setExists] = useState(false)
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)

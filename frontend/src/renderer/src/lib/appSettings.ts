@@ -101,7 +101,8 @@ function legacy(): AppSettings {
     chatEffortNotice: '',
     planToolByModel: {},
     // Newer than the move to a file; off until main answers.
-    orchestrationEnabled: false
+    orchestrationEnabled: false,
+    experimentalUnlocked: false
   }
 }
 
