@@ -613,6 +613,7 @@ export interface AppSettings {
    *  model stays as it is. It opens no channel of its own: its classification runs through the AI provider,
    *  on a click. */
   orchestrationEnabled: boolean
+  experimentalUnlocked: boolean
 }
 
 /**
