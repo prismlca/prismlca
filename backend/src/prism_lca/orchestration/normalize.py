@@ -118,6 +118,7 @@ def clean_text(value: Any) -> str | None:
 def parse_number(text: str) -> tuple[float | None, str | None]:
     """A number written by a person, in either decimal convention; (None, why) when it cannot be read or
     could mean two things."""
+    text = text.strip()  # quoted in the messages without the space that stood before its unit ("1.000 g")
     raw = text.replace(" ", "").replace(" ", "").replace(" ", "").replace("'", "")
     if not raw:
         return None, "empty"

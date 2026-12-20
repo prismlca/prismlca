@@ -190,7 +190,7 @@ def test_quantities_convert_and_ambiguities_are_said(client, project):
     assert by_key["2"]["volume"] == {"value": 1.5, "unit": "l"}
     assert by_key["3"]["mass_net"] is None  # never zero
     messages = " ".join(w["message"] for w in preview["warnings"])
-    assert "thousands separator" in messages
+    assert "'1.000' could be read with a thousands separator" in messages
     assert "6 x 250 ml" in messages
     assert "unit of volume, not of mass" in messages
 
