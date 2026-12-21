@@ -208,7 +208,7 @@ def test_formula_without_stored_value_is_reported_not_read_as_empty(client, proj
     assert preview["stats"]["warnings"] == 1
     assert "formula" in preview["warnings"][0]["message"]
     detail = client.get(f"{API}/portfolios/{pid}/products/{products(client, pid)[0]['id']}", headers=H).json()
-    assert detail["provenance"]["volume"]["problem"] == "formula without a stored value"
+    assert detail["provenance"]["volume"]["problem"] == "formula without a stored result"
 
 
 @pytest.mark.parametrize(

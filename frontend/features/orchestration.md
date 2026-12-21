@@ -34,7 +34,8 @@ page writes a model.
   "Family" + "Set family", "Confirm", "Unclassifiable", "Back to pending", "Build models"; with every row of a
   page ticked — "Select all products on this page" — "Select all N matching" ticks the matches on every page);
   a row opens the "Product" panel (data with the column each value came from — and, for a value that reads two
-  ways, "read with a decimal comma" or "… point" —, family and why — a reason that
+  ways, "read with a decimal comma" or "… point" —, and below it each cell that was empty or could not be read,
+  with what it said — "<field> (not read)" when another column filled the field —, family and why — a reason that
   points at another product of the list names it by its key —, deliveries). The
   table's "Model" column says where a product's model stands ("Being built", "Ready for review", "Accepted",
   "Outdated", with what changed in its title). Long lists come in pages, here and in every other table of the
@@ -187,10 +188,10 @@ page writes a model.
   choose again"), with both readings of such a value and, as a hint only, what other columns write; while one
   is empty "Show changes" waits and the line beside it names the columns),
   "Identify a product by", "Suggest with AI" (one paid request) → "Show changes" (new, changed with each
-  change, back again, missing, cannot be imported, warnings; "Contents read as counts" names each counted unit
-  with its rows, so a misspelt unit shows) → "Import". When the import did not take some supplier values (no
-  indicator ticked yet, an unreadable value or unit), the sheet stays open on them, each with its row and reason,
-  until "Close".
+  change — a new text in a cell that could not be read is one, "<field> (not read)" —, back again, missing, cannot
+  be imported, warnings; "Contents read as counts" names each counted unit with its rows, so a misspelt unit shows)
+  → "Import". When the import did not take some supplier values (no indicator ticked yet, an unreadable value or
+  unit), the sheet stays open on them, each with its row and reason, until "Close".
 - Profile tab: every field applies when it is left and makes a new revision ("Revision N" and its local time
   at the top). Rows with several controls are named groups ("Allowed sources", "Indicators", "Distribution"):
   `"role=group:Allowed sources >> role=checkbox:web research"`. "Products at a time" (1 to 8, 4 at first) sets
