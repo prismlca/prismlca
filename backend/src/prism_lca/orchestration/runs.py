@@ -17,7 +17,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import basis, claims, ledger, pilots, run_health, store
+from prism_lca.orchestration import basis, claims, ledger, pilots, references, run_health, store
 from prism_lca.orchestration.portfolios import check_portfolio, contains_pattern
 
 #: Task states a worker is in the middle of; a restart finds them interrupted.
@@ -229,6 +229,9 @@ def get_run(run_id: str, with_tasks: bool = True) -> dict:
                    "cap_usd": float(caps.get("pilot") or 0),
                    "follower_cap_usd": float(caps.get("follower") or caps.get("pilot") or 0)},
         "dearest_request_usd": dearest, "ledger_requests": requests, "moved_on": moved,
+        # Whether the run looks for a literature range of its pilots' families first, and on which model.
+        "research": {"on": body.get("reference_research") is True,
+                     "model": str((body.get("roles") or {}).get("research") or "")},
         "counts": counts, "total": sum(counts.values()),
         "pilots": {"total": wave["total"], "built": wave["built"],
                    "families": wave["families"] if wave["total"] else 0, "released": released},
@@ -365,7 +368,8 @@ def sweep_after_restart() -> dict:
             # Closed as the last pilots ended: what the run waits for is their release, not Resume.
             if pilots.waiting_for_release(conn, run_id):
                 conn.execute("UPDATE run SET pause_rule = 'pilots', note = ? WHERE id = ?", (PILOTS_NOTE, run_id))
-    return {"tasks": tasks, "runs": runs}
+        researches = references.fail_unfinished(conn)
+    return {"tasks": tasks, "runs": runs, "researches": researches}
 
 
 # -- tasks -------------------------------------------------------------------------------------------

@@ -55,7 +55,8 @@ vi.mock('./gates', () => ({
 }))
 
 const { RunHost } = await import('../ai/runHost')
-const { activeRunId, startRun, stopRun } = await import('./scheduler')
+const { activeRunId, batchRunning, startRun, stopRun } = await import('./scheduler')
+const { outsideRun } = await import('./referenceResearch')
 const { OFF, orchestrationSwitched } = await import('./runs')
 
 const answered = (cost = 0.2): ChatTurnResult =>
@@ -455,6 +456,30 @@ describe('a batch run', () => {
     expect(seen.filter((s) => s.path.endsWith('/run-1/next'))).toHaveLength(1)
     expect(turn.calls).toHaveLength(0)
     expect(w.held).toBeNull()
+  })
+
+  it('counts as working from its first check on: a research or a second run asked meanwhile waits', async () => {
+    const { api } = world()
+    turn.script = async (_req, _c, ctx) => {
+      await finish(ctx)
+      return answered()
+    }
+    const first = start(api)
+    expect(batchRunning()).toBe(true)
+    expect(await start(api)).toBe('A batch run is starting in this workspace. Wait a moment.')
+    expect(await first).toBeNull()
+    await settled()
+    expect(batchRunning()).toBe(false)
+  })
+
+  it('does not start while a literature research of the Results tab works, and asks the backend nothing', async () => {
+    const { api, seen } = world()
+    let end!: () => void
+    const research = outsideRun(() => new Promise<void>((r) => (end = r)))
+    expect(await start(api)).toMatch(/literature research is still working/)
+    expect(seen).toEqual([])
+    end()
+    await research
   })
 
   it('does not start while the mode is off, and asks the backend nothing', async () => {

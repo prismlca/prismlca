@@ -296,6 +296,10 @@ export interface StreamChatOpts {
    *  model, so this bounds the round's cost, not just a per-search fee (V398). OpenRouter and OpenAI count it
    *  per request; Anthropic across the requests of one turn (see the transport's buildRequest). */
   webLookupsCap?: number
+  /** A smaller ceiling on page fetches alone, below `webLookupsCap`. Anthropic only (`max_uses` on web_fetch): an
+   *  opened PDF arrives whole, each page as an image and its text, past the text limit of a fetch, and every later
+   *  step of the turn reads it again. The other transports ignore it. */
+  webFetchCap?: number
   /** Restrict the provider-side web search (and fetch) to these domains — bare hosts, no scheme.
    *  OpenRouter: `parameters.allowed_domains` on both server tools (Exa and most native engines;
    *  Google-native has no filter and falls back to Exa); OpenAI: `filters.allowed_domains`; Anthropic:

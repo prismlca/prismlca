@@ -13,7 +13,8 @@ portfolio as they are now.
 
 **The queue** (concept §9): the models given back to review without a run (returning.py), each to be looked at;
 every red model (also the products the gates gave up on); confident but odd
-(the worker's own score high, the priority too); every canary; a stratified sample of the rest — 5 % of each
+(the worker's own score high, the priority too); every product with a supplier value and every model off a
+reference (reference_check.py); a stratified sample of the rest — 5 % of each
 family, at least one — drawn by a fixed hash over all published models of the family, accepted ones
 included, so accepting a sampled model does not pull in another; green models the worker itself doubted;
 products the worker deferred; and models that went stale. Decision needs and pilot releases are listed with it
@@ -30,7 +31,7 @@ from typing import Any
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import profile as profiles
-from prism_lca.orchestration import scoring, store
+from prism_lca.orchestration import reference_check, scoring, store
 from prism_lca.orchestration.portfolios import check_portfolio
 
 #: Share of each family's yellow and green models in the sample, at least one.
@@ -173,7 +174,7 @@ def results_of(conn: sqlite3.Connection, model: str, fingerprint: str | None) ->
 
 # -- what each product stands at -----------------------------------------------------------------------
 _PRODUCTS = (
-    "SELECT p.id, p.external_key, p.family_key, p.near_duplicate_of, p.canary, p.current_revision_id, "
+    "SELECT p.id, p.external_key, p.family_key, p.near_duplicate_of, p.current_revision_id, "
     "json_extract(rv.normalized, '$.name') AS name FROM product p "
     "LEFT JOIN product_revision rv ON rv.id = p.current_revision_id WHERE p.portfolio_id = ?"
 )
@@ -283,18 +284,20 @@ def _lead_method(profile_body: dict, entries: list[dict]) -> list[str] | None:
 
 def evaluate(conn: sqlite3.Connection, portfolio_id: str) -> dict:
     """Every product of the portfolio with what a person reviews of it: published models with their priority,
-    products the gates gave up on, deferred ones, and canaries — plus the lead method and thresholds used."""
+    products the gates gave up on, deferred ones, and each checked against its reference values — plus the lead
+    method, the thresholds used and what the references say of whole families."""
     profile = conn.execute("SELECT body FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
                            (portfolio_id,)).fetchone()
     body = (_load(profile["body"]) if profile else None) or {}
     settings = conn.execute("SELECT review_settings FROM portfolio WHERE id = ?", (portfolio_id,)).fetchone()
-    limits = scoring.thresholds(_load(settings["review_settings"]) if settings else None)
+    settings = (_load(settings["review_settings"]) if settings else None) or {}
+    limits = scoring.thresholds(settings)
     entries: list[dict] = []
     known = _Portfolio(conn, portfolio_id)
     for p in conn.execute(_PRODUCTS, (portfolio_id,)).fetchall():
         e: dict[str, Any] = {
             "product_id": p["id"], "key": p["external_key"], "name": p["name"], "family": p["family_key"],
-            "near_duplicate_of": p["near_duplicate_of"], "canary": _load(p["canary"]), "kind": None,
+            "near_duplicate_of": p["near_duplicate_of"], "kind": None,
         }
         binding = known.bindings.get(p["id"])
         task = known.latest_tasks.get(p["id"])
@@ -324,8 +327,11 @@ def evaluate(conn: sqlite3.Connection, portfolio_id: str) -> dict:
             e["quantity"] = _quantity(e["quantities"])
     _with_statements(conn, [e for e in entries if e["kind"] == "published"])
     lead = _lead_method(body, [e for e in entries if e["kind"] == "published"])
-    _score_all(entries, lead, limits)
-    return {"entries": entries, "lead": lead, "thresholds": limits}
+    _per_quantity_all(entries, lead)
+    refs = reference_check.gather(conn, portfolio_id, body, entries, method_key(lead) if lead else None, settings)
+    _score_all(entries, refs, limits)
+    return {"entries": entries, "lead": lead, "thresholds": limits, "settings": settings, "refs": refs,
+            "family_hints": reference_check.family_hints(entries, refs)}
 
 
 def _with_statements(conn: sqlite3.Connection, entries: list[dict]) -> None:
@@ -339,15 +345,21 @@ def _with_statements(conn: sqlite3.Connection, entries: list[dict]) -> None:
             a["statement"] = said[a["id"]]
 
 
-def _score_all(entries: list[dict], lead: list[str] | None, limits: dict) -> None:
+def _per_quantity_all(entries: list[dict], lead: list[str] | None) -> None:
+    """Each published model's lead result, and that result per kg, l or counted unit."""
     lead_key = method_key(lead) if lead else None
-    published = [e for e in entries if e["kind"] == "published"]
-    for e in published:
+    for e in entries:
+        if e["kind"] != "published":
+            continue
         result = (e.get("results") or {}).get(lead_key) if lead_key else None
         e["lead_result"] = result
         per, basis = scoring.per_quantity(result.get("score") if result else None, e.get("quantity"),
                                           (e.get("signals") or {}).get("reference"))
         e["per_quantity"] = {"value": per, "basis": basis} if per is not None else None
+
+
+def _score_all(entries: list[dict], refs: dict, limits: dict) -> None:
+    published = [e for e in entries if e["kind"] == "published"]
     # Family medians per basis (kg, l or a counted unit, the latter without case), over the models that have one.
     family_values: dict[tuple, list[float]] = {}
     for e in published:
@@ -373,9 +385,12 @@ def _score_all(entries: list[dict], lead: list[str] | None, limits: dict) -> Non
             scoring.run_points(e["gate_rounds"], e["capped"]),
         ]
         pq = e["per_quantity"]
+        outlier = None
         if pq and e["family"]:
             values = family_values.get((e["family"], scoring.basis_key(pq["basis"])), [])
-            lines.append(scoring.outlier_points(pq["value"], scoring.median(values), len(values), pq["basis"]))
+            outlier = scoring.outlier_points(pq["value"], scoring.median(values), len(values), pq["basis"])
+        reference, bonus = reference_check.check(e, refs)
+        lines.extend(scoring.once(outlier, reference))
         for pid in sorted(partners.get(e["product_id"], ())):
             other = by_product[pid]
             opq = other.get("per_quantity") if other["kind"] == "published" else None
@@ -385,66 +400,22 @@ def _score_all(entries: list[dict], lead: list[str] | None, limits: dict) -> Non
                 if line:
                     lines.append(line)
                     break
-        e.update(scoring.score(lines, gate_failed=False, limits=limits))
+        e.update(scoring.score(lines, gate_failed=False, limits=limits, bonus=bonus))
     for e in entries:
         if e["kind"] == "attention":
             scored = scoring.score([], gate_failed=True, limits=limits)
             if e.get("note"):
                 scored["reasons"].append({"signal": "note", "points": 0, "detail": e["note"]})
             e.update(scored)
-        if e["canary"]:
-            e["canary_check"] = _canary_check(e)
-
-
-def _per_piece(score: float, reference: dict, quantities: dict[str, float]) -> tuple[float | None, str]:
-    """The model's result for one piece as sold, the basis of a canary's value: a model of a mass or volume
-    (1 kg, 250 ml) is scaled by the product data's quantity in the same basis, a model of n pieces divided by
-    n. None with the reason when the product data cannot convert it."""
-    unit = str(reference.get("unit") or "").strip().lower()
-    amount = reference.get("amount")
-    if unit in scoring.MASS_UNITS or unit in scoring.VOLUME_UNITS:
-        per, basis = scoring.per_quantity(score, None, reference)
-        if per is None or not quantities.get(basis or ""):
-            what = "net mass" if basis == "kg" else "volume"
-            return None, (f"The model is for {amount:g} {reference.get('unit')} and the product data give no "
-                          f"{what} to scale it to one piece." if isinstance(amount, (int, float)) else
-                          "The model's reference amount is not known.")
-        return per * quantities[basis], ""
-    pieces = amount if isinstance(amount, (int, float)) and not isinstance(amount, bool) and amount > 0 else 1.0
-    return score / float(pieces), ""
-
-
-def _canary_check(e: dict) -> dict:
-    """A canary's built result for one piece as sold against its reference: off by how much, within its
-    tolerance or not."""
-    ref = e["canary"]
-    if e["kind"] != "published":
-        return {"state": "not_built", "detail": "Not built yet."}
-    result = (e.get("results") or {}).get(method_key(ref.get("method") or []))
-    if not result or _num(result.get("score")) is None:
-        return {"state": "no_result", "detail": "The model has no result for the canary's method."}
-    value = _num(ref.get("value"))
-    if not value:
-        return {"state": "no_result", "detail": "The canary has no reference value."}
-    built, why = _per_piece(float(result["score"]), (e.get("signals") or {}).get("reference") or {},
-                            e.get("quantities") or {})
-    if built is None:
-        return {"state": "no_result", "detail": f"Not comparable: {why}"}
-    off = built / value - 1
-    tolerance = float(ref.get("tolerance") or 0)
-    unit_note = ""
-    if ref.get("unit") and result.get("unit") and str(ref["unit"]).strip() != str(result["unit"]).strip():
-        unit_note = f" Units differ: the reference is in {ref['unit']}, the model in {result['unit']}."
-    state = "within" if abs(off) <= tolerance else "off"
-    return {"state": state, "built": built, "reference": value, "off": off, "tolerance": tolerance,
-            "detail": f"{built:.3g} against the reference {value:.3g} ({off:+.0%}, tolerance ±{tolerance:.0%}).{unit_note}"}
+        if e["kind"] != "published":
+            reference_check.check(e, refs)
 
 
 # -- the queue -----------------------------------------------------------------------------------------
 def _item(e: dict) -> dict:
     keys = ("product_id", "key", "name", "family", "binding_id", "model", "state", "kind", "priority", "light",
             "reasons", "self_score", "self_reason", "summary", "stale_reason", "chat_id", "task_id", "note",
-            "lead_result", "per_quantity", "canary", "canary_check", "accepted_at", "task_state", "run_title",
+            "lead_result", "per_quantity", "reference_check", "accepted_at", "task_state", "run_title",
             "after_build")
     return {k: e.get(k) for k in keys}
 
@@ -455,7 +426,7 @@ def _rank(e: dict) -> str:
 
 #: Items per group in one answer of the queue; ``counts`` always counts them all.
 GROUP_PAGE = 50
-GROUPS = ("back", "red", "odd", "canaries", "sample", "yellow", "deferred", "stale")
+GROUPS = ("back", "red", "odd", "references", "sample", "yellow", "deferred", "stale")
 
 
 def queue(portfolio_id: str, *, group: str | None = None, offset: int = 0, limit: int = GROUP_PAGE) -> dict:
@@ -482,9 +453,9 @@ def queue(portfolio_id: str, *, group: str | None = None, offset: int = 0, limit
     odd = [e for e in waiting if e["light"] != "red" and (e.get("self_score") or 0) >= CONFIDENT
            and (e.get("priority") or 0) >= ODD_PRIORITY]
     odd.sort(key=lambda e: -(e.get("priority") or 0))
-    canaries = [e for e in entries if e["canary"]]
-    canaries.sort(key=lambda e: {"off": 0, "no_result": 1, "within": 2, "not_built": 3}.get(e["canary_check"]["state"], 4))
-    shown = {e["product_id"] for e in back + red + odd + canaries}
+    off = [e for e in entries if _off_reference(e)]
+    off.sort(key=_reference_order)
+    shown = {e["product_id"] for e in back + red + odd + off}
     sample: list[dict] = []
     families: dict[str | None, list[dict]] = {}
     for e in entries:
@@ -512,7 +483,7 @@ def queue(portfolio_id: str, *, group: str | None = None, offset: int = 0, limit
         "back": [_item(e) for e in back],
         "red": [_item(e) | {"confident_but_odd": e.get("confident_but_odd", False)} for e in red],
         "odd": [_item(e) for e in odd],
-        "canaries": [_item(e) for e in canaries],
+        "references": [_item(e) for e in off],
         "sample": [_item(e) | {"sampled": e.get("sampled")} for e in sample],
         "yellow": [_item(e) for e in yellow],
         "deferred": [_item(e) for e in deferred],
@@ -528,9 +499,22 @@ def queue(portfolio_id: str, *, group: str | None = None, offset: int = 0, limit
     }
 
 
+def _off_reference(e: dict) -> bool:
+    """In the group "Off a reference": a product with a supplier value, or a model a reference counts against."""
+    checks = e.get("reference_check") or {}
+    return "supplier" in checks or any(c.get("points") for c in checks.values())
+
+
+def _reference_order(e: dict) -> tuple:
+    checks = (e.get("reference_check") or {}).values()
+    state = min(({"off": 0, "no_result": 1, "not_comparable": 1, "other_boundary": 2, "within": 3,
+                  "not_built": 4}.get(c.get("state"), 5) for c in checks), default=5)
+    return -max((c.get("points") or 0 for c in checks), default=0), state, -(e.get("priority") or 0)
+
+
 def scores(portfolio_id: str, ids: list[str] | None = None) -> dict:
     """Each product's priority, light and the worker's own score, for the product table and panel; with its
-    model, state and canary, and the indicators a canary reference can be given for. With ``ids``, only those
+    model, state, supplier value and reference checks, and the indicators a supplier value can be given for. With ``ids``, only those
     products' — the page on screen; the scoring itself still sees the whole portfolio (family medians)."""
     with store.reading() as conn:
         if conn is None:
@@ -546,13 +530,14 @@ def scores(portfolio_id: str, ids: list[str] | None = None) -> dict:
     for e in ev["entries"]:
         if wanted is not None and e["product_id"] not in wanted:
             continue
-        if e["kind"] in ("published", "attention") or e["canary"]:
+        supplier = ev["refs"]["supplier"].get(e["product_id"])
+        if e["kind"] in ("published", "attention") or supplier:
             out[e["product_id"]] = {"priority": e.get("priority"), "light": e.get("light"),
                                     "self_score": e.get("self_score"), "reasons": e.get("reasons") or [],
                                     "lead_result": e.get("lead_result"), "per_quantity": e.get("per_quantity"),
                                     "binding_id": e.get("binding_id"), "state": e.get("state"),
                                     "after_build": e.get("after_build"),
-                                    "canary": e["canary"], "canary_check": e.get("canary_check")}
+                                    "supplier": supplier, "reference_check": e.get("reference_check")}
     methods = computed or ([ev["lead"]] if ev["lead"] else [])
     return {"scores": out, "thresholds": ev["thresholds"], "lead": ev["lead"], "methods": methods}
 

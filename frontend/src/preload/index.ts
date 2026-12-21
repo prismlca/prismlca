@@ -41,6 +41,7 @@ import type {
   RunForecast,
   RunLeft,
   RunLive,
+  ResearchPreview,
   RunPreview,
   RunStart,
   StartShown,
@@ -270,7 +271,33 @@ const api = {
         'orchestration:work-order:suggest-plan',
         portfolioId,
         intent
-      ) as Promise<PlanSuggestion>
+      ) as Promise<PlanSuggestion>,
+    /** Literature ranges (main/orchestration/referenceIpc.ts): what researching families would send and cost, and
+     *  the research on a click; ``families`` null = every family without a range that fits. */
+    previewResearch: (portfolioId: string, families: string[] | null, redo: boolean) =>
+      ipcRenderer.invoke('orchestration:references:preview', portfolioId, families, redo) as Promise<
+        ResearchPreview | { error: string }
+      >,
+    research: (portfolioId: string, families: string[] | null, redo: boolean) =>
+      ipcRenderer.invoke('orchestration:references:research', portfolioId, families, redo) as Promise<
+        | {
+            outcomes: Array<{
+              family: string
+              outcome: string
+              counted: number
+              costUsd: number
+              note?: string
+            }>
+          }
+        | { error: string }
+      >,
+    onReferencesChanged: (fn: (portfolioId: string) => void) => {
+      const listener = (_e: unknown, portfolioId: string): void => fn(portfolioId)
+      ipcRenderer.on('orchestration:references-changed', listener)
+      return (): void => {
+        ipcRenderer.removeListener('orchestration:references-changed', listener)
+      }
+    }
   },
   openExternal: (url: string) => ipcRenderer.invoke('prism:openExternal', url) as Promise<void>,
 

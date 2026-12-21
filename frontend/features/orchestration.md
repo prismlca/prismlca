@@ -71,8 +71,9 @@ page writes a model.
   how far over its budget the run can end at most ("At worst it ends $x over its budget, as long as no
   request costs more than $y"), and which pilots it builds first ("Pilots first: …, then N products
   follow"; or, when every product follows a family released before, that it is built from what that settled),
-  where its models are found ("filed together in the portfolio’s folder on the Overview"), and what goes to
-  which provider ("What goes to <provider>: …"); "Build models" in that dialog starts it.
+  where its models are found ("filed together in the portfolio’s folder on the Overview"), what the literature
+  research before the pilots is told for each family and is expected to cost (where the profile asks for it),
+  and what goes to which provider ("What goes to <provider>: …"); "Build models" in that dialog starts it.
 - Every model a batch run creates is filed in one folder of the Overview's model list, made with the
   portfolio's name when the run creates the portfolio's first model. Models built for the portfolio before
   and filed nowhere go into it at that moment too. It is an ordinary folder: renamed, it is still the one;
@@ -112,7 +113,9 @@ page writes a model.
   scores, the pilots' cost, the followers and what they are expected to cost, how many knowledge entries the pilots wrote, and "Release <family>" or "Leave out
   <family>". "Pilots of <family>" (or a click on the row) opens the family: its pilots ("Open the pilot
   <product>", light, own score, cost, the summary cut to two lines with "Show all of the summary of
-  <product>"), "Knowledge from the pilots of <family>" (a table) and "Playbook for <family>" (optional,
+  <product>", its result per kg, l or counted unit with how it stands against the family's references, shown
+  and never holding a release back; the family's literature range above them), "Knowledge from the pilots of
+  <family>" (a table) and "Playbook for <family>" (optional,
   becomes the family's knowledge entry). A family whose pilots have a red light starts open; "Open all
   families" opens the rest. The bar at the card's bottom stays in sight while the families scroll:
   "Followers forecast" says what the followers of the released families are expected to cost and at most;
@@ -132,7 +135,8 @@ page writes a model.
   options as buttons, "Answer to D-1", "Save the answer to D-1 as knowledge", "Answer D-1"), "Needs a look"
   (red, and products the checks gave up on — such a row says it cannot be accepted as it stands and how to try
   again; "confident but odd" when the worker trusted it), "Confident but
-  odd", "Canaries", "Sample" (a fixed draw per family, and green ones the worker doubted), "Other yellow
+  odd", "Off their references" (models off their anchor, supplier value or literature range, furthest first),
+  "Sample" (a fixed draw per family, and green ones the worker doubted), "Other yellow
   models", "Deferred", "Outdated" — each 50 rows a page; "Back without a run" comes first when a model waits
   there. "Outdated" has "Back to review…" (not while each of its models needs a run), each of its rows "Back to
   review" where it needs no run, else "Only a new run brings it back to review: …" — or, while a run that has
@@ -147,16 +151,29 @@ page writes a model.
   products a page, flowing with the page rather than scrolling inside it, "Search results" by name, "Family"
   with "Every family"), "Export layout" ("One row per
   product and indicator" or "One row per product", a column per indicator — refused, with the long layout as the
-  way out, while one indicator's values come in two units), "Export XLSX" and "Export CSV" (always every product).
+  way out, while one indicator's values come in two units), "Export XLSX" and "Export CSV" (always every product,
+  with the supplier value's columns). "Results per product" has a "Supplier value" column, coloured by how the
+  model stands against it. Between the two, "Reference values" ("Reference values per family": each family's
+  literature range per basis with its studies — a click opens one —, what the search asked, its cost, and its
+  anchors, resting ones with why; the hint when the family as a whole lies off its anchors), "Portfolio anchor
+  tolerance", "Research missing literature ranges" and "Research <family>" ("Research <family> again" once it was): each first shows the "Research
+  preview" (what the search is told for each family, never a brand or product name, the families left out with
+  why, and the expected cost), and only "Start the research" sends anything.
 - The product table's "Review" column shows the priority in its colour, "Own score" the worker's. Where the
   table has little room (a product open beside it at 1600 px), "Brand", "Key" and "Size" fold into a line under
   the product's name, so "Model", "Review" and "Own score" stay in view. The
-  "Product" panel's "Review" part shows why, with "Accept this model" while it waits; its "Canary" part
-  "Make it a canary" ("Canary reference": "Canary indicator", "Canary value", "Canary unit", "Canary
-  tolerance", "Canary source", "Set the canary reference"), "Change the reference", "No canary", and how far
-  the model is off the reference.
+  "Product" panel's "Review" part shows why, with "Accept this model" while it waits; its "Reference values"
+  part shows how the model stands against its family's anchor, its supplier value and its family's literature
+  range (one line each), "Preview as anchor" ("Anchor model": how far it is from the family's median and how
+  many models would be off it, "Anchor tolerance", "Make it the anchor" — "Accept and make it the anchor" while
+  it waits for review), "No longer the anchor", and "Add a supplier value" ("Supplier value entry": "Supplier
+  value indicator", "Supplier value", "Supplier value unit", "Supplier value basis", "Supplier value tolerance",
+  "Supplier value boundary", "Supplier value source", "Set the supplier value"), "Change the supplier value",
+  "Remove".
 - The import sheet ("Import product list"): file ("Choose a file…"; the field "Product list file" itself is
-  hidden) → mapping table ("Field for <column>", "Unit for
+  hidden) → mapping table ("Field for <column>" — its last choices, under "Supplier value (scoring only)", take a
+  part of the product's supplier value: never a product field, never a key, and "Suggest with AI" sends their
+  column without its values —, "Unit for
   <column>" — a choice for a mass or volume, typed for "Count of pieces, wash loads"; "Content, mixed units"
   takes none, each value keeps its own unit —, "Category level for <column>"; the reason of each proposal next
   to the column name; for the one
@@ -170,15 +187,18 @@ page writes a model.
   is empty "Show changes" waits and the line beside it names the columns),
   "Identify a product by", "Suggest with AI" (one paid request) → "Show changes" (new, changed with each
   change, back again, missing, cannot be imported, warnings; "Contents read as counts" names each counted unit
-  with its rows, so a misspelt unit shows) → "Import".
+  with its rows, so a misspelt unit shows) → "Import". When the import did not take some supplier values (no
+  indicator ticked yet, an unreadable value or unit), the sheet stays open on them, each with its row and reason,
+  until "Close".
 - Profile tab: every field applies when it is left and makes a new revision ("Revision N" and its local time
   at the top). Rows with several controls are named groups ("Allowed sources", "Indicators", "Distribution"):
   `"role=group:Allowed sources >> role=checkbox:web research"`. "Products at a time" (1 to 8, 4 at first) sets
   how many products a batch run builds side by side. Under "Models and budget" a model per role ("Classification
   model", "Pilot models model", "Following models model", "AI review model" — the model that checks every built
-  model), "Cost cap per pilot in USD" and "Cost cap per follower in USD" side by side, the budget; under "Pilots
-  and followers": "Pilots per family" (0 to 3, 2 at first), "Learn from released models", "Followers start" ("as
-  a copy" or "new"). There is no setting to skip a person's review: every model waits for acceptance. A change
+  model, "Literature research model"), "Cost cap per pilot in USD" and "Cost cap per follower in USD" side by side,
+  the budget; under "Pilots and followers": "Pilots per family" (0 to 3, 2 at first), "Learn from released models",
+  "Followers start" ("as a copy" or "new"); under "Reference values": "Research literature ranges" (off at first;
+  a run then researches each pilot family without a fitting range before its pilots start, with web search). There is no setting to skip a person's review: every model waits for acceptance. A change
   under "Goal" or "Data and methods" that leaves
   models ready for review or accepted behind asks first: the dialog "Make models outdated?" names the change
   and how many models; "Change and outdate" writes it, "Cancel" puts the stored value back. The same holds for
@@ -399,12 +419,28 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   tagged by its uid alone) gets its first change back unrun, with the same words; the same call sent again runs.
   A new model, a method or the report changes no model and is never held. It makes a change the user asks for and then says
   the model is now outdated, and asks first before a change nobody asked for. With the mode off nothing is read.
-- Accepting, answering a decision, the thresholds and a canary change orchestration data, so they are
-  refused while a batch run works; pause it first. An answered decision lets its products go on
+- Accepting, answering a decision, the thresholds, a supplier value, an anchor and the anchor tolerance change
+  orchestration data, so they are refused while a batch run works; pause it first. A literature research
+  outside a run is refused while one works: its first phase researches its own families. An answered decision lets its products go on
   when the run is resumed ("Decisions answered" on the board); nothing resumes by itself.
 - A model is accepted only if it still is what was published: one changed since is marked "Outdated" with
   what changed, and the next run rebuilds it.
-- The canary's reference is never shown to the worker; it is per piece as sold, like the model's reference.
+- No reference value is in a worker's briefing. A supplier value and an anchor only score; the literature range
+  also goes to a second, short pass of the AI review when a model's result lies more than a factor of two outside
+  it, and to the worker only with the finding that pass names ("Reference range: …": what the reviewer quoted from
+  the model as the likely cause and which way the result lies, never a figure of the range or how far), with the
+  counted studies to read up on. A worker's knowledge entry or assumption that cites one of them is refused.
+- A research starts no further request once it has spent its cap (the one under way can pass it, and its answer
+  counts), and a batch run does not start while a research of the Results tab
+  still works.
+- A study whose boundary is wider than the profile's (to the shop) counts as an upper bound, a narrower one (at the
+  farm gate) as a lower bound. A range made only of one kind stays open on the other side (at most, at least) and
+  reads "boundary approximated"; a result counts against it only beyond its end. A range from one study counts
+  with fewer points, and only a range from two or more, closed on both sides, takes points off a model inside it.
+  From three counted studies on, one lying more than ten times from the median of the others is "Not counted: an
+  outlier" with both figures; they go one at a time, the farthest first, while three or more remain.
+- A reference value never makes a model outdated: switching the research on, a new range, a supplier value or an
+  anchor changes the review priority when it is next read, for models already accepted too (they stay accepted).
 - Results of a model waiting for review are those it was published with; once accepted, those accepted.
 - A work order's draft is saved a moment after the last keystroke; there is no save button. A dry run made
   before the filter or the plan changed is "out of date", and Start stays off until it is run again; a model

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import backups, store, tree
+from prism_lca.orchestration import backups, references, store, tree
 from prism_lca.orchestration.normalize import diff
 
 #: The most ids one "select all matching" returns: what the bulk actions take at once (router.py).
@@ -127,6 +127,9 @@ def _delete_rows(folder: Path, portfolio_id: str) -> set[str]:
         tasks = f"SELECT id FROM task WHERE run_id IN ({runs_})"
         conn.execute(f"DELETE FROM knowledge_use WHERE binding_id IN (SELECT id FROM binding WHERE product_id IN "
                      f"({products}))", (portfolio_id,))
+        # Its reference values (references.py) name its products and runs.
+        for sql in references.DELETE_FIRST:
+            conn.execute(sql, (portfolio_id,))
         # A work order's backups go with its runs; their files are removed once the rows are (below).
         removed = [r[0] for r in conn.execute(f"SELECT id FROM backup WHERE task_id IN ({tasks})", (portfolio_id,))]
         # What names an attempt (the ledger's requests, assumptions, decision needs) before the attempts.

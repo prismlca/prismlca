@@ -32,7 +32,7 @@ const SHRINK = 50
 
 /** Paths relative to frontend/src. `<count + HEADROOM>` — the comment keeps the count. */
 const CEILINGS: Record<string, number> = {
-  'main/ai/agent.ts': 1690, // 1665, after the transcript carried between turns moved to transcriptCarry.ts and the chat turn's wiring to chatTurn.ts
+  'main/ai/agent.ts': 1691, // 1665, after the transcript carried between turns moved to transcriptCarry.ts and the chat turn's wiring to chatTurn.ts; +1 where the turn wires its tool context: a batch run's range check reaches the review tool beside the run's review frame
   // Raised by 2: the bar that says where the open model stands in an orchestration portfolio is mounted where the
   // page's other bars are laid out; the bar and its read live in views/orchestration/ModelStandingBar.tsx.
   'renderer/src/Workbench.tsx': 1753, // 1726, after the canvas calculation (workbench/useCanvasCalc.ts) moved out

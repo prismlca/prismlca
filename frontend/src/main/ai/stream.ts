@@ -10,7 +10,7 @@
  */
 import { streamChat } from './client'
 import { getActiveProvider } from './providers/state'
-import type { ChatMessage, Citation, ProviderReplay, StreamChatOpts } from './providers/types'
+import type { ChatMessage, Citation, ProviderReplay, StreamChatOpts, WebSearch } from './providers/types'
 import { createRequestLog, sentChars } from './requestLog'
 
 /** The usage payload of a stream's `usage` event — see providers/types.ts. */
@@ -80,8 +80,12 @@ export async function collectText(opts: {
   webSearchExcluded?: string[]
   /** Ceiling on the provider's web lookups inside this request; see StreamChatOpts.webLookupsCap. */
   webLookupsCap?: number
+  /** A smaller ceiling on page fetches alone; see StreamChatOpts.webFetchCap. */
+  webFetchCap?: number
   /** Pages the provider's web search cited, as they arrive (research legs keep them as evidence). */
   onCitations?: (citations: Citation[]) => void
+  /** The provider's web searches with what each asked, where its API names them (Anthropic, OpenAI). */
+  onSearches?: (searches: WebSearch[]) => void
   reasoningEffort?: StreamChatOpts['reasoningEffort']
   /** The provider this call is pinned to; absent = whichever is active when it runs. */
   provider?: StreamChatOpts['provider']
@@ -122,6 +126,7 @@ export async function collectText(opts: {
       webDomains: opts.webDomains,
       webSearchExcluded: opts.webSearchExcluded,
       webLookupsCap: opts.webLookupsCap,
+      webFetchCap: opts.webFetchCap,
       reasoningEffort: opts.reasoningEffort,
       maxTokens: opts.maxTokens,
       budget: opts.budget,
@@ -132,6 +137,7 @@ export async function collectText(opts: {
         text += ev.text
         opts.onDelta?.(ev.text)
       } else if (ev.type === 'citations') opts.onCitations?.(ev.citations)
+      else if (ev.type === 'web_searches') opts.onSearches?.(ev.searches)
       else if (ev.type === 'usage') opts.onCost?.(opts.model, costOf(ev.usage))
       else if (ev.type === 'finish') opts.onFinish?.(ev.reason)
       else if (ev.type === 'tool_calls') opts.onToolCalls?.(ev.calls, ev.replay)

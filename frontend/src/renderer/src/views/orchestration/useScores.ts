@@ -1,5 +1,5 @@
 /**
- * The review priority, light, own score and canary of the products on screen, read again whenever the page's
+ * The review priority, light, own score, supplier value and reference checks of the products on screen, read again whenever the page's
  * products change (`rev`) or another page is shown. The product table shows them as columns, the product
  * panel with their reasons. Only the ids asked for travel: the scoring sees the whole portfolio either way.
  */

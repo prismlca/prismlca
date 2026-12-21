@@ -1,7 +1,8 @@
 /**
  * The review of a portfolio as the page reads it (backend orchestration/review_routes.py): the review queue
  * with each product's priority and why, accepting models, where one model stands (for the canvas), answering
- * decisions that several products wait for, canary references, and the results with their export. Like every orchestration change, accepting and
+ * decisions that several products wait for, the products' supplier values and the family anchors, and the results
+ * with their export. Like every orchestration change, accepting and
  * answering are refused while a batch run holds the workspace: a person pauses the run first.
  */
 import { api } from '../../lib/api'
@@ -32,19 +33,35 @@ export interface Thresholds {
   yellow: number
 }
 
-export interface Canary {
-  method: string[]
+/** A product's supplier value (backend references.py): what the customer says the product's result is. It goes
+ *  into the scoring only, never to the worker or the reviewer. */
+export interface SupplierValue {
   value: number
   unit: string
+  /** piece, kg or l. */
+  per: string
+  method: string[]
+  /** A factor above 1: within value/tolerance … value·tolerance. */
   tolerance: number
   source: string
+  boundary: string
+  origin: 'import' | 'person'
+  set_at: string
+  set_by: string
 }
 
-export interface CanaryCheck {
-  state: 'within' | 'off' | 'no_result' | 'not_built'
+/** How a model stands against one kind of reference (backend reference_check.py). */
+export interface ReferenceCheck {
+  kind: 'supplier' | 'anchor' | 'literature'
+  state: 'within' | 'off' | 'no_result' | 'not_built' | 'not_comparable' | 'other_boundary' | 'is_anchor'
   detail: string
-  off?: number
+  factor?: number
+  points?: number
+  /** Literature: whether the range counts (two comparable studies or more). */
+  counts?: boolean
 }
+
+export type ReferenceChecks = Partial<Record<ReferenceCheck['kind'], ReferenceCheck>>
 
 /** What changed since a run built a model that went back to review without one (backend returning.py). */
 export interface AfterBuild {
@@ -85,8 +102,8 @@ export interface ReviewItem {
   lead_result: { score: number | null; unit: string } | null
   /** Per kg or l of product, or per counted unit (Wl, St) where the data declare only a count. */
   per_quantity: { value: number; basis: string } | null
-  canary: Canary | null
-  canary_check: CanaryCheck | null
+  supplier?: SupplierValue | null
+  reference_check?: ReferenceChecks | null
   accepted_at: string | null
   /** In the red group: the worker trusted it, the signals do not. */
   confident_but_odd?: boolean
@@ -116,7 +133,7 @@ export interface DecisionGroup {
   runs: number
 }
 
-export type QueueGroup = 'back' | 'red' | 'odd' | 'canaries' | 'sample' | 'yellow' | 'deferred' | 'stale'
+export type QueueGroup = 'back' | 'red' | 'odd' | 'references' | 'sample' | 'yellow' | 'deferred' | 'stale'
 
 export interface ReviewQueue {
   thresholds: Thresholds
@@ -139,14 +156,14 @@ export interface ProductScore {
   reasons: Reason[]
   binding_id: string | null
   state: string | null
-  canary: Canary | null
-  canary_check: CanaryCheck | null
+  supplier: SupplierValue | null
+  reference_check: ReferenceChecks | null
 }
 
 export interface Scores {
   scores: Record<string, ProductScore>
   thresholds?: Thresholds
-  /** The indicators a canary reference can be given for: the profile's, or the lead one. */
+  /** The indicators a supplier value can be given for: the profile's, or the lead one. */
   methods: string[][]
 }
 
@@ -177,6 +194,9 @@ export interface ResultRow {
   reference: string | null
   chat_id: string | null
   values: Record<string, ResultValue>
+  /** The customer's value for the product, shown beside the built one; never given to a worker or reviewer. */
+  supplier?: SupplierValue | null
+  reference_check?: ReferenceChecks | null
   /** Why the product has no result at all. */
   empty: string | null
 }
@@ -281,10 +301,17 @@ export const reviewApi = {
       `${pf(portfolioId)}/decisions/${encodeURIComponent(groupId)}/answer`,
       { answer, save_as_knowledge: saveAsKnowledge }
     ),
-  setCanary: (productId: string, canary: Canary) =>
-    api<{ canary: Canary }>('PUT', `${BASE}/products/${encodeURIComponent(productId)}/canary`, canary),
-  clearCanary: (productId: string) =>
-    api<{ canary: null }>('DELETE', `${BASE}/products/${encodeURIComponent(productId)}/canary`),
+  setSupplier: (
+    productId: string,
+    value: Pick<SupplierValue, 'value' | 'unit' | 'per' | 'method' | 'tolerance' | 'source' | 'boundary'>
+  ) =>
+    api<{ supplier: SupplierValue }>(
+      'PUT',
+      `${BASE}/products/${encodeURIComponent(productId)}/supplier-value`,
+      value
+    ),
+  clearSupplier: (productId: string) =>
+    api<{ supplier: null }>('DELETE', `${BASE}/products/${encodeURIComponent(productId)}/supplier-value`),
   /** A page of the products with their results; `family: ''` = products without a family. The spread per
    * family and the indicators always cover the whole portfolio. */
   results: (
@@ -334,5 +361,7 @@ export const SIGNAL_LABEL: Record<string, string> = {
   run: 'How the build went',
   outlier: 'Outlier in its family',
   near_duplicate: 'Apart from its variant',
+  reference: 'Off its references',
+  reference_bonus: 'Inside its literature range',
   note: 'Note'
 }

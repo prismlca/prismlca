@@ -33,8 +33,8 @@ const item = (name: string, extra: Partial<ReviewItem> = {}): ReviewItem => ({
   note: null,
   lead_result: null,
   per_quantity: null,
-  canary: null,
-  canary_check: null,
+  supplier: null,
+  reference_check: null,
   accepted_at: null,
   ...extra
 })
@@ -44,7 +44,7 @@ const queue = (groups: Partial<Queue['groups']>): Queue => {
     back: [],
     red: [],
     odd: [],
-    canaries: [],
+    references: [],
     sample: [],
     yellow: [],
     deferred: [],

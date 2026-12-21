@@ -130,22 +130,24 @@ const preview = {
 function setup(
   sourceId: string | null = null,
   inspected: Inspection = inspection,
-  orchestration: Record<string, unknown> = {}
+  orchestration: Record<string, unknown> = {},
+  imported: unknown = { source_id: 's1', stats: preview.stats }
 ) {
   const onImported = vi.fn()
+  const onClose = vi.fn()
   const view = renderWithPrism(
-    <ImportSheet portfolioId="pf" sourceId={sourceId} onClose={() => {}} onImported={onImported} />,
+    <ImportSheet portfolioId="pf" sourceId={sourceId} onClose={onClose} onImported={onImported} />,
     {
       routes: {
         [`POST ${P}/uploads`]: { upload_id: inspection.upload_id },
         [`POST ${P}/inspect`]: inspected,
         [`POST ${P}/preview`]: preview,
-        [`POST ${P}/import`]: { source_id: 's1', stats: preview.stats }
+        [`POST ${P}/import`]: imported
       },
       overrides: { orchestration }
     }
   )
-  return { ...view, onImported }
+  return { ...view, onImported, onClose }
 }
 
 async function chooseFile(): Promise<void> {
@@ -157,6 +159,48 @@ async function chooseFile(): Promise<void> {
 }
 
 describe('importing a product list', () => {
+  it('cannot be closed while the import writes, so what it refuses still shows', async () => {
+    let answer: (v: unknown) => void = () => undefined
+    const pending = new Promise((resolve) => (answer = resolve))
+    const supplier = { written: 0, skipped: 1, skipped_rows: [{ row: 2, key: 'A-1', why: 'no unit' }] }
+    const { onImported, onClose } = setup(null, inspection, {}, () => pending)
+    await chooseFile()
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }))
+    await screen.findByText(/3 rows read/)
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }))
+    await screen.findByText('Importing…')
+    const x = screen.getByRole('button', { name: 'Close' }) as HTMLButtonElement
+    expect(x.disabled).toBe(true)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onClose).not.toHaveBeenCalled()
+    answer({ source_id: 's1', stats: preview.stats, supplier })
+    await screen.findByText(/Row 2 \(A-1\): no unit/)
+    expect(onImported).not.toHaveBeenCalled()
+  })
+
+  it('stays open on the supplier values the import did not take, and the list is read again on closing', async () => {
+    const supplier = {
+      written: 1,
+      skipped: 2,
+      skipped_rows: [
+        { row: 3, key: 'A-2', why: 'the profile ticks no indicator to file the supplier value under' }
+      ]
+    }
+    const { onImported } = setup(null, inspection, {}, { source_id: 's1', stats: preview.stats, supplier })
+    await chooseFile()
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }))
+    await screen.findByText(/3 rows read/)
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }))
+    await screen.findByText(/supplier values were not taken/)
+    expect(screen.getByText(/Row 3 \(A-2\): the profile ticks no indicator/)).toBeTruthy()
+    expect(screen.getByText('The first 1 are listed.')).toBeTruthy()
+    expect(onImported).not.toHaveBeenCalled()
+    // The footer's Close and the ✕ both end the import: the list behind is read again.
+    expect(screen.getAllByRole('button', { name: 'Close' })).toHaveLength(2)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0])
+    expect(onImported).toHaveBeenCalled()
+  })
+
   it('maps, previews and imports with the mapping as confirmed', async () => {
     const { prism, onImported } = setup()
     await chooseFile()
@@ -286,6 +330,28 @@ describe('importing a product list', () => {
     expect((screen.getByLabelText('Path order for Warengruppe') as HTMLSelectElement).value).toBe(
       'leaf_first'
     )
+  })
+
+  it('a column a person maps to the supplier value goes to the model without values and keeps its mapping', async () => {
+    const suggestMapping = vi.fn(async () => ({
+      columns: { Warengruppe: { field: 'name' } },
+      key: []
+    }))
+    setup(null, leafFirst, { suggestMapping })
+    await chooseFile()
+    fireEvent.change(screen.getByLabelText('Field for Warengruppe'), { target: { value: 'supplier_value' } })
+    fireEvent.click(screen.getByRole('button', { name: /Suggest with AI/ }))
+    await waitFor(() => expect(suggestMapping).toHaveBeenCalled())
+    const sent = (suggestMapping.mock.calls[0] as unknown[])[1] as Array<{ key: string; examples: string[] }>
+    expect(sent.find((c) => c.key === 'Warengruppe')?.examples).toEqual([])
+    expect(sent.find((c) => c.key === 'Category')?.examples.length).toBeGreaterThan(0)
+    await waitFor(() =>
+      expect((screen.getByLabelText('Field for Warengruppe') as HTMLSelectElement).value).toBe(
+        'supplier_value'
+      )
+    )
+    // Never a key: it is not offered as one.
+    expect(screen.queryByRole('checkbox', { name: /Supplier value/ })).toBeNull()
   })
 
   it('a proposal by the model leaves the order of a column that is a category already as it is', async () => {

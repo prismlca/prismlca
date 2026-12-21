@@ -31,7 +31,8 @@ from prism_lca.orchestration.portfolios import check_portfolio
 
 BOUNDARIES = ("cradle-to-gate", "cradle-to-grave", "gate-to-gate")
 SOURCES = ("product data", "knowledge base", "background database", "web research")
-ROLES = ("classify", "pilot", "follower", "review")
+#: ``research`` looks for a literature range per family before the pilots, when ``reference_research`` is on.
+ROLES = ("classify", "pilot", "follower", "review", "research")
 FOLLOWER_STARTS = ("copy", "new")
 MAX_RULES = 50
 MAX_RULE_CHARS = 2_000
@@ -60,6 +61,7 @@ def default_body(backgrounds: list[str]) -> dict:
         "country_of_sale": "",
         "allowed_sources": ["product data", "knowledge base", "background database"],
         "web_research": False,
+        "reference_research": False,
         "roles": {role: "" for role in ROLES},
         "concurrency": DEFAULT_CONCURRENCY,
         "budget_usd": 50,
@@ -146,6 +148,7 @@ def validate(body: Any, backgrounds: list[str]) -> dict:
         raise _bad(f"Allowed sources are among: {', '.join(SOURCES)}.")
     out["allowed_sources"] = [s for s in SOURCES if s in allowed]
     out["web_research"] = body.get("web_research") is True
+    out["reference_research"] = body.get("reference_research") is True
     roles = body.get("roles") or {}
     out["roles"] = {role: _text(roles.get(role), f"The {role} model", 200) for role in ROLES}
     concurrency = body.get("concurrency", DEFAULT_CONCURRENCY)

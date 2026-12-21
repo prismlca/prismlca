@@ -10,6 +10,7 @@ import {
   parseFindings,
   researchModelFor,
   researchWeb,
+  runResearch,
   splitAuthoritativeDomains
 } from './subagent'
 import { setActiveProvider } from './providers/state'
@@ -562,5 +563,56 @@ describe('the model a research leg runs on', () => {
     } finally {
       setActiveProvider('openrouter')
     }
+  })
+})
+
+/** A leg asks again after an empty answer; the caller's spend ceiling stops that, and every request of the leg carries
+ *  it, so the engine starts no continuation or retry past it (anthropic.test.ts, resilience.test.ts). */
+describe('a research leg under a spend ceiling', () => {
+  beforeEach(() => {
+    chat.seen.length = 0
+    chat.rounds = []
+  })
+  const twoRounds = (): void => {
+    chat.rounds = [
+      {
+        text: '',
+        usage: { cost: 2 } as never,
+        after: [{ type: 'web_searches', searches: [{ query: 'mineral water life cycle assessment' }] }]
+      },
+      { text: 'the second answer' }
+    ]
+  }
+
+  it('hands the ceiling to its request, starts no further one once it fired, and keeps what came after the cost', async () => {
+    twoRounds()
+    const cap = new AbortController()
+    const searched: string[] = []
+    const text = await runResearch({
+      question: 'q',
+      system: 's',
+      logAs: 'test',
+      budget: cap.signal,
+      onCost: (_m, u) => {
+        if ((u.cost ?? 0) >= 1) cap.abort()
+      },
+      onSearches: (s) => searched.push(...s.map((x) => x.query ?? ''))
+    })
+    expect(chat.seen).toHaveLength(1)
+    expect(chat.seen[0].budget).toBe(cap.signal)
+    expect(text).toBe('')
+    expect(searched).toEqual(['mineral water life cycle assessment'])
+  })
+
+  it('asks again after an empty answer while the ceiling holds', async () => {
+    twoRounds()
+    const text = await runResearch({
+      question: 'q',
+      system: 's',
+      logAs: 'test',
+      budget: new AbortController().signal
+    })
+    expect(chat.seen).toHaveLength(2)
+    expect(text).toBe('the second answer')
   })
 })

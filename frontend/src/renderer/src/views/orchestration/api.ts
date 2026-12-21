@@ -149,6 +149,13 @@ export interface ImportStats {
   warnings: number
 }
 
+/** The supplier columns of an import: how many values it took, and the ones it did not with their reason. */
+export interface SupplierImport {
+  written: number
+  skipped: number
+  skipped_rows: { row: number; key: string; why: string }[]
+}
+
 export interface Preview {
   stats: ImportStats
   key: string[]
@@ -188,13 +195,15 @@ export interface ProfileBody {
   country_of_sale: string
   allowed_sources: string[]
   web_research: boolean
-  roles: Record<'classify' | 'pilot' | 'follower' | 'review', string>
+  roles: Record<'classify' | 'pilot' | 'follower' | 'review', string> & { research?: string }
   concurrency: number
   budget_usd: number
   cost_cap_per_product_usd: { pilot: number; follower: number }
   pilots_per_family?: number
   followers_start?: 'copy' | 'new'
   share_precedents?: boolean
+  /** Research each pilot family's literature range before the pilots start. */
+  reference_research?: boolean
   done: { methods_computed: string; health_errors: number; review: 'required' | 'optional' }
   [key: string]: unknown
 }
@@ -258,12 +267,16 @@ export const orch = {
   preview: (id: string, uploadId: string, sourceId: string | null, mapping: Mapping) =>
     api<Preview>('POST', `${P(id)}/preview`, { upload_id: uploadId, source_id: sourceId, mapping }),
   commit: (id: string, uploadId: string, sourceId: string | null, label: string | null, mapping: Mapping) =>
-    api<{ source_id: string; stats: ImportStats }>('POST', `${P(id)}/import`, {
-      upload_id: uploadId,
-      source_id: sourceId,
-      label,
-      mapping
-    }),
+    api<{ source_id: string; stats: ImportStats; supplier?: SupplierImport | null }>(
+      'POST',
+      `${P(id)}/import`,
+      {
+        upload_id: uploadId,
+        source_id: sourceId,
+        label,
+        mapping
+      }
+    ),
 
   products: (id: string, q: ProductQuery & { offset?: number; limit?: number }) => {
     const params = new URLSearchParams()

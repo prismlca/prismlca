@@ -8,9 +8,19 @@ import { useState } from 'react'
 
 import Overlay from '../../components/Overlay'
 import { SparkleIcon } from '../../components/icons'
-import { orch, readBase64, type Inspection, type Mapping, type NumberWhy, type Preview } from './api'
+import { isSupplierField } from '../../../../shared/orchestration'
+import {
+  orch,
+  readBase64,
+  type Inspection,
+  type Mapping,
+  type NumberWhy,
+  type Preview,
+  type SupplierImport
+} from './api'
 import { categorySpec } from './categorySpec'
 import ImportPreview from './ImportPreview'
+import ImportRefusals from './ImportRefusals'
 import MappingTable from './MappingTable'
 import { isQuantity, numberOpen, numberSpec } from './numberFormat'
 
@@ -27,6 +37,8 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
+const IMPORTING = 'Importing…'
+
 export default function ImportSheet({ portfolioId, sourceId, onClose, onImported }: Props): JSX.Element {
   const [inspection, setInspection] = useState<Inspection | null>(null)
   const [mapping, setMapping] = useState<Mapping | null>(null)
@@ -38,6 +50,7 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
   const [previewed, setPreviewed] = useState<Mapping | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [refused, setRefused] = useState<SupplierImport | null>(null)
 
   const step = async <T,>(what: string, fn: () => Promise<T>): Promise<T | undefined> => {
     setBusy(what)
@@ -76,7 +89,11 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
     const advice = await step('Asking the model…', () =>
       window.prism.orchestration.suggestMapping(
         portfolioId,
-        inspection.columns.map((c) => ({ key: c.key, examples: c.examples }))
+        // A supplier value's column goes without its values: they are for the scoring only, never for a model.
+        inspection.columns.map((c) => ({
+          key: c.key,
+          examples: isSupplierField(mapping.columns[c.key]?.field ?? '') ? [] : c.examples
+        }))
       )
     )
     if (!advice) return
@@ -89,31 +106,41 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
     // values; a number format chosen stays, else a quantity takes the one its values show.
     setMapping((cur) => {
       if (!cur) return cur
-      const advised = Object.entries(advice.columns).map(([label, spec]) => {
-        const had = cur.columns[label]
-        const column = inspection.columns.find((c) => c.key === label)
-        if (spec.field !== 'category')
+      // A column a person gave a part of the supplier value keeps it: the model never saw its values.
+      const advised = Object.entries(advice.columns)
+        .filter(([label]) => !isSupplierField(cur.columns[label]?.field ?? ''))
+        .map(([label, spec]) => {
+          const had = cur.columns[label]
+          const column = inspection.columns.find((c) => c.key === label)
+          if (spec.field !== 'category')
+            return [
+              label,
+              isQuantity(spec.field)
+                ? { ...spec, ...numberSpec(column, had, numberWhy[label]) }
+                : { ...spec, ...numberSpec(undefined, had, undefined) }
+            ]
+          const level = spec.level ?? 1
           return [
             label,
-            isQuantity(spec.field)
-              ? { ...spec, ...numberSpec(column, had, numberWhy[label]) }
-              : { ...spec, ...numberSpec(undefined, had, undefined) }
+            had?.field === 'category'
+              ? { ...had, level }
+              : { ...categorySpec(column, level), ...numberSpec(undefined, had, undefined) }
           ]
-        const level = spec.level ?? 1
-        return [
-          label,
-          had?.field === 'category'
-            ? { ...had, level }
-            : { ...categorySpec(column, level), ...numberSpec(undefined, had, undefined) }
-        ]
-      })
+        })
       return {
         ...cur,
         columns: { ...cur.columns, ...Object.fromEntries(advised) },
         key: advice.key.length ? advice.key : cur.key
       }
     })
-    setWhy((cur) => ({ ...cur, ...Object.fromEntries(Object.keys(advice.columns).map((k) => [k, 'model'])) }))
+    setWhy((cur) => ({
+      ...cur,
+      ...Object.fromEntries(
+        Object.keys(advice.columns)
+          .filter((k) => !isSupplierField(mapping.columns[k]?.field ?? ''))
+          .map((k) => [k, 'model'])
+      )
+    }))
     setPreview(null)
   }
 
@@ -131,7 +158,7 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
 
   const commit = async (): Promise<void> => {
     if (!inspection || !previewed) return
-    const res = await step('Importing…', () =>
+    const res = await step(IMPORTING, () =>
       orch.commit(
         portfolioId,
         inspection.upload_id,
@@ -140,8 +167,14 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
         previewed
       )
     )
-    if (res) onImported()
+    if (!res) return
+    if (res.supplier?.skipped) setRefused(res.supplier)
+    else onImported()
   }
+  // While the import writes the sheet stays: what it refuses is shown here. Once imported, closing it in any way is
+  // the import's end, and the list behind it is read again.
+  const importing = busy === IMPORTING
+  const close = importing ? () => undefined : refused ? onImported : onClose
 
   const unanswered =
     inspection && mapping
@@ -158,7 +191,7 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
       : []
 
   return (
-    <Overlay onClose={onClose} className="modal sheet orch-import" label="Import product list">
+    <Overlay onClose={close} className="modal sheet orch-import" label="Import product list">
       <div className="sheet-head">
         <div className="sheet-head-grow">
           <h3>{sourceId ? 'Import the next delivery' : 'Import a product list'}</h3>
@@ -168,12 +201,14 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
               : 'An Excel workbook (.xlsx) or a CSV file, one product per row, column names in the first row.'}
           </p>
         </div>
-        <button className="sheet-x" aria-label="Close" onClick={onClose}>
+        <button className="sheet-x" aria-label="Close" disabled={importing} onClick={close}>
           ✕
         </button>
       </div>
       <div className="orch-import-body">
-        {!inspection ? (
+        {refused ? (
+          <ImportRefusals supplier={refused} />
+        ) : !inspection ? (
           <label className="orch-drop">
             <input
               className="orch-file-input"
@@ -239,7 +274,11 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
       <div className="modal-actions">
         {busy ? <span className="orch-progress">{busy}</span> : null}
         <span className="spacer" />
-        {preview ? (
+        {refused ? (
+          <button className="btn sm primary" onClick={onImported}>
+            Close
+          </button>
+        ) : preview ? (
           <>
             <button className="btn sm" disabled={!!busy} onClick={() => setPreview(null)}>
               Back to the mapping

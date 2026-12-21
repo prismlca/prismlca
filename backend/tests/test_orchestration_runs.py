@@ -420,7 +420,7 @@ def test_a_restart_interrupts_and_only_resume_queues_again(client, project):
     run = _run(client, pid, ids[:2])
     task = _take(client, run["id"])
     _attempt(client, task)
-    assert _ok(client.post(f"{API}/runs/sweep", headers=H)) == {"tasks": 2, "runs": 1}
+    assert _ok(client.post(f"{API}/runs/sweep", headers=H)) == {"tasks": 2, "runs": 1, "researches": 0}
     run = _ok(client.get(f"{API}/runs/{run['id']}", headers=H))
     assert run["state"] == "interrupted" and {t["state"] for t in run["tasks"]} == {"interrupted"}
     assert _take(client, run["id"]) is None  # nothing starts without resume

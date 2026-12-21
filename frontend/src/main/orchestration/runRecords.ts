@@ -58,6 +58,9 @@ export interface RunRecord {
   ledger_requests?: number
   /** What of the profile and rules the run builds against changed since it started (backend basis.py). */
   moved_on?: string[]
+  /** Whether the run looks for a literature range of its pilots' families before they start, and on which model
+   *  ('' = the research default of the run's provider). */
+  research?: { on: boolean; model: string }
   tasks: TaskRecord[]
 }
 

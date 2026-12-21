@@ -1,25 +1,22 @@
 """Routes of the review: the queue and each product's priority, accepting models, giving outdated ones back to review
-without a run (returning.py), where one model stands (for the canvas), answering grouped decisions, canary references,
-and the portfolio's results with their export. Like every orchestration route they change nothing while a batch run
+without a run (returning.py), where one model stands (for the canvas), answering grouped decisions, and the
+portfolio's results with their export. Reference values have routes of their own (reference_routes.py). Like every orchestration route they change nothing while a batch run
 holds the workspace (deps.py): a person pauses the run to accept or answer."""
 from __future__ import annotations
 
-import json
-import math
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
-from prism_lca import _log
-from prism_lca.engine import model_fingerprint, reservation
-from prism_lca.engine._store import now_iso
+from prism_lca.engine import reservation
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import (
     accepting,
     bindings,
     briefing,
     decisions,
+    references,
     results,
     results_export,
     returning,
@@ -63,17 +60,9 @@ class ThresholdsBody(BaseModel):
     yellow: int = Field(gt=0, lt=100)
 
 
-class CanaryBody(BaseModel):
-    method: list[str] = Field(min_length=1, max_length=6)
-    value: float
-    unit: str = Field(default="", max_length=60)
-    tolerance: float = Field(gt=0, le=5)          # a share: 0.5 = ±50 %
-    source: str = Field(min_length=1, max_length=500)
-
-
 @router.get("/portfolios/{portfolio_id}/review", summary="The review queue of the portfolio")
 def review_queue(portfolio_id: str,
-                 group: Literal["back", "red", "odd", "canaries", "sample", "yellow", "deferred", "stale"] | None = None,
+                 group: Literal["back", "red", "odd", "references", "sample", "yellow", "deferred", "stale"] | None = None,
                  offset: int = Query(0, ge=0), limit: int = Query(review.GROUP_PAGE, ge=0, le=200)) -> dict:
     """Each group's first ``limit`` items with complete counts (``limit=0``: the counts alone, for a tab's
     badge); ``group`` + ``offset`` page through one group. Each outdated model shown says what keeps it from going
@@ -101,8 +90,9 @@ def set_thresholds(portfolio_id: str, body: ThresholdsBody) -> dict:
         raise PrismError("Yellow starts below red.", code="review_invalid")
     with store.writing() as conn:
         check_portfolio(conn, portfolio_id)
-        settings = {"thresholds": {"red": body.red, "yellow": body.yellow}}
-        conn.execute("UPDATE portfolio SET review_settings = ? WHERE id = ?", (json.dumps(settings), portfolio_id))
+        # The anchor tolerance shares the settings: saving the thresholds keeps it.
+        settings = references.merge_review_settings(conn, portfolio_id,
+                                                    {"thresholds": {"red": body.red, "yellow": body.yellow}})
     return settings
 
 
@@ -135,19 +125,8 @@ def accept(portfolio_id: str, body: AcceptBody) -> dict:
                    if bid in back else "No longer green.")
             out.append({"binding_id": bid, "accepted": False, "why": why})
             continue
-        t = accepting.target(bid)
-        if t["state"] != "needs_review":
-            out.append(accepting.accept_one(bid, None, by))  # refuses with what it is
-            continue
-        # Fingerprint and record with nothing able to change the workspace in between; one model at a time, so
-        # a long list never holds calculations up for long.
-        with reservation.still():
-            try:
-                fingerprint = model_fingerprint.compute(t["database"], t["methods"])
-            except Exception as exc:  # noqa: BLE001 - a model that cannot be read is not accepted, said so
-                _log.swallowed(exc, "review_routes.accept fingerprint")
-                fingerprint = None
-            out.append(accepting.accept_one(bid, fingerprint, by))
+        # One model at a time, so a long list never holds calculations up for long.
+        out.append(accepting.accept_checked(bid, by))
     return {"results": out, "accepted": sum(1 for r in out if r.get("accepted"))}
 
 
@@ -213,32 +192,6 @@ def back_settle(task_id: str, body: SettleBody) -> dict:
              summary="Answer a decision need for every product of its group")
 def answer(portfolio_id: str, group_id: str, body: AnswerBody) -> dict:
     return decisions.answer(portfolio_id, group_id, body.answer, PERSON, body.save_as_knowledge)
-
-
-@router.put("/products/{product_id}/canary", summary="Make the product a canary with a known reference result")
-def set_canary(product_id: str, body: CanaryBody) -> dict:
-    if not math.isfinite(body.value) or body.value == 0:
-        raise PrismError("The reference value is a number other than zero.", code="canary_invalid")
-    return _write_canary(product_id, {
-        "method": body.method, "value": body.value, "unit": body.unit.strip(), "tolerance": body.tolerance,
-        "source": body.source.strip(),
-    })
-
-
-@router.delete("/products/{product_id}/canary", summary="The product is no canary any more")
-def clear_canary(product_id: str) -> dict:
-    return _write_canary(product_id, None)
-
-
-def _write_canary(product_id: str, canary: dict[str, Any] | None) -> dict:
-    with store.writing() as conn:
-        row = conn.execute("SELECT id FROM product WHERE id = ?", (product_id,)).fetchone()
-        if row is None:
-            raise PrismError("No product with this id in this workspace.", code="orchestration_not_found",
-                             status_code=404)
-        value = json.dumps(canary | {"set_at": now_iso(), "set_by": PERSON}, ensure_ascii=False) if canary else None
-        conn.execute("UPDATE product SET canary = ? WHERE id = ?", (value, product_id))
-    return {"product_id": product_id, "canary": json.loads(value) if value else None}
 
 
 @router.get("/portfolios/{portfolio_id}/results", summary="A page of products × indicators, and the spread per family")

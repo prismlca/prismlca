@@ -37,8 +37,8 @@ from prism_lca.orchestration.model_index import index
 from prism_lca.orchestration.model_index.fields import model_context
 from prism_lca.orchestration.model_index.filter import compile as fc
 
-CANARY = {"method": ["IPCC 2021", "climate change", "GWP 100a"], "value": 0.2, "unit": "kg CO2-Eq",
-          "tolerance": 0.5, "source": "Published PCF"}
+SUPPLIER = {"method": ["IPCC 2021", "climate change", "GWP 100a"], "value": 0.2, "unit": "kg CO2-Eq",
+            "source": "Published PCF"}
 
 
 @pytest.fixture(autouse=True)
@@ -378,14 +378,14 @@ def test_the_review_queue_pages_one_group_and_counts_every_group(client, project
     queue's group names."""
     pid, ids, _run = _attention(client, 5)
     for product_id in ids[:2]:
-        _ok(client.put(f"{API}/products/{product_id}/canary", json=CANARY, headers=H))
+        _ok(client.put(f"{API}/products/{product_id}/supplier-value", json=SUPPLIER, headers=H))
 
     def queue(**params) -> dict:
         return _ok(client.get(f"{API}/portfolios/{pid}/review", params=params, headers=H))
 
     full = queue(limit=200)
-    assert len(full["groups"]["red"]) == 5 and len(full["groups"]["canaries"]) == 2
-    assert full["counts"]["red"] == 5 and full["counts"]["canaries"] == 2 and full["offset"] == 0
+    assert len(full["groups"]["red"]) == 5 and len(full["groups"]["references"]) == 2
+    assert full["counts"]["red"] == 5 and full["counts"]["references"] == 2 and full["offset"] == 0
     head = queue(limit=0)
     assert all(items == [] for items in head["groups"].values()) and head["counts"] == full["counts"]
     page = queue(group="red", offset=2, limit=2)

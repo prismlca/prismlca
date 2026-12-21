@@ -31,11 +31,11 @@ from pathlib import Path
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import bindings, number_format, store, tree
+from prism_lca.orchestration import bindings, number_format, references, store, tree
 from prism_lca.orchestration import mapping as mapping_mod
 from prism_lca.orchestration.connectors.base import SourceRecord
 from prism_lca.orchestration.connectors.file import FileConnector
-from prism_lca.orchestration.normalize import content_hash, diff, external_key, normalize
+from prism_lca.orchestration.normalize import SUPPLIER, content_hash, diff, external_key, normalize
 from prism_lca.orchestration.portfolios import check_portfolio
 
 #: How many entries of each list a preview or a snapshot's stats carry; the counts are always complete.
@@ -128,6 +128,8 @@ class Row:
     provenance: dict
     raw: dict
     hash: str
+    #: The supplier columns' cells (normalize.SUPPLIER), None when the mapping maps none: kept apart, never raw.
+    supplier: dict | None = None
 
 
 @dataclass
@@ -143,6 +145,8 @@ class Plan:
     #: Contents read as counts, by unit without case: (the unit as first written, rows). The preview names
     #: them, so that a misspelt mass or volume unit read as a count ("300 mll") is seen before the import.
     counted: dict[str, list] = field(default_factory=dict)
+    #: Rows whose supplier columns hold a value.
+    supplier: int = 0
 
 
 def _existing(conn: sqlite3.Connection | None, source_id: str | None) -> dict[str, sqlite3.Row]:
@@ -186,9 +190,14 @@ def plan(conn: sqlite3.Connection | None, source_id: str | None, connector: File
         if reasons:
             out.invalid.append({"row": record.position, "key": key, "reasons": reasons})
             continue
-        row = Row(record.position, key, norm.fields, norm.provenance, dict(record.values),
-                  content_hash(norm.fields))
+        # The raw cells leave the supplier columns out: what a customer delivered as a reference is no data
+        # of the product, and the product's data are what workers are briefed with.
+        kept = {k: v for k, v in record.values.items() if (columns.get(k) or {}).get("field") not in SUPPLIER}
+        row = Row(record.position, key, norm.fields, norm.provenance, kept, content_hash(norm.fields),
+                  norm.supplier)
         by_key.setdefault(key, []).append(row)
+        if norm.supplier and norm.supplier.get("value") not in (None, ""):
+            out.supplier += 1
         count = norm.fields.get("count")
         if count:
             out.counted.setdefault(count["unit"].casefold(), [count["unit"], 0])[1] += 1
@@ -233,6 +242,7 @@ def stats(p: Plan) -> dict:
         "missing": len(p.missing),
         "invalid": len(p.invalid),
         "warnings": len(p.warnings),
+        "supplier": p.supplier,
     }
 
 
@@ -366,8 +376,10 @@ def commit(portfolio_id: str, upload_id: str, source_id: str | None, label: str 
                 "UPDATE product SET current_revision_id = ?, delivery = 'present' WHERE id = ?", (revision_id, product_id)
             )
 
+        created: dict[int, str] = {}
         for row in result.new:
             product_id = str(uuid.uuid4())
+            created[row.position] = product_id
             node = tree.path(conn, portfolio_id, row.fields.get("category_hints") or [])
             conn.execute(
                 "INSERT INTO product (id, portfolio_id, source_id, external_key, node_id, node_origin) "
@@ -379,6 +391,7 @@ def commit(portfolio_id: str, upload_id: str, source_id: str | None, label: str 
             revise(product_id, row)
             if any(c["field"] == "category_hints" for c in changes):
                 _replace(conn, portfolio_id, product_id, row.fields.get("category_hints") or [])
+        supplier = _supplier_values(conn, portfolio_id, snapshot_id, result, created)
         for product_id in result.reappeared:
             conn.execute("UPDATE product SET delivery = 'present' WHERE id = ?", (product_id,))
         for product_id, _key, _name in result.missing:
@@ -393,9 +406,34 @@ def commit(portfolio_id: str, upload_id: str, source_id: str | None, label: str 
             resync = propose_resync(conn, portfolio_id)
         _keep_original(connector, base)
     out = {"source_id": source_id, "snapshot_id": snapshot_id, "stats": stats(result)}
+    if supplier is not None:
+        out["supplier"] = supplier
     if result.changed:
         out.update(work_order_id=resync, outdated=outdated)
     return out
+
+
+def _supplier_values(conn: sqlite3.Connection, portfolio_id: str, snapshot_id: str, result: Plan,
+                     created: dict[int, str]) -> dict | None:
+    """The supplier columns of every product the import names, unchanged ones too (the product's hash never sees
+    them), filed under the profile's lead indicator as it is now. None when the mapping maps no supplier column: then
+    the values stay as they are."""
+    rows = [(created[r.position], r) for r in result.new] + [(pid, r) for pid, r, _c in result.changed] + \
+        list(result.unchanged)
+    if not any(r.supplier is not None for _pid, r in rows):
+        return None
+    profile = conn.execute("SELECT body FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
+                           (portfolio_id,)).fetchone()
+    body = (json.loads(profile["body"]) if profile else None) or {}
+    lead = next(([str(p) for p in m] for m in body.get("methods") or [] if m), None)
+    written, skipped = 0, []
+    for product_id, row in rows:
+        why = references.write_imported(conn, product_id, row.supplier, lead, snapshot_id, "import")
+        if why:
+            skipped.append({"row": row.position, "key": row.key, "why": why})
+        elif (row.supplier or {}).get("value") not in (None, ""):
+            written += 1
+    return {"written": written, "skipped": len(skipped), "skipped_rows": skipped[:LIST_LIMIT]}
 
 
 def _replace(conn: sqlite3.Connection, portfolio_id: str, product_id: str, levels: list[str]) -> None:

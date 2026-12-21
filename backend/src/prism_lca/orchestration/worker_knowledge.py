@@ -12,7 +12,7 @@ import sqlite3
 from typing import Any
 
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import claims, knowledge, store
+from prism_lca.orchestration import claims, knowledge, range_sources, store
 from prism_lca.orchestration.runs import event
 
 #: An entry's id, and the version read where it is named ("K-0003 v2", "K-0003@2").
@@ -75,9 +75,17 @@ def note_use(conn: sqlite3.Connection, attempt_id: str, ref: str) -> None:
     _use(conn, ctx, kid, read, "an assumption rests on it")
 
 
+def _cites_range(conn: sqlite3.Connection, ctx: dict, raw: dict) -> dict | None:
+    """The refusal of an entry that cites a study of the family's literature range (range_sources.py)."""
+    why = range_sources.cited(conn, ctx["portfolio_id"], ctx["family"], [json.dumps(raw, ensure_ascii=False)])
+    return {"refused": why, "code": "cites_literature_range", "entries": []} if why else None
+
+
 def write(attempt_id: str, raw: dict, distinct_from: list[str]) -> dict:
     with store.writing() as conn:
         ctx = _context(conn, attempt_id)
+        if refused := _cites_range(conn, ctx, raw):
+            return refused
         try:
             entry = knowledge.write(conn, ctx["portfolio_id"], raw, _author(ctx), default_family=ctx["family"],
                                     product=ctx["product"], distinct_from=distinct_from)
@@ -93,6 +101,8 @@ def write(attempt_id: str, raw: dict, distinct_from: list[str]) -> dict:
 def replace(attempt_id: str, kid: str, version: Any, raw: dict, reason: Any) -> dict:
     with store.writing() as conn:
         ctx = _context(conn, attempt_id)
+        if refused := _cites_range(conn, ctx, raw):
+            return refused
         try:
             out = knowledge.replace(conn, kid, version, raw, reason, _author(ctx), portfolio_id=ctx["portfolio_id"])
         except knowledge.Refusal as r:

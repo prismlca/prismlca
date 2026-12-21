@@ -3,12 +3,14 @@
  * kg or l of product), then every product with the result of each indicator and where it stands. An
  * accepted model shows what was accepted; one waiting for review what it was published with. A product
  * without a result says why. No ranking across families. The products come a page at a time, searchable and
- * by family. The export writes every product, one row per product and indicator or one row per product, as
- * XLSX or CSV.
+ * by family, each with its supplier value where the customer delivered one. Below the spread, the families'
+ * reference values (FamilyReferences.tsx). The export writes every product, one row per product and indicator or one
+ * row per product, as XLSX or CSV.
  */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import { deliverBase64 } from '../../lib/download'
+import FamilyReferences from './FamilyReferences'
 import Pager from './Pager'
 import { MODEL_STATE_LABEL } from './runApi'
 import { methodName, resultText, reviewApi, type ResultsTable, type Spread } from './reviewApi'
@@ -35,6 +37,9 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
   const [family, setFamily] = useState<string | null>(null)
   const [offset, setOffset] = useState(0)
   const [layout, setLayout] = useState<'long' | 'wide'>('long')
+  /** Bumped when a research ends or an anchor changes: the scores change with them. */
+  const [rev, setRev] = useState(0)
+  const changed = useCallback(() => setRev((n) => n + 1), [])
 
   useEffect(() => {
     setOffset(0)
@@ -56,7 +61,7 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
       live = false
       clearTimeout(timer)
     }
-  }, [portfolioId, offset, q, family])
+  }, [portfolioId, offset, q, family, rev])
 
   const exportAs = (format: 'xlsx' | 'csv'): void => {
     setBusy(true)
@@ -142,6 +147,8 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
         </table>
       </section>
 
+      <FamilyReferences portfolioId={portfolioId} rev={rev} onChanged={changed} />
+
       <section className="orch-board-section" aria-label="Results per product">
         <h4>Results per product</h4>
         <div className="orch-filters">
@@ -181,6 +188,9 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
                     {methodName(m)}
                   </th>
                 ))}
+                <th title="The value the customer delivered, and how the model stands against it">
+                  Supplier value
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -231,6 +241,14 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
                         )
                       })
                     )}
+                    <td
+                      className={`orch-num orch-reference-line ${r.reference_check?.supplier?.state ?? ''}`}
+                      title={r.reference_check?.supplier?.detail ?? r.supplier?.source ?? ''}
+                    >
+                      {r.supplier
+                        ? `${resultText(r.supplier.value)} ${r.supplier.unit} per ${r.supplier.per}`
+                        : ''}
+                    </td>
                   </tr>
                 )
               })}

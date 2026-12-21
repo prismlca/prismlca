@@ -111,8 +111,9 @@ def gather(conn: sqlite3.Connection, portfolio_id: str) -> dict:
             first = next(iter(accepted.values()), None)
             e["accepted_at"], e["accepted_by"] = (first["accepted_at"], first["accepted_by"]) if first else (None, None)
         e["values"] = values
+        e["supplier"] = ev["refs"]["supplier"].get(e["product_id"])
     return {"entries": ev["entries"], "methods": seen, "lead": ev["lead"], "background": background,
-            "thresholds": ev["thresholds"]}
+            "thresholds": ev["thresholds"], "refs": ev["refs"], "family_hints": ev["family_hints"]}
 
 
 def _reference_text(ref: dict) -> str:
@@ -186,6 +187,7 @@ def table(portfolio_id: str, *, q: str | None = None, family: str | None = None,
             "values": {k: {"score": v.get("score"), "unit": v.get("unit"), "origin": v["origin"]}
                        for k, v in e["values"].items()},
             "empty": None if e["values"] else why_empty(e),
+            "supplier": e.get("supplier"), "reference_check": e.get("reference_check"),
         })
     return {"methods": [json.loads(m) for m in g["methods"]], "method_keys": g["methods"], "rows": rows,
             "total": len(entries), "offset": offset, "limit": limit, "products": len(g["entries"]),
@@ -211,6 +213,11 @@ def _families(g: dict) -> list[dict]:
                 f["per_count"].setdefault(scoring.basis_key(basis), [basis, []])[1].append(per)
     out = []
     for f in fams.values():
+        # The family's literature range that fits the profile, and the hint when the family as a whole is off its
+        # anchors (reference_check.py): shown beside the spread.
+        rng = g["refs"]["ranges"].get(f["family"]) if f["family"] else None
+        f["literature"] = {"id": rng["id"], "ranges": rng["ranges"], "created_at": rng["created_at"]} if rng else None
+        f["anchor_hint"] = g["family_hints"].get(f["family"]) if f["family"] else None
         spread = {key: _spread(f.pop(key)) for key in ("per_piece", "per_kg", "per_l")}
         counted = sorted(f.pop("per_count").values(), key=lambda c: (-len(c[1]), scoring.basis_key(c[0])))
         spread["per_count"] = [{"unit": unit} | _spread(vals) for unit, vals in counted]

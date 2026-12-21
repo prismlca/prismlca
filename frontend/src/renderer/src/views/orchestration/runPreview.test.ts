@@ -125,4 +125,34 @@ describe('the start of a work order', () => {
     )
     expect(workOrderText(order)).not.toContain('What goes to')
   })
+
+  it('says what each family’s literature search is told and what it costs, before it is sent', () => {
+    const asked = {
+      product_kind: 'shampoo',
+      sizes: ['250 ml'],
+      bases: ['l'],
+      indicator: 'climate change',
+      unit: 'kg CO2-Eq',
+      boundary: 'cradle-to-gate',
+      stages: [],
+      country: 'DE'
+    }
+    const research = {
+      families: [
+        { family: 'Hair › Shampoo', asked, why: null },
+        { family: 'Gifts', asked: { ...asked, product_kind: '' }, why: 'its products give no quantity' }
+      ],
+      estimateUsd: { low: 0.25, high: 0.45 },
+      capUsd: 1.5,
+      off: null
+    }
+    const text = previewText({ ...base, research })
+    expect(text).toContain('literature range of one family — expected $0.25–$0.45 in all, at most $1.50 each')
+    expect(text).toContain('shampoo (250 ml), climate change, cradle-to-gate, DE.')
+    expect(text).toContain('Not researched: Gifts (its products give no quantity).')
+    expect(previewText({ ...base, research: { ...research, off: 'Web search is switched off.' } })).toContain(
+      'none is researched: Web search is switched off.'
+    )
+    expect(previewText(base)).not.toContain('literature')
+  })
 })

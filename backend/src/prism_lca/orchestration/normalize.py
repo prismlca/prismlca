@@ -54,6 +54,11 @@ CONTENT_TARGET = {"mass": "mass_net", "volume": "volume", "count": "count"}
 FIELDS = TEXT_FIELDS + QUANTITY_FIELDS + ("category", CONTENT)
 #: What a column may be mapped to besides a field: kept as a free extra field, or left out.
 EXTRA, IGNORE = "extra", "ignore"
+#: Mapping targets that are no field of the product either: a value the customer delivered for the product, kept
+#: apart (references.py). They never reach the product's data, its raw cells or its hash, so no briefing shows them
+#: and no model goes stale for them. Target → the part of the supplier value it feeds.
+SUPPLIER = {"supplier_value": "value", "supplier_unit": "unit", "supplier_per": "per",
+            "supplier_source": "source", "supplier_boundary": "boundary"}
 MAX_CATEGORY_LEVELS = 6
 #: Which end of a category path written into one cell is the top level. Root first ("Hair care > Shampoo")
 #: is what a mapping means when it says nothing; leaf first ("Shampoo > Hair care") is said in the mapping.
@@ -315,6 +320,8 @@ class Normalized:
     #: The quantity a ``content`` cell declared, whether or not a column of its own kind won over it: the
     #: ``content`` part of the key.
     content: dict | None = None
+    #: The supplier columns' cells (value, unit, per, source, boundary), None when the mapping maps none.
+    supplier: dict | None = None
 
 
 def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict[str, dict]) -> Normalized:
@@ -330,6 +337,7 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
     category_columns: list[str] = []
     extra: dict[str, Any] = {}
     declared: dict[str, tuple[dict, dict]] = {}
+    supplier: dict[str, Any] | None = None
 
     for label in sorted(set(values) | set(unevaluated) | set(columns)):
         spec = columns.get(label) or {"field": EXTRA}
@@ -337,6 +345,11 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
         if field == IGNORE:
             continue
         value = values.get(label)
+        if field in SUPPLIER:
+            supplier = supplier if supplier is not None else {}
+            if label not in unevaluated:
+                supplier[SUPPLIER[field]] = _supplier_cell(field, value)
+            continue
         if label in unevaluated:
             key = f"extra.{label}" if field == EXTRA else field
             provenance[key] = {"column": label, "missing": True, "problem": "formula without a stored value"}
@@ -399,7 +412,22 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
             provenance["category_hints"] = {"columns": sorted(category_columns), "missing": True}
     if extra:
         fields["extra"] = extra
-    return Normalized(fields, provenance, warnings, content)
+    return Normalized(fields, provenance, warnings, content, supplier)
+
+
+def _supplier_cell(field: str, value: Any) -> Any:
+    """A supplier cell as references.py takes it: the value a number (None when the cell holds none), the rest text."""
+    if field != "supplier_value":
+        return clean_text(value)
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int | float):
+        return float(value)
+    text = clean_text(value)
+    if text is None:
+        return None
+    number, _unit = parse_number(text)
+    return number if number is not None else text
 
 
 def _declared_content(label: str, value: Any, number_format: str | None, declared: dict, provenance: dict,

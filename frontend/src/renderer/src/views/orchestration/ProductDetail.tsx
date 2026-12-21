@@ -1,5 +1,5 @@
 /**
- * One product: its family and why, the review of its model and its canary, its fields with the column each
+ * One product: its family and why, the review of its model with its reference values, its fields with the column each
  * came from, and every delivery that changed it.
  */
 import { useEffect, useState } from 'react'
@@ -31,7 +31,7 @@ interface Props {
   productId: string
   /** Bumped by the page when products change, so an open product shows its new state. */
   rev: number
-  /** The review of every product (priority, canary), and a way to read it again after a change here. */
+  /** The review of every product (priority, references), and a way to read it again after a change here. */
   scores: Scores
   onScoresChanged: () => void
   onClose: () => void

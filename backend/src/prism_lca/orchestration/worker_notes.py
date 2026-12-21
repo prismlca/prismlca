@@ -30,7 +30,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import decisions, knowledge, store, worker_knowledge
+from prism_lca.orchestration import decisions, knowledge, range_sources, store, worker_knowledge
 from prism_lca.orchestration.runs import event
 
 TARGET_KINDS = ("exchange", "process", "parameter")
@@ -142,6 +142,8 @@ def add_assumption(attempt_id: str, target: Any, statement: Any, body: dict) -> 
     key = hashlib.sha256(json.dumps([attempt_id, clean, text], sort_keys=True).encode()).hexdigest()
     with store.writing() as conn:
         attempt = _running_attempt(conn, attempt_id)
+        if why := range_sources.cited_by_attempt(conn, attempt_id, [text, json.dumps(body, ensure_ascii=False)]):
+            raise PrismError(why, code="cites_literature_range")
         row = conn.execute("SELECT id, state, body FROM assumption WHERE key = ?", (key,)).fetchone()
         if row is not None and json.loads(row["body"]).get("adapted_as"):
             holder = _holder(conn, row)
