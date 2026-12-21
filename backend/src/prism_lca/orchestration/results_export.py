@@ -34,7 +34,7 @@ from prism_lca.errors import PrismError
 from prism_lca.orchestration import results, scoring, store
 from prism_lca.orchestration.portfolios import check_portfolio
 
-CONTRACT_VERSION = 2
+CONTRACT_VERSION = 3
 LAYOUTS = ("long", "wide")
 FORMATS = ("xlsx", "csv")
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -77,7 +77,19 @@ MEANING = {
     "after_build": "Empty for a model as a run built it. For one given back to review without a run (its indicators "
                    "changed, or it was edited outside a run): what had changed since a run built it, '; ' between "
                    "the changes.",
+    "supplier_value": "The value the customer delivered for this product as a reference; empty without one. In the "
+                      "long layout only on the row of its indicator.",
+    "supplier_unit": "The unit of the supplier value.",
+    "supplier_per": "What the supplier value is per: piece (one product as sold), kg, l or a counted unit.",
+    "supplier_indicator_key": "The indicator the supplier value is for, as in indicator_key.",
+    "supplier_boundary": "The system boundary the supplier gave for the value; empty when not known.",
+    "supplier_tolerance": "How far from the supplier value a result may be without counting in the review priority, as "
+                          "a factor either way.",
+    "supplier_source": "Where the supplier value comes from.",
 }
+#: The supplier value's columns, at the end of both layouts.
+SUPPLIER_COLUMNS = ["supplier_value", "supplier_unit", "supplier_per", "supplier_indicator_key", "supplier_boundary",
+                    "supplier_tolerance", "supplier_source"]
 
 #: One row per product and indicator.
 LONG_COLUMNS = [
@@ -85,15 +97,22 @@ LONG_COLUMNS = [
     "model_fingerprint", "product_revision_id", "profile_revision", "background", "reference_amount",
     "reference_unit", "reference_name", "indicator_key", "indicator", "value", "unit", "value_per_quantity",
     "quantity_basis", "value_origin", "accepted_at", "accepted_by", "run_id", "task_id", "review_light",
-    "review_priority", "worker_score", "note", "after_build",
+    "review_priority", "worker_score", "note", "after_build", *SUPPLIER_COLUMNS,
 ]
 #: One row per product; one column per indicator follows these, headed "<indicator> [<unit>]".
 WIDE_COLUMNS = [
     "contract_version", "product_id", "product_key", "product_name", "family", "status", "model",
     "model_fingerprint", "product_revision_id", "profile_revision", "background", "reference_amount",
     "reference_unit", "reference_name", "value_origin", "accepted_at", "accepted_by", "run_id", "task_id",
-    "review_light", "review_priority", "worker_score", "note", "after_build",
+    "review_light", "review_priority", "worker_score", "note", "after_build", *SUPPLIER_COLUMNS,
 ]
+
+
+def _supplier(e: dict) -> dict:
+    sv = e.get("supplier") or {}
+    return {"supplier_value": sv.get("value"), "supplier_unit": sv.get("unit") or "", "supplier_per": sv.get("per") or "",
+            "supplier_indicator_key": sv.get("method_key") or "", "supplier_boundary": sv.get("boundary") or "",
+            "supplier_tolerance": sv.get("tolerance"), "supplier_source": sv.get("source") or ""}
 
 
 def status(e: dict) -> str:
@@ -125,25 +144,34 @@ def _product(e: dict) -> dict:
         "review_light": e.get("light") or "", "review_priority": e.get("priority"), "worker_score": e.get("self_score"),
         "note": "" if e["values"] else results.why_empty(e),
         "after_build": "; ".join((e.get("after_build") or {}).get("changes") or []) if published else "",
-    }
+    } | _supplier(e)
 
 
 def long_rows(g: dict) -> list[list]:
     """Every product with every indicator of the portfolio, so each product has as many rows as there are
-    indicators and a pivot or join finds them all; one row each when the portfolio has no indicator yet."""
+    indicators and a pivot or join finds them all; one row each when the portfolio has no indicator yet. A supplier
+    value filed under an indicator the profile does not tick (any more) gets a row of its own."""
     out = []
     for e in results.ordered(g["entries"]):
         base = _product(e)
-        for key in g["methods"] or [None]:
+        keys = list(g["methods"])
+        filed = base["supplier_indicator_key"]
+        if filed and filed not in keys:
+            keys.append(filed)
+        for key in keys or [None]:
             v = e["values"].get(key) if key else None
             score = v.get("score") if v else None
             per, basis = scoring.per_quantity(score, e.get("quantity"), e.get("reference_parts")) if v else (None, None)
-            note = "" if score is not None else "No finite result." if v else results.why_empty(e)
+            note = "" if score is not None else "No finite result." if v else \
+                "The profile does not tick this indicator; only the supplier value is filed under it." \
+                if key and key not in g["methods"] else results.why_empty(e)
             row = base | {
                 "indicator_key": key or "", "indicator": " › ".join(json.loads(key)) if key else "",
                 "value": score, "unit": (v or {}).get("unit") or "", "value_per_quantity": per,
                 "quantity_basis": basis or "", "note": note,
             }
+            if base["supplier_indicator_key"] != (key or ""):
+                row |= {c: None if c in ("supplier_value", "supplier_tolerance") else "" for c in SUPPLIER_COLUMNS}
             out.append([row[c] for c in LONG_COLUMNS])
     return out
 

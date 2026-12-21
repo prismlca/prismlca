@@ -1,7 +1,7 @@
 /**
  * The review queue of a portfolio: what asks for a person, most urgent first — pilots waiting for their
  * release, decisions several products wait for, red models (and those the checks gave up on), models the
- * worker trusted that the signals do not, canaries against their reference, a fixed sample of the green and
+ * worker trusted that the signals do not, models off their references, a fixed sample of the green and
  * yellow ones, the other yellow ones, deferred and outdated products, each group a page at a time; first the
  * models given back to review without a run, which "accept all green" leaves out. Models are accepted one at a
  * time, as a selection, or all green ones at once (in steps, with the count so far); each is accepted only if it
@@ -42,7 +42,11 @@ const GROUPS: Array<{ key: QueueGroup; title: string; hint: string }> = [
     title: 'Confident but odd',
     hint: 'The worker trusted these models; the signals put them high all the same.'
   },
-  { key: 'canaries', title: 'Canaries', hint: 'Products with a known reference result, off ones first.' },
+  {
+    key: 'references',
+    title: 'Off their references',
+    hint: 'Models off their anchor, supplier value or literature range, furthest first.'
+  },
   {
     key: 'sample',
     title: 'Sample',

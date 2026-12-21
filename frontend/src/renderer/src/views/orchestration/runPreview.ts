@@ -6,7 +6,9 @@
  * for the run as a whole, not per product, which the text says where more than one product is built at once.
  * And which products it builds first: a family's pilots, before a person releases the rest of it; where the
  * models it creates are found afterwards; and what of the portfolio the run sends to the AI provider. A cap the
- * profile leaves at 0 is no "no cap": the default holds then, and the sentence says so.
+ * profile leaves at 0 is no "no cap": the default holds then, and the sentence says so. Where the profile asks for
+ * literature ranges, what each family's search is told — exactly, before anything is sent — and what it is expected
+ * to cost.
  *
  * The start of a work order says the same of the targets an AI worker changes, and that the plan's steps cost
  * nothing.
@@ -60,8 +62,38 @@ export function sentText(provider: string): string {
 export const FILED_TEXT =
   ' The models it creates are filed together in the portfolio’s folder on the Overview.'
 
+/** The literature research the run does before its pilots: for which families, told what, at what cost. */
+export function researchText(p: RunPreview): string {
+  const r = p.research
+  if (!r) return ''
+  if (r.off) return ` The profile asks for literature ranges, but none is researched: ${r.off}`
+  const go = r.families.filter((f) => !f.why)
+  const left = r.families.filter((f) => f.why)
+  const told = go
+    .map((f) => {
+      const a = f.asked
+      return (
+        `${a.product_kind}${a.sizes.length ? ` (${a.sizes.join(', ')})` : ''}, ${a.indicator}` +
+        `${a.boundary ? `, ${a.boundary}` : ''}${a.country ? `, ${a.country}` : ''}`
+      )
+    })
+    .join('; ')
+  const leftOut = left.length
+    ? ` Not researched: ${left.map((f) => `${f.family} (${f.why})`).join('; ')}.`
+    : ''
+  if (!go.length) return leftOut ? ` No family's literature range is researched.${leftOut}` : ''
+  return (
+    ` Before the pilots, it searches the web for the literature range of ` +
+    `${go.length === 1 ? 'one family' : `${go.length} families`} — expected ${usd(r.estimateUsd.low)}–` +
+    `${usd(r.estimateUsd.high)} in all, at most ${usd(r.capUsd)} each, counted in the budget. The search is told ` +
+    `only this, never a brand or a product name: ${told}.${leftOut}`
+  )
+}
+
 export function previewText(p: RunPreview, provider?: string): string {
-  return moneyText(p, 'built') + pilotText(p) + FILED_TEXT + (provider ? sentText(provider) : '')
+  return (
+    moneyText(p, 'built') + pilotText(p) + researchText(p) + FILED_TEXT + (provider ? sentText(provider) : '')
+  )
 }
 
 /** What goes to the provider when a work order's targets go to an AI worker. */

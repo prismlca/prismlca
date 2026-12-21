@@ -9,6 +9,7 @@ import { useState } from 'react'
 
 import { MODEL_STATE_LABEL } from './runApi'
 import { resultText, type AfterBuild, type ReviewItem as Item } from './reviewApi'
+import ReferenceLines from './ReferenceLines'
 import ScoreReasons, { LightChip } from './ScoreReasons'
 
 /** That no run built the model as it is, and what changed since one did. */
@@ -137,9 +138,7 @@ export default function ReviewItem({
           </button>
         ) : null}
       </div>
-      {e.canary_check ? (
-        <div className={`orch-canary-line ${e.canary_check.state}`}>Canary: {e.canary_check.detail}</div>
-      ) : null}
+      <ReferenceLines checks={e.reference_check} />
       {e.stale_reason ? <div className="hint-sm">{e.stale_reason}</div> : null}
       {e.state === 'stale' && e.needs_run?.length ? (
         <div className="hint-sm">Only a new run brings it back to review: {e.needs_run.join('; ')}.</div>

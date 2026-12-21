@@ -64,10 +64,13 @@ export interface RecordedCall {
   reasoningEffort?: string
   maxTokens?: number
   webLookupsCap?: number
+  webFetchCap?: number
   webDomains?: string[]
   webSearchExcluded?: string[]
   /** Kept by reference, not copied: a test asks whether the caller's own signal arrived. */
   signal?: AbortSignal
+  /** The caller's spend ceiling, by reference like the signal. */
+  budget?: AbortSignal
 }
 
 class ScriptedChat {
@@ -142,9 +145,11 @@ class ScriptedChat {
       reasoningEffort: opts.reasoningEffort,
       maxTokens: opts.maxTokens,
       webLookupsCap: opts.webLookupsCap,
+      webFetchCap: opts.webFetchCap,
       webDomains: opts.webDomains,
       webSearchExcluded: opts.webSearchExcluded,
-      signal: opts.signal
+      signal: opts.signal,
+      budget: opts.budget
     })
     const round = this.rounds.shift() ?? (this.alwaysDelta ? { text: this.fallbackText } : {})
     yield* this.play(round, opts)

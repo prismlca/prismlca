@@ -136,3 +136,115 @@ def test_a_declared_count_is_a_basis_of_its_own_and_leaves_the_amount_estimated(
     line = scoring.quantity_points(False, True, {"value": 20.0, "unit": "Wl"})
     assert line["points"] == 15 and "only as a count (20 Wl)" in line["detail"]
     assert scoring.quantity_points(True, False, {"value": 20.0, "unit": "Wl"}) is None
+
+
+# -- C: off a reference value -------------------------------------------------------------------------------
+def test_the_distance_to_a_reference_is_a_factor_to_its_nearer_end():
+    assert scoring.distance(2.0, 1.0, 4.0) == (1.0, False)
+    assert scoring.distance(8.0, 1.0, 4.0) == (2.0, False)
+    assert scoring.distance(0.25, 1.0, 4.0) == (4.0, False)
+    # Negative results compare by their amounts; a band reaching across zero measures to the end of the same sign.
+    assert scoring.distance(-8.0, -4.0, -1.0) == (2.0, False)
+    assert scoring.distance(5.0, -1.0, 2.0) == (2.5, False)
+    assert scoring.distance(-3.0, -1.0, 2.0) == (3.0, False)
+    # Zero, or another sign than every value of the reference: no factor.
+    assert scoring.distance(0.0, 1.0, 4.0) == (None, True)
+    assert scoring.distance(-1.0, 1.0, 4.0) == (None, True)
+
+
+def test_a_range_open_on_one_side_counts_only_beyond_its_one_end():
+    # At most 4: inside below it, however far; outside above it.
+    assert scoring.distance_open(0.01, None, 4.0) == (1.0, False)
+    assert scoring.distance_open(4.0, None, 4.0) == (1.0, False)
+    assert scoring.distance_open(12.0, None, 4.0) == (3.0, False)
+    # At least 2: inside above it, outside below it.
+    assert scoring.distance_open(50.0, 2.0, None) == (1.0, False)
+    assert scoring.distance_open(0.5, 2.0, None) == (4.0, False)
+    # Keeping the bound is inside whatever the sign; beyond it, another sign or zero is a finding.
+    assert scoring.distance_open(-1.0, None, 4.0) == (1.0, False)
+    assert scoring.distance_open(0.0, 2.0, None) == (None, True)
+    assert scoring.distance_open(-12.0, None, 4.0) == (1.0, False)
+    # Negative ends compare by value: at most -4 holds -12 and not -1; at least -4 holds -1 and not -12.
+    assert scoring.distance_open(-12.0, None, -4.0) == (1.0, False)
+    assert scoring.distance_open(-1.0, None, -4.0) == (4.0, False)
+    assert scoring.distance_open(-1.0, -4.0, None) == (1.0, False)
+    assert scoring.distance_open(-12.0, -4.0, None) == (3.0, False)
+    assert scoring.distance_open(8.0, 1.0, 4.0) == scoring.distance(8.0, 1.0, 4.0)
+    assert scoring.reference_points("literature_one", 12.0, False) < scoring.reference_points("literature", 12.0, False)
+
+
+def test_the_end_a_result_passed_is_named_by_value_not_by_size():
+    from prism_lca.orchestration import reference_check
+
+    # -30 lies below -10 – -5 (three times the size), -1 above it; positive ranges read as before.
+    assert reference_check.is_above(-30.0, -10.0, -5.0) is False
+    assert reference_check.is_above(-1.0, -10.0, -5.0) is True
+    assert reference_check.is_above(30.0, 5.0, 10.0) is True
+    assert reference_check.is_above(1.0, 5.0, 10.0) is False
+    # An open range has only its one end: at most 4 is passed upwards, at least 2 downwards.
+    assert reference_check.is_above(-1.0, None, -4.0) is True
+    assert reference_check.is_above(1.0, 2.0, None) is False
+
+
+def test_c_is_tiered_by_how_far_each_kind_of_reference_can_be_trusted():
+    assert scoring.reference_points("anchor", 1.0, False) == 0
+    assert scoring.reference_points("anchor", 1.2, False) == 25          # yellow on its own
+    assert scoring.reference_points("supplier", 1.2, False) == 25
+    assert scoring.reference_points("literature", 2.9, False) == 0       # a loose bracket: only 3× counts
+    assert scoring.reference_points("literature", 3.0, False) == 15
+    assert scoring.reference_points("supplier", 3.0, False) == 40
+    assert scoring.reference_points("anchor", 10.0, False) == 50
+    assert scoring.reference_points("literature", 12.0, False) == 30
+    assert scoring.reference_points("literature", None, True) == 40
+
+
+def test_o_and_c_count_once_the_larger_of_them():
+    outlier = {"signal": "outlier", "points": 15, "detail": "3.2× above the family's median."}
+    reference = {"signal": "reference", "points": 25, "detail": "Off its anchor."}
+    kept, dropped = scoring.once(outlier, reference)
+    assert kept is reference and dropped["points"] == 0 and "counted once, under its distance from its references" in dropped["detail"]
+    assert scoring.once(outlier, None) == [outlier, None]
+    total = scoring.score(scoring.once(outlier, reference), gate_failed=False, limits=LIMITS)
+    assert total["priority"] == 25 and total["light"] == "yellow"
+
+
+def test_the_literature_bonus_lowers_the_priority_but_never_takes_a_model_out_of_red():
+    bonus = {"signal": "reference_bonus", "points": -5, "detail": "Inside."}
+    lines = [{"signal": "health", "points": 28, "detail": "x"}]
+    yellow_to_green = scoring.score(lines, gate_failed=False, limits=LIMITS, bonus=bonus)
+    assert yellow_to_green["priority"] == 23 and yellow_to_green["light"] == "green"
+    red = scoring.score([{"signal": "health", "points": 62, "detail": "x"}], gate_failed=False, limits=LIMITS,
+                        bonus=bonus)
+    assert red["priority"] == 57 and red["light"] == "red"
+    assert scoring.score([], gate_failed=False, limits=LIMITS, bonus=bonus)["priority"] == 0
+
+
+def test_a_supplier_value_per_litre_takes_the_products_volume_beside_its_mass():
+    from prism_lca.orchestration import reference_check
+
+    entry = {"results": {"m": {"score": 10.0, "unit": "kg CO2-Eq"}}, "signals": {"reference": {"unit": "unit", "amount": 1}},
+             "quantities": {"kg": 0.26, "l": 0.25}, "quantity": {"value": 0.26, "unit": "kg"}}
+    value = {"method_key": "m", "unit": "kg CO2-Eq", "per": "l", "tolerance": 2.0, "value": 40.0, "boundary": ""}
+    out = reference_check._supplier(entry, value, "")
+    assert out["built"] == pytest.approx(40.0) and out["per"] == "l"
+    # Per kg it takes the mass, as before.
+    out = reference_check._supplier(entry, dict(value, per="kg"), "")
+    assert out["built"] == pytest.approx(10.0 / 0.26)
+
+
+def test_a_model_of_one_counted_unit_is_not_divided_by_the_packs_count_again():
+    count = {"value": 20, "unit": "Wl", "kind": "count"}
+    # A model of the pack (one piece) is put per wash load; a model of 1 or 2 wash loads is already per wash load.
+    assert scoring.per_quantity(4.0, count, {"unit": "unit", "amount": 1}) == (0.2, "Wl")
+    assert scoring.per_quantity(0.2, count, {"unit": "Wl", "amount": 1}) == (0.2, "Wl")
+    assert scoring.per_quantity(0.4, count, {"unit": "wl", "amount": 2}) == (0.2, "Wl")
+    assert scoring.per_quantity(0.4, count, {"unit": "Wl", "amount": 0}) == (None, None)
+
+
+def test_a_supplier_value_per_wash_load_takes_the_count_beside_the_mass():
+    from prism_lca.orchestration import reference_check
+
+    entry = {"results": {"m": {"score": 0.2, "unit": "kg CO2-Eq"}}, "signals": {"reference": {"unit": "Wl", "amount": 1}},
+             "quantities": {"kg": 1.2, "count": {"value": 20, "unit": "Wl"}}, "quantity": {"value": 1.2, "unit": "kg"}}
+    value = {"method_key": "m", "unit": "kg CO2-Eq", "per": "Wl", "tolerance": 2.0, "value": 0.2, "boundary": ""}
+    assert reference_check._supplier(entry, value, "")["built"] == pytest.approx(0.2)

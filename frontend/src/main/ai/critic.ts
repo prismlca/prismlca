@@ -74,6 +74,8 @@ export const reviewerModel = (chosen?: string): string =>
  */
 export async function reviewDossier(opts: {
   dossier: string
+  /** Instructions of a pass other than the review itself (reviewRange.ts); the review's own by default. */
+  system?: string
   model?: string
   signal?: AbortSignal
   stop?: AbortSignal
@@ -82,7 +84,7 @@ export async function reviewDossier(opts: {
 }): Promise<ReviewResult> {
   return runReview({
     ...opts,
-    system: REVIEW_SYSTEM,
+    system: opts.system ?? REVIEW_SYSTEM,
     model: reviewerModel(opts.model)
   })
 }

@@ -39,6 +39,7 @@ from prism_lca.orchestration.normalize import (
     NUMBER_FORMATS,
     QUANTITY_FIELDS,
     ROOT_FIRST,
+    SUPPLIER,
     count_unit,
     field_kind,
     parse_quantity,
@@ -297,7 +298,7 @@ def validate(mapping: Any) -> dict:
         if not isinstance(label, str) or not isinstance(spec, dict):
             raise PrismError("The column mapping is malformed.", code="mapping_invalid")
         field = spec.get("field")
-        if field not in FIELDS and field not in (EXTRA, IGNORE):
+        if field not in FIELDS and field not in SUPPLIER and field not in (EXTRA, IGNORE):
             raise PrismError(f"'{field}' is not a product field.", code="mapping_invalid")
         clean: dict[str, Any] = {"field": field}
         if field_kind(field) == "count" and spec.get("unit"):
@@ -366,6 +367,9 @@ def validate(mapping: Any) -> dict:
             hint="An article number or GTIN is best; without one, name, brand and size together.",
         )
     for part in key:
+        if part in SUPPLIER:
+            raise PrismError("A supplier column never identifies a product.", code="mapping_invalid",
+                             hint="An article number or GTIN is best; without one, name, brand and size together.")
         if not _key_part_mapped(part, columns):
             raise PrismError(f"The key field '{part}' is not mapped to a column.", code="mapping_invalid")
     sheet = mapping.get("sheet")

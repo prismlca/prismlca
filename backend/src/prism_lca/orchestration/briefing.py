@@ -167,12 +167,25 @@ def work_order_of(task_id: str) -> dict | None:
             if built and now:
                 from prism_lca.orchestration.normalize import diff as fields_diff
 
-                diff = fields_diff(json.loads(built["normalized"]), json.loads(now["normalized"]))
+                diff = _without_supplier(conn, row["product_id"], fields_diff(json.loads(built["normalized"]),
+                                                                              json.loads(now["normalized"])))
     handed_in = was is not None and was["state"] in HANDED_IN
     return {"title": row["title"], "intent": row["intent"], "origin": row["origin"], "plan": _json(row["plan"]),
             "question": _json(row["question"]), "found": _json(row["detail"]), "ops": _json(row["ops"]) or [],
             "product_changes": diff, "handed_in": handed_in,
             "edited": _edited_since_built([*earlier, (was, before)]) if handed_in else None}
+
+
+def _without_supplier(conn: sqlite3.Connection, product_id: str, changes: list[dict]) -> list[dict]:
+    """The changes without an extra field whose column now feeds the product's supplier value: a value kept apart from
+    the product's data (references.py) is not shown to a worker as what it was before either."""
+    from prism_lca.orchestration.normalize import SUPPLIER
+
+    row = conn.execute("SELECT s.mapping FROM product p JOIN source s ON s.id = p.source_id WHERE p.id = ?",
+                       (product_id,)).fetchone()
+    columns = ((json.loads(row["mapping"]) if row and row["mapping"] else None) or {}).get("columns") or {}
+    hidden = {f"extra.{label}" for label, spec in columns.items() if (spec or {}).get("field") in SUPPLIER}
+    return [c for c in changes if c["field"] not in hidden]
 
 
 #: A model a run handed in for review: waiting for it, accepted, or outdated since.

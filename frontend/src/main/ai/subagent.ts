@@ -14,7 +14,7 @@
  */
 import type { ReasoningEffort } from '../../shared/aiDefaults'
 import { CitationBook, isProviderLink, urlKey, type Evidence } from './citationBook'
-import { AiProviderError, type ChatMessage, type Citation } from './providers/types'
+import { AiProviderError, type ChatMessage, type Citation, type WebSearch } from './providers/types'
 import { aiWarn } from './aiLog'
 import { findModel, modelBelongsTo } from './models'
 import { providerDefaults } from './roleDefaults'
@@ -97,10 +97,18 @@ export interface ResearchOpts {
   excludeHosts?: string[]
   /** Pages the provider's web search cited while this leg ran — the engine's word on what was read. */
   onCitations?: (citations: Citation[]) => void
+  /** The searches the provider ran for this leg, where its API names them. */
+  onSearches?: (searches: WebSearch[]) => void
   /** The tool this leg works for, as its requests are named in the app log (requestLog.ts). */
   logAs: string
   /** Ceiling on the provider's web lookups inside one request of this leg (Settings → AI → Limits). */
   webLookups?: number
+  /** A smaller ceiling on the pages a request of this leg opens (StreamChatOpts.webFetchCap; Anthropic only). */
+  webFetches?: number
+  /** The caller's spend ceiling, apart from the signal: once it fires, no further request starts — no next round,
+   *  no continuation of a paused reply, no retry (StreamChatOpts.budget) — and the running one ends on its own, so
+   *  a reply whose cost arrives before its searches and pages (Anthropic) keeps them. */
+  budget?: AbortSignal
   /** Told when the budget ran out after the leg had written something. That text is still returned and
    *  read like a finished answer, but the leg's time is spent: no further pass on the same budget. */
   onTimeout?: () => void
@@ -148,7 +156,7 @@ async function runLeg(opts: ResearchOpts, signal: AbortSignal, clock: AbortContr
   const legModel = researchModelFor(opts.model)
   const reasoningEffort = legEffort(legModel)
   for (let round = 0; round < MAX_RESEARCH_ROUNDS; round++) {
-    if (signal.aborted) break
+    if (signal.aborted || opts.budget?.aborted) break
     let roundText = ''
     // No `tools` array beyond the provider's server-side web tools, which `webSearch` attaches
     // (OpenRouter and Anthropic: web search + page fetch; Google: google_search + url_context; OpenAI:
@@ -160,9 +168,12 @@ async function runLeg(opts: ResearchOpts, signal: AbortSignal, clock: AbortContr
       webDomains: opts.domains,
       webSearchExcluded: opts.excludeHosts,
       webLookupsCap: opts.webLookups,
+      webFetchCap: opts.webFetches,
       onCitations: opts.onCitations,
+      onSearches: opts.onSearches,
       reasoningEffort,
       signal,
+      budget: opts.budget,
       // Well inside the leg's own clock, so a provider that refuses or a network that is gone ends the
       // leg with that error, not with "ran past its budget" from a clock that fired in a pause.
       retry: LEG_RETRY,

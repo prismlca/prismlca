@@ -8,7 +8,7 @@ const { classifyMessage, decisionsFrom, estimateTokens, keyedReason, CLASSIFY_BA
   './classifyPrompt'
 )
 const { adviceFrom } = await import('./mappingPrompt')
-const { PRODUCT_FIELDS } = await import('../../shared/orchestration')
+const { PRODUCT_FIELDS, SUPPLIER_FIELDS } = await import('../../shared/orchestration')
 
 /**
  * What the model's answers may change. A family only for an item it was given, once; a duplicate only
@@ -165,5 +165,11 @@ describe('the field list', () => {
     ]
     expect(backend.length).toBeGreaterThan(10)
     expect(PRODUCT_FIELDS.map((f) => f.id).sort()).toEqual([...backend].sort())
+    // A supplier value's columns, kept apart from the fields.
+    const supplier = [
+      ...(py.match(/^SUPPLIER = \{([^}]*)\}/m)?.[1] ?? '').matchAll(/"(supplier_[a-z]+)":/g)
+    ].map((x) => x[1])
+    expect(supplier.length).toBe(5)
+    expect(SUPPLIER_FIELDS.map((f) => f.id).sort()).toEqual(supplier.sort())
   })
 })

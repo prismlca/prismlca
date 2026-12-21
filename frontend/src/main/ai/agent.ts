@@ -682,6 +682,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
   if (req.skills) ctx.skills = req.skills
   ctx.interaction = req.interaction
   ctx.reviewFrame = unattended ? req.policy?.reviewFrame : undefined
+  ctx.reviewReference = unattended ? req.policy?.reviewReference : undefined
   ctx.reviewModel = reviewerModel(req.reviewModel)
   // The provider's web lookups this chat's carried rounds and this turn's recorded, for the review dossier.
   ctx.webLookups = () => messages.flatMap((m) => (m.web ? [m.web] : []))

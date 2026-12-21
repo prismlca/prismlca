@@ -6,7 +6,7 @@
 import type { ProfileBody } from './api'
 import { Row } from './ProfileRow'
 
-const ROLES: { key: keyof ProfileBody['roles']; label: string; hint?: string }[] = [
+const ROLES: { key: keyof ProfileBody['roles'] & string; label: string; hint?: string }[] = [
   { key: 'classify', label: 'Classification' },
   { key: 'pilot', label: 'Pilot models' },
   { key: 'follower', label: 'Following models' },
@@ -14,6 +14,11 @@ const ROLES: { key: keyof ProfileBody['roles']; label: string; hint?: string }[]
     key: 'review',
     label: 'AI review',
     hint: 'Checks every model a worker builds before it reaches your review queue.'
+  },
+  {
+    key: 'research',
+    label: 'Literature research',
+    hint: "Searches the web for each family's literature range, where Reference values asks for it."
   }
 ]
 

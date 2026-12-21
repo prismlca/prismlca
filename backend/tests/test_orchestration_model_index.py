@@ -146,8 +146,6 @@ def test_rows_an_older_reference_rule_left_are_read_again_once(client, token, pr
     indexes the model again, and its results, keyed by the model hash, are still there."""
     import sqlite3
 
-    from prism_lca.orchestration import schema
-
     build(client, token)
     index.refresh([DB])
     (indexed,) = _rows("idx_model")
@@ -164,7 +162,7 @@ def test_rows_an_older_reference_rule_left_are_read_again_once(client, token, pr
     assert _rows("idx_model")[0]["reference_code"] == "bottle"
 
     conn = sqlite3.connect(store.data_dir() / store.DB_NAME)
-    conn.execute(f"PRAGMA user_version = {schema.VERSION - 1}")  # a file from the build before
+    conn.execute("PRAGMA user_version = 9")  # a file from the build before the reference rule changed
     conn.close()
     with store.reading():
         pass  # opening brings the file up to date

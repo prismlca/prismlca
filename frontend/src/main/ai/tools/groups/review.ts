@@ -18,6 +18,7 @@ import { paramsSection } from './reviewParams'
 import { numbersFingerprint, rememberJudged, withTextOnlyNote } from './reviewNumbers'
 import { afterReviewNote, outcomesAnswer, reviewerIdentity } from './reviewAnswer'
 import { scoredFor } from '../advice/scored'
+import { withRangePass } from './reviewRange'
 import { activityRoute } from '../../../../shared/processRoutes'
 
 export const reviewTools: Tool[] = [
@@ -298,6 +299,8 @@ export const reviewTools: Tool[] = [
       const review = await ctx.review({ dossier })
       if (review.outcome === 'ok') {
         reviewSucceeded(subject)
+        // A batch run's second look at a model far off its family's literature range (reviewRange.ts).
+        const ranged = await withRangePass(ctx, db, dossier, review.text)
         // Into the review log, stamped server-side against the model state. Best-effort in a chat: losing
         // the log entry must never cost the review itself. An unattended run is different — the review
         // counts only once it is on record, so there a lost entry is an error the run has to see.
@@ -307,7 +310,7 @@ export const reviewTools: Tool[] = [
           logged =
             (await ctx.api('POST', '/api/v1/provenance/review', {
               database: db,
-              review: review.text,
+              review: ranged.text,
               gaps,
               cuts,
               complete: gaps.length === 0,
@@ -326,7 +329,8 @@ export const reviewTools: Tool[] = [
         return S({
           database: db,
           gaps: [...gaps, ...cuts],
-          review: review.text,
+          review: ranged.text,
+          ...(ranged.attachment ? { reference_range: ranged.attachment } : {}),
           review_id: logged.id,
           ...who,
           ...(review.partial

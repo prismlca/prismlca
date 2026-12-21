@@ -1,8 +1,9 @@
 /**
  * One family in the pilots' release table: a row with its figures — the pilots' review lights, their own
  * scores and cost, the followers and what they are expected to cost, the knowledge the pilots wrote — and
- * the choice to release it or leave it out. Opened, the row shows each pilot with its summary, the knowledge
- * entries every follower will read, and the playbook for the followers.
+ * the choice to release it or leave it out. Opened, the row shows each pilot with its summary and its result beside
+ * the family's reference values (shown, never holding a release back), the knowledge entries every follower will
+ * read, and the playbook for the followers.
  */
 import type { PilotSummary } from '../../../../shared/orchestration'
 import ClampText from './ClampText'
@@ -10,6 +11,9 @@ import { readableText, scopeText, valueText } from './knowledgeApi'
 import type { Light, ProductScore } from './reviewApi'
 import { MODEL_STATE_LABEL, TASK_STATE, usd } from './runApi'
 import { LightChip } from './ScoreReasons'
+import ReferenceLines from './ReferenceLines'
+import { rangeText } from './referenceApi'
+import { resultText } from './reviewApi'
 
 export type Family = PilotSummary['families'][number]
 export type Choice = { release: boolean; playbook: string }
@@ -135,6 +139,12 @@ export default function PilotFamily(p: Props): JSX.Element {
             <div className="orch-fam-body">
               <div>
                 <h5>Pilots</h5>
+                {f.literature?.ranges.map((r) => (
+                  <p key={r.basis} className="hint-sm">
+                    Literature range: {rangeText(r, resultText)}
+                  </p>
+                ))}
+                {f.anchor_hint ? <p className="orch-reference-line off">{f.anchor_hint.detail}</p> : null}
                 {f.pilots.map((t) => (
                   <Pilot key={t.task_id} pilot={t} score={scores[t.product_id]} onOpen={p.onOpen} />
                 ))}
@@ -240,6 +250,15 @@ function Pilot({
         ) : null}
         <span className="orch-pilot-fig">{usd(t.cost_usd)}</span>
       </div>
+      {t.built?.per_quantity ? (
+        <div className="hint-sm">
+          Built: {resultText(t.built.per_quantity.value)} {t.built.lead_result?.unit ?? ''} per{' '}
+          {t.built.per_quantity.basis}
+        </div>
+      ) : null}
+      <ReferenceLines
+        checks={(t.built?.checks as ProductScore['reference_check']) ?? score?.reference_check}
+      />
       {text ? (
         <ClampText className="orch-pilot-summary" text={text} lines={2} what={`the summary of ${product}`} />
       ) : null}

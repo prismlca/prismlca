@@ -80,6 +80,12 @@ export default function RunWorkers({ live, now, onOpen, onTakeOver }: Props): JS
           </table>
         </div>
       )}
+      {live.researching?.length ? (
+        <p className="orch-card-foot">
+          Researching the literature range of {live.researching.join(', ')}. The pilots start once every
+          family is done.
+        </p>
+      ) : null}
       {live.waitingForBudget.length ? (
         <p className="orch-card-foot">
           Waiting for budget: {live.waitingForBudget.join(', ')}. Each starts once the products being built

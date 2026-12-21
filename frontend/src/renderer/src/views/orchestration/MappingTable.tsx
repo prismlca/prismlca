@@ -2,7 +2,8 @@
  * The column mapping to confirm: for each column of the list, the product field it feeds (with its unit
  * or category level, for the one category column whose cells hold paths which end is the top level, and
  * for a quantity whose values read two ways its number format), and below the table the fields that
- * identify a product from one delivery to the next.
+ * identify a product from one delivery to the next. A column can also carry a part of the product's supplier
+ * value: kept apart for the scoring, never a field, never a key.
  */
 import {
   EXTRA_FIELD,
@@ -10,7 +11,9 @@ import {
   MASS_UNITS,
   MAX_CATEGORY_LEVELS,
   PRODUCT_FIELDS,
+  SUPPLIER_FIELDS,
   VOLUME_UNITS,
+  isSupplierField,
   type MappingColumnSpec
 } from '../../../../shared/orchestration'
 import type { ColumnInfo, Mapping, NumberWhy } from './api'
@@ -33,7 +36,7 @@ export function keyOptions(mapping: Mapping): { id: string; label: string }[] {
   const out: { id: string; label: string }[] = []
   for (const [label, spec] of Object.entries(mapping.columns)) {
     if (spec.field === EXTRA_FIELD) out.push({ id: `extra.${label}`, label: `${label} (extra)` })
-    else if (spec.field !== IGNORE_FIELD && spec.field !== 'category')
+    else if (spec.field !== IGNORE_FIELD && spec.field !== 'category' && !isSupplierField(spec.field))
       out.push({ id: spec.field, label: LABEL.get(spec.field) ?? spec.field })
   }
   return out
@@ -64,7 +67,8 @@ export default function MappingTable({
   }
   const taken = new Map<string, string>()
   for (const [label, spec] of Object.entries(mapping.columns))
-    if (KIND.has(spec.field) && spec.field !== 'category') taken.set(spec.field, label)
+    if ((KIND.has(spec.field) && spec.field !== 'category') || isSupplierField(spec.field))
+      taken.set(spec.field, label)
   // A path in one cell is split into levels only while a single column is the category (normalize.py).
   const oneCategory = Object.values(mapping.columns).filter((s) => s.field === 'category').length === 1
 
@@ -123,6 +127,17 @@ export default function MappingTable({
                           {f.label}
                         </option>
                       ))}
+                      <optgroup label="Supplier value (scoring only)">
+                        {SUPPLIER_FIELDS.map((f) => (
+                          <option
+                            key={f.id}
+                            value={f.id}
+                            disabled={taken.has(f.id) && taken.get(f.id) !== c.key}
+                          >
+                            {f.label}
+                          </option>
+                        ))}
+                      </optgroup>
                       <option value={EXTRA_FIELD}>Keep as extra field</option>
                       <option value={IGNORE_FIELD}>Leave out</option>
                     </select>

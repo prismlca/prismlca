@@ -13,6 +13,7 @@
  * This module only knows what "nobody is there" means for the chat's own tools.
  */
 import type { Tool } from './tools'
+import type { RangeCheck } from './tools/groups/reviewRange'
 import { unknownActions, type ToolEffect } from './tools/effects'
 
 /** How a run meets its user: a chat with someone at the window, or nobody until it ends. */
@@ -37,6 +38,9 @@ export interface UnattendedPolicy {
   /** What a review inside the run is told was settled from outside for the model under review. Absent =
    *  nothing was; a chat never has one. */
   reviewFrame?: ReviewFrame
+  /** A second look at a model whose result lies far outside the range published studies give for its kind of
+   *  product (tools/groups/reviewRange.ts): null when there is none to take. Absent = never. */
+  reviewReference?: (database: string) => Promise<RangeCheck | null>
 }
 
 /**

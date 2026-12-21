@@ -537,6 +537,83 @@ MIGRATIONS: list[str] = [
     """
     UPDATE idx_model SET fingerprint = '', stamp = NULL, stale = 1;
     """,
+    # 11 — reference values a model is checked against (references.py): a value the customer delivered for a
+    # product, a range researched in the literature for a family, and accepted models a person made their family's
+    # anchor. None of them reaches a briefing, a profile or a product's hash, so none can make a model outdated. A
+    # product's canary becomes its supplier value; the canary column stays, unread. Run again, it changes nothing.
+    """
+    CREATE TABLE IF NOT EXISTS supplier_value (           -- never in a briefing
+      product_id TEXT PRIMARY KEY REFERENCES product(id),
+      value REAL NOT NULL,
+      unit TEXT NOT NULL,
+      per TEXT NOT NULL,                    -- 'piece' (as sold), 'kg', 'l' or a counted unit as written
+      method TEXT NOT NULL,                 -- JSON: the method key it is for
+      tolerance REAL NOT NULL,              -- a factor: within value / t … value × t
+      source TEXT NOT NULL DEFAULT '',
+      boundary TEXT NOT NULL DEFAULT '',
+      origin TEXT NOT NULL CHECK (origin IN ('import','person')),
+      origin_ref TEXT,                      -- the snapshot an imported value came with
+      set_at TEXT NOT NULL,
+      set_by TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS literature_range (         -- one research of a family; never in the knowledge base
+      id TEXT PRIMARY KEY,
+      portfolio_id TEXT NOT NULL REFERENCES portfolio(id),
+      family_key TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('current','replaced')),
+      fit TEXT NOT NULL,                    -- JSON: method, boundary, stages, country it was researched for
+      asked TEXT NOT NULL,                  -- JSON: exactly what the search was told
+      outcome TEXT NOT NULL CHECK (outcome IN ('running','found','none','failed')),
+      studies TEXT NOT NULL DEFAULT '[]',   -- JSON: each study as given, with the program's verdict
+      ranges TEXT NOT NULL DEFAULT '[]',    -- JSON: per basis {basis, low, high, n, unit}
+      paragraph TEXT NOT NULL DEFAULT '',
+      queries TEXT NOT NULL DEFAULT '[]',   -- JSON: the searches the provider reported
+      note TEXT,
+      model TEXT,
+      cost_usd REAL NOT NULL DEFAULT 0,
+      run_id TEXT,                          -- NULL: started by a person, outside a run
+      created_at TEXT NOT NULL,
+      created_by TEXT NOT NULL,
+      UNIQUE (portfolio_id, family_key, version)
+    );
+    CREATE INDEX IF NOT EXISTS literature_range_family ON literature_range(portfolio_id, family_key, state);
+
+    CREATE TABLE IF NOT EXISTS reference_ledger (         -- one provider request of a research, booked as it is reported
+      request_id TEXT PRIMARY KEY,
+      research_id TEXT NOT NULL REFERENCES literature_range(id),
+      run_id TEXT,
+      model TEXT NOT NULL,
+      cost_usd REAL NOT NULL DEFAULT 0,
+      prompt INTEGER NOT NULL DEFAULT 0,
+      cached INTEGER NOT NULL DEFAULT 0,
+      completion INTEGER NOT NULL DEFAULT 0,
+      at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS reference_ledger_run ON reference_ledger(run_id);
+
+    CREATE TABLE IF NOT EXISTS anchor (                   -- an accepted model a person made its family's reference
+      binding_id TEXT PRIMARY KEY,
+      product_id TEXT NOT NULL REFERENCES product(id),
+      portfolio_id TEXT NOT NULL REFERENCES portfolio(id),
+      family_key TEXT NOT NULL,             -- its product in another family now: it rests
+      accepted_at TEXT NOT NULL,            -- the acceptance it stands on; accepted again since: it rests
+      tolerance REAL,                       -- a factor; NULL: the portfolio's default
+      set_at TEXT NOT NULL,
+      set_by TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS anchor_family ON anchor(portfolio_id, family_key);
+
+    INSERT OR IGNORE INTO supplier_value (product_id, value, unit, per, method, tolerance, source, boundary, origin, set_at, set_by)
+      SELECT id, json_extract(canary, '$.value'), COALESCE(json_extract(canary, '$.unit'), ''), 'piece',
+             json_extract(canary, '$.method'), 1 + COALESCE(json_extract(canary, '$.tolerance'), 0.5),
+             COALESCE(json_extract(canary, '$.source'), ''), '', 'person',
+             COALESCE(json_extract(canary, '$.set_at'), ''), COALESCE(json_extract(canary, '$.set_by'), 'you')
+      FROM product WHERE canary IS NOT NULL AND json_valid(canary)
+        AND json_type(canary, '$.value') IN ('integer','real') AND json_extract(canary, '$.value') != 0
+        AND json_type(canary, '$.method') = 'array';
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

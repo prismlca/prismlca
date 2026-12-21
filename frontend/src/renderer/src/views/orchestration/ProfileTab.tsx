@@ -1,7 +1,8 @@
 /**
  * The processing profile: what the portfolio's models are for and how they are to be built — background
  * database, impact methods, functional unit, boundary, defaults, which sources may be used, which models
- * do which job and what a run may spend (BudgetFields), and how a family is kept alike (ConsistencyFields).
+ * do which job and what a run may spend (BudgetFields), how a family is kept alike (ConsistencyFields), and
+ * whether a run researches its families' literature ranges first (ReferenceFields).
  * Every change applies when the field is left and becomes a new revision; a revision never changes
  * afterwards, so a run can always say which profile it followed.
  */
@@ -10,6 +11,7 @@ import ConfirmDialog from '../ConfirmDialog'
 import { localTime, type ProfileBody } from './api'
 import BudgetFields from './BudgetFields'
 import ConsistencyFields from './ConsistencyFields'
+import ReferenceFields from './ReferenceFields'
 import { Row } from './ProfileRow'
 import { useProfile } from './useProfile'
 
@@ -233,6 +235,7 @@ export default function ProfileTab({ portfolioId }: { portfolioId: string }): JS
 
       <BudgetFields draft={draft} offered={offered} edit={edit} apply={apply} />
       <ConsistencyFields draft={draft} edit={edit} apply={apply} />
+      <ReferenceFields draft={draft} apply={apply} />
       {question ? <ConfirmDialog spec={question} onClose={clearQuestion} /> : null}
     </div>
   )

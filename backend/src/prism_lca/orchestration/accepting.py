@@ -100,3 +100,21 @@ def _changed(conn: sqlite3.Connection, b: sqlite3.Row, fingerprint: dict | None)
     changed += basis.moved_on(conn, b["portfolio_id"], dep.get("profile_revision"), dep.get("rule_revision"))
     changed += [f"knowledge {u['id']}" for u in knowledge.uses_of_binding(conn, b["id"]) if not u["current"]]
     return changed
+
+
+def accept_checked(binding_id: str, by: str) -> dict:
+    """Accept one model with its fingerprint computed now, with nothing able to change the workspace in between
+    (engine/reservation.py ``still``): what "accept" does for each model a person chose."""
+    from prism_lca import _log
+    from prism_lca.engine import model_fingerprint, reservation
+
+    t = target(binding_id)
+    if t["state"] != "needs_review":
+        return accept_one(binding_id, None, by)  # refuses with what it is
+    with reservation.still():
+        try:
+            fingerprint = model_fingerprint.compute(t["database"], t["methods"])
+        except Exception as exc:  # noqa: BLE001 - a model that cannot be read is not accepted, said so
+            _log.swallowed(exc, "accepting.accept_checked fingerprint")
+            fingerprint = None
+        return accept_one(binding_id, fingerprint, by)

@@ -15,7 +15,7 @@ import { deliverBase64 } from '../../lib/download'
  * waiting product shares, models are accepted one at a time, as a selection or all green ones (each only
  * if it still is what was published, said when not), the thresholds apply when left; the results table
  * says why a product has no result and exports the contract; the product panel shows why a model has its
- * priority and keeps the canary reference.
+ * priority and keeps the supplier value.
  */
 const B = '/api/v1/orchestration'
 const GWP = ['IPCC 2021', 'climate change', 'GWP100']
@@ -40,8 +40,8 @@ const item = (name: string, extra: Partial<ReviewItem> = {}): ReviewItem => ({
   note: null,
   lead_result: { score: 0.25, unit: 'kg CO2-Eq' },
   per_quantity: { value: 1, basis: 'l' },
-  canary: null,
-  canary_check: null,
+  supplier: null,
+  reference_check: null,
   accepted_at: null,
   ...extra
 })
@@ -53,7 +53,7 @@ const queue = (extra: Partial<Queue> = {}): Queue => ({
     back: [],
     red: [item('Shampoo Red', { light: 'red', priority: 66, confident_but_odd: true, self_score: 90 })],
     odd: [],
-    canaries: [],
+    references: [],
     sample: [item('Shampoo Green', { light: 'green', priority: 5, sampled: 'drawn' })],
     yellow: [item('Shampoo Yellow')],
     deferred: [],
@@ -83,7 +83,7 @@ const queue = (extra: Partial<Queue> = {}): Queue => ({
     back: 0,
     red: 1,
     odd: 0,
-    canaries: 0,
+    references: 0,
     sample: 1,
     yellow: 1,
     deferred: 0,
@@ -344,8 +344,8 @@ describe('the results', () => {
 })
 
 describe('the product panel’s review', () => {
-  it('shows why, accepts, and keeps a canary reference with its source', async () => {
-    const setCanary = vi.fn((body: unknown, _path: string) => ({ canary: body }))
+  it('shows why and the reference checks, accepts, and keeps a supplier value with its source', async () => {
+    const setSupplier = vi.fn((body: unknown, _path: string) => ({ supplier: body }))
     const accept = vi.fn(() => ({ results: [{ binding_id: 'b1', accepted: true }], accepted: 1 }))
     const onChanged = vi.fn()
     renderWithPrism(
@@ -364,30 +364,51 @@ describe('the product panel’s review', () => {
           ],
           binding_id: 'b1',
           state: 'needs_review',
-          canary: null,
-          canary_check: null
+          supplier: null,
+          reference_check: {
+            literature: {
+              kind: 'literature',
+              state: 'off',
+              detail: '12 kg CO2-Eq per l against 3–5 from 3 studies: off by a factor of 2.4.'
+            }
+          }
         }}
       />,
-      { routes: { [`PUT ${B}/products/p1/canary`]: setCanary, [`POST ${B}/portfolios/pf/accept`]: accept } }
+      {
+        routes: {
+          [`PUT ${B}/products/p1/supplier-value`]: setSupplier,
+          [`POST ${B}/portfolios/pf/accept`]: accept
+        }
+      }
     )
     const reasons = screen.getByRole('list', { name: 'Why this priority' })
     expect(reasons.firstElementChild?.textContent).toContain('Model health')
+    expect(screen.getByText(/Literature range: 12 kg CO2-Eq per l against 3–5/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Accept this model' }))
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
 
-    fireEvent.click(screen.getByRole('button', { name: 'Make it a canary' }))
-    const form = screen.getByRole('group', { name: 'Canary reference' })
-    fireEvent.change(within(form).getByLabelText('Canary value'), { target: { value: '0,31' } })
-    fireEvent.change(within(form).getByLabelText('Canary unit'), { target: { value: 'kg CO2-Eq' } })
-    fireEvent.click(within(form).getByRole('button', { name: 'Set the canary reference' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add a supplier value' }))
+    const form = screen.getByRole('group', { name: 'Supplier value entry' })
+    fireEvent.change(within(form).getByLabelText('Supplier value'), { target: { value: '0,31' } })
+    fireEvent.change(within(form).getByLabelText('Supplier value unit'), { target: { value: 'kg CO2-Eq' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Set the supplier value' }))
     expect(await within(form).findByText('Say where the value comes from.')).toBeTruthy()
-    fireEvent.change(within(form).getByLabelText('Canary source'), {
-      target: { value: 'Published PCF, 2024' }
+    fireEvent.change(within(form).getByLabelText('Supplier value source'), {
+      target: { value: 'Supplier PCF, 2024' }
     })
-    fireEvent.click(within(form).getByRole('button', { name: 'Set the canary reference' }))
+    fireEvent.change(within(form).getByLabelText('Supplier value basis'), { target: { value: 'kg' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Set the supplier value' }))
     await waitFor(() =>
-      expect(setCanary).toHaveBeenCalledWith(
-        { method: GWP, value: 0.31, unit: 'kg CO2-Eq', tolerance: 0.5, source: 'Published PCF, 2024' },
+      expect(setSupplier).toHaveBeenCalledWith(
+        {
+          method: GWP,
+          value: 0.31,
+          unit: 'kg CO2-Eq',
+          per: 'kg',
+          tolerance: 1.5,
+          boundary: '',
+          source: 'Supplier PCF, 2024'
+        },
         expect.any(String)
       )
     )

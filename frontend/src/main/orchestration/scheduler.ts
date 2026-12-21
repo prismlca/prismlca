@@ -15,6 +15,7 @@ import { BatchRun } from './batchRun'
 import { acquireWorkspace, CoreError, type Transport } from './coreCalls'
 import { BudgetBook, DEFAULT_CAP_USD, DEFAULT_WORKERS, MAX_WORKERS, surchargeOf } from './costs'
 import { runs } from './runRecords'
+import { researchingOutside } from './referenceResearch'
 import { OFF, onSwitchedOff } from './runs'
 
 export interface SchedulerDeps {
@@ -32,9 +33,12 @@ export interface SchedulerDeps {
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 let active: BatchRun | null = null
+/** From startRun's checks until the run holds the workspace: set before the first await, so a literature research
+ *  asked for meanwhile (referenceIpc.ts) sees the run coming and does not send a request the run would refuse. */
+let starting = false
 
-/** Whether a batch run works in this process (main/keepAwake.ts). */
-export const batchRunning = (): boolean => active !== null
+/** Whether a batch run works, or is starting, in this process (main/keepAwake.ts, referenceIpc.ts). */
+export const batchRunning = (): boolean => active !== null || starting
 
 export const activeRunId = (): string | null => active?.runId ?? null
 
@@ -50,6 +54,18 @@ export async function startRun(deps: SchedulerDeps, runId: string): Promise<stri
   if (!getSettings().orchestrationEnabled) return OFF
   if (active)
     return `The batch run “${active.title}” is still working in this workspace. Stop it first, or wait.`
+  if (starting) return 'A batch run is starting in this workspace. Wait a moment.'
+  if (researchingOutside())
+    return 'A literature research is still working in this workspace (Results → Reference values). Wait for it to end.'
+  starting = true
+  try {
+    return await begin(deps, runId)
+  } finally {
+    starting = false
+  }
+}
+
+async function begin(deps: SchedulerDeps, runId: string): Promise<string | null> {
   const run = await runs.get(deps.apiRequest, runId)
   const limits = run.limits
   const queued = run.tasks.filter((t) => t.state === 'queued').length

@@ -4,7 +4,7 @@ reasons and a light.
 Additive, every component a figure an LCA practitioner can check, nothing weighted by a model and no
 Monte Carlo or pedigree values:
 
-    P = min(100, G + H + R + A + M + D + O + X + L)
+    P = max(0, min(100, G + H + R + A + M + D + max(O, C) + X + L) − B)
 
 G  the gates still failed after the last attempt ............ 100 (red, the rest does not matter)
 H  health: 25 per error (at most 50) + 4 per warning (at most 16)
@@ -17,10 +17,18 @@ D  a deviation from the profile the worker flagged ......... 5 each (at most 15)
 O  outlier in its family (lead method per kg or l of product, or per counted unit such as a wash load where the
    data declare only a count; family of 8 or more):
    factor 3 from the median → 15, factor 10 → 30, other sign than the median or a zero → 30
+C  off a reference value (reference_check.py): the distance outside it as a factor, in steps, by how far the kind of
+   reference can be trusted (:data:`REFERENCE_POINTS`) — the largest of the three kinds; O and C count once together,
+   the larger of them, as one result off both its family's median and its anchor is one finding; a literature range
+   from a single study counts with fewer points, and one built only from bounds (studies with a wider or narrower
+   boundary) is open on the side no study bounds, so it counts only in the direction the studies are sure of
 X  near-duplicate differs from its partner by more than 30 % (per kg, l or counted unit) ... 15
 L  how the run went: 5 per failed gate round, 10 when the cost cap stopped an attempt
+B  inside its family's literature range while no reference counts against it ........... 5 off
+   (only a range from two studies or more, bounded on both sides)
 
-The light: red when G applies or P reaches the red threshold, yellow from the yellow threshold, green below.
+The light: red when G applies or P before B reaches the red threshold (B never takes a model out of red), yellow from
+the yellow threshold, green below.
 The thresholds are the portfolio's review settings — not part of its profile, so changing how models are shown
 never outdates a model. The worker's own score is kept beside P, never in it.
 
@@ -44,6 +52,16 @@ NEAR_DUPLICATE_SPREAD = 0.30
 
 #: Items a reason lists at most (open findings, assumptions); the detail counts them all.
 MAX_REASON_ITEMS = 12
+
+#: C by the kind of reference: points when the result lies outside it at all, 3 and 10 times outside, and when it has
+#: another sign or is zero. An accepted model of the family a person chose comes first, the customer's own value
+#: next — both make a model yellow on their own once it leaves their tolerance, so "accept all green" never takes it
+#: — and a range from the literature last: studies with other functional units and boundaries make it a loose
+#: bracket, so only a result three times outside it counts.
+REFERENCE_POINTS = {"anchor": (25, 45, 50, 50), "supplier": (25, 40, 50, 50), "literature": (0, 15, 30, 40),
+                    "literature_one": (0, 10, 20, 30)}
+#: B: points off for a result inside its family's literature range when no reference counts against it.
+WITHIN_LITERATURE_BONUS = 5
 
 
 def _line(signal: str, points: int, detail: str, items: list[dict] | None = None) -> dict:
@@ -207,14 +225,63 @@ def _num(x: float) -> str:
     return f"{x:.3g}"
 
 
+def distance(value: float, low: float, high: float) -> tuple[float | None, bool]:
+    """How far ``value`` lies outside ``low … high`` as a factor (1: inside), measured to the nearer end of the same
+    sign; ``(None, True)`` when it lies outside and is zero or has another sign than every value of the reference."""
+    lo, hi = min(low, high), max(low, high)
+    if lo <= value <= hi:
+        return 1.0, False
+    if value > 0 and hi > 0:
+        return (value / hi if value > hi else lo / value), False
+    if value < 0 and lo < 0:
+        return (value / lo if value < lo else hi / value), False
+    return None, True
+
+
+def distance_open(value: float, low: float | None, high: float | None) -> tuple[float | None, bool]:
+    """:func:`distance` to a range that may be open on one side: ``low`` None is "at most ``high``", ``high`` None
+    "at least ``low``". A result that keeps the bound is inside, whatever its sign; one beyond it is measured to the end."""
+    if low is not None and high is not None:
+        return distance(value, low, high)
+    end = high if low is None else low
+    if end is None:
+        return None, False
+    if (low is None and value <= end) or (high is None and value >= end):
+        return 1.0, False
+    return distance(value, end, end)
+
+
+def reference_points(kind: str, factor: float | None, other_sign: bool) -> int:
+    """C's points for one kind of reference at this distance."""
+    outside, three, ten, sign = REFERENCE_POINTS[kind]
+    if other_sign:
+        return sign
+    if factor is None or factor <= 1 + 1e-9:
+        return 0
+    return ten if factor >= 10 else three if factor >= 3 else outside
+
+
+def once(outlier: dict | None, reference: dict | None) -> list[dict | None]:
+    """O and C as they count in P: the larger of them, the other kept as a reason without its points."""
+    if not outlier or not reference:
+        return [outlier, reference]
+    keep, drop = (outlier, reference) if outlier["points"] >= reference["points"] else (reference, outlier)
+    under = "its distance from its references" if keep is reference else "its distance from its family"
+    return [keep, drop | {"points": 0, "detail": f"{drop['detail']} (counted once, under {under})"}]
+
+
 # -- the whole -----------------------------------------------------------------------------------------
-def score(lines: list[dict | None], *, gate_failed: bool, limits: dict) -> dict:
-    """The priority from its components (None = the component does not apply), with the light."""
+def score(lines: list[dict | None], *, gate_failed: bool, limits: dict, bonus: dict | None = None) -> dict:
+    """The priority from its components (None = the component does not apply), with the light. ``bonus`` (B, its
+    points negative) lowers the priority but never below 0, and never takes a model out of red."""
     reasons = [line for line in lines if line]
     if gate_failed:
         reasons.insert(0, _line("gates", 100, "The gates still failed after the last attempt."))
-    priority = min(100, sum(r["points"] for r in reasons))
-    light = "red" if gate_failed or priority >= limits["red"] else "yellow" if priority >= limits["yellow"] else "green"
+    before = min(100, sum(r["points"] for r in reasons))
+    priority = max(0, before + (bonus["points"] if bonus else 0))
+    if bonus:
+        reasons.append(bonus)
+    light = "red" if gate_failed or before >= limits["red"] else "yellow" if priority >= limits["yellow"] else "green"
     return {"priority": priority, "light": light, "reasons": reasons}
 
 
@@ -255,6 +322,12 @@ def per_quantity(score_value: Any, quantity: dict | None, reference: dict | None
         return float(score_value) / (float(amount) * factor), basis
     if not quantity:
         return None, None
+    if quantity.get("kind") == "count" and unit and basis_key(unit) == basis_key(str(quantity.get("unit") or "")):
+        # A model of the counted unit itself (1 Wl) is already per that unit: divided by its own amount, never by
+        # the pack's count again.
+        if not isinstance(amount, (int, float)) or isinstance(amount, bool) or amount <= 0:
+            return None, None
+        return float(score_value) / float(amount), quantity["unit"]
     amount, unit = quantity.get("value"), quantity.get("unit")
     counted = quantity.get("kind") == "count" and isinstance(unit, str) and unit != ""
     if not isinstance(amount, (int, float)) or amount <= 0 or (unit not in ("kg", "l") and not counted):

@@ -1,15 +1,18 @@
 /**
  * The review part of the product panel: the model's light and priority with why, the worker's own score,
  * what changed since a run built it when it went back to review without one, Accept while the model waits for
- * review, and the product's canary reference with how far the model is off it.
+ * review, how the model stands against its references, making it its family's anchor, and the product's supplier
+ * value.
  */
 import { useState } from 'react'
 
 import { acceptText } from './acceptText'
-import CanaryFields from './CanaryFields'
+import AnchorAction from './AnchorAction'
 import { AfterBuildLine } from './ReviewItem'
+import ReferenceLines from './ReferenceLines'
 import { reviewApi, type ProductScore } from './reviewApi'
 import ScoreReasons, { LightChip } from './ScoreReasons'
+import SupplierValueFields from './SupplierValueFields'
 
 interface Props {
   portfolioId: string
@@ -71,13 +74,19 @@ export default function ProductReview({
         </div>
       ) : null}
 
-      <div className="subj-subhead">Canary</div>
-      {score?.canary_check ? (
-        <p className={`orch-canary-line ${score.canary_check.state}`}>{score.canary_check.detail}</p>
+      <div className="subj-subhead">Reference values</div>
+      <ReferenceLines checks={score?.reference_check} />
+      {score?.binding_id && (score.state === 'accepted' || waiting) ? (
+        <AnchorAction
+          bindingId={score.binding_id}
+          waiting={waiting}
+          isAnchor={score.reference_check?.anchor?.state === 'is_anchor'}
+          onChanged={onChanged}
+        />
       ) : null}
-      <CanaryFields
+      <SupplierValueFields
         productId={productId}
-        canary={score?.canary ?? null}
+        supplier={score?.supplier ?? null}
         methods={methods}
         onChanged={onChanged}
       />

@@ -15,6 +15,7 @@
  * gives the workspace back only after all of its work has settled, so nothing it started can still write.
  */
 import { admissionState, onOverload, setLimit, type OverloadEvent } from '../ai/providers/admission'
+import { runWithProvider } from '../ai/providers/state'
 import type { ProviderId } from '../ai/providers/types'
 import { getSettings } from '../settings'
 import type { RunLive, WorkerStep } from '../../shared/orchestration'
@@ -23,6 +24,7 @@ import { handOver, releaseWorkspace, type Transport } from './coreCalls'
 import { LEGS_AT_ONCE, type BudgetBook } from './costs'
 import { workPlan } from './maintenanceWork'
 import { workRecompute } from './recomputeWork'
+import { researchPhase } from './referencePhase'
 import { runs, tasks, type PauseRule, type TaskRecord } from './runRecords'
 import { OFF } from './runs'
 import type { SchedulerDeps } from './scheduler'
@@ -85,6 +87,9 @@ export class BatchRun {
    *  worker's hand or the person's, never both. */
   private serialQueue: Promise<unknown> = Promise.resolve()
   private readonly api: Transport
+  /** Stop now ends the literature research of the run's first phase too (referencePhase.ts). */
+  private readonly researchStop = new AbortController()
+  private researching: string[] = []
   done: Promise<void> = Promise.resolve()
 
   constructor(
@@ -181,7 +186,8 @@ export class BatchRun {
         since: h.since,
         costUsd: h.cost
       })),
-      waitingForBudget: [...this.budgetWaits.values()]
+      waitingForBudget: [...this.budgetWaits.values()],
+      researching: this.researching
     }
   }
 
@@ -194,6 +200,7 @@ export class BatchRun {
     // request of the app to this provider — a chat beside the run included — waits for the same slots.
     setLimit(this.provider, this.workers * LEGS_AT_ONCE)
     try {
+      await this.researchFirst()
       await Promise.all(Array.from({ length: this.workers }, (_, n) => this.worker(n)))
     } finally {
       unsubscribe()
@@ -203,6 +210,33 @@ export class BatchRun {
   }
 
   private taking = (): boolean => !this.halt && !this.cancelling && getSettings().orchestrationEnabled
+
+  /** The literature range of each family the run's pilots build, before they start, where the profile asks for
+   *  it (referencePhase.ts). Its failure is the families', never the run's: the pilots start all the same. */
+  private async researchFirst(): Promise<void> {
+    try {
+      const run = await runs.get(this.api, this.runId)
+      await runWithProvider(this.provider, () =>
+        researchPhase({
+          api: this.api,
+          run,
+          book: this.book,
+          signal: this.researchStop.signal,
+          taking: this.taking,
+          monthly: this.deps.recordUsage,
+          over: () => this.abortAll('budget', this.book.overNote()),
+          onChange: (now) => {
+            this.researching = now
+            this.notifySoon()
+          }
+        })
+      )
+    } catch {
+      // The backend could not plan it: the run goes on without, as a family without a range does.
+    } finally {
+      this.researching = []
+    }
+  }
 
   private async worker(n: number): Promise<void> {
     try {
@@ -364,6 +398,7 @@ export class BatchRun {
 
   private abortAll(rule: PauseRule, note: string): void {
     this.setHalt({ rule, note, now: true })
+    this.researchStop.abort()
     for (const h of this.inHand.values()) if (h.chatId) void this.deps.host.cancel(h.chatId)
   }
 

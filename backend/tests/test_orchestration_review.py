@@ -1,6 +1,6 @@
 """The review of what a batch run built (orchestration/review.py, accepting.py, decisions.py, results.py):
 published models keep their results and the signals their priority is scored from; the queue lists the red,
-the confident but odd, the canaries and a stable sample; a person accepts only what is still what was published;
+the confident but odd, the models off a reference value and a stable sample; a person accepts only what is still what was published;
 one answer settles a group of decision needs and sends the waiting products on; the results export as a table."""
 from __future__ import annotations
 
@@ -373,53 +373,7 @@ def test_a_later_run_takes_the_open_questions_over(client, project):
     assert _ok(client.get(f"{API}/tasks/{t1['id']}", headers=H))["state"] == "cancelled"
 
 
-# -- canaries and results ---------------------------------------------------------------------------------
-def test_a_canary_is_checked_against_its_reference(client, project):
-    pid, by_name = _setup(client, SHAMPOOS[:2])
-    canary = {"method": GWP, "value": 0.2, "unit": "kg CO2-Eq", "tolerance": 0.5, "source": "Published PCF"}
-    _ok(client.put(f"{API}/products/{by_name['Shampoo 1']}/canary", json=canary, headers=H))
-    _ok(client.put(f"{API}/products/{by_name['Shampoo 2']}/canary", json=dict(canary, value=0.1), headers=H))
-    pending = _queue(client, pid)["groups"]["canaries"]
-    assert {c["canary_check"]["state"] for c in pending} == {"not_built"}
-    # The product panel reads it before anything is built, with the indicators a reference can be given for.
-    before = _ok(client.get(f"{API}/portfolios/{pid}/scores", headers=H))
-    assert before["scores"][by_name["Shampoo 1"]]["canary"]["source"] == "Published PCF"
-    assert before["scores"][by_name["Shampoo 1"]]["binding_id"] is None
-    # A family with no indicator ticked offers all of its indicators, as the run computes them.
-    for name in ("water", "climate"):
-        _ok(client.post("/api/v1/lcia/method", json={"family": "Mine", "name": name, "unit": "kg"}, headers=H))
-    cur = client.get(f"{API}/portfolios/{pid}/profile", headers=H).json()
-    _ok(client.post(f"{API}/portfolios/{pid}/profile", json={"body": dict(cur["body"], method_family="Mine", methods=[])},
-                    headers=H))
-    offered = _ok(client.get(f"{API}/portfolios/{pid}/scores", headers=H))["methods"]
-    assert [m[0] for m in offered] == ["Mine", "Mine"]
-    _build_all(client, pid, list(by_name.values()), lambda n: _signals(0.25))
-    checks = {c["name"]: c["canary_check"] for c in _queue(client, pid)["groups"]["canaries"]}
-    assert checks["Shampoo 1"]["state"] == "within" and checks["Shampoo 2"]["state"] == "off"
-    assert checks["Shampoo 2"]["off"] == pytest.approx(1.5)
-    # The worker is never told: the briefing carries no canary.
-    with store.reading() as conn:
-        task_id = conn.execute("SELECT id FROM task WHERE product_id = ?", (by_name["Shampoo 2"],)).fetchone()[0]
-    assert "canary" not in str(_ok(client.get(f"{API}/tasks/{task_id}/briefing", headers=H))).lower()
-    assert client.put(f"{API}/products/{by_name['Shampoo 1']}/canary", json=dict(canary, value=0),
-                      headers=H).status_code == 400
-    _ok(client.delete(f"{API}/products/{by_name['Shampoo 1']}/canary", headers=H))
-    assert [c["name"] for c in _queue(client, pid)["groups"]["canaries"]] == ["Shampoo 2"]
-
-
-def test_a_canary_compares_one_piece_as_sold_whatever_the_models_reference(client, project):
-    pid, by_name = _setup(client, SHAMPOOS[:2])   # 250 ml each
-    canary = {"method": GWP, "value": 0.25, "unit": "kg CO2-Eq", "tolerance": 0.1, "source": "Published PCF"}
-    for name in by_name:
-        _ok(client.put(f"{API}/products/{by_name[name]}/canary", json=canary, headers=H))
-    # Shampoo 1 is modelled per litre (1.0 per l = 0.25 per 250 ml piece); Shampoo 2 per two pieces.
-    _build_all(client, pid, list(by_name.values()),
-               lambda n: _signals(1.0, unit="l", amount=1) if n == "Shampoo 1" else _signals(0.5, amount=2))
-    checks = {c["name"]: c["canary_check"] for c in _queue(client, pid)["groups"]["canaries"]}
-    assert checks["Shampoo 1"]["state"] == "within" and checks["Shampoo 1"]["built"] == pytest.approx(0.25)
-    assert checks["Shampoo 2"]["state"] == "within" and checks["Shampoo 2"]["built"] == pytest.approx(0.25)
-
-
+# -- results ------------------------------------------------------------------------------------------
 def test_the_results_table_shows_each_product_with_its_values_and_the_spread_per_family(client, project):
     pid, by_name = _setup(client, SHAMPOOS[:2] + [["H-1", "Hand soap", "K", "Skin care", 300]])
     built = _build_all(client, pid, [by_name["Shampoo 1"], by_name["Shampoo 2"]], lambda n: _signals(0.25))

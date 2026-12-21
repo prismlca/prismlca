@@ -35,6 +35,7 @@ import { forecast, type Priced } from './forecast'
 import { runs, tasks, type Profile } from './runRecords'
 import { workerModel } from './taskWork'
 import { registerWorkOrderIpc } from './workOrderIpc'
+import { registerReferenceIpc, researchPreview } from './referenceIpc'
 import { OFF } from './runs'
 import {
   activeRunId,
@@ -135,6 +136,9 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
   }
   // A work order's run is a batch run too: started through the same scheduler.
   registerWorkOrderIpc(deps, scheduler)
+  registerReferenceIpc(deps, (portfolioId) =>
+    deps.getWindow()?.webContents.send('orchestration:references-changed', portfolioId)
+  )
 
   ipcMain.handle(
     'orchestration:run:preview',
@@ -143,7 +147,9 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
       const n = ids.length
       if (n > MAX_RUN_PRODUCTS) return { ...previewOf({}, n, 0, 0), error: TOO_MANY(n) }
       try {
-        const profile = await call<{ body?: Profile & { concurrency?: number } }>(
+        const profile = await call<{
+          body?: Profile & { concurrency?: number; reference_research?: boolean }
+        }>(
           deps.apiRequest,
           'GET',
           `/api/v1/orchestration/portfolios/${encodeURIComponent(portfolioId)}/profile`
@@ -152,9 +158,18 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
         const body = profile.body ?? {}
         const plan = n ? await pilots.plan(deps.apiRequest, portfolioId, ids) : null
         const follower = followerCap(body)
+        // The families its pilots build, researched first where the profile asks for it (referencePhase.ts).
+        const families = [
+          ...new Set((plan?.pilots ?? []).map((p) => p.family).filter((f): f is string => !!f))
+        ]
+        const research =
+          body.reference_research && families.length
+            ? await researchPreview(deps.apiRequest, portfolioId, families)
+            : undefined
         return {
           ...previewOf(body, n, costs.dearest_request_usd ?? 0, costs.ledger_requests ?? 0),
           ...(plan ? { pilots: plan.pilots, followers: plan.followers } : {}),
+          ...(research ? { research } : {}),
           followerCapUsd: follower.usd,
           followerCapSource: follower.source
         }

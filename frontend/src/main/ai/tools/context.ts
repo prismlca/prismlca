@@ -20,6 +20,7 @@
 import type { ChatPlan } from '../../../shared/plan'
 import type { ModelScope } from '../modelScope'
 import type { ScoredRecord } from './advice/scored'
+import type { RangeCheck } from './groups/reviewRange'
 import type { WebRecord } from '../providers/types'
 import type { LegOutcome } from '../bomBalance'
 import type { Interaction, ReviewFrame } from '../unattended'
@@ -199,7 +200,7 @@ export interface ToolCtx {
   /** Have a prepared dossier judged by the reviewer (injected; one toolless model pass with a clock and
    *  one restart, see reviewRun.ts). The outcome travels with the text so "found nothing", "said
    *  nothing" and "ran out of time" stay different answers — see `reviewDossier`. */
-  review?: (opts: { dossier: string }) => Promise<{
+  review?: (opts: { dossier: string; system?: string }) => Promise<{
     text: string
     outcome: 'ok' | 'empty' | 'error' | 'timeout'
     /** Cut off at a deadline: what the reviewer wrote by then, findings it had not reached missing. */
@@ -226,6 +227,9 @@ export interface ToolCtx {
    *  section of the review dossier, and its tags, logged with the review. Absent in a chat and in an MCP
    *  session. */
   reviewFrame?: ReviewFrame
+  /** An unattended run's second look at a model far off its family's literature range (unattended.ts,
+   *  reviewRange.ts). Absent in a chat and in an MCP session. */
+  reviewReference?: (database: string) => Promise<RangeCheck | null>
   /** The provider's web lookups inside this chat's replies, oldest first, as far as its carried rounds
    *  hold them (webLookups.ts) — the review dossier lists them. Absent in an MCP session, whose client
    *  runs its own searches. */

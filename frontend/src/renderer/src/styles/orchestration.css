@@ -291,18 +291,18 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-reasons li { margin: 2px 0; }
 .orch-reason-points { display: inline-block; width: 4ch; color: var(--muted); font-variant-numeric: tabular-nums; }
 .orch-reason-detail { color: var(--muted); }
-.orch-canary-line { margin: 4px 0 0; font-size: var(--fs-sec); color: var(--muted); }
-.orch-canary-line.off { color: var(--bad); }
-.orch-canary-line.within { color: var(--green-ink); }
-.orch-canary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.orch-canary[role="group"] { display: block; }
-.orch-canary-value { display: flex; gap: 6px; }
+.orch-reference-line { margin: 4px 0 0; font-size: var(--fs-sec); color: var(--muted); }
+.orch-reference-line.off { color: var(--bad); }
+.orch-reference-line.within, .orch-reference-line.is_anchor { color: var(--green-ink); }
+.orch-supplier { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.orch-supplier[role="group"] { display: block; }
+.orch-supplier-value { display: flex; gap: 6px; }
 .orch-decision { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); display: flex; flex-direction: column; gap: 4px; }
 .orch-decision-options { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; }
 .orch-decision-foot { display: flex; align-items: center; gap: 8px; }
 .orch-results .orch-table-wrap { flex: none; }
 .orch-table.compact { width: auto; }
-.orch-canary .orch-field { grid-template-columns: 110px 1fr; }
+.orch-supplier .orch-field { grid-template-columns: 110px 1fr; }
 
 /* Work orders: the list beside the open order; a filter and a plan above its dry run and what each target came to. */
 .orch-wo { flex: 1; min-height: 0; display: flex; gap: 12px; }

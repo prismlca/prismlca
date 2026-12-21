@@ -272,6 +272,7 @@ def summary(run_id: str) -> dict:
         out = [f for f in families.values() if f["pilots"]]
         # What the pilots' reviewers doubted about the run's settings, once for the run (setting_doubts.py).
         doubts = setting_doubts.collect([{**p, "family": f["family"]} for f in out for p in f["pilots"]])
+        _with_references(conn, run["portfolio_id"], out)
         profile = conn.execute("SELECT body FROM profile_revision WHERE id = ?",
                                (run["profile_revision_id"],)).fetchone()
         # The models the run was started under, for the forecast: not the profile as it reads now.
@@ -347,3 +348,21 @@ def _playbook(conn: sqlite3.Connection, portfolio_id: str, family: str, text: st
         knowledge.write(conn, portfolio_id, raw, author, default_family=family, distinct_from=[
             r[0] for r in conn.execute("SELECT id FROM knowledge WHERE portfolio_id = ? AND state = 'active'",
                                        (portfolio_id,))])
+
+
+def _with_references(conn: sqlite3.Connection, portfolio_id: str, families: list[dict]) -> None:
+    """Each pilot's built result per kg, l or counted unit beside its reference values — the family's literature
+    range, the product's supplier value, the family's anchors — as the review measures them (reference_check.py).
+    Shown before a person releases the family; nothing here holds it back."""
+    from prism_lca.orchestration import review
+
+    ev = review.evaluate(conn, portfolio_id)
+    by_product = {e["product_id"]: e for e in ev["entries"]}
+    for f in families:
+        rng = ev["refs"]["ranges"].get(f["family"]) if f["family"] else None
+        f["literature"] = {"ranges": rng["ranges"], "created_at": rng["created_at"]} if rng else None
+        f["anchor_hint"] = ev["family_hints"].get(f["family"]) if f["family"] else None
+        for p in f["pilots"]:
+            e = by_product.get(p["product_id"]) or {}
+            p["built"] = {"per_quantity": e.get("per_quantity"), "lead_result": e.get("lead_result"),
+                          "checks": e.get("reference_check")} if e.get("kind") == "published" else None

@@ -63,7 +63,32 @@ export interface RunPreview {
   capSource?: 'profile' | 'default'
   /** Where a follower's cap comes from: the profile's for followers, a pilot's, or the default. */
   followerCapSource?: 'profile' | 'pilot' | 'default'
+  /** The literature research the run does first, where its profile asks for it. */
+  research?: ResearchPreview
   error?: string
+}
+
+/** What a literature research would send and spend, said before anything is sent: each family exactly as the search
+ *  is told of it, or why it is left out. */
+export interface ResearchPreview {
+  families: Array<{ family: string; asked: ResearchAsked; why: string | null }>
+  /** What all of them together are expected to cost, and what one may spend at most. */
+  estimateUsd: { low: number; high: number }
+  capUsd: number
+  /** Why nothing would be researched although the profile asks for it (web search off in Settings), or null. */
+  off: string | null
+}
+
+/** What the search is told of a family (backend references.py ``describe``): no brand, no product name. */
+export interface ResearchAsked {
+  product_kind: string
+  sizes: string[]
+  bases: string[]
+  indicator: string
+  unit: string
+  boundary: string
+  stages: string[]
+  country: string
 }
 
 /** What starting a work order — or running its answered targets — would hand out and hold back, said before it
@@ -154,6 +179,12 @@ export interface PilotSummary {
     released: boolean
     followers: number
     knowledge: PilotEntry[]
+    /** The family's literature range that fits the run's profile, shown beside the pilots; never a target. */
+    literature?: {
+      ranges: Array<{ basis: string; low: number; high: number; n: number; unit: string }>
+    } | null
+    /** When the family as a whole lies off its anchors. */
+    anchor_hint?: { detail: string } | null
     pilots: Array<{
       task_id: string
       /** The product, for its review score and light. */
@@ -179,6 +210,14 @@ export interface PilotSummary {
       finish_status: string | null
       self_score: number | null
       summary: string | null
+      /** The pilot's result per kg, l or counted unit, with its checks against the references. */
+      built?: {
+        per_quantity: { value: number; basis: string } | null
+        lead_result?: { score: number | null; unit: string } | null
+        checks: Partial<
+          Record<'supplier' | 'anchor' | 'literature', { kind: string; state: string; detail: string }>
+        > | null
+      } | null
     }>
   }>
   /** Absent from a backend before it read them. */
@@ -241,6 +280,8 @@ export interface RunLive {
   /** Products the budget sent back to the queue: each starts once the products being built leave room for
    *  its cap and margin. */
   waitingForBudget: string[]
+  /** Families whose literature range is being researched before the pilots start. */
+  researching?: string[]
 }
 
 /** Which end of a category path written into one cell is the top level (backend orchestration/normalize.py). */
@@ -297,6 +338,19 @@ export const PRODUCT_FIELDS = [
 ] as const
 
 export type ProductFieldId = (typeof PRODUCT_FIELDS)[number]['id']
+
+/** The columns of a supplier value (backend orchestration/normalize.py SUPPLIER): kept in their own store for the
+ *  scoring, never in the product's fields or a briefing, never a key, and never shown to a model — the AI mapping
+ *  proposal gets these columns without their values. */
+export const SUPPLIER_FIELDS = [
+  { id: 'supplier_value', label: 'Supplier value' },
+  { id: 'supplier_unit', label: 'Supplier value: unit' },
+  { id: 'supplier_per', label: 'Supplier value: per piece, kg or l' },
+  { id: 'supplier_source', label: 'Supplier value: source' },
+  { id: 'supplier_boundary', label: 'Supplier value: boundary' }
+] as const
+
+export const isSupplierField = (field: string): boolean => SUPPLIER_FIELDS.some((f) => f.id === field)
 
 /** Besides a field, a column can be kept as a free extra field or left out. */
 export const EXTRA_FIELD = 'extra'

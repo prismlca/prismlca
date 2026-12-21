@@ -27,21 +27,23 @@ from test_orchestration_review import (
 
 from prism_lca.engine import reservation
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import results_export, store
+from prism_lca.orchestration import results, results_export, store
 
-CONTRACT_VERSION = 2
+CONTRACT_VERSION = 3
 LONG = [
     "contract_version", "product_id", "product_key", "product_name", "family", "status", "model",
     "model_fingerprint", "product_revision_id", "profile_revision", "background", "reference_amount",
     "reference_unit", "reference_name", "indicator_key", "indicator", "value", "unit", "value_per_quantity",
     "quantity_basis", "value_origin", "accepted_at", "accepted_by", "run_id", "task_id", "review_light",
-    "review_priority", "worker_score", "note", "after_build",
+    "review_priority", "worker_score", "note", "after_build", "supplier_value", "supplier_unit", "supplier_per",
+    "supplier_indicator_key", "supplier_boundary", "supplier_tolerance", "supplier_source",
 ]
 WIDE = [
     "contract_version", "product_id", "product_key", "product_name", "family", "status", "model",
     "model_fingerprint", "product_revision_id", "profile_revision", "background", "reference_amount",
     "reference_unit", "reference_name", "value_origin", "accepted_at", "accepted_by", "run_id", "task_id",
-    "review_light", "review_priority", "worker_score", "note", "after_build",
+    "review_light", "review_priority", "worker_score", "note", "after_build", "supplier_value", "supplier_unit",
+    "supplier_per", "supplier_indicator_key", "supplier_boundary", "supplier_tolerance", "supplier_source",
 ]
 
 
@@ -204,3 +206,37 @@ def test_the_results_table_pages_and_filters_but_keeps_the_whole_portfolio_in_vi
     assert family["total"] == 3 and {r["family"] for r in family["rows"]} == {"Shampoo"}
     assert _ok(client.get(url, params={"family": "Hand soap", "q": "hand"}, headers=H))["total"] == 1
     assert client.get(url, params={"limit": 201}, headers=H).status_code == 422
+
+
+def test_a_supplier_value_is_exported_on_the_row_of_its_indicator(client, project):
+    pid, by_name, _built = _portfolio(client)
+    _ok(client.put(f"{API}/products/{by_name['Shampoo 2']}/supplier-value",
+                   json={"method": GWP, "value": 0.3, "unit": "kg CO2-Eq", "source": "Supplier PCF"}, headers=H))
+    rows = [r for r in _csv(_export(client, pid)[1]) if r["product_name"] == "Shampoo 2"]
+    by_indicator = {r["indicator"]: r for r in rows}
+    gwp = by_indicator[" › ".join(GWP)]
+    assert gwp["supplier_value"] == "0.3" and gwp["supplier_per"] == "piece" and gwp["supplier_tolerance"] == "1.5"
+    assert gwp["supplier_source"] == "Supplier PCF" and gwp["supplier_indicator_key"].startswith('["IPCC 2021"')
+    assert by_indicator[" › ".join(WATER)]["supplier_value"] == ""
+    wide = [r for r in _csv(_export(client, pid, layout="wide")[1]) if r["product_name"] == "Shampoo 2"]
+    assert wide[0]["supplier_value"] == "0.3"
+
+
+def test_a_supplier_value_under_an_indicator_no_longer_ticked_keeps_a_row_in_the_long_layout(client, project):
+    pid, by_name, _built = _portfolio(client)
+    for name in ("Shampoo 2", "Hand soap"):
+        _ok(client.put(f"{API}/products/{by_name[name]}/supplier-value",
+                       json={"method": GWP, "value": 0.3, "unit": "kg CO2-Eq", "source": "Supplier PCF"}, headers=H))
+    with store.reading() as conn:
+        g = results.gather(conn, pid)
+    gwp = next(k for k in g["methods"] if k.startswith('["IPCC 2021"'))
+    g["methods"] = [k for k in g["methods"] if k != gwp]  # the profile ticks only the water indicator now
+    rows = [dict(zip(results_export.LONG_COLUMNS, r, strict=True)) for r in results_export.long_rows(g)]
+    shampoo = [r for r in rows if r["product_name"] == "Shampoo 2"]
+    filed = next(r for r in shampoo if r["indicator_key"] == gwp)
+    assert filed["supplier_value"] == 0.3 and filed["value"] == 0.25  # the model's own result in it stays beside
+    assert [r["indicator_key"] for r in shampoo if r["supplier_value"] is not None] == [gwp]
+    soap = next(r for r in rows if r["product_name"] == "Hand soap" and r["indicator_key"] == gwp)
+    assert soap["supplier_value"] == 0.3 and soap["value"] is None and "does not tick" in soap["note"]
+    # A product without a supplier value gets no row for it.
+    assert gwp not in {r["indicator_key"] for r in rows if r["product_name"] == "Shampoo 1"}

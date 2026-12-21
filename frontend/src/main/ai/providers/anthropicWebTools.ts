@@ -30,7 +30,7 @@ export const FETCH_MAX_CONTENT_TOKENS = 25_000
  * the API takes one or the other. The fetch keeps them: a page there may still be opened by its address.
  */
 export function webTools(
-  opts: Pick<StreamChatOpts, 'webLookupsCap' | 'webDomains' | 'webSearchExcluded'>
+  opts: Pick<StreamChatOpts, 'webLookupsCap' | 'webFetchCap' | 'webDomains' | 'webSearchExcluded'>
 ): Record<string, unknown>[] {
   const limits = {
     ...(opts.webLookupsCap ? { max_uses: opts.webLookupsCap } : {}),
@@ -40,8 +40,18 @@ export function webTools(
     !opts.webDomains?.length && opts.webSearchExcluded?.length
       ? { blocked_domains: opts.webSearchExcluded }
       : {}
+  const fetches =
+    opts.webFetchCap && opts.webFetchCap > 0
+      ? { max_uses: Math.min(opts.webFetchCap, opts.webLookupsCap || opts.webFetchCap) }
+      : {}
   return [
     { type: 'web_search_20250305', name: 'web_search', ...limits, ...blocked },
-    { type: 'web_fetch_20250910', name: 'web_fetch', ...limits, max_content_tokens: FETCH_MAX_CONTENT_TOKENS }
+    {
+      type: 'web_fetch_20250910',
+      name: 'web_fetch',
+      ...limits,
+      ...fetches,
+      max_content_tokens: FETCH_MAX_CONTENT_TOKENS
+    }
   ]
 }

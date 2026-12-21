@@ -177,6 +177,14 @@ describe('the request', () => {
     expect(fetchMock.mock.calls[0][1].headers['anthropic-beta']).toBe(BETA_THINKING_BINDING)
   })
 
+  it('caps page fetches alone below the lookup cap when asked, never above it', async () => {
+    fetchMock.mockResolvedValueOnce(sse(toolRound)).mockResolvedValueOnce(sse(toolRound))
+    await collect({ webSearch: true, webLookupsCap: 12, webFetchCap: 3 })
+    expect(sentBody(0).tools.map((t: Record<string, unknown>) => t.max_uses)).toEqual([12, 3])
+    await collect({ webSearch: true, webLookupsCap: 2, webFetchCap: 3 })
+    expect(sentBody(1).tools.map((t: Record<string, unknown>) => t.max_uses)).toEqual([2, 2])
+  })
+
   it('keeps hosts out of the search only, and only without an allow list (the API takes one or the other)', async () => {
     fetchMock.mockResolvedValueOnce(sse(toolRound)).mockResolvedValueOnce(sse(toolRound))
     await collect({ webSearch: true, webSearchExcluded: ['blog.example'] })
