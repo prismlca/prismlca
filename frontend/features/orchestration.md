@@ -24,7 +24,8 @@ page writes a model.
 - Portfolios: "Create a portfolio" on the empty page, later "Portfolio" (plus); the "Portfolio" dropdown,
   "Rename portfolio", "Delete portfolio" (with a confirmation). Names are unique per workspace.
 - Products tab: the source line ("Import product list", later "Import update"); the classification bar (counts
-  per state, "Propose families for N · model · about $x", Stop while it runs, "Confirm all proposals"); the
+  per state, "Propose families for N · model · about $x", Stop while it runs, "Confirm all proposals", which marks
+  every proposal of the portfolio as confirmed — a proposed family is in use either way); the
   "Product tree" ("All products", categories, families in italics, "Without a place"; "New node", "Rename
   node" or a double-click, "Remove node" for empty nodes); the "Products" table with "Search products",
   "Classification state" and "Missing only"; ticking rows shows the "Selected products" bar ("Move to node",

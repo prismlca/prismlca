@@ -508,3 +508,30 @@ def test_a_refill_with_the_same_recipe_is_not_the_second_pilot(monkeypatch):
     plain = [dict(m, fields={k: v for k, v in m["fields"].items() if k != "ingredients"}) for m in members]
     roles = pilots.plan_roles(None, "pf", plain, {"pilots_per_family": 2})
     assert {k for k, v in roles.items() if v["role"] == "pilot"} == {"milk", "milk-refill"}
+
+
+def test_a_run_goes_by_proposed_families_as_by_confirmed_ones(client, project):
+    """A family the model proposed is in use at once: confirming it only marks it, so the plan and the run's
+    pilots and followers are the same either way (the classification bar says so)."""
+    seen = {}
+    for confirm in (False, True):
+        pid = portfolio(client, f"Families {'confirmed' if confirm else 'proposed'}")
+        run_import(client, pid, xlsx(ROWS))
+        cur = client.get(f"{API}/portfolios/{pid}/profile", headers=H).json()
+        _ok(client.post(f"{API}/portfolios/{pid}/profile",
+                        json={"body": dict(cur["body"], background={"database": ""})}, headers=H))
+        waiting = _ok(client.get(f"{API}/portfolios/{pid}/classify/pending", headers=H))["items"]
+        _ok(client.post(f"{API}/portfolios/{pid}/classify/apply", json={"decisions": [
+            {"product_id": i["product_id"], "family": "Shampoo" if i["name"].startswith("Shampoo") else "Hand soap"}
+            for i in waiting]}, headers=H))
+        if confirm:
+            _ok(client.post(f"{API}/portfolios/{pid}/classify/confirm", json={"product_ids": None}, headers=H))
+        listed = products(client, pid)
+        assert {p["classification"] for p in listed} == {"confirmed" if confirm else "proposed"}
+        ids = [p["id"] for p in listed]
+        plan = _ok(client.post(f"{API}/portfolios/{pid}/runs/plan", json={"product_ids": ids}, headers=H))
+        run = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": ids}, headers=H))["run"]
+        seen[confirm] = (sorted(p["product"] for p in plan["pilots"]), plan["followers"],
+                         sorted((t["product_name"], t["role"], t["family"]) for t in run["tasks"]))
+    assert seen[False] == seen[True]
+    assert seen[False][1] == 3 and {f for _, _, f in seen[False][2]} == {"Shampoo", "Hand soap"}

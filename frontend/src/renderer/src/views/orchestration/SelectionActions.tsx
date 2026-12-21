@@ -1,7 +1,8 @@
 /**
- * What can be done with the checked products: place them in a node, give them a family, confirm what
- * was proposed, mark them unclassifiable, or send them back for the next run. Whatever a person decides
- * here, neither an import nor a run overrides it. Build models starts a batch run over them.
+ * What can be done with the checked products: place them in a node, give them a family, mark a proposed
+ * family as confirmed (a proposal is in use either way), mark them unclassifiable, or send them back for
+ * the next run. Neither an import nor a classification run changes a family or a place set here. Build
+ * models starts a batch run over them.
  */
 import { useEffect, useMemo, useState } from 'react'
 
@@ -114,7 +115,7 @@ export default function SelectionActions(p: Props): JSX.Element {
       <button
         className="btn sm"
         onClick={p.onConfirm}
-        title="Accept the proposed family of the selected products"
+        title="Mark the proposed family of the selected products as confirmed. Runs use it either way."
       >
         Confirm
       </button>

@@ -49,7 +49,12 @@ export default function ClassifyBar({ portfolioId, counts, onConfirmAll, onFinis
     <div className="orch-classify">
       <div className="orch-counts" aria-label="Classification">
         <span className="orch-state pending">{counts.pending} without a family</span>
-        <span className="orch-state proposed">{counts.proposed} proposed</span>
+        <span
+          className="orch-state proposed"
+          title="Families the model proposed. They are in use as they stand: runs, pilots and knowledge go by them. Confirming them is optional."
+        >
+          {counts.proposed} proposed
+        </span>
         <span className="orch-state confirmed">{counts.confirmed} confirmed</span>
         {counts.unclassifiable ? (
           <span className="orch-state unclassifiable">{counts.unclassifiable} unclassifiable</span>
@@ -71,7 +76,7 @@ export default function ClassifyBar({ portfolioId, counts, onConfirmAll, onFinis
             <button
               className="btn sm"
               onClick={onConfirmAll}
-              title="Accept every proposed family as it stands"
+              title="Mark every proposal in this portfolio as confirmed. Runs use proposed families either way."
             >
               Confirm all proposals
             </button>
