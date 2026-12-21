@@ -12,7 +12,7 @@ import { setAS } from '../../lib/appSettings'
 const MODELS = [
   { id: 'gpt-6.2-sol', provider: 'openai', label: 'GPT-6.2 Sol (OpenAI)', descriptor: 'default' },
   { id: 'gpt-6-luna', provider: 'openai', label: 'GPT-6 Luna (OpenAI)', descriptor: 'cheapest' },
-  { id: 'gemini-4-hydrogen', provider: 'google', label: 'Gemini 4 Hydrogen (Google)', descriptor: 'default' },
+  { id: 'gemini-helium', provider: 'google', label: 'Gemini Helium (Google)', descriptor: 'default' },
   { id: 'gemini-4-neon', provider: 'google', label: 'Gemini 4 Neon (Google)', descriptor: 'strongest' }
 ]
 

@@ -27,7 +27,25 @@ describe('retired catalogue rows', () => {
   })
 
   it('never chain: a successor is not itself retired', () => {
+    // When a successor retires, the entries that named it move on with it — Gemini 3.8 Flash went to
+    // Hydrogen and now goes to Helium — so one lookup always lands on a row of today's catalogue.
     for (const successor of Object.values(RETIRED_MODELS)) expect(RETIRED_MODELS[successor]).toBeUndefined()
+    expect(RETIRED_MODELS['google/gemini-3.8-flash']).toBe(RETIRED_MODELS['google/gemini-4-hydrogen'])
+    expect(RETIRED_MODELS['gemini-3.8-flash']).toBe(RETIRED_MODELS['gemini-4-hydrogen'])
+  })
+
+  it('share a successor across schema groups only where a chain was flattened', () => {
+    // settings.ts migrates newest group first, which keeps the stepwise result for a flattened chain: the
+    // row the successor replaced directly keeps its choices. Two unrelated rows retired to one successor
+    // in different groups would want the older group first, as a stepwise upgrade moved it first. Such a
+    // pair needs its precedence decided in settings.ts before it is added here.
+    const flattened = new Set(['google/gemini-helium', 'gemini-helium'])
+    const groupsOf = new Map<string, Set<string>>()
+    for (const [schema, group] of Object.entries(RETIRED_BY_SCHEMA))
+      for (const successor of Object.values(group))
+        groupsOf.set(successor, (groupsOf.get(successor) ?? new Set()).add(schema))
+    const shared = [...groupsOf].filter(([, groups]) => groups.size > 1).map(([successor]) => successor)
+    expect(shared.filter((successor) => !flattened.has(successor))).toEqual([])
   })
 
   it('stand for their successor, unless someone added the old id back as a model of their own', () => {
@@ -46,13 +64,16 @@ describe('a retired id stored outside settings.json (an orchestration profile, a
     setActiveProvider('openrouter')
     expect(modelForActive('openai/gpt-6-astra')).toBe('openai/gpt-6.3-astra')
     expect(modelForActive('moonshotai/kimi-k3')).toBe('moonshotai/kimi-k3.1-pro')
-    expect(modelForActive('google/gemini-3.8-flash')).toBe('google/gemini-4-hydrogen')
+    // Flash moved to Hydrogen, which has retired in turn: both read as Helium, never as Hydrogen.
+    expect(modelForActive('google/gemini-3.8-flash')).toBe('google/gemini-helium')
+    expect(modelForActive('google/gemini-4-hydrogen')).toBe('google/gemini-helium')
     // A direct id is no OpenRouter choice: its successor is a direct row, which reads as not set here.
     expect(modelForActive('gemini-3.8-flash')).toBe('')
     setActiveProvider('openai')
     expect(modelForActive('gpt-6.1-sol')).toBe('gpt-6.2-sol')
     setActiveProvider('google')
     expect(modelForActive('gemini-4-argon')).toBe('gemini-4-carbon')
-    expect(modelForActive('gemini-3.8-flash')).toBe('gemini-4-hydrogen')
+    expect(modelForActive('gemini-3.8-flash')).toBe('gemini-helium')
+    expect(modelForActive('gemini-4-hydrogen')).toBe('gemini-helium')
   })
 })

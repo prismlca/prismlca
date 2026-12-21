@@ -178,17 +178,17 @@ describe('the estimate', () => {
   })
 
   it('books a cold Gemini 4 prompt as written only from the day Google bills the write', () => {
-    const hydrogen = getModels().find((m) => m.id === 'gemini-4-hydrogen' && m.provider === 'google')!
+    const helium = getModels().find((m) => m.id === 'gemini-helium' && m.provider === 'google')!
     const cost = (day: string, tokens: number): number | undefined => {
       vi.useFakeTimers({ toFake: ['Date'] })
       vi.setSystemTime(new Date(`${day}T12:00:00Z`))
       try {
-        return estimateUnreported('google', { model: hydrogen.id, messages: prompt(tokens) }, 0).cost
+        return estimateUnreported('google', { model: helium.id, messages: prompt(tokens) }, 0).cost
       } finally {
         vi.useRealTimers()
       }
     }
-    const input = priceOn(hydrogen)!.input
+    const input = priceOn(helium)!.input
     expect(cost('2027-01-11', 10_000)).toBeCloseTo((10_000 * input) / 1e6, 9)
     expect(cost('2027-01-12', 10_000)).toBeCloseTo((10_000 * input * 1.25) / 1e6, 9)
     // Below the floor Gemini 4 caches from, nothing is written.

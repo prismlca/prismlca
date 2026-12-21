@@ -334,8 +334,8 @@ export const TOUR_CARDS: TourCard[] = [
         </p>
         <p>
           PrismLCA starts you on <b>GPT-6.2 Sol</b>, which is solid in everyday modelling at a moderate cost;{' '}
-          <b>Claude Sonnet 5.5</b> and <b>Gemini 4 Hydrogen</b> are in the same price range. <b>GPT-6 Luna</b>{' '}
-          and <b>Claude Haiku 5.5</b> cost a fraction of it, enough for simple tasks.
+          <b>Claude Sonnet 5.5</b> and <b>Gemini Helium</b> are in the same price range. <b>GPT-6 Luna</b> and{' '}
+          <b>Claude Haiku 5.5</b> cost a fraction of it, enough for simple tasks.
         </p>
         <p>
           <b>If the assistant disappoints you, change the model before you change your plan.</b> The top tier

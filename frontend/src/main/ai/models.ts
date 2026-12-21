@@ -10,8 +10,8 @@
  * the parameter at all":
  *   - Claude Sonnet 5.5 / Opus 5.5 / Fable 5.2 / Haiku 5.5: Anthropic REMOVED temperature/top_p/top_k from the
  *     API (non-default values → HTTP 400, since Opus 4.7) → null (omit).
- *   - Gemini 4 Neon / Carbon / Hydrogen: Google's Gemini 4 migration notes say to remove temperature, top_p
- *     and top_k (in-range values are ignored, out-of-range ones are a 400) → null (omit).
+ *   - Gemini 4 Neon / Carbon, Gemini Helium: Google's Gemini 4 migration notes say to remove temperature,
+ *     top_p and top_k (in-range values are ignored, out-of-range ones are a 400) → null (omit).
  *   - DeepSeek V4.1 Flash 1017: the model card recommends 1.0 (top_p 1.0); the V4 docs warn that LOWERING
  *     temperature collapses the reasoning chain, and DeepSeek's own API ignores it while thinking → 1.0.
  *   - Kimi K3.1 Pro: Moonshot states no recommendation — the card's 1.0 / top_p 0.95 is the setting its
@@ -30,16 +30,16 @@
  * rows carry hand-kept list prices instead (directModels.ts).
  *
  * RATINGS: every `intelligence` value was pulled from the Artificial Analysis Data API on
- * **2026-12-13**, in one pass. The whole column moves together or not at all: scores compare only
+ * **2026-12-21**, in one pass. The whole column moves together or not at all: scores compare only
  * within one index version, and a single row patched from a newer index makes a column that is only
  * ever read as a ranking quietly meaningless.
  *
- *   - `intelligence` = AA Intelligence Index **v5**, field `artificial_analysis_intelligence_index`,
+ *   - `intelligence` = AA Intelligence Index **v5.1**, field `artificial_analysis_intelligence_index`,
  *     from `GET /api/v2/language/models/free`. The free API now returns it as the whole number the public
  *     chart shows; until the November pull it came to one decimal. Rows whose figures differ by one point
  *     may therefore be closer or further apart than they look.
  *
- * There is no agentic column any more. AA's Agentic Index came with v4.3; under v5 the API returns
+ * There is no agentic column any more. AA's Agentic Index came with v4.3; since v5 the API returns
  * it for no model at all, and a second column that is empty in every row says nothing.
  *
  * Do not re-read the scores off the website by hand: `backend/local/aa_ratings/` (local, gitignored)
@@ -47,8 +47,9 @@
  * to that folder's `model_map.json` too, and then the next pull covers it like the rest.
  *
  * Index versions move numbers without any model changing: v4.1.1 → v4.3 cost every model roughly
- * 14 points, and v4.3 → v5 reshuffled the field instead (Astra +4, Opus 5.5 +1.5, GLM 5.3 −13,
- * MiMo-V2.6-Pro −16). A v4.3 figure of ~53 for Fable 5.1 was once rejected as "implausible, below
+ * 14 points, v4.3 → v5 reshuffled the field instead (Astra +4, Opus 5.5 +1.5, GLM 5.3 −13,
+ * MiMo-V2.6-Pro −16), and v5 → v5.1 cost every rated row one to five points (Carbon and GLM 5.4 −5,
+ * DeepSeek V4.1 Flash −1). A v4.3 figure of ~53 for Fable 5.1 was once rejected as "implausible, below
  * Sonnet 5's 55" when 55 was a v4.1.1 number. It was right. A figure that looks wrong against this
  * column is first of all a figure from a different index.
  *
@@ -57,17 +58,18 @@
  * `-high`/`-medium`/… slugs). It is the only choice that compares like with like, but note that
  * without a choice under Settings → AI → Models PrismLCA sends no `reasoning_effort` (a chat model
  * with a `minChatEffort` gets that floor instead), so what you get is the provider default, which for
- * several models is far below the max row (GPT-6 Luna: 28 at max, 18 at medium, 9
+ * several models is far below the max row (GPT-6 Luna: 24 at max, 16 at medium, 9
  * non-reasoning). `reasoningEfforts` per row lists what the setting may
  * offer — the levels the model's API documents (OpenRouter's reasoning-tokens guide and
  * the vendors' pages); a row without it offers only the default, because an unsupported level is a
  * 400 that costs a run. The loop falls back to the default once if the API rejects a level.
- * Gemini 4 Carbon's "(High)" row is its top effort, and Neon's and Hydrogen's top is "(Xhigh)".
+ * Gemini 4 Carbon's "(High)" row is its top effort, and Neon's and Helium's top is "(Xhigh)".
  *
  * `null` means AA does not rate it, not that it scored zero, and the table renders it as "–". The
- * speech model carries it for good (AA rates it on its speech leaderboard instead). One chat row
- * carries it as well — Qwen3.8 2.4T A95B: AA lists it but has not run it on v5. The next pull fills
- * it; until then it sorts last in its lab. (Kimi K2.6 was removed from the catalogue rather than kept
+ * speech model carries it for good (AA rates it on its speech leaderboard instead). Three chat rows
+ * carry it as well — Qwen3.8 2.4T A95B, which AA lists but ran on neither v5 nor v5.1, and GLM 5.3 and
+ * MiniMax M3.1 Flash, which it rated on v5 but has not run on v5.1. A later pull fills them; until then
+ * each sorts last in its lab. (Kimi K2.6 was removed from the catalogue rather than kept
  * as a row with nothing to say — an unrated row is worth keeping only where the model itself is still
  * worth offering. The unrated DeepSeek V4.1 Flash and Kimi K3 rows gave way to their rated successors.)
  *
@@ -111,12 +113,12 @@ export interface AiModel {
   cacheWritesFrom?: string
   label: string // human name
   /** Short quality/cost hint, shown in the pickers. Strength first, price second, "open weight"
-   *  where the weights are published. Every one was re-checked against the v5 ratings below and the
+   *  where the weights are published. Every one was re-checked against the v5.1 ratings below and the
    *  OpenRouter prices of 2026-12-13 (the cheapest endpoint the provider allowlist and the zero-retention
-   *  default leave), and a superlative is re-checked whenever either moves. "Top tier" is the five rows
-   *  from 59 up, "strong" the four from 50 to 57. Rankings among the open and cheap rows say
-   *  "highest-rated"/"lowest-rated": Qwen3.8 2.4T is unrated under v5, so Kimi K3.1 Pro (47) holds its
-   *  end only among the rated ones until the next pull. On a direct vendor's list a superlative is
+   *  default leave), and a superlative is re-checked whenever either moves. "Top tier" is the six rows
+   *  from 55 up, "strong" the three from 47 to 54. Rankings among the open and cheap rows say
+   *  "highest-rated"/"lowest-rated": Qwen3.8 2.4T, GLM 5.3 and MiniMax M3.1 Flash are unrated under v5.1,
+   *  so Kimi K3.1 Pro (43) holds its end only among the rated ones until the next pull. On a direct vendor's list a superlative is
    *  about that list, the only one the table shows. A price word is a class, not a number: "cheapest"
    *  ≈ $0.10/$0.50, "very cheap" under $0.50 in, "cheap" under $1 in, "low-mid" ≈ $1–1.50 in,
    *  "mid" ≈ $2/$10, "upper-mid" ≈ $3–4 in, "premium" ≈ $8/$40, "priciest" the top row of a list;

@@ -96,13 +96,16 @@ import { RETIRED_BY_SCHEMA, moveRetiredChoices } from './ai/retiredModels'
  * (ai/retiredModels.ts).
  *
  * Schema 9: the same move for Gemini 3.8 Flash, which gives way to Gemini 4 Hydrogen — the price of both
- * from 2027-01-01. */
+ * from 2027-01-01. Since schema 10 the table sends it straight to Gemini Helium.
+ *
+ * Schema 10: the same move for Gemini 4 Hydrogen, which gives way to its successor Gemini Helium at the
+ * same price. A file from before schema 9 passes both groups; its Flash choice lands on Helium at once. */
 //: The stealth model OpenRouter retired on 2026-08-26, and the id it told us to move to. Kept as
 //: named constants because the migration below and any future note about them should not drift apart.
 const RETIRED_STEALTH_ID = 'stealth/ox-alpha'
 const STEALTH_SUCCESSOR_ID = 'z-ai/glm-5.3-flash'
 
-const SCHEMA = 9
+const SCHEMA = 10
 
 // The shape lives in shared/ipc.ts — the renderer's store shows the same fields, and two copies
 // of this interface had to be kept in step by hand. Re-exported because this module owns the file
@@ -265,9 +268,13 @@ function migrate(data: Stored): Stored {
     if (data.webLookupsPerAnswer === 8) data.webLookupsPerAnswer = DEFAULT_WEB_LOOKUPS_PER_ANSWER
     if (data.researchWebLookups === 8) data.researchWebLookups = DEFAULT_RESEARCH_WEB_LOOKUPS
   }
-  // Retired catalogue rows — see the SCHEMA note. Each group moves once, as the file passes its schema
-  // (integer keys iterate in ascending order).
-  for (const [schema, retired] of Object.entries(RETIRED_BY_SCHEMA)) {
+  // Retired catalogue rows — see the SCHEMA note. Each group moves once, as the file passes its schema.
+  // Newest group first: two groups name the same successor only where a chain was flattened (Gemini 3.8
+  // Flash went to Hydrogen, and both now go to Helium). A choice is never copied over an existing one, so
+  // the newer group's row — the one the successor replaced directly — keeps its effort and checklist
+  // choice over the older one's, as when the file was upgraded one schema at a time.
+  const groups = Object.entries(RETIRED_BY_SCHEMA).sort(([a], [b]) => Number(b) - Number(a))
+  for (const [schema, retired] of groups) {
     if (from >= Number(schema)) continue
     const moved = moveRetiredChoices(data, MODEL_KEYS, getModels(), retired)
     if (moved) Object.assign(data, moved)

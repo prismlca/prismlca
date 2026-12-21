@@ -53,7 +53,7 @@ describe('zdrForModel', () => {
     expect(zdrForModel('anthropic/claude-fable-5.2')).toBe(false)
     expect(zdrForModel('openai/gpt-6.2-sol')).toBe(false)
     expect(zdrForModel('google/gemini-4-neon')).toBe(false)
-    expect(zdrForModel('google/gemini-4-hydrogen')).toBe(false)
+    expect(zdrForModel('google/gemini-helium')).toBe(false)
   })
 
   it('makes Google strict on its own when its box is unticked', () => {
@@ -84,6 +84,6 @@ describe('zdrForModel', () => {
     // must not accidentally read as a vendor match.
     on(true, true)
     expect(zdrForModel('gpt-6.2-sol')).toBe(true)
-    expect(zdrForModel('gemini-4-hydrogen')).toBe(true)
+    expect(zdrForModel('gemini-helium')).toBe(true)
   })
 })

@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
  *
  *     PRISM_EVAL_LIVE=1 npm run eval:live                     # all scenarios
  *     PRISM_EVAL_LIVE=1 PRISM_EVAL_ONLY=parameter npm run eval:live
- *     PRISM_EVAL_LIVE=1 PRISM_EVAL_MODEL=google/gemini-4-hydrogen npm run eval:live
+ *     PRISM_EVAL_LIVE=1 PRISM_EVAL_MODEL=google/gemini-helium npm run eval:live
  *     PRISM_EVAL_LIVE=1 PRISM_EVAL_MODEL=z-ai/glm-5.3 npm run eval:live   # the stress case
  *
  * It boots the real Python backend (same handshake as Electron does), works inside the ACTIVE

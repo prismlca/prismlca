@@ -18,7 +18,7 @@
  *  3 failed calls, 19 min, $0.28; Sonnet 5.5 24 rounds, $1.59. Twice the cheap default's cost
  *  bought a third fewer rounds, a clean run and a third of the time; the cost limit per run stays
  *  the guard. Its successor 6.2 Sol took over without a run of its own: the same tier and price, two
- *  points higher on the AA index, and 6.1 Sol left the catalogue. OpenAI models are exempt from the
+ *  points higher on AA's v5 index, and 6.1 Sol left the catalogue. OpenAI models are exempt from the
  *  zero-retention request by default (DEFAULT_ZDR_EXCEPT_OPENAI), so this default sends chats to OpenAI
  *  under its own retention terms — PRIVACY.md says so. Existing installs keep the model stored on their
  *  first start. */
@@ -29,27 +29,28 @@ export const DEFAULT_MODEL_ID = 'openai/gpt-6.2-sol'
  *  intelligence and cost". Ids verified against developers.openai.com on 2026-12-13. */
 export const DEFAULT_OPENAI_MODEL_ID = 'gpt-6.2-sol'
 
-/** Chat default under the direct-Google provider: Gemini 4 Hydrogen, the Gemini 4 workhorse Google's
- *  docs recommend for everyday work, and the only chat model in the catalogue a free-tier key reaches —
- *  a first try with a fresh AI Studio key must not end in a quota error before the first answer, which
- *  rules out Neon and Carbon. It replaced Gemini 3.8 Flash, which Google now calls previous-generation
- *  and which costs the same from 2027-01-01: 54 against 31 on the AA index. Unmeasured in our runs under
- *  Google. Id verified against Google's model docs and model list on 2026-12-13. */
-export const DEFAULT_GOOGLE_MODEL_ID = 'gemini-4-hydrogen'
+/** Chat default under the direct-Google provider: Gemini Helium, the Gemini 4 workhorse Google's docs
+ *  name for new projects, and the only chat model in the catalogue a free-tier key reaches — a first try
+ *  with a fresh AI Studio key must not end in a quota error before the first answer, which rules out Neon
+ *  and Carbon. It replaced Gemini 4 Hydrogen, its predecessor at the same price: 55 against 50 on the AA
+ *  index. Unmeasured in our runs under Google. Id verified against Google's model docs and model list on
+ *  2026-12-21. */
+export const DEFAULT_GOOGLE_MODEL_ID = 'gemini-helium'
 
 /** Chat default under the direct-Anthropic provider: Claude Sonnet 5.5, Anthropic's middle tier — the
  *  same class as the OpenAI default (6.2 Sol) at the same list price. Opus 5.5 and Fable 5.2 stay one
  *  click away in the picker. Id verified against Anthropic's Models API on 2026-11-08. */
 export const DEFAULT_ANTHROPIC_MODEL_ID = 'claude-sonnet-5-5'
 
-/** Chat default under the direct-Mistral provider: Z.ai's GLM 5.4, which Mistral hosts on its own
- *  servers. The highest-rated model on Mistral's list (42 against GLM 5.3's 32 and Mistral Large 4's 26
- *  in the 2026-12-13 pull), at GLM 5.3's list price, generally available there, so it falls under zero
- *  retention where an account has it, and it takes images, which GLM 5.3 on Mistral does not (no canvas
- *  screenshots, no attached pictures). Mistral's web search refuses it, which costs the chat nothing: under
- *  Mistral the chat never searches itself, and its research legs run on the research role's model (Large 4,
- *  main/ai/roleDefaults.ts). Unmeasured in our runs, as GLM 5.3 was before it. GLM 5.3, Large 4 and the
- *  rest stay one click away in the picker. Id verified against Mistral's model docs on 2026-12-13. */
+/** Chat default under the direct-Mistral provider: Z.ai's GLM 5.4, which Mistral hosts on its own servers.
+ *  The highest-rated model on Mistral's list (37 against Mistral Large 4's 24 in the 2026-12-21 pull; GLM
+ *  5.3, ten points below it on the previous index, is unrated on this one), at GLM 5.3's list price,
+ *  generally available there, so it falls under zero retention where an account has it, and it takes images,
+ *  which GLM 5.3 on Mistral does not (no canvas screenshots, no attached pictures). Mistral's web search
+ *  refuses it, which costs the chat nothing: under Mistral the chat never searches itself, and its research
+ *  legs run on the research role's model (Large 4, main/ai/roleDefaults.ts). Unmeasured in our runs, as GLM
+ *  5.3 was before it. GLM 5.3, Large 4 and the rest stay one click away in the picker. Id verified against
+ *  Mistral's model docs on 2026-12-13. */
 export const DEFAULT_MISTRAL_MODEL_ID = 'zai-glm-5-4'
 
 /** The AI providers PrismLCA talks to: OpenRouter, and four vendors directly. One union for main and
@@ -111,7 +112,7 @@ export const OPENAI_PRICES_CHECKED = '2026-12-13'
 
 /** The same date for the hand-maintained Google list prices (ai.google.dev/gemini-api/docs/pricing), under
  *  the same rule: bump it in the same commit as any Google price, including a scheduled change. */
-export const GOOGLE_PRICES_CHECKED = '2026-12-13'
+export const GOOGLE_PRICES_CHECKED = '2026-12-21'
 
 /** The same date for the hand-maintained Anthropic list prices (platform.claude.com/docs/en/about-claude/pricing),
  *  under the same rule: bump it in the same commit as any Anthropic price. */
@@ -133,8 +134,8 @@ export const MISTRAL_PRICES_CHECKED = '2026-12-03'
  * **Bump both in the same commit as the column in `main/ai/openrouterModels.ts` and `directModels.ts`**, and move the whole column
  * at once — `backend/local/aa_ratings/` (local, gitignored) pulls it and prints the drift.
  */
-export const AA_RATINGS_PULLED = '2026-12-13'
-export const AA_INDEX_VERSION = '5'
+export const AA_RATINGS_PULLED = '2026-12-21'
+export const AA_INDEX_VERSION = '5.1'
 
 export const DEFAULT_MAX_ROUNDS = 150
 
