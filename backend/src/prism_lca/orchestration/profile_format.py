@@ -57,7 +57,7 @@ def default_body(backgrounds: list[str]) -> dict:
         "concurrency": DEFAULT_CONCURRENCY,
         "budget_usd": 50,
         "cost_cap_per_product_usd": {"pilot": 4.0, "follower": 1.5},
-        "pilots_per_family": 2,
+        "pilots_per_family": 1,
         "followers_start": "copy",
         "share_precedents": True,
         "done": {"methods_computed": "all", "health_errors": 0, "review": "required"},

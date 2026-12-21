@@ -1,18 +1,24 @@
 """The pilot wave: per family, a few products are built first, and the run stops until a person has seen them.
 
 **Who is a pilot.** When a run is created, each family of its products that has not been released before
-(``pilot_release``) gets up to ``pilots_per_family`` pilots (profile, 0–3, default 2): the products with the
-most complete data, the first of typical size, the second from the other end of the family's sizes (where the
-family's questions differ most), then the next most complete. A product with the same ingredient list as a pilot
+(``pilot_release``) gets up to ``pilots_per_family`` pilots (profile, 0–3; a new profile builds 1, a profile
+without the field 2). The first is the product with the most complete data among those of the family's typical
+size, since every follower learns from it; the second has complete data from the other end of the family's sizes
+(where the family's questions differ most), then the next most complete. A product with the same ingredient list as a pilot
 already chosen (its refill pack, its larger bottle) comes after the others: it would build the same recipe again. A product without a family has nothing to learn
 from and is a pilot of its own. Every other product is a follower. With no pilot, the run starts in its series.
 
 **The wave.** While a run is in its ``pilots`` phase it takes pilots only; once none is left to build, it
-pauses for ``pilots`` (runs.take_next). What the release shows (:func:`summary`) includes, once for the run, what
-the pilots' reviewers doubted about its settings (setting_doubts.py). The release (:func:`release`) lets each
-family go or leaves it out — a family left out has its followers cancelled, and a later run gives it new pilots
-— marks the pilots' knowledge entries as seen, writes the family's playbook if one was given, and resumes the run
-in its series.
+pauses for ``pilots`` (runs.take_next). A family's pilots are built one after another, in the order they were
+chosen (their ``rank``): the first pilot of every family before any second, and a later one only once the earlier
+ones of its family are no longer queued or being built (:func:`after_earlier_pilots`). It then finds the
+knowledge entries they wrote in its briefing and its searches, instead of answering the family's questions a
+second time beside them. It still builds its own model from its own data.
+
+What the release shows (:func:`summary`) includes, once for the run, what the pilots' reviewers doubted about its
+settings (setting_doubts.py). The release (:func:`release`) lets each family go or leaves it out — a family left
+out has its followers cancelled, and a later run gives it new pilots — marks the pilots' knowledge entries as
+seen, writes the family's playbook if one was given, and resumes the run in its series.
 """
 from __future__ import annotations
 
@@ -32,8 +38,12 @@ from prism_lca.orchestration import (  # runs as a module: it imports this one
     store,
 )
 from prism_lca.orchestration.knowledge import PLAYBOOK_TOPIC
+from prism_lca.orchestration.profile_format import default_body
 
+#: What a profile without ``pilots_per_family`` builds (a new profile says 1: profile_format.py).
 DEFAULT_PILOTS = 2
+#: How far from the family's median a size still counts as typical: half as large again, either way.
+TYPICAL_FACTOR = 1.5
 MAX_PILOTS = 3
 #: The fields whose presence makes a product's data "complete" for choosing pilots.
 COMPLETENESS = ("mass_net", "mass_gross", "volume", "count", "ingredients", "materials", "packaging", "description",
@@ -93,16 +103,52 @@ def _distance(a: tuple[str, float] | None, b: tuple[str, float] | None) -> float
     return abs(math.log10(a[1] / b[1]))
 
 
+def _sizes(members: list[dict]) -> tuple[str, list[float]] | None:
+    """The sizes the run's products of a family declare, sorted, when all are of one kind (all masses, all volumes,
+    or all counted in one unit); None when they are of several kinds, or when none declares a size."""
+    known = [s for m in members if (s := size_of(m["fields"]))]
+    if not known or len({s[0] for s in known}) != 1:
+        return None
+    return known[0][0], sorted(s[1] for s in known)
+
+
+def _median_size(members: list[dict]) -> tuple[str, float] | None:
+    """The family's median size (the upper of the two middle sizes for an even count). Equally complete products are
+    ranked by their distance to it, so the order is the same on every run."""
+    sizes = _sizes(members)
+    return (sizes[0], sizes[1][len(sizes[1]) // 2]) if sizes else None
+
+
+def _typical(members: list[dict]) -> tuple[str, float] | None:
+    """The middle the typical sizes are measured from: the median for an odd count, and halfway between the two
+    middle sizes on the log scale for an even one, so that of two products neither is typical by position alone."""
+    sizes = _sizes(members)
+    if not sizes:
+        return None
+    kind, values = sizes
+    middle = len(values) // 2
+    return kind, values[middle] if len(values) % 2 else math.sqrt(values[middle - 1] * values[middle])
+
+
+def _is_typical(size: tuple[str, float] | None, middle: tuple[str, float] | None) -> bool:
+    """Whether a declared size is of the middle's kind and within :data:`TYPICAL_FACTOR` of it. An unknown size is
+    never typical (:func:`_distance` would call it 0)."""
+    if size is None or middle is None or size[0] != middle[0]:
+        return False
+    return _distance(size, middle) <= math.log10(TYPICAL_FACTOR) + 1e-9
+
+
 def plan_roles(conn: sqlite3.Connection, portfolio_id: str, products: list[dict], profile: dict) -> dict[str, dict]:
-    """Each product's role and why: ``products`` are ``{id, family, fields}`` in the run's order."""
+    """Each product's role and why: ``products`` are ``{id, family, fields}`` in the run's order. A pilot also
+    has its ``rank`` in its family, the order it is built in (1 for a pilot without a family)."""
     n = pilots_per_family(profile)
     released = released_families(conn, portfolio_id)
     out: dict[str, dict] = {}
     families: dict[str, list[dict]] = {}
     for p in products:
         if not p["family"]:
-            out[p["id"]] = {"role": "pilot" if n else "follower",
-                            "reason": "It has no family, so nothing earlier settles anything for it."}
+            out[p["id"]] = {"role": "pilot", "rank": 1} if n else {"role": "follower"}
+            out[p["id"]]["reason"] = "It has no family, so nothing earlier settles anything for it."
         elif p["family"] in released or not n:
             why = ("Its family's pilots were released before." if p["family"] in released
                    else "The profile builds no pilots first.")
@@ -110,16 +156,19 @@ def plan_roles(conn: sqlite3.Connection, portfolio_id: str, products: list[dict]
         else:
             families.setdefault(p["family"], []).append(p)
     for members in families.values():
-        known = [s for m in members if (s := size_of(m["fields"]))]
-        kinds = {s[0] for s in known}
-        # The family's typical size: the median, when its sizes are of one kind (all masses, all volumes, or all
-        # counted in one unit).
-        typical = (known[0][0], sorted(s[1] for s in known)[len(known) // 2]) if known and len(kinds) == 1 else None
-        ranked = sorted(members, key=lambda m: (-_complete(m["fields"]), _distance(size_of(m["fields"]), typical)))
+        median = _median_size(members)
+        ranked = sorted(members, key=lambda m: (-_complete(m["fields"]), _distance(size_of(m["fields"]), median)))
+        # The first pilot is what every follower learns from, so it is chosen among the products of typical size
+        # (the most complete of them); only a family where none is typical takes the most complete of all.
+        middle = _typical(members)
+        usual = [m for m in ranked if _is_typical(size_of(m["fields"]), middle)]
         chosen: list[tuple[dict, str]] = []
-        if ranked:
-            chosen.append((ranked[0], "The most complete data of its family, at a typical size."))
-        rest = [m for m in ranked[1:] if not _repeats(m, chosen)] or ranked[1:]
+        if usual:
+            chosen.append((usual[0], "The most complete data among its family's typical sizes."))
+        elif ranked:
+            chosen.append((ranked[0], "The most complete data of its family."))
+        others = [m for m in ranked if all(m is not c for c, _ in chosen)]
+        rest = [m for m in others if not _repeats(m, chosen)] or others
         if n >= 2 and rest:
             first = size_of(chosen[0][0]["fields"])
             top = max(_complete(m["fields"]) for m in rest)
@@ -134,8 +183,8 @@ def plan_roles(conn: sqlite3.Connection, portfolio_id: str, products: list[dict]
             fresh = [m for m in left if not _repeats(m, chosen)] or left
             chosen.append((fresh[0], "The next most complete data of its family."))
         picked = {id(c) for c, _ in chosen}
-        for c, why in chosen:
-            out[c["id"]] = {"role": "pilot", "reason": why}
+        for rank, (c, why) in enumerate(chosen, start=1):
+            out[c["id"]] = {"role": "pilot", "reason": why, "rank": rank}
         for m in members:
             if id(m) not in picked:
                 out[m["id"]] = {"role": "follower", "reason": "It follows its family's pilots."}
@@ -144,14 +193,15 @@ def plan_roles(conn: sqlite3.Connection, portfolio_id: str, products: list[dict]
 
 def preview(portfolio_id: str, product_ids: list[str], profile: dict | None) -> dict:
     """What a run over these products would do first: its pilots per family, and how many follow. Without
-    ``profile``, the portfolio's current one."""
+    ``profile``, the portfolio's current one: before its first revision, the profile a portfolio starts from,
+    which the Profile tab shows and the first save keeps."""
     with store.reading() as conn:
         if conn is None:
             return {"pilots": [], "followers": 0, "pilots_per_family": DEFAULT_PILOTS}
         if profile is None:
             row = conn.execute("SELECT body FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
                                (portfolio_id,)).fetchone()
-            profile = json.loads(row["body"]) if row else {}
+            profile = json.loads(row["body"]) if row else default_body([])
         rows = _products(conn, portfolio_id, product_ids)
         roles = plan_roles(conn, portfolio_id, rows, profile)
     pilots = [{"product_id": r["id"], "product": r["fields"].get("name"), "family": r["family"],
@@ -178,10 +228,25 @@ def assign(conn: sqlite3.Connection, run_id: str, portfolio_id: str, profile: di
     rows = _products(conn, portfolio_id, [t["product_id"] for t in tasks])
     roles = plan_roles(conn, portfolio_id, rows, profile)
     family = {r["id"]: r["family"] for r in rows}
+    ranks: dict[str, list[tuple[int, str]]] = {}
     for t in tasks:
-        role = roles.get(t["product_id"], {"role": "pilot", "reason": ""})
+        role = roles.get(t["product_id"], {})
+        if role.get("role") == "pilot" and family.get(t["product_id"]):
+            ranks.setdefault(family[t["product_id"]], []).append((role["rank"], t["id"]))
+    piloted = {family.get(t["product_id"]) or "" for t in tasks
+               if roles.get(t["product_id"], {"role": "pilot"})["role"] == "pilot"}
+    for t in tasks:
+        role = roles.get(t["product_id"], {"role": "pilot", "reason": "", "rank": 1})
+        plan = {"why": role["reason"], **({"rank": role["rank"]} if "rank" in role else {})}
+        # A later pilot names the tasks of its family's earlier pilots, which it waits for (after_earlier_pilots);
+        # a follower says whether the pilot wave may take it (IN_WAVE).
+        earlier = [i for r, i in ranks.get(family.get(t["product_id"]) or "", []) if r < role.get("rank", 1)]
+        if role["role"] == "pilot" and earlier:
+            plan["after"] = earlier
+        if role["role"] == "follower":
+            plan["wave"] = (family.get(t["product_id"]) or "") not in piloted
         conn.execute("UPDATE task SET role = ?, family_key = ?, plan = ? WHERE id = ?",
-                     (role["role"], family.get(t["product_id"]), json.dumps({"why": role["reason"]}), t["id"]))
+                     (role["role"], family.get(t["product_id"]), json.dumps(plan), t["id"]))
     phase = "pilots" if any(r["role"] == "pilot" for r in roles.values()) else "series"
     conn.execute("UPDATE run SET phase = ? WHERE id = ?", (phase, run_id))
     return phase
@@ -192,9 +257,34 @@ def assign(conn: sqlite3.Connection, run_id: str, portfolio_id: str, profile: di
 AUTHOR_FAMILY = ("COALESCE((SELECT COALESCE(a.family_key, '') FROM task a WHERE a.id = knowledge.author_task_id), "
                  "knowledge.family_key, '')")
 #: A task the pilot wave may take: a pilot, or a follower whose family builds no pilot in this run (released
-#: before, or with an accepted model) and so waits for no release. Over ``task t``.
-IN_WAVE = ("(COALESCE(t.role, 'pilot') = 'pilot' OR NOT EXISTS (SELECT 1 FROM task p WHERE p.run_id = t.run_id "
-           "AND COALESCE(p.role, 'pilot') = 'pilot' AND COALESCE(p.family_key, '') = COALESCE(t.family_key, '')))")
+#: before, or with an accepted model) and so waits for no release. A follower carries the answer in its plan
+#: (``wave``, set with the roles), so a run of thousands need not look through its pilots for every follower; one
+#: of a run created before that is looked up. Over ``task t``.
+IN_WAVE = ("(COALESCE(t.role, 'pilot') = 'pilot' OR COALESCE(json_extract(t.plan, '$.wave'), NOT EXISTS ("
+           "SELECT 1 FROM task p WHERE p.run_id = t.run_id AND COALESCE(p.role, 'pilot') = 'pilot' "
+           "AND COALESCE(p.family_key, '') = COALESCE(t.family_key, ''))))")
+
+
+#: The order the wave takes its tasks in: pilots before followers, a family's first pilots before its later ones,
+#: then the run's order. Over ``task t``.
+WAVE_ORDER = ("COALESCE(t.role, 'pilot') = 'pilot' DESC, COALESCE(json_extract(t.plan, '$.rank'), 1), t.sort")
+
+
+def after_earlier_pilots() -> str:
+    """SQL over ``task t``: whether the task may start now as far as its family's pilots go. A pilot that has not
+    started yet waits while a pilot of its family chosen before it (its plan's ``after``, the tasks of the lower
+    ranks) is queued or being built; once that one has ended, however it ended, or stands stopped on its own, the
+    next goes on without it. A pilot that started before (sent back to the queue by a failed check or an answered
+    decision), a first pilot and a task of a run created before ranks have no ``after`` and never wait. The
+    earlier pilots are looked up by their ids, so the check costs the same however large the run.
+
+    It cannot stall a run or end it early: a waiting pilot always has an earlier one that is queued — and the
+    earliest of those waits for nothing — or one that is being built, and the run is busy."""
+    states = ", ".join(f"'{s}'" for s in ("queued", *runs.ACTIVE))
+    return ("NOT (json_extract(t.plan, '$.after') IS NOT NULL AND COALESCE(t.role, 'pilot') = 'pilot' "
+            "AND json_extract(t.plan, '$.start') IS NULL AND EXISTS ("
+            "SELECT 1 FROM json_each(t.plan, '$.after') a JOIN task e ON e.id = a.value "
+            f"WHERE e.state IN ({states})))")
 
 
 def wave_open(conn: sqlite3.Connection, run_id: str) -> bool:
