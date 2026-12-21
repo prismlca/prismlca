@@ -39,7 +39,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     label: 'Sonnet 5.5 (Claude)',
     descriptor: 'strong, mid price',
     temperature: null,
-    intelligence: 55,
+    intelligence: 52,
     vision: true,
     planTool: false,
     // A megatoken on all eight OpenRouter endpoints. It matters beyond display: `compactThreshold`
@@ -56,7 +56,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     label: 'Opus 5.5 (Claude)',
     descriptor: 'top tier, upper-mid price',
     temperature: null,
-    intelligence: 59,
+    intelligence: 55,
     vision: true,
     planTool: false,
     contextTokens: 1000000,
@@ -65,8 +65,8 @@ export const OPENROUTER_MODELS: AiModel[] = [
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh']
   },
   {
-    // Replaces Fable 5.1: 65 against its 49, the highest score in the catalogue, and cheaper
-    // than it was ($8/$40 against $10/$50). Four endpoints at that price — Anthropic, Azure, Bedrock,
+    // Replaces Fable 5.1 (65 against its 49 on AA's v5 index): the highest score in the catalogue, and
+    // cheaper than it was ($8/$40 against $10/$50). Four endpoints at that price — Anthropic, Azure, Bedrock,
     // Vertex — plus Anthropic's priority tier ("fast") at twice it, all paid (checked 2026-11-12).
     // None of them is zero-retention: Anthropic lists Fable 5.2 as a "Covered Model", whose prompts
     // are kept for 30 days on every surface it is offered on. So it answers only under the Anthropic
@@ -75,7 +75,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     label: 'Fable 5.2 (Claude)',
     descriptor: 'highest intelligence score, premium price',
     temperature: null,
-    intelligence: 65,
+    intelligence: 62,
     vision: true,
     planTool: false,
     contextTokens: 1000000,
@@ -85,7 +85,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh']
   },
   {
-    // The cheapest price class ($0.10/$0.50, the same as GPT-6 Luna) at 37 — nine points
+    // The cheapest price class ($0.10/$0.50, the same as GPT-6 Luna) at 34 — ten points
     // above Luna. Privacy as for the other Claude rows: Anthropic, Google, Azure and Bedrock
     // endpoints, all paid.
     id: 'anthropic/claude-haiku-5.5',
@@ -93,7 +93,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     descriptor: 'cheapest, strongest at that price',
     // No `temperature` among its supported parameters, like the other 5.x Claude rows.
     temperature: null,
-    intelligence: 37,
+    intelligence: 34,
     vision: true,
     // On by class, not by vendor: Anthropic's "no checklist" judgement was about its top models, and
     // this row sits in the cheap tier with GPT-6 Luna and DeepSeek V4.1 Flash. Unmeasured, like its class.
@@ -107,15 +107,15 @@ export const OPENROUTER_MODELS: AiModel[] = [
     // OpenRouter, not the direct provider: the price arrives live there, and a `provider: 'openai'`
     // entry would have to carry it hand-maintained (see the block at the very top).
     //
-    // Replaces GPT-6 Astra: 64 against its 57, and cheaper than it was ($8/$40 against $10/$50) —
-    // second only to Fable 5.2, at Fable's price. GPT-6.2 Astra, between the two, is skipped: the same
-    // price and two points lower. Three OpenRouter endpoints: OpenAI (standard and its priority tier,
-    // both zero-retention) and Bedrock, which is not (checked 2026-12-13).
+    // Replaces GPT-6 Astra (64 against its 57 on AA's v5 index), and cheaper than it was ($8/$40 against
+    // $10/$50) — second only to Fable 5.2, at Fable's price. GPT-6.2 Astra, between the two, is skipped: the
+    // same price and two points lower on that index. Three OpenRouter endpoints: OpenAI (standard and its
+    // priority tier, both zero-retention) and Bedrock, which is not (checked 2026-12-13).
     id: 'openai/gpt-6.3-astra',
     label: 'GPT-6.3 Astra (OpenAI)',
     descriptor: 'top tier, premium price',
     temperature: null,
-    intelligence: 64,
+    intelligence: 61,
     vision: true,
     planTool: false,
     contextTokens: 1050000,
@@ -128,35 +128,34 @@ export const OPENROUTER_MODELS: AiModel[] = [
     // (agent.test.ts checks exactly this — the entry had inherited it from its template).
   },
   {
-    // Google's newest (released 2026-11-18): 62, above Carbon's 60, at $3/$15 against Carbon's $4/$20.
-    // Google places it between Hydrogen and Carbon — "Carbon quality at higher speed and lower cost" —
-    // and it overtakes Carbon on AA at its top effort only: at medium it scores 55 to Carbon's 58, at
-    // high 60 to Carbon's 60. Five OpenRouter endpoints, all Google's own and paid (Vertex, AI Studio,
-    // each with a flex or priority tier; checked 2026-12-13). Privacy for all Google rows: only Google's
-    // own endpoints, which log prompts for abuse monitoring — hence the Google exception to the ZDR rule
-    // (shared/aiDefaults.ts).
-    // Gemini 4 Argon, the flagship before Carbon, is gone: Google has deprecated it and routes its
-    // requests to Carbon from 2026-12-15.
+    // Released 2026-11-18: 59, above Carbon's 55, at $3/$15 against Carbon's $4/$20. Google placed it between
+    // Hydrogen and Carbon — "Carbon quality at higher speed and lower cost" — and it overtakes Carbon on AA
+    // from high up: at medium it scores 51 to Carbon's 53, at high 57 to Carbon's 55. Five OpenRouter
+    // endpoints, all Google's own and paid (Vertex, AI Studio, each with a flex or priority tier; checked
+    // 2026-12-13). Privacy for all Google rows: only Google's own endpoints, which log prompts for abuse
+    // monitoring — hence the Google exception to the ZDR rule (shared/aiDefaults.ts). Gemini 4 Argon, the
+    // flagship before Carbon, is gone: Google has deprecated it and routes its requests to Carbon from
+    // 2026-12-15.
     id: 'google/gemini-4-neon',
     label: 'Gemini 4 Neon (Google)',
     descriptor: 'top tier, upper-mid price',
     temperature: null,
     // AA's "(Xhigh)" row, its top effort.
-    intelligence: 62,
+    intelligence: 59,
     vision: true,
-    // Off by class: the top tier, with Fable 5.2, Opus 5.5, Astra and Carbon. Unmeasured.
+    // Off by class: the top tier, with Fable 5.2, Opus 5.5, Astra, Carbon and Helium. Unmeasured.
     planTool: false,
     // All five endpoints report 1,048,576.
     contextTokens: 1048576,
     // Reasoning is mandatory; OpenRouter lists low | medium | high | xhigh, as Google's thinking guide
-    // does (`minimal` is an error on Gemini 4).
+    // does (`minimal` is an error on every Gemini 4 row but Helium).
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh']
   },
   {
     // Google's "most capable reasoning model" on its pricing page, now $4/$20 — twice what it cost when
-    // it went in on 2026-11-12, as Argon's price doubled on 2026-12-01. Neon scores higher at its top
-    // effort for less; Carbon stays because at the effort PrismLCA runs without a choice (medium,
-    // OpenRouter's default for both) it is the stronger of the two.
+    // it went in on 2026-11-12, as Argon's price doubled on 2026-12-01. Neon scores higher from high up
+    // for less; Carbon stays because at the effort PrismLCA runs without a choice (medium, OpenRouter's
+    // default for both) it is the stronger of the two, 53 to 51.
     // Five endpoints, all Google's own and paid (Vertex, AI Studio, each with a flex or priority tier;
     // checked 2026-12-13). Privacy as for the other Google rows.
     id: 'google/gemini-4-carbon',
@@ -164,9 +163,9 @@ export const OPENROUTER_MODELS: AiModel[] = [
     descriptor: 'top tier, upper-mid price · Neon scores higher',
     temperature: null,
     // AA's "(High)" row, its top effort.
-    intelligence: 60,
+    intelligence: 55,
     vision: true,
-    // Off by class: the top tier, with Fable 5.2, Opus 5.5 and Astra. Unmeasured.
+    // Off by class: the top tier, with Fable 5.2, Opus 5.5, Astra, Neon and Helium. Unmeasured.
     planTool: false,
     // All five endpoints report 1,048,576.
     contextTokens: 1048576,
@@ -175,36 +174,37 @@ export const OPENROUTER_MODELS: AiModel[] = [
     reasoningEfforts: ['low', 'medium', 'high']
   },
   {
-    // The Gemini 4 workhorse (released 2026-11-12), which Google's docs recommend as the default for
-    // everyday work: 54 at $1.50/$7.50. It replaced Gemini 3.8 Flash, which Google calls
-    // previous-generation and prices the same from 2027-01-01, at 31. Five endpoints, all Google's own
-    // and paid (Vertex, AI Studio, each with a flex or priority tier; checked 2026-12-13). Privacy as
-    // for the other Google rows.
-    id: 'google/gemini-4-hydrogen',
-    label: 'Gemini 4 Hydrogen (Google)',
-    descriptor: 'strong, low-mid price',
+    // The Gemini 4 workhorse (released 2026-12-18), Google's successor to Gemini 4 Hydrogen and the model
+    // its docs name for new projects: 55 at $1.50/$7.50, Hydrogen's price, where Hydrogen rates 50.
+    // Hydrogen had itself replaced Gemini 3.8 Flash. Five endpoints, all Google's own and paid (Vertex,
+    // AI Studio, each with a flex or priority tier; checked 2026-12-21). Privacy as for the other Google
+    // rows.
+    id: 'google/gemini-helium',
+    label: 'Gemini Helium (Google)',
+    descriptor: 'top tier, low-mid price',
     temperature: null,
     // AA's "(Xhigh)" row, its top effort.
-    intelligence: 54,
+    intelligence: 55,
     vision: true,
-    // Off by class: the strong tier, with Sol and Sonnet 5.5. Unmeasured.
+    // Off by class: the top tier, with Fable 5.2, Opus 5.5, Astra, Neon and Carbon. Unmeasured.
     planTool: false,
     // All five endpoints report 1,048,576.
     contextTokens: 1048576,
-    // As Neon: OpenRouter and Google's thinking guide list low | medium | high | xhigh.
-    reasoningEfforts: ['low', 'medium', 'high', 'xhigh']
+    // OpenRouter and Google's thinking guide list minimal | low | medium | high | xhigh: of the Gemini 4
+    // rows, only Helium takes `minimal`. OpenRouter's default is medium.
+    reasoningEfforts: ['minimal', 'low', 'medium', 'high', 'xhigh']
   },
   {
     // The 2026-10-17 snapshot of DeepSeek V4.1 Flash, in place of the first one: a "minor update" by
     // DeepSeek's account, with shorter answers and better agentic scores, and the one DeepSeek's own API
-    // serves as `deepseek-flash`. AA rates it 32; the first snapshot it never rated. MIT-licensed weights,
+    // serves as `deepseek-flash`. AA rates it 31; the first snapshot it never rated. MIT-licensed weights,
     // takes images. Allowlisted zero-retention endpoints from $0.075/$0.30 (spot and flex tiers) and
     // $0.30/$1.20 at the standard ones (checked 2026-12-13). It is also the writer's cheap fallback.
     id: 'deepseek/deepseek-v4.1-flash-1017',
     label: 'DeepSeek V4.1 Flash',
     descriptor: 'very cheap · open weight',
     temperature: 1.0,
-    intelligence: 32,
+    intelligence: 31,
     vision: true,
     planTool: true,
     // Sixty-three OpenRouter endpoints: 56 report 1,048,576, six 1,000,000 to 1,040,000 and one fringe
@@ -215,17 +215,17 @@ export const OPENROUTER_MODELS: AiModel[] = [
     reasoningEfforts: ['low', 'high', 'xhigh']
   },
   {
-    // Z.ai's newest flagship (released 2026-12-02), the first on its Loop Transformer architecture and
-    // the first GLM flagship that reads images: 42 against GLM 5.3's 32, at the same list price
-    // ($1.40/$4.40). Twelve OpenRouter endpoints, all at that price; eleven are zero-retention, all but
-    // Z.ai's own (checked 2026-12-13). The weights are announced, not yet published, hence no "open
-    // weight". Not the review default: unmeasured in our runs, and GLM 5.3 below, the reviewer, is
-    // served on the allowlisted hosts from a quarter of this price.
+    // Z.ai's newest flagship (released 2026-12-02), the first on its Loop Transformer architecture and the
+    // first GLM flagship that reads images: 37, ten points above GLM 5.3 on AA's v5 index (v5.1 has not rated
+    // GLM 5.3), at the same list price ($1.40/$4.40). Twelve OpenRouter endpoints, all at that price; eleven
+    // are zero-retention, all but Z.ai's own (checked 2026-12-13). The weights are announced, not yet
+    // published, hence no "open weight". Not the review default: unmeasured in our runs, and GLM 5.3 below,
+    // the reviewer, is served on the allowlisted hosts from a quarter of this price.
     id: 'z-ai/glm-5.4',
     label: 'GLM 5.4 (Z.AI)',
     descriptor: 'solid, low-mid price',
     temperature: 1.0,
-    intelligence: 42,
+    intelligence: 37,
     vision: true,
     planTool: true,
     // All twelve endpoints report 1,048,576.
@@ -237,13 +237,14 @@ export const OPENROUTER_MODELS: AiModel[] = [
     // Replaces GLM 5.2, which it beat on both counts. It is also the model behind the
     // review default below (research moved to GLM 5.3 Flash, with the chat
     // default) — so a swap moves it with it: a default naming a model the catalogue no
-    // longer offers is a reference nobody can follow. GLM 5.4 above scores ten points more at the same
-    // list price; on OpenRouter this one is served from $0.35/$1.10 too (checked 2026-12-13).
+    // longer offers is a reference nobody can follow. GLM 5.4 above scored ten points more on AA's v5
+    // index at the same list price; on OpenRouter this one is served from $0.35/$1.10 too (checked
+    // 2026-12-13). AA's v5.1 has not rated it yet, hence no figure.
     id: 'z-ai/glm-5.3',
     label: 'GLM 5.3 (Z.AI)',
     descriptor: 'open weight · very cheap',
     temperature: 1.0,
-    intelligence: 32,
+    intelligence: null,
     vision: false,
     planTool: true,
     // 20 of 28 OpenRouter endpoints report 1,048,576; three fringe ones serve 262,144 and one
@@ -254,7 +255,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     reasoningEfforts: ['low', 'high', 'xhigh']
   },
   {
-    // Kimi K3.1 Pro (released 2026-10-23), post-trained from Kimi K3, in its place: 47, the
+    // Kimi K3.1 Pro (released 2026-10-23), post-trained from Kimi K3, in its place: 43, the
     // highest-rated open weight here (Moonshot's own licence), where AA never rated K3 — and cheaper
     // than it was ($2/$10 at the standard endpoints against K3's $3/$15; from $1/$5 on Fireworks' spot
     // tier). Of its 38 OpenRouter endpoints, the allowlisted ones are all zero-retention except
@@ -263,7 +264,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     label: 'Kimi K3.1 Pro (Moonshot)',
     descriptor: 'highest-rated open weight · low-mid price',
     temperature: null,
-    intelligence: 47,
+    intelligence: 43,
     vision: true,
     planTool: true,
     // 36 of 38 endpoints report 1,048,576; two fringe ones, neither on the allowlist, serve 770,000. As
@@ -277,15 +278,16 @@ export const OPENROUTER_MODELS: AiModel[] = [
     reasoningEfforts: ['low', 'high']
   },
   {
-    // MiniMax's newest, in place of M3: 29.1 against M3's 18.9, at a quarter of its price ($0.075/$0.30
-    // against $0.30/$1.20), the same size (about 428B parameters, 23B active) and the same community
-    // licence. Reads images: every endpoint takes multipart input. Eight of its eleven OpenRouter
-    // endpoints are zero-retention — all but MiniMax's own, GMICloud and StreamLake (checked 2026-11-12).
+    // MiniMax's newest, in place of M3: 29.1 against M3's 18.9 when it went in, at a quarter of its price
+    // ($0.075/$0.30 against $0.30/$1.20), the same size (about 428B parameters, 23B active) and the same
+    // community licence. AA's v5.1 has not rated it yet, hence no figure. Reads images: every endpoint takes
+    // multipart input. Eight of its eleven OpenRouter endpoints are zero-retention — all but MiniMax's own,
+    // GMICloud and StreamLake (checked 2026-11-12).
     id: 'minimax/minimax-m3.1-flash',
     label: 'MiniMax M3.1 Flash',
     descriptor: 'very cheap · open weight',
     temperature: 1.0,
-    intelligence: 29,
+    intelligence: null,
     vision: true,
     planTool: true,
     // Most endpoints report 1,048,576; StreamLake and inference.net serve 1,000,000, which is also
@@ -314,7 +316,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     // The card's own recommendation. Sent rather than omitted: with four hosts, an omitted value is
     // whatever each host's server defaults to, not Qwen's.
     temperature: 1.0,
-    // Not yet run on v5 (see the ratings block above).
+    // Not yet run on v5 or v5.1 (see the ratings block above).
     intelligence: null,
     vision: false,
     planTool: true,
@@ -335,7 +337,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     label: 'MiMo-V2.6-Pro (Xiaomi)',
     descriptor: 'open weight · very cheap',
     temperature: null,
-    intelligence: 30,
+    intelligence: 27,
     vision: true,
     planTool: true,
     // Three endpoints, 1,048,576 to 1,050,000; the smallest, per the convention above.
@@ -343,11 +345,11 @@ export const OPENROUTER_MODELS: AiModel[] = [
   },
   {
     // Tencent's Hy4, on OpenRouter since 2026-11-04 — the successor of the Hy3 that once held the
-    // writer's fallback. 35, second only to Haiku 5.5 among the rows under $1 input, and it takes
+    // writer's fallback. 32, second only to Haiku 5.5 among the rows under $1 input, and it takes
     // images. Three endpoints (checked 2026-12-13): Tencent's own (fp4-quantised, $0.42/$1.25), which has
     // left OpenRouter's zero-retention list, and DeepInfra and Together ($0.83/$2.50), which are on it —
     // so under the ZDR switch it runs on those two, at twice the price it went in at. Hy4 Flash, a
-    // quarter of its size, scores 24 and is not offered: GLM 5.3 Flash and GPT-6 Luna score more for
+    // quarter of its size, scores 22 and is not offered: GLM 5.3 Flash and GPT-6 Luna score more for
     // about as little. The weights are announced but not yet published,
     // hence no "open weight". No vendor temperature is stated and it is a reasoning model, so the
     // parameter is omitted — the catalogue's reasoning-model rule. Its prompt cache misses once early in
@@ -358,7 +360,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     label: 'Hy4 (Tencent)',
     descriptor: 'solid, cheap, slow',
     temperature: null,
-    intelligence: 35,
+    intelligence: 32,
     vision: true,
     // On by class: the cheap tier, with Haiku 5.5, GPT-6 Luna and the GLM rows. In three long modelling
     // runs it closed every plan, at three or four plan calls a run, but kept it current in only one: in the
@@ -392,7 +394,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     descriptor: 'European lab · open weight · slow',
     temperature: null,
     // AA's "(High)" row, its top effort and Mistral's own recommendation.
-    intelligence: 26,
+    intelligence: 24,
     vision: true,
     // On by class: the open-weight tier, with the GLM, Kimi and MiniMax rows. In three long modelling
     // runs it closed every plan, at three or four plan calls a run, but kept it current in only one: in the
@@ -423,7 +425,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     label: 'GLM 5.3 Flash (Z.AI)',
     descriptor: 'lowest price here · open weight',
     temperature: null,
-    intelligence: 28,
+    intelligence: 26,
     vision: true,
     planTool: true,
     contextTokens: 1048576,
@@ -442,7 +444,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     descriptor: 'open weight · low-mid price',
     // The model card's recommendation (top_p 0.99).
     temperature: 1.0,
-    intelligence: 38,
+    intelligence: 35,
     vision: false,
     // On by class: the open-weight tier, with the GLM, Kimi and MiniMax rows. Unmeasured.
     planTool: true,
@@ -453,14 +455,13 @@ export const OPENROUTER_MODELS: AiModel[] = [
     // listing takes no `reasoning_effort` for it.
   },
   {
-    // StepFun's flagship (released 2026-11-30), in place of Step 5 Preview, which it beats by eleven
-    // points with about half the output tokens per task: a mixture of experts of 600B parameters, 27B
-    // active, that reads images and video. 40, between Ergo and GLM 5.4, at $1/$2.70. Two OpenRouter
-    // endpoints at that price: Together, which is zero-retention and on the provider allowlist, and
-    // StepFun's own (fp8), which is neither (checked 2026-12-13) — so it runs on Together. The Preview's
-    // weights are published under StepFun's own licence; Step 5's are not yet (the Hugging Face repo
-    // OpenRouter links to is not public), hence no "open weight". Not a default for any role: unmeasured
-    // in our runs.
+    // StepFun's flagship (released 2026-11-30), in place of Step 5 Preview, which it beat by eleven points on
+    // AA's v5 index with about half the output tokens per task: a mixture of experts of 600B parameters, 27B
+    // active, that reads images and video. 36, between Ergo and GLM 5.4, at $1/$2.70. Two OpenRouter
+    // endpoints at that price: Together, which is zero-retention and on the provider allowlist, and StepFun's
+    // own (fp8), which is neither (checked 2026-12-13) — so it runs on Together. The Preview's weights are
+    // published under StepFun's own licence; Step 5's are not yet (the Hugging Face repo OpenRouter links to
+    // is not public), hence no "open weight". Not a default for any role: unmeasured in our runs.
     id: 'stepfun/step-5',
     label: 'Step 5 (StepFun)',
     descriptor: 'solid, low-mid price',
@@ -468,7 +469,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     // default; only the Preview's card named one (1.0, top_p 0.95). A reasoning model without a stated
     // vendor value → omitted, the catalogue's rule.
     temperature: null,
-    intelligence: 40,
+    intelligence: 36,
     vision: true,
     // On by class: the tier of GLM 5.4 and Ergo. Unmeasured.
     planTool: true,
@@ -492,14 +493,14 @@ export const OPENROUTER_MODELS: AiModel[] = [
     //
     // No `explicitCache`: only Anthropic takes a cache breakpoint from us (agent.test.ts holds it).
     //
-    // 6.2 Sol replaces 6.1 Sol: 57 against 55 at the same price ($2/$10), and it takes over as the chat
-    // default. Six endpoints: OpenAI's three (standard, priority, ultrafast) and Azure are
+    // 6.2 Sol replaces 6.1 Sol (57 against 55 on AA's v5 index) at the same price ($2/$10), and it takes
+    // over as the chat default. Six endpoints: OpenAI's three (standard, priority, ultrafast) and Azure are
     // zero-retention, Vertex and Bedrock are not (checked 2026-12-13).
     id: 'openai/gpt-6.2-sol',
     label: 'GPT-6.2 Sol (OpenAI)',
     descriptor: 'strong, mid price (default)',
     temperature: null,
-    intelligence: 57,
+    intelligence: 54,
     vision: true,
     planTool: false,
     contextTokens: 1050000,
@@ -509,14 +510,14 @@ export const OPENROUTER_MODELS: AiModel[] = [
     defaultEffort: 'medium'
   },
   {
-    // GPT-6.1 Terra (released 2026-10-26), OpenAI's middle tier, new here: 51 at $1/$5 — six points
+    // GPT-6.1 Terra (released 2026-10-26), OpenAI's middle tier, new here: 47 at $1/$5 — seven points
     // below 6.2 Sol at half its price, and 23 above Luna. Endpoints: OpenAI (with flex and priority
     // tiers) and Azure, zero-retention; Vertex, not (checked 2026-12-13).
     id: 'openai/gpt-6.1-terra',
     label: 'GPT-6.1 Terra (OpenAI)',
     descriptor: 'strong, low-mid price',
     temperature: null,
-    intelligence: 51,
+    intelligence: 47,
     vision: true,
     // Off by class: the strong tier, with Sol and Sonnet 5.5. Unmeasured.
     planTool: false,
@@ -531,7 +532,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     label: 'GPT-6 Luna (OpenAI)',
     descriptor: 'cheapest',
     temperature: null,
-    intelligence: 28,
+    intelligence: 24,
     vision: true,
     planTool: true,
     contextTokens: 1050000,

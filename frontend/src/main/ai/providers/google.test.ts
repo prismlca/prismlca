@@ -52,7 +52,7 @@ function fail(status: number, body: string): Response {
 
 const created = {
   event_type: 'interaction.created',
-  interaction: { object: 'interaction', model: 'gemini-4-hydrogen' }
+  interaction: { object: 'interaction', model: 'gemini-helium' }
 }
 const start = (index: number, step: Record<string, unknown>) => ({ event_type: 'step.start', index, step })
 const delta = (index: number, d: Record<string, unknown>) => ({ event_type: 'step.delta', index, delta: d })
@@ -87,7 +87,7 @@ const TWO_CALLS = [
 
 async function run(opts: Partial<Parameters<typeof streamChat>[0]> = {}): Promise<StreamEvent[]> {
   const events: StreamEvent[] = []
-  for await (const ev of streamChat({ model: 'gemini-4-hydrogen', messages: [], temperature: null, ...opts }))
+  for await (const ev of streamChat({ model: 'gemini-helium', messages: [], temperature: null, ...opts }))
     events.push(ev)
   return events
 }
@@ -185,7 +185,7 @@ describe('the request', () => {
     expect(body.tools.map((t: { type: string }) => t.type)).toEqual(['function'])
   })
 
-  it('maps every effort onto the thinking levels the row accepts — xhigh only where it lists it', () => {
+  it('maps every effort onto the thinking levels the row accepts — xhigh and minimal only where it lists them', () => {
     expect(thinkingLevel(undefined)).toBeUndefined()
     expect(thinkingLevel('none')).toBe('low')
     expect(thinkingLevel('minimal')).toBe('low')
@@ -194,6 +194,19 @@ describe('the request', () => {
     expect(thinkingLevel('max', ['low', 'medium', 'high'])).toBe('high')
     expect(thinkingLevel('xhigh', ['low', 'medium', 'high', 'xhigh'])).toBe('xhigh')
     expect(thinkingLevel('max', ['low', 'medium', 'high', 'xhigh'])).toBe('xhigh')
+    const helium = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const
+    expect(thinkingLevel('minimal', helium)).toBe('minimal')
+    expect(thinkingLevel('none', helium)).toBe('minimal')
+    expect(thinkingLevel('minimal', ['low', 'medium', 'high', 'xhigh'])).toBe('low')
+  })
+
+  it('sends minimal to Helium, which lists it, and low to Neon, which does not', async () => {
+    const { calls } = capture(() => sse([created, completed('completed', { total_input_tokens: 5 })]))
+    await run({ model: 'gemini-helium', reasoningEffort: 'minimal' })
+    await run({ model: 'gemini-4-neon', reasoningEffort: 'minimal' })
+    const [helium, neon] = calls.map((c) => JSON.parse(String(c.init.body)).generation_config)
+    expect(helium).toMatchObject({ thinking_level: 'minimal' })
+    expect(neon).toMatchObject({ thinking_level: 'low' })
   })
 
   it('sends xhigh to Neon, high to Carbon, and asks Carbon for no more output than it allows', async () => {
@@ -421,10 +434,10 @@ describe('the event stream', () => {
       ])
     )
     const usage = (await run()).find((e) => e.type === 'usage')
-    // Hydrogen's list price on that day, read through the same helper the transport uses.
+    // Helium's list price on that day, read through the same helper the transport uses.
     const { priceOn } = await import('../directModels')
     const { getModels } = await import('../models')
-    const p = priceOn(getModels().find((m) => m.id === 'gemini-4-hydrogen' && m.provider === 'google')!)!
+    const p = priceOn(getModels().find((m) => m.id === 'gemini-helium' && m.provider === 'google')!)!
     const expected = (700_000 * p.input + 400_000 * p.cachedInput + 200_000 * p.output) / 1e6 + 2 * 0.014
     expect(usage).toEqual({
       type: 'usage',
@@ -442,13 +455,13 @@ describe('the event stream', () => {
   })
 
   describe('cache writes on Gemini 4, billed from 2027-01-12 and not reported', () => {
-    // Hydrogen: $1.50 in, $0.075 cached, $7.50 out per 1M; a write costs 1.25× input.
+    // Helium: $1.50 in, $0.075 cached, $7.50 out per 1M; a write costs 1.25× input.
     const cost = async (day: string, usage: Record<string, unknown>): Promise<number | undefined> => {
       vi.useFakeTimers({ toFake: ['Date'] })
       vi.setSystemTime(new Date(`${day}T12:00:00Z`))
       try {
         capture(() => sse([created, completed('completed', usage)]))
-        const ev = (await run({ model: 'gemini-4-hydrogen' })).find((e) => e.type === 'usage')
+        const ev = (await run({ model: 'gemini-helium' })).find((e) => e.type === 'usage')
         return ev?.type === 'usage' ? ev.usage.cost : undefined
       } finally {
         vi.useRealTimers()
@@ -596,7 +609,7 @@ describe('the event stream', () => {
     const seen: StreamEvent[] = []
     await expect(
       (async () => {
-        for await (const ev of streamChat({ model: 'gemini-4-hydrogen', messages: [], temperature: null }))
+        for await (const ev of streamChat({ model: 'gemini-helium', messages: [], temperature: null }))
           seen.push(ev)
       })()
     ).rejects.toMatchObject({ code: 'network' })
@@ -682,7 +695,7 @@ describe('a failed interaction', () => {
       )
       const seen: StreamEvent[] = []
       const run = (async () => {
-        for await (const ev of streamChat({ model: 'gemini-4-hydrogen', messages: [], temperature: null }))
+        for await (const ev of streamChat({ model: 'gemini-helium', messages: [], temperature: null }))
           seen.push(ev)
       })()
       await vi.advanceTimersByTimeAsync(5_000)
@@ -708,8 +721,7 @@ describe('a failed interaction', () => {
     )
     await expect(
       (async () => {
-        for await (const _ of streamChat({ model: 'gemini-4-hydrogen', messages: [], temperature: null }))
-          void _
+        for await (const _ of streamChat({ model: 'gemini-helium', messages: [], temperature: null })) void _
       })()
     ).rejects.toMatchObject({ code: 'credits' })
     expect(calls).toHaveLength(1)
@@ -732,7 +744,7 @@ describe('a failed interaction', () => {
     const seen: StreamEvent[] = []
     await expect(
       (async () => {
-        for await (const ev of streamChat({ model: 'gemini-4-hydrogen', messages: [], temperature: null }))
+        for await (const ev of streamChat({ model: 'gemini-helium', messages: [], temperature: null }))
           seen.push(ev)
       })()
     ).rejects.toMatchObject({ code: 'http', message: 'Google: Internal error.' })

@@ -43,9 +43,10 @@ export function providerDefaults(p: AiProviderId): {
       writerFallback: 'gpt-6-luna',
       match: 'gpt-6-luna'
     }
-  // Under Google the cheap roles run on the chat default, Gemini 4 Hydrogen: the cheapest Google row,
-  // the only one a free-tier key reaches, and Google's recommended everyday model. Unmeasured as matcher
-  // (the OpenRouter/OpenAI choice was measured on four import sets); the first paid run says. Under
+  // Under Google the cheap roles run on the chat default, Gemini Helium: the cheapest Google row, the
+  // only one a free-tier key reaches, and the model Google's docs name for new projects. It took these
+  // roles over from Gemini 4 Hydrogen, its predecessor at the same price. Unmeasured as matcher (the
+  // OpenRouter/OpenAI choice was measured on four import sets); the first paid run says. Under
   // Anthropic the cheap roles go to Haiku 5.5, as they go to Luna under OpenAI: the cheapest class, and
   // Anthropic's strongest model at that price. Unmeasured as matcher. The reviewer is not a cheap role on
   // any of them (defaultReviewModelFor).
@@ -60,10 +61,10 @@ export function providerDefaults(p: AiProviderId): {
   if (p === 'google')
     return {
       chat: DEFAULT_GOOGLE_MODEL_ID,
-      research: 'gemini-4-hydrogen',
+      research: 'gemini-helium',
       review: defaultReviewModelFor('google'),
-      writerFallback: 'gemini-4-hydrogen',
-      match: 'gemini-4-hydrogen'
+      writerFallback: 'gemini-helium',
+      match: 'gemini-helium'
     }
   // Under Mistral, research needs one of the two models its web search takes (Large 4 and GLM 5.3; the
   // others answer "does not support builtin connectors", measured 2026-12-03). Large 4 is the cheaper one

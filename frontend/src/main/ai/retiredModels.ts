@@ -7,6 +7,10 @@
  * with the default chat model from then on, and nothing would say so. A successor is the same model line
  * in its newer revision, or, where a line ends, the row that took its place at the same price, so the
  * choice moves rather than being cleared.
+ *
+ * A successor is always a row of today's catalogue: when it retires in turn, every entry that named it
+ * moves on to its own successor in the same commit, so a choice never lands on a retired row in one step
+ * and needs no second lookup (the tests hold the table to that).
  */
 import type { ReasoningEffort } from '../../shared/aiDefaults'
 
@@ -27,9 +31,15 @@ export const RETIRED_BY_SCHEMA: Readonly<Record<number, Readonly<Record<string, 
     'gemini-4-argon': 'gemini-4-carbon'
   },
   9: {
-    // Gemini 3.8 Flash costs what Gemini 4 Hydrogen costs from 2027-01-01, and rates 31 against its 54.
-    'google/gemini-3.8-flash': 'google/gemini-4-hydrogen',
-    'gemini-3.8-flash': 'gemini-4-hydrogen'
+    // Gemini 3.8 Flash costs what the Gemini 4 workhorse costs from 2027-01-01, at a far lower rating. It
+    // moved to Gemini 4 Hydrogen first, and now to Hydrogen's successor (group 10).
+    'google/gemini-3.8-flash': 'google/gemini-helium',
+    'gemini-3.8-flash': 'gemini-helium'
+  },
+  10: {
+    // Gemini 4 Hydrogen gives way to Gemini Helium, Google's successor to it at the same price.
+    'google/gemini-4-hydrogen': 'google/gemini-helium',
+    'gemini-4-hydrogen': 'gemini-helium'
   }
 }
 

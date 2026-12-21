@@ -41,7 +41,7 @@ const bareLab = (id: string): string => {
 /**
  * Which provider BILLED a ledger row, from its model id alone — the ledger keys rows by id and was
  * never given a provider column. A vendor prefix means OpenRouter (`openai/whisper-large-v3` included,
- * `google/gemini-4-hydrogen` too); a bare id is the direct vendor that serves it — for Anthropic, Google
+ * `google/gemini-helium` too); a bare id is the direct vendor that serves it — for Anthropic, Google
  * and OpenAI the lab `labKey` names, for the models Mistral hosts Mistral rather than their maker.
  */
 export function billedBy(modelId: string): 'openrouter' | 'anthropic' | 'google' | 'mistral' | 'openai' {

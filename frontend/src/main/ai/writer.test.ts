@@ -131,8 +131,8 @@ describe('writeSection', () => {
 
   it('honours an explicit model override', async () => {
     sent.length = 0
-    await writeSection({ brief, model: 'google/gemini-4-hydrogen' })
-    expect(sent[0].model).toBe('google/gemini-4-hydrogen')
+    await writeSection({ brief, model: 'google/gemini-helium' })
+    expect(sent[0].model).toBe('google/gemini-helium')
   })
 
   it('marks the system prompt as a cache breakpoint only where the provider needs one (V399)', async () => {
@@ -145,7 +145,7 @@ describe('writeSection', () => {
       { type: 'text', text: expect.any(String), cache_control: { type: 'ephemeral' } }
     ])
     sent.length = 0
-    await writeSection({ brief, model: 'google/gemini-4-hydrogen' })
+    await writeSection({ brief, model: 'google/gemini-helium' })
     expect(typeof sent[0].messages.find((m) => m.role === 'system')?.content).toBe('string')
   })
 

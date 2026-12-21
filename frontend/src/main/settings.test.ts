@@ -17,7 +17,8 @@ vi.mock('electron', () => ({ app: { getPath: () => userData } }))
 
 const s = await import('./settings')
 const { planToolOn, sanitisePlanToolOverrides } = await import('../shared/aiDefaults')
-const { RETIRED_BY_SCHEMA } = await import('./ai/retiredModels')
+const { RETIRED_BY_SCHEMA, successorOf } = await import('./ai/retiredModels')
+const { getModels } = await import('./ai/models')
 const FILE = join(userData, 'settings.json')
 
 beforeEach(() => {
@@ -769,8 +770,8 @@ describe('schema 8: a role set to a retired model moves to its successor', () =>
   })
 })
 
-describe('schema 9: a role set to Gemini 3.8 Flash moves to Gemini 4 Hydrogen', () => {
-  it('moves the OpenRouter id, with an effort Hydrogen offers and without one it does not', () => {
+describe('schema 9: a role set to Gemini 3.8 Flash moves to Gemini Helium', () => {
+  it('moves the OpenRouter id, with an effort Helium offers and without one it does not', () => {
     writeFileSync(
       FILE,
       JSON.stringify({
@@ -778,19 +779,33 @@ describe('schema 9: a role set to Gemini 3.8 Flash moves to Gemini 4 Hydrogen', 
         provider: 'openrouter',
         researchModel: 'google/gemini-3.8-flash',
         writerModel: 'google/gemini-3.8-flash',
-        reasoningEffort: { 'google/gemini-3.8-flash': 'minimal' },
+        reasoningEffort: { 'google/gemini-3.8-flash': 'max' },
         planToolByModel: { 'google/gemini-3.8-flash': false }
       })
     )
     s.resetSettingsCache()
     const got = s.getSettings()
     expect(got).toMatchObject({
-      researchModel: 'google/gemini-4-hydrogen',
-      writerModel: 'google/gemini-4-hydrogen'
+      researchModel: 'google/gemini-helium',
+      writerModel: 'google/gemini-helium'
     })
-    // Hydrogen has no `minimal`: carried over, it would be a level the model cannot take.
-    expect(got.reasoningEffort['google/gemini-4-hydrogen']).toBeUndefined()
-    expect(got.planToolByModel['google/gemini-4-hydrogen']).toBe(false)
+    // Helium has no `max`: carried over, it would be a level the model cannot take.
+    expect(got.reasoningEffort['google/gemini-helium']).toBeUndefined()
+    expect(got.planToolByModel['google/gemini-helium']).toBe(false)
+  })
+
+  it('carries `minimal`, which Hydrogen lacked and Helium takes', () => {
+    writeFileSync(
+      FILE,
+      JSON.stringify({
+        schema: 8,
+        provider: 'openrouter',
+        researchModel: 'google/gemini-3.8-flash',
+        reasoningEffort: { 'google/gemini-3.8-flash': 'minimal' }
+      })
+    )
+    s.resetSettingsCache()
+    expect(s.getSettings().reasoningEffort['google/gemini-helium']).toBe('minimal')
   })
 
   it('moves the direct id to the direct row', () => {
@@ -805,11 +820,11 @@ describe('schema 9: a role set to Gemini 3.8 Flash moves to Gemini 4 Hydrogen', 
     )
     s.resetSettingsCache()
     const got = s.getSettings()
-    expect(got.model).toBe('gemini-4-hydrogen')
-    expect(got.reasoningEffort['gemini-4-hydrogen']).toBe('high')
+    expect(got.model).toBe('gemini-helium')
+    expect(got.reasoningEffort['gemini-helium']).toBe('high')
   })
 
-  it('moves a file from schema 7 through both groups in one pass', () => {
+  it('moves a file from schema 7 through every group in one pass', () => {
     writeFileSync(
       FILE,
       JSON.stringify({
@@ -822,8 +837,106 @@ describe('schema 9: a role set to Gemini 3.8 Flash moves to Gemini 4 Hydrogen', 
     s.resetSettingsCache()
     expect(s.getSettings()).toMatchObject({
       model: 'openai/gpt-6.3-astra',
-      researchModel: 'google/gemini-4-hydrogen'
+      researchModel: 'google/gemini-helium'
     })
+  })
+})
+
+describe('schema 10: a role set to Gemini 4 Hydrogen moves to Gemini Helium', () => {
+  it('moves the OpenRouter id with its effort and checklist choice', () => {
+    writeFileSync(
+      FILE,
+      JSON.stringify({
+        schema: 9,
+        provider: 'openrouter',
+        reviewModel: 'google/gemini-4-hydrogen',
+        matchModel: 'google/gemini-4-hydrogen',
+        reasoningEffort: { 'google/gemini-4-hydrogen': 'xhigh' },
+        planToolByModel: { 'google/gemini-4-hydrogen': true }
+      })
+    )
+    s.resetSettingsCache()
+    const got = s.getSettings()
+    expect(got).toMatchObject({
+      reviewModel: 'google/gemini-helium',
+      matchModel: 'google/gemini-helium'
+    })
+    expect(got.reasoningEffort['google/gemini-helium']).toBe('xhigh')
+    expect(got.planToolByModel['google/gemini-helium']).toBe(true)
+    expect(JSON.parse(readFileSync(FILE, 'utf-8'))).toMatchObject({ schema: currentSchema() })
+  })
+
+  it('moves the direct id, as schema 9 left it after moving Gemini 3.8 Flash there', () => {
+    writeFileSync(
+      FILE,
+      JSON.stringify({
+        schema: 9,
+        provider: 'google',
+        model: 'gemini-4-hydrogen',
+        writerModel: 'gemini-4-hydrogen',
+        reasoningEffort: { 'gemini-3.8-flash': 'low', 'gemini-4-hydrogen': 'low' }
+      })
+    )
+    s.resetSettingsCache()
+    const got = s.getSettings()
+    expect(got).toMatchObject({ model: 'gemini-helium', writerModel: 'gemini-helium' })
+    expect(got.reasoningEffort['gemini-helium']).toBe('low')
+  })
+
+  it('gives a choice stored outside settings.json the effort the move keyed to Helium', () => {
+    // An orchestration profile keeps its role's model id and nothing else: the run resolves the id
+    // (modelForActive) and reads the effort stored for the id it resolved to.
+    writeFileSync(
+      FILE,
+      JSON.stringify({
+        schema: 8,
+        provider: 'openrouter',
+        reasoningEffort: { 'google/gemini-3.8-flash': 'high', 'google/gemini-4-hydrogen': 'high' }
+      })
+    )
+    s.resetSettingsCache()
+    const got = s.getSettings()
+    for (const stored of ['google/gemini-3.8-flash', 'google/gemini-4-hydrogen'])
+      expect(got.reasoningEffort[successorOf(stored, getModels())], stored).toBe('high')
+  })
+
+  it('keeps the choice made for Hydrogen over an older one for Flash, whichever schema the file skips', () => {
+    // A file from schema 8 knew both rows. Upgraded one schema at a time, Flash's effort reached Hydrogen
+    // only where Hydrogen had none, and Hydrogen's then reached Helium; a direct upgrade must land the same.
+    const choices = {
+      provider: 'openrouter',
+      model: 'google/gemini-4-hydrogen',
+      reasoningEffort: {
+        'google/gemini-3.8-flash': 'low',
+        'google/gemini-4-hydrogen': 'xhigh',
+        'gemini-3.8-flash': 'medium',
+        'gemini-4-hydrogen': 'high'
+      },
+      planToolByModel: { 'google/gemini-3.8-flash': false, 'google/gemini-4-hydrogen': true }
+    }
+    const migrate = (schema: number): ReturnType<typeof s.getSettings> => {
+      writeFileSync(FILE, JSON.stringify({ schema, ...choices }))
+      s.resetSettingsCache()
+      return s.getSettings()
+    }
+    const direct = migrate(8)
+    expect(direct.model).toBe('google/gemini-helium')
+    expect(direct.reasoningEffort['google/gemini-helium']).toBe('xhigh')
+    expect(direct.reasoningEffort['gemini-helium']).toBe('high')
+    expect(direct.planToolByModel['google/gemini-helium']).toBe(true)
+    // Through schema 9, Hydrogen's own choices stood when group 9 ran, so this file is what that step left.
+    const stepwise = migrate(9)
+    for (const key of ['reasoningEffort', 'planToolByModel'] as const)
+      expect(direct[key], key).toEqual(stepwise[key])
+  })
+
+  it('never migrates twice: Hydrogen written under schema 10 reads as unknown, not as Helium', () => {
+    writeFileSync(
+      FILE,
+      JSON.stringify({ schema: 10, provider: 'openrouter', model: 'google/gemini-4-hydrogen' })
+    )
+    s.resetSettingsCache()
+    expect(s.getSettings().model).toBe('')
   })
 })
 

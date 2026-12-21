@@ -337,7 +337,7 @@ describe('reasoning blocks across a tool round', () => {
   })
 
   it('are assembled from their streamed pieces and handed on with the calls', async () => {
-    const state = openrouterTransport.createState({ ...base, model: 'google/gemini-4-hydrogen' })
+    const state = openrouterTransport.createState({ ...base, model: 'google/gemini-helium' })
     const chunk = (delta: Record<string, unknown>, finish?: string) => ({
       choices: [{ delta, ...(finish ? { finish_reason: finish } : {}) }]
     })
@@ -375,7 +375,7 @@ describe('reasoning blocks across a tool round', () => {
       type: 'tool_calls',
       replay: {
         provider: 'openrouter',
-        model: 'google/gemini-4-hydrogen',
+        model: 'google/gemini-helium',
         steps: [
           {
             type: 'reasoning.text',

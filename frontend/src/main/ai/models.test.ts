@@ -93,9 +93,10 @@ describe.each(['anthropic', 'google', 'mistral', 'openai'] as const)(
     it('dates the unreported cache writes on exactly the Gemini 4 rows, which Google bills for them', () => {
       // Google bills cache writes on "all Gemini 4 models" from 2027-01-12 and its usage does not report
       // them; Anthropic and OpenAI report theirs, and the other Google rows have no write charge. A new
-      // Gemini 4 row without the day would book its writes at the input price.
+      // Gemini 4 row without the day would book its writes at the input price. Helium is one, though its id
+      // drops the 4: Google's thinking guide counts `gemini-helium` among "Gemini 4 models".
       for (const m of rows) {
-        const gemini4 = provider === 'google' && /^gemini-4\b/.test(m.id)
+        const gemini4 = provider === 'google' && /^gemini-(4-|helium\b)/.test(m.id)
         expect(m.cacheWritesFrom, m.id).toBe(gemini4 ? '2027-01-12' : undefined)
       }
     })
@@ -177,8 +178,8 @@ describe('provider-aware model resolution', () => {
 
   it('knows which ids must never travel to OpenRouter', () => {
     expect(isDirectOnlyId('gpt-6-luna')).toBe(true)
-    expect(isDirectOnlyId('gemini-4-hydrogen')).toBe(true)
-    expect(isDirectOnlyId('google/gemini-4-hydrogen')).toBe(false)
+    expect(isDirectOnlyId('gemini-helium')).toBe(true)
+    expect(isDirectOnlyId('google/gemini-helium')).toBe(false)
     expect(isDirectOnlyId('claude-haiku-5-5')).toBe(true)
     expect(isDirectOnlyId('anthropic/claude-haiku-5.5')).toBe(false)
     expect(isDirectOnlyId('some/unknown-model')).toBe(false)

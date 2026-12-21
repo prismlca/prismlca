@@ -171,7 +171,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'Claude Sonnet 5.5 (Anthropic)',
     descriptor: 'strong, mid price (default)',
     temperature: null,
-    intelligence: 55,
+    intelligence: 52,
     vision: true,
     planTool: false,
     contextTokens: 1000000,
@@ -186,7 +186,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'Claude Opus 5.5 (Anthropic)',
     descriptor: 'top tier, upper-mid price',
     temperature: null,
-    intelligence: 59,
+    intelligence: 55,
     vision: true,
     planTool: false,
     contextTokens: 1000000,
@@ -203,7 +203,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'Claude Fable 5.2 (Anthropic)',
     descriptor: 'highest intelligence score, priciest',
     temperature: null,
-    intelligence: 65,
+    intelligence: 62,
     vision: true,
     planTool: false,
     contextTokens: 1000000,
@@ -218,7 +218,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'Claude Haiku 5.5 (Anthropic)',
     descriptor: 'cheapest, strongest at that price',
     temperature: null,
-    intelligence: 37,
+    intelligence: 34,
     vision: true,
     planTool: true,
     contextTokens: 1000000,
@@ -258,7 +258,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'Mistral Large 4 (Mistral)',
     descriptor: "Mistral's own · open weight · cheap",
     temperature: null,
-    intelligence: 26,
+    intelligence: 24,
     vision: true,
     planTool: true,
     contextTokens: 1048576,
@@ -272,14 +272,14 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'GLM 5.3 (Z.AI, on Mistral)',
     descriptor: 'open weight',
     temperature: 1.0,
-    intelligence: 32,
+    intelligence: null,
     vision: false,
     planTool: true,
     contextTokens: 1048576,
     reasoningEfforts: ['low', 'high', 'max']
   },
   {
-    // Z.ai's newest, the first on its Loop Transformer architecture, and the highest-rated row here (42).
+    // Z.ai's newest, the first on its Loop Transformer architecture, and the highest-rated row here (37).
     // Its weights are announced, not yet published, so it does not say "open weight".
     id: 'zai-glm-5-4',
     provider: 'mistral',
@@ -287,7 +287,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'GLM 5.4 (Z.AI, on Mistral)',
     descriptor: 'highest-rated here · newest GLM (default)',
     temperature: null,
-    intelligence: 42,
+    intelligence: 37,
     vision: true,
     planTool: true,
     contextTokens: 1048576,
@@ -301,7 +301,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'GLM 5.3 Flash (Z.AI, on Mistral)',
     descriptor: 'cheapest here · open weight',
     temperature: null,
-    intelligence: 28,
+    intelligence: 26,
     vision: true,
     planTool: true,
     contextTokens: 1048576,
@@ -318,7 +318,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'DeepSeek V4.1 Flash (on Mistral)',
     descriptor: 'very cheap · open weight · preview: Mistral may train on it',
     temperature: 1.0,
-    intelligence: 32,
+    intelligence: 31,
     vision: true,
     planTool: true,
     contextTokens: 1048576,
@@ -366,7 +366,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'GPT-6.3 Astra (OpenAI)',
     descriptor: 'strongest (OpenAI), priciest',
     temperature: null,
-    intelligence: 64,
+    intelligence: 61,
     vision: true,
     planTool: false,
     contextTokens: 1050000,
@@ -380,7 +380,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'GPT-6.2 Sol (OpenAI)',
     descriptor: 'strong, mid price (default)',
     temperature: null,
-    intelligence: 57,
+    intelligence: 54,
     vision: true,
     planTool: false,
     contextTokens: 1050000,
@@ -394,7 +394,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'GPT-6.1 Terra (OpenAI)',
     descriptor: 'strong, low-mid price',
     temperature: null,
-    intelligence: 51,
+    intelligence: 47,
     vision: true,
     planTool: false,
     contextTokens: 1050000,
@@ -409,7 +409,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'GPT-6 Luna (OpenAI)',
     descriptor: 'cheapest',
     temperature: null,
-    intelligence: 28,
+    intelligence: 24,
     vision: true,
     planTool: true,
     contextTokens: 1050000,
@@ -422,25 +422,27 @@ export const DIRECT_MODELS: AiModel[] = [
 
   // --- Direct-Google catalogue (Settings → AI → provider 'Google') ------------------------------
   //
-  // Verified against ai.google.dev/gemini-api/docs (models, thinking, pricing) on 2026-12-13, and the ids
-  // against the API's own model list the same day. Served through the Interactions API
-  // (providers/google.ts). Every chat row is a reasoning model whose sampling parameters Google says to
-  // remove, and the Interactions API has no temperature field at all — so temperature stays null, as on
-  // their OpenRouter rows. Thinking levels per Google's table: low, medium and high on all three, and
-  // `xhigh` on Neon and Hydrogen; `minimal` is an error on all of them (OpenRouter maps it, Google
-  // direct does not), so it is not offered here. The defaults are Google's: high on Neon and Hydrogen,
-  // medium on Carbon.
+  // Verified against ai.google.dev/gemini-api/docs (models, thinking, pricing) on 2026-12-21, and the ids
+  // against the API's own model list (Helium's that day, the others' on 2026-12-13). Served through the
+  // Interactions API (providers/google.ts). Every chat row is a reasoning model whose sampling parameters
+  // Google says to remove, and the Interactions API has no temperature field at all — so temperature
+  // stays null, as on their OpenRouter rows. Thinking levels per Google's table: low, medium and high on
+  // all three, `xhigh` on Neon and Helium, and `minimal` on Helium alone. On Neon and Carbon `minimal` is
+  // an error (OpenRouter maps it, Google direct does not), so only Helium offers it here. The defaults
+  // are Google's: high on Neon and Helium, medium on Carbon.
   //
   // Gemini 4 Argon is gone: Google has deprecated it and routes its requests to Carbon, at Carbon's
-  // price, from 2026-12-15. Gemini 3.8 Flash is gone too: from 2027-01-01 it costs what Hydrogen costs,
-  // at 31 against Hydrogen's 54. Only Hydrogen runs on a free-tier key; Neon and Carbon need a paid one.
+  // price, from 2026-12-15. Gemini 3.8 Flash went next, as from 2027-01-01 it costs what the Gemini 4
+  // workhorse costs at a far lower rating. Gemini 4 Hydrogen, that workhorse, gave way to its successor
+  // Gemini Helium (released 2026-12-18) at the same price. Only Helium runs on a free-tier key; Neon and
+  // Carbon need a paid one.
   //
   // `intelligence` is the OpenRouter rows' figure: the same model, the same AA reading.
   // Prices: Google's paid tier, standard (not batch, not flex). Cached reads are implicit caching (5 %
   // of input on Gemini 4); explicit context caching and its storage fee are not used. From 2027-01-12
-  // Google also bills cache WRITES on every Gemini 4 row, at GOOGLE_CACHE_WRITE_FACTOR × input; the usage
-  // does not report them, so the rows carry the day (`cacheWritesFrom`) and providers/google.ts books them
-  // by the rule beside that constant.
+  // Google also bills cache WRITES on every Gemini 4 row, Helium included (Google's caching page lists it
+  // among them), at GOOGLE_CACHE_WRITE_FACTOR × input; the usage does not report them, so the rows carry
+  // the day (`cacheWritesFrom`) and providers/google.ts books them by the rule beside that constant.
   {
     id: 'gemini-4-neon',
     provider: 'google',
@@ -449,7 +451,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'Gemini 4 Neon (Google)',
     descriptor: 'strongest (Google), paid keys only',
     temperature: null,
-    intelligence: 62,
+    intelligence: 59,
     vision: true,
     planTool: false,
     contextTokens: 1048576,
@@ -464,7 +466,7 @@ export const DIRECT_MODELS: AiModel[] = [
     label: 'Gemini 4 Carbon (Google)',
     descriptor: 'top tier, paid keys only · Neon scores higher',
     temperature: null,
-    intelligence: 60,
+    intelligence: 55,
     vision: true,
     planTool: false,
     contextTokens: 1048576,
@@ -474,18 +476,18 @@ export const DIRECT_MODELS: AiModel[] = [
     defaultEffort: 'medium'
   },
   {
-    id: 'gemini-4-hydrogen',
+    id: 'gemini-helium',
     provider: 'google',
     pricing: { input: 1.5, cachedInput: 0.075, output: 7.5 },
     cacheWritesFrom: '2027-01-12',
-    label: 'Gemini 4 Hydrogen (Google)',
-    descriptor: 'strong, low-mid price (default)',
+    label: 'Gemini Helium (Google)',
+    descriptor: 'top tier, low-mid price (default)',
     temperature: null,
-    intelligence: 54,
+    intelligence: 55,
     vision: true,
     planTool: false,
     contextTokens: 1048576,
-    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+    reasoningEfforts: ['minimal', 'low', 'medium', 'high', 'xhigh'],
     defaultEffort: 'high'
   },
   {

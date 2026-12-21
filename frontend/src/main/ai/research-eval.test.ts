@@ -74,7 +74,7 @@ const LIVE = process.env.PRISM_EVAL_LIVE === '1'
 const MODEL = process.env.PRISM_EVAL_MODEL || RESEARCH_MODEL
 const EFFORT = effortFor(MODEL, process.env.PRISM_EVAL_EFFORT, legEffort)
 /** The judge only reads and compares — cheap, but it must read well. Override to taste. */
-const JUDGE = process.env.PRISM_EVAL_JUDGE_MODEL || 'google/gemini-4-hydrogen'
+const JUDGE = process.env.PRISM_EVAL_JUDGE_MODEL || 'google/gemini-helium'
 const ONLY = (process.env.PRISM_EVAL_ONLY?.toLowerCase() ?? '')
   .split(',')
   .map((s) => s.trim())

@@ -130,7 +130,7 @@ function translateStatus(status: number, body: string): AiProviderError {
   if (status === 429 && notInTier(body))
     return new AiProviderError(
       `${detail || 'Not available on this key.'} The key's Google tier does not include this model or ` +
-        'tool — use a key from a Google Cloud project with billing, or pick Gemini 4 Hydrogen.',
+        'tool — use a key from a Google Cloud project with billing, or pick Gemini Helium.',
       'credits'
     )
   if (status === 429 && dailyQuota(body))
@@ -197,17 +197,17 @@ function streamError(
 
 // --- request --------------------------------------------------------------------------------------
 
-/** Our effort vocabulary → Google's `thinking_level`. Every Google row takes low/medium/high, and
- *  Gemini 4 Neon and Hydrogen take `xhigh` too — `offered` is the row's `reasoningEfforts`, so `xhigh` is
- *  sent only where the row lists it. The rest is mapped to the nearest level rather than sent and
- *  bounced, because the research legs ask every provider for 'low' and a future caller may ask for
- *  'minimal' or for a level the row lacks. */
+/** Our effort vocabulary → Google's `thinking_level`. Every Google row takes low/medium/high, Gemini 4
+ *  Neon and Gemini Helium take `xhigh` too, and Helium alone takes `minimal` — `offered` is the row's
+ *  `reasoningEfforts`, so `xhigh` and `minimal` are sent only where the row lists them. The rest is mapped
+ *  to the nearest level rather than sent and bounced, because the research legs ask every provider for
+ *  'low' and a future caller may ask for a level the row lacks. */
 export function thinkingLevel(
   e?: ReasoningEffort,
   offered: readonly ReasoningEffort[] = []
-): 'low' | 'medium' | 'high' | 'xhigh' | undefined {
+): 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | undefined {
   if (!e) return undefined
-  if (e === 'none' || e === 'minimal') return 'low'
+  if (e === 'none' || e === 'minimal') return offered.includes('minimal') ? 'minimal' : 'low'
   if (e === 'xhigh' || e === 'max') return offered.includes('xhigh') ? 'xhigh' : 'high'
   return e
 }
