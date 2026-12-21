@@ -449,7 +449,7 @@ def test_a_run_says_what_of_its_basis_moved_on_since_it_started(client, project)
 
 def test_a_profile_without_products_at_a_time_runs_with_the_profiles_default(client, project):
     """A revision written before the setting existed reads as the profile page's starting value, not as one."""
-    from prism_lca.orchestration.profile import DEFAULT_CONCURRENCY
+    from prism_lca.orchestration.profile_format import DEFAULT_CONCURRENCY
 
     pid, ids = _setup(client)
     run = _run(client, pid, ids[:2])

@@ -19,6 +19,7 @@ from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import basis, claims, ledger, pilots, references, run_health, store
 from prism_lca.orchestration.portfolios import check_portfolio, contains_pattern
+from prism_lca.orchestration.profile_format import DEFAULT_CONCURRENCY
 
 #: Task states a worker is in the middle of; a restart finds them interrupted.
 ACTIVE = ("provisioning", "running", "gating", "publishing")
@@ -189,9 +190,6 @@ def get_run(run_id: str, with_tasks: bool = True) -> dict:
     ``moved_on`` says, for a run that has not ended, what of the profile and fixed rules it builds against has
     changed since it started (basis.py): every model it publishes from now on is outdated for that, so the window
     asks before it goes on."""
-    # Imported here: profile.py reaches this module through bindings.py.
-    from prism_lca.orchestration.profile import DEFAULT_CONCURRENCY
-
     with store.reading() as conn:
         row = conn.execute("SELECT * FROM run WHERE id = ?", (run_id,)).fetchone() if conn else None
         if row is None:
