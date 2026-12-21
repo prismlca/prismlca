@@ -22,7 +22,7 @@ import type { ModelScope } from '../modelScope'
 import type { ScoredRecord } from './advice/scored'
 import type { WebRecord } from '../providers/types'
 import type { LegOutcome } from '../bomBalance'
-import type { Interaction } from '../unattended'
+import type { Interaction, ReviewFrame } from '../unattended'
 
 /** What a model is told about where a model stands before it changes it (`ToolCtx.modelStanding`). */
 export interface ModelStanding {
@@ -223,8 +223,9 @@ export interface ToolCtx {
    *  `review_model` fails there when the log entry cannot be written, where a chat goes on without it. */
   interaction?: Interaction
   /** An unattended run's word to the reviewer about what was settled from outside (unattended.ts): a
-   *  section of the review dossier. Absent in a chat and in an MCP session. */
-  reviewFrame?: string
+   *  section of the review dossier, and its tags, logged with the review. Absent in a chat and in an MCP
+   *  session. */
+  reviewFrame?: ReviewFrame
   /** The provider's web lookups inside this chat's replies, oldest first, as far as its carried rounds
    *  hold them (webLookups.ts) — the review dossier lists them. Absent in an MCP session, whose client
    *  runs its own searches. */

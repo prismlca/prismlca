@@ -99,9 +99,13 @@ page writes a model.
   products of the run" ("All", "Working", "Need you", "Waiting", "Finished", "Taken over or cancelled") and
   "Search the run's products".
 - Pilot release ("Pilot release" on the run board, while a run waits with "Pilots built" instead of
-  Resume): the table "Families and their pilots", one row group per family ("Family Shampoo") with the
-  pilots' review lights (their priority), their own scores, the pilots' cost, the followers and what they
-  are expected to cost, how many knowledge entries the pilots wrote, and "Release <family>" or "Leave out
+  Resume): above the table, once for the run, "Doubts about the run settings" — what the pilots' reviewers
+  doubted about the settings themselves, one row per setting ("Doubts about Goal", "doubted in 25 of 27
+  pilots") that opens to each pilot's words, "Doubts tied to no setting" for those the reviewer tagged with
+  none, and "Pilots whose review was not read" by name and why (never counted as without doubts); when every
+  review was read and none doubted a setting, one line says so. Then the table "Families and their pilots",
+  one row group per family ("Family Shampoo") with the pilots' review lights (their priority), their own
+  scores, the pilots' cost, the followers and what they are expected to cost, how many knowledge entries the pilots wrote, and "Release <family>" or "Leave out
   <family>". "Pilots of <family>" (or a click on the row) opens the family: its pilots ("Open the pilot
   <product>", light, own score, cost, the summary cut to two lines with "Show all of the summary of
   <product>"), "Knowledge from the pilots of <family>" (a table) and "Playbook for <family>" (optional,

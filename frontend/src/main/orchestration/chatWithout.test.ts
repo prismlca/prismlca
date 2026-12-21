@@ -103,7 +103,7 @@ describe('the chat and the orchestration mode', () => {
     )
     const batch = await dossierOf({ interaction: 'unattended', policy })
     expect(batch).toContain('SET BY THE RUN, NOT BY THIS MODEL')
-    expect(batch).toContain('- System boundary: cradle-to-gate')
+    expect(batch).toContain('- [S2] System boundary: cradle-to-gate')
     const inChat = await dossierOf({})
     expect(inChat).toContain('GOAL & SCOPE:')
     expect(inChat).not.toMatch(/SET BY THE RUN|batch run/)

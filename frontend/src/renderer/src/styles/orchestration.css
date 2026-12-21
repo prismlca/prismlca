@@ -381,3 +381,17 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
   .orch-product-table .orch-col-detail { display: none; }
   .orch-product-table .orch-name-detail { display: block; }
 }
+/* The pilots' release: what the pilots' reviewers doubted about the run's settings, once for the run, above the
+   families — one row per setting, opened to the reviewers' words. */
+.orch-doubts { margin: 0 12px 12px; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); }
+.orch-doubts h5 { margin: 0 0 4px; font-size: var(--fs-sec); font-weight: 600; }
+.orch-doubts > .hint-sm { margin: 0 0 8px; max-width: 110ch; }
+.orch-doubts > .hint-sm:last-child { margin: 8px 0 0; }
+.orch-doubt-list { margin: 0; padding: 0; list-style: none; }
+.orch-doubt + .orch-doubt { border-top: 1px solid var(--border); }
+.orch-doubt-head { display: flex; width: 100%; padding: 6px 0; }
+.orch-doubt.open .orch-caret { transform: rotate(90deg); }
+.orch-doubt-count { margin-left: auto; padding-left: 12px; color: var(--muted); font-size: var(--fs-sec); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.orch-doubt-words { margin: 0 0 8px; padding-left: 34px; max-width: 120ch; font-size: var(--fs-sec); line-height: 1.5; }
+.orch-doubt-words li { margin: 2px 0; }
+.orch-doubt-pilot { margin-right: 4px; color: var(--muted); }

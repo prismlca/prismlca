@@ -251,7 +251,7 @@ export const reviewTools: Tool[] = [
         `MODEL: ${db}`,
         `GOAL & SCOPE: ${study && Object.values(study).some((v) => v) ? JSON.stringify(study) : '(empty — nothing recorded)'}`,
         // Which of that a batch run settled for every product, so it is not held against this model.
-        ctx.reviewFrame ?? '',
+        ctx.reviewFrame?.text ?? '',
         `HEALTH CHECK: ${health ? capped('health check', healthBesideResearch(health, researched), 8_000) : '(missing)'}`,
         // Larger than the rest on purpose: this is now the only place the reviewer can read a
         // quantity, and it is the part it is asked to challenge.
@@ -313,7 +313,8 @@ export const reviewTools: Tool[] = [
               complete: gaps.length === 0,
               ...(stamp ? { model_fingerprint: stamp.model, fp_schema: stamp.schema } : {}),
               ...(ctx.chatId ? { chat: ctx.chatId } : {}),
-              ...(review.partial ? { partial: true } : {})
+              ...(review.partial ? { partial: true } : {}),
+              ...(ctx.reviewFrame ? { frame_tags: ctx.reviewFrame.tags } : {})
             })) ?? {}
         } catch (e) {
           notLogged = e instanceof Error ? e.message : String(e)
