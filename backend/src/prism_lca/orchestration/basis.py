@@ -6,8 +6,9 @@ A worker gets exactly these as binding method settings in its briefing (main/orc
 rest — :data:`RUN_ONLY` — steers how a run works and reaches no model: the models per role, the cost caps, the
 budget, products at a time, pilots and followers, the health errors a model may keep. Only a change of the first
 kind leaves a model behind; raising the budget so that a paused run can go on must not make the models already
-built unacceptable. A key this build does not know (a newer build's setting, kept by profile.py ``validate``) counts
-as one of the first kind: what it does is not known here.
+built unacceptable. A key this build does not know (a newer build's setting, kept by profile_format.py ``validate``)
+counts as one of the first kind: what it does is not known here. A key a revision lacks because it was written before
+the key existed reads as profile_format.py ``ABSENT`` says, on both sides: a gap is no change by itself.
 
 **The fixed rules** bind as a whole: a line or a frozen skill added, changed or removed counts.
 
@@ -20,6 +21,8 @@ from __future__ import annotations
 import json
 import sqlite3
 from typing import Any
+
+from prism_lca.orchestration.profile_format import filled
 
 #: Profile keys that steer how a run works and reach no model: a change to one never leaves a model behind.
 RUN_ONLY = frozenset({
@@ -59,6 +62,7 @@ def profile_changes(old: dict | None, new: dict | None) -> list[str]:
     ``["profile"]`` when one of them is unknown."""
     if old is None or new is None:
         return [] if old is new else ["profile"]
+    old, new = filled(old), filled(new)
     keys = [k for k in dict.fromkeys([*old, *new]) if k not in RUN_ONLY]
     return [LABELS.get(k, k.replace("_", " ")) for k in keys if _canon(k, old.get(k)) != _canon(k, new.get(k))]
 

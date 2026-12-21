@@ -145,7 +145,7 @@ export interface Briefing {
   outdated?: string | null
 }
 
-/** The processing profile as the backend validates it (orchestration/profile.py). */
+/** The processing profile as the backend validates it (orchestration/profile_format.py). */
 export interface Profile {
   purpose?: string
   background?: { database?: string }

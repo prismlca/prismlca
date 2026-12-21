@@ -64,7 +64,7 @@ def _profile(client, pid: str, **changes) -> dict:
 # -- what a model is built against ------------------------------------------------------------------------
 def test_only_what_models_are_built_against_counts_as_a_change_of_the_profile():
     from prism_lca.orchestration import basis
-    from prism_lca.orchestration.profile import default_body
+    from prism_lca.orchestration.profile_format import default_body
 
     body = default_body(["bg"]) | {"methods": [["test", "gwp"], ["test", "water"]]}
     run_settings = body | {"budget_usd": 80, "concurrency": 8, "roles": {"pilot": "x"}, "pilots_per_family": 0,
@@ -108,6 +108,37 @@ def test_a_budget_raised_for_a_paused_run_leaves_every_model_acceptable(client, 
         "m-mild": "accepted", "m-kids": "needs_review", "m-soap": "accepted"}
     out = _ok(client.post(f"{API}/portfolios/{pid}/accept", json={"binding_ids": ["b-m-kids"]}, headers=H))
     assert out["results"][0]["accepted"], out
+
+
+def test_a_revision_from_before_a_setting_existed_is_no_change_by_itself(client, token, project):
+    """A revision written before a key existed lacks it for good (profile_format.py ``ABSENT``). Saving it as the page
+    shows it writes no new revision; raising the budget leaves the models built on it acceptable; changing what the
+    gap meant still asks first."""
+    pid, _ids = _setup(client, token)
+    with store.writing() as conn:
+        row = conn.execute("SELECT id, body FROM profile_revision WHERE portfolio_id = ?", (pid,)).fetchone()
+        old = json.loads(row["body"])
+        for key in ("country_of_sale", "allowed_sources", "pilots_per_family"):
+            del old[key]
+        del old["functional_unit"]["secondary"]
+        conn.execute("UPDATE profile_revision SET body = ? WHERE id = ?", (json.dumps(old), row["id"]))
+    _published(pid)
+    shown = client.get(f"{API}/portfolios/{pid}/profile", headers=H).json()["body"]
+    assert (shown["country_of_sale"], shown["allowed_sources"], shown["pilots_per_family"],
+            shown["functional_unit"]["secondary"]) == ("", ["product data", "knowledge base", "background database"],
+                                                       2, "")
+    # Leaving a field without changing it, also with the gaps sent back as gaps.
+    for body in (shown, old):
+        assert _ok(client.post(f"{API}/portfolios/{pid}/profile", json={"body": body}, headers=H)) == {
+            "rev": 1, "created": False, "outdated": 0}
+    assert _ok(client.post(f"{API}/portfolios/{pid}/profile", json={"body": shown | {"budget_usd": 80}},
+                           headers=H)) == {"rev": 2, "created": True, "outdated": 0}
+    assert {db: s for db, (s, _) in _binding_states().items()} == {
+        "m-mild": "accepted", "m-kids": "needs_review", "m-soap": "accepted"}
+    out = _ok(client.post(f"{API}/portfolios/{pid}/accept", json={"binding_ids": ["b-m-kids"]}, headers=H))
+    assert out["results"][0]["accepted"], out
+    r = client.post(f"{API}/portfolios/{pid}/profile", json={"body": shown | {"country_of_sale": "DE"}}, headers=H)
+    assert r.status_code == 409 and r.json()["error"]["details"]["change"] == "the country of sale", r.text
 
 
 def test_changing_the_indicators_asks_first_then_outdates_every_model_built_on_the_old_ones(client, token, project):

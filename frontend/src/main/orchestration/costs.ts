@@ -20,12 +20,12 @@ import type { RunPreview } from '../../shared/orchestration'
 
 /** A product's cost cap when the profile names none. */
 export const DEFAULT_CAP_USD = 4
-/** Products built at a time when the profile names no number (backend orchestration/profile.py,
+/** Products built at a time when the profile names no number (backend orchestration/profile_format.py,
  *  DEFAULT_CONCURRENCY). */
 export const DEFAULT_WORKERS = 4
 /** Below this, an attempt is not started: the cost guard reads a non-positive limit as "the setting's". */
 export const MIN_ATTEMPT_USD = 0.05
-/** Products built at a time at most: the profile's 1 to 8 (backend orchestration/profile.py). */
+/** Products built at a time at most: the profile's 1 to 8 (backend orchestration/profile_format.py). */
 export const MAX_WORKERS = 8
 /** Requests in flight per product being built, counted over the whole run: the run admits at most workers ×
  *  this many at once with the provider (batchRun.ts, `setLimit`). One product's turn can hold more of them
