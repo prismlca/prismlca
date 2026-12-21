@@ -3,6 +3,9 @@
  * before they change a model, and the imported product lists — and the button that frees what the keeping
  * rules let go: backups older than 30 days that are not their model's newest, originals of older deliveries,
  * uploads that were never imported. A backup of a run that has not ended is never freed, so it works during a run.
+ * And how the data moves with its workspace: it lives in the workspace folder, so a workspace backup carries it
+ * whole — portfolios, runs, what was accepted — to another computer of the same person; the mode's switch and the
+ * provider keys are the app's, so they do not travel.
  */
 import { useCallback, useEffect, useState } from 'react'
 
@@ -55,6 +58,11 @@ export default function StorageLine(): JSX.Element | null {
         Backups are kept {s.rules.backup_days} days, and each model’s newest for as long as it is the newest;
         of each product list the files of its last {s.rules.originals_per_source} deliveries.
         {note ? ` ${note}` : ''}
+      </p>
+      <p className="settings-hint">
+        All of it belongs to this workspace: to move its portfolios to another computer of yours, back up the
+        workspace in the workspace box at the foot of the navigation and restore the backup there. Then switch
+        Orchestration mode on there and enter the AI provider keys: both stay with each computer.
       </p>
     </>
   )

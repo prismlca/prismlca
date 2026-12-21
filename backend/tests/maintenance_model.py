@@ -39,7 +39,9 @@ def _bg(code: str, name: str, location: str, unit: str, product: str, cpc: str |
     return ("bg", code), data
 
 
-def build(client, token, *, db: str = DB) -> None:
+def background() -> None:
+    """What the model draws on, once per workspace: the biosphere, the background ``bg`` (registered as one),
+    the library ``lib`` and the method ``METHOD``."""
     bd = get_bd()
     if "biosphere" not in bd.databases:
         bd.Database("biosphere").write(
@@ -69,6 +71,14 @@ def build(client, token, *, db: str = DB) -> None:
         })
         with_uids("lib")
         bd.databases["lib"]["prism_read_only"] = False
+    bd.databases.flush()  # the registry marks above live in memory until written
+    if tuple(METHOD) not in bd.methods:
+        bd.Method(tuple(METHOD)).write([(("biosphere", "co2"), 1.0)])
+
+
+def build(client, token, *, db: str = DB) -> None:
+    background()
+    bd = get_bd()
     bd.Database(db).write({
         (db, "fill"): {
             "name": "filling", "unit": "unit", "reference product": "filled bottle", "location": "DE",
@@ -93,8 +103,6 @@ def build(client, token, *, db: str = DB) -> None:
     bd.databases[db]["prism_read_only"] = False
     bd.databases[db]["prism_birth"] = f"birth-{db}"
     bd.databases.flush()
-    if tuple(METHOD) not in bd.methods:
-        bd.Method(tuple(METHOD)).write([(("biosphere", "co2"), 1.0)])
     post(client, token, "/api/v1/params", {"database": db, "name": "a", "amount": 1.0})
     post(client, token, "/api/v1/params", {"database": db, "name": "b", "formula": "2*a"})
     post(client, token, "/api/v1/params/exchange-formula",

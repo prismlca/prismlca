@@ -18,6 +18,8 @@ PACKAGE = "prism_lca.orchestration"
 #: Files outside the package that may import it, and why.
 ALLOWLIST = {
     "api/v1/router.py": "mounts the /api/v1/orchestration routes",
+    "api/v1/projects.py": "opening a workspace, or restoring a backup over the open one, interrupts the runs its "
+    "records say are working while no run holds it — what the app start does for the workspace it starts in",
     "engine/_store.py": "registers a product's binding to its model, so renaming or deleting the model moves it, and "
     "changing it outside a run makes a reviewed or accepted model outdated",
     "engine/bundle_extra.py": "registers the bundle section that carries a bound model's assumptions and the "
