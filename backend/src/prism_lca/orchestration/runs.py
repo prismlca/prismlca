@@ -380,13 +380,13 @@ def take_next(run_id: str) -> dict | None:
             raise _not_found("run")
         if run["state"] != "running":
             return None
-        # In the pilot wave the pilots are taken first, and followers only of families that wait for no
-        # release; the others wait for it.
+        # In the pilot wave the pilots are taken first, a family's one after another, and followers only of
+        # families that wait for no release; the others wait for it.
         wave = run["phase"] == "pilots"
+        queued = "SELECT t.id, t.lease FROM task t WHERE t.run_id = ? AND t.state = 'queued'"
         row = conn.execute(
-            "SELECT t.id, t.lease FROM task t WHERE t.run_id = ? AND t.state = 'queued'"
-            + (f" AND {pilots.IN_WAVE} ORDER BY COALESCE(t.role, 'pilot') = 'pilot' DESC, t.sort" if wave
-               else " ORDER BY t.sort") + " LIMIT 1", (run_id,)
+            queued + (f" AND {pilots.IN_WAVE} AND {pilots.after_earlier_pilots()} ORDER BY {pilots.WAVE_ORDER}"
+                      if wave else " ORDER BY t.sort") + " LIMIT 1", (run_id,)
         ).fetchone()
         if row is None:
             busy = conn.execute(
@@ -394,6 +394,13 @@ def take_next(run_id: str) -> dict | None:
             ).fetchone()
             if busy:
                 return None
+            if wave:
+                # A pilot still to build never lets the run end or wait: with nothing in hand, one that waits for
+                # an earlier pilot of its family is taken all the same (pilots.after_earlier_pilots says why
+                # none should be left waiting here).
+                row = conn.execute(f"{queued} AND {pilots.IN_WAVE} ORDER BY {pilots.WAVE_ORDER} LIMIT 1",
+                                   (run_id,)).fetchone()
+        if row is None:
             # A product stopped on its own (Stop in its chat) still waits: the run waits with it, not done.
             waiting = conn.execute(
                 "SELECT COUNT(*) FROM task t WHERE t.run_id = ? AND t.state = 'interrupted'"

@@ -61,9 +61,19 @@ describe('the run preview', () => {
     const text = previewText({ ...base, pilots, followers: 10, followerCapUsd: 1.5 })
     expect(text).toContain('It builds 2 pilots first (Shampoo Mild, Shampoo Family) and then waits for you')
     expect(text).toContain(
-      'the other 10 products of a family are built only once you have looked at its pilots'
+      'the other 10 products are built family by family, once you have looked at a family’s pilots and released it'
     )
     expect(text).toContain('each with a cap of $1.50')
+    // One pilot per family, as a new profile builds, and one product to follow: singular throughout.
+    const one = previewText({ ...base, pilots: pilots.slice(0, 1), followers: 1, followerCapUsd: 1.5 })
+    expect(one).toContain(
+      'It builds one pilot first (Shampoo Mild) and then waits for you: the other product is built once you have ' +
+        'looked at its family’s pilot and released the family, with a cap of $1.50.'
+    )
+    const two = [pilots[0], { product_id: 'p3', product: 'Hand soap Aloe', family: 'Hand soap', reason: '' }]
+    expect(previewText({ ...base, pilots: two, followers: 4, followerCapUsd: 1.5 })).toContain(
+      'once you have looked at a family’s pilot and released it'
+    )
     expect(previewText({ ...base, pilots, followers: 0 })).not.toContain('pilot')
     expect(previewText({ ...base, pilots: [], followers: 12, followerCapUsd: 1.5 })).toContain(
       'All 12 products belong to families released before'

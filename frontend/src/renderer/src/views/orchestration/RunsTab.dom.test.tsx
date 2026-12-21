@@ -99,7 +99,7 @@ const pilot = (id: string, product: string, family: string) => ({
   binding_state: 'needs_review',
   cost_usd: 1.2,
   models: ['claude-sonnet'],
-  reason: 'The most complete data of its family, at a typical size.',
+  reason: "The most complete data among its family's typical sizes.",
   finish_status: 'done',
   self_score: 80,
   summary: `${product}: bottle, formulation and transport.`,

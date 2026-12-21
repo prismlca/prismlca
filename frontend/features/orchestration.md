@@ -69,8 +69,9 @@ page writes a model.
 - "Build models" first asks: how many products are built at a time, each product's cap (named as the default
   where the profile leaves it at 0, and a follower's as a pilot's where it has none of its own), the budget, and
   how far over its budget the run can end at most ("At worst it ends $x over its budget, as long as no
-  request costs more than $y"), and which pilots it builds first ("Pilots first: …, then N products
-  follow"; or, when every product follows a family released before, that it is built from what that settled),
+  request costs more than $y"), and which pilots it builds first ("It builds one pilot first (…) and then
+  waits for you", the rest built family by family once a family's pilot is released; or, when every product
+  follows a family released before, that it is built from what that settled),
   where its models are found ("filed together in the portfolio’s folder on the Overview"), what the literature
   research before the pilots is told for each family and is expected to cost (where the profile asks for it),
   and what goes to which provider ("What goes to <provider>: …"); "Build models" in that dialog starts it.
@@ -196,7 +197,7 @@ page writes a model.
   how many products a batch run builds side by side. Under "Models and budget" a model per role ("Classification
   model", "Pilot models model", "Following models model", "AI review model" — the model that checks every built
   model, "Literature research model"), "Cost cap per pilot in USD" and "Cost cap per follower in USD" side by side,
-  the budget; under "Pilots and followers": "Pilots per family" (0 to 3, 2 at first), "Learn from released models",
+  the budget; under "Pilots and followers": "Pilots per family" (0 to 3, 1 at first), "Learn from released models",
   "Followers start" ("as a copy" or "new"); under "Reference values": "Research literature ranges" (off at first;
   a run then researches each pilot family without a fitting range before its pilots start, with web search). There is no setting to skip a person's review: every model waits for acceptance. A change
   under "Goal" or "Data and methods" that leaves

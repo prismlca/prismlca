@@ -39,10 +39,17 @@ export function pilotText(p: RunPreview): string {
       : ` All ${followers} products belong to families released before: they are built from what those settled, each with ${cap}.`
   const names = pilots.slice(0, MAX_NAMED).map((x) => x.product ?? 'a product')
   const more = pilots.length > MAX_NAMED ? ` and ${pilots.length - MAX_NAMED} more` : ''
+  const perFamily = new Map<string, number>()
+  for (const x of pilots) if (x.family) perFamily.set(x.family, (perFamily.get(x.family) ?? 0) + 1)
+  const theirs = Math.max(0, ...perFamily.values()) > 1 ? 'pilots' : 'pilot'
+  const rest =
+    followers === 1
+      ? `the other product is built once you have looked at its family’s ${theirs} and released the family, with ${cap}.`
+      : `the other ${followers} products are built family by family, once you have looked at a family’s ${theirs} ` +
+        `and released it, each with ${cap}.`
   return (
     ` It builds ${pilots.length === 1 ? 'one pilot' : `${pilots.length} pilots`} first (${names.join(', ')}${more}) ` +
-    `and then waits for you: the other ${followers === 1 ? 'product' : `${followers} products`} of a family ` +
-    `are built only once you have looked at its pilots and released it, each with ${cap}.`
+    `and then waits for you: ${rest}`
   )
 }
 

@@ -34,11 +34,13 @@ def _ok(r):
 
 
 def _setup(client, **profile) -> tuple[str, dict[str, str]]:
+    """A portfolio of two families. Its profile builds two pilots per family unless ``profile`` says otherwise:
+    these tests follow a family's pilots past each other (a new profile builds one)."""
     pid = portfolio(client)
     run_import(client, pid, xlsx(ROWS))
     cur = client.get(f"{API}/portfolios/{pid}/profile", headers=H).json()
-    _ok(client.post(f"{API}/portfolios/{pid}/profile",
-                    json={"body": dict(cur["body"], background={"database": ""}, **profile)}, headers=H))
+    body = dict(cur["body"], background={"database": ""}, **{"pilots_per_family": 2, **profile})
+    _ok(client.post(f"{API}/portfolios/{pid}/profile", json={"body": body}, headers=H))
     by_name = {p["name"]: p["id"] for p in products(client, pid)}
     for family, prefix in (("Shampoo", "Shampoo"), ("Hand soap", "Hand soap")):
         _ok(client.post(f"{API}/portfolios/{pid}/classify/decide",
@@ -270,8 +272,13 @@ def test_the_profile_bounds_the_pilot_and_precedent_settings(client, project, fi
     assert r.status_code == 400 and r.json()["error"]["code"] == "profile_invalid"
 
 
+@pytest.mark.parametrize("marked", [True, False], ids=["marked", "run from before the mark"])
 def test_followers_of_released_families_work_in_the_wave_and_the_release_names_only_families_with_pilots(
-        client, project):
+        client, project, marked):
+    """A follower's plan says whether the wave may take it; a run from before that mark looks it up instead."""
+    import json
+
+    from prism_lca.orchestration import store
     pid, by_name = _setup(client, pilots_per_family=1)
     shampoo = [i for n, i in by_name.items() if n.startswith("Shampoo")]
     first = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": shampoo}, headers=H))["run"]
@@ -285,6 +292,15 @@ def test_followers_of_released_families_work_in_the_wave_and_the_release_names_o
     run = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": list(by_name.values())},
                           headers=H))["run"]
     assert run["phase"] == "pilots"
+    with store.writing() as conn:
+        plans = {r["id"]: json.loads(r["plan"]) for r in conn.execute(
+            "SELECT id, plan FROM task WHERE run_id = ? AND role = 'follower'", (run["id"],))}
+        names = {t["id"]: t["product_name"] for t in run["tasks"]}
+        assert {(names[i].startswith("Shampoo"), p["wave"]) for i, p in plans.items()} == {(True, True), (False, False)}
+        if not marked:
+            for i, p in plans.items():
+                conn.execute("UPDATE task SET plan = ? WHERE id = ?", (json.dumps({k: v for k, v in p.items()
+                                                                                    if k != "wave"}), i))
     taken = []
     while (task := _take(client, run["id"])) is not None:
         taken.append((task["role"], task["product_name"]))
@@ -519,7 +535,7 @@ def test_a_run_goes_by_proposed_families_as_by_confirmed_ones(client, project):
         run_import(client, pid, xlsx(ROWS))
         cur = client.get(f"{API}/portfolios/{pid}/profile", headers=H).json()
         _ok(client.post(f"{API}/portfolios/{pid}/profile",
-                        json={"body": dict(cur["body"], background={"database": ""})}, headers=H))
+                        json={"body": dict(cur["body"], background={"database": ""}, pilots_per_family=2)}, headers=H))
         waiting = _ok(client.get(f"{API}/portfolios/{pid}/classify/pending", headers=H))["items"]
         _ok(client.post(f"{API}/portfolios/{pid}/classify/apply", json={"decisions": [
             {"product_id": i["product_id"], "family": "Shampoo" if i["name"].startswith("Shampoo") else "Hand soap"}
