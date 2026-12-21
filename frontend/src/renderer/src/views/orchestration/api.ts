@@ -1,6 +1,6 @@
 /** The orchestration page's calls to the backend (`/api/v1/orchestration`), typed. */
 import { api } from '../../lib/api'
-import type { MappingColumnSpec, PathOrder } from '../../../../shared/orchestration'
+import type { MappingColumnSpec, NumberFormat, PathOrder } from '../../../../shared/orchestration'
 
 export type Classification = 'pending' | 'proposed' | 'confirmed' | 'unclassifiable'
 export const CLASSIFICATIONS: Classification[] = ['pending', 'proposed', 'confirmed', 'unclassifiable']
@@ -73,6 +73,8 @@ export interface ProductDetail extends ProductRow {
       problem?: string
       from?: string
       converted?: string
+      /** For a cell that reads either way ("1.000 g"): the number format it was read with. */
+      number_format?: NumberFormat
     }
   >
   raw: Record<string, unknown>
@@ -101,7 +103,23 @@ export interface ColumnInfo {
   path_order: PathOrder | null
   /** The first cell holding a path, its segments as written; null when none does. */
   path_example: string[] | null
+  numbers: ColumnNumbers
 }
+
+/** What a column's text cells show about their decimal sign, over all of them. */
+export interface ColumnNumbers {
+  /** The signs some cell shows: one settles the column, two contradict each other. */
+  shows: NumberFormat[]
+  examples: Record<NumberFormat, string[]>
+  /** How many cells read either way ("1.000"). */
+  ambiguous: number
+  /** Some of those, with the number each sign makes of them. */
+  readings: { text: string; unit: string | null; decimal_comma: number; decimal_point: number }[]
+}
+
+/** Why a quantity column's number format is proposed, or that it was dropped: this file contradicts the
+ *  answer the last delivery was read with. */
+export type NumberWhy = 'previous' | 'data' | 'changed'
 
 export interface Mapping {
   sheet: string | null
@@ -117,7 +135,7 @@ export interface Inspection {
   sheet: string | null
   records: number
   columns: ColumnInfo[]
-  suggestion: Mapping & { why: Record<string, string> }
+  suggestion: Mapping & { why: Record<string, string>; number_why: Record<string, NumberWhy> }
 }
 
 export interface ImportStats {

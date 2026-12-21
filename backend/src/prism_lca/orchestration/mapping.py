@@ -4,7 +4,7 @@ what the proposal before the person confirms it looks like.
 A mapping is keyed by column *label*, never by position, so a list whose columns moved maps the same:
 
     {"sheet": "Sheet1", "columns": {"Art.-Nr.": {"field": "article_no"},
-                                    "Inhalt": {"field": "volume", "unit": "ml"},
+                                    "Inhalt": {"field": "volume", "unit": "ml", "number_format": "decimal_comma"},
                                     "Warengruppe": {"field": "category", "level": 1, "path_order": "leaf_first"}},
      "key": ["article_no"]}
 
@@ -12,7 +12,8 @@ The proposal reads the data before the words. A column whose values carry GTIN c
 one whose values read as quantities with a unit is a mass or a volume, or the content as declared when the
 kinds are mixed ("300 ml", "100 g", "20 Wl"); a column whose every value is
 filled and unique can carry the key; a category column whose paths make a tree only when read from the
-right end writes them leaf first. Header words are matched only against the fields' own English names
+right end writes them leaf first; a quantity column whose cells show one decimal sign is read with it
+(number_format.py). Header words are matched only against the fields' own English names
 ("Brand", "Net weight"), not against a list of synonyms in every language: lists in another language get
 their proposal from a model on request (main/orchestration), and every proposal is confirmed by a person.
 A previous import's mapping is kept for every column whose label is still there.
@@ -25,14 +26,17 @@ from itertools import pairwise
 from typing import Any
 
 from prism_lca.errors import PrismError
+from prism_lca.orchestration import number_format
 from prism_lca.orchestration.connectors.base import SchemaSample, SourceRecord
 from prism_lca.orchestration.normalize import (
     CONTENT,
+    DECIMAL_POINT,
     EXTRA,
     FIELDS,
     IGNORE,
     LEAF_FIRST,
     MAX_CATEGORY_LEVELS,
+    NUMBER_FORMATS,
     QUANTITY_FIELDS,
     ROOT_FIRST,
     count_unit,
@@ -64,6 +68,7 @@ LABELS: dict[str, tuple[str, ...]] = {
     "url": ("url", "link"),
 }
 
+_UPLOAD_ID = re.compile(r"^[0-9a-f]{64}$")
 _UNIT_IN_HEADER = re.compile(r"[(\[]\s*([a-zA-Zµ³]+)\s*[)\]]")
 _PUNCT = re.compile(r"[\s._\-/#:]+")
 
@@ -104,6 +109,7 @@ def column_facts(records: list[SourceRecord], label: str) -> dict:
         "kind": _quantity_kind(values, header_unit(label)),
         "path_order": path_order(values),
         "path_example": next((parts for parts in map(split_path, values) if len(parts) > 1), None),
+        "numbers": number_format.column_numbers(values),
     }
 
 
@@ -132,13 +138,14 @@ def path_order(values: list[Any]) -> str | None:
 
 def _cell_kind(value: Any, column_unit: str | None) -> tuple[str | None, str | None]:
     """What a cell reads as — 'mass', 'volume' or 'count' — and a count's unit; (None, None) when it does not
-    read as a quantity. A bare number has the header's unit or says nothing about its kind."""
+    read as a quantity. A bare number has the header's unit or says nothing about its kind. A number that reads
+    with either decimal sign (``1.000 g``) is read with one of them here: the kind does not depend on it."""
     if isinstance(value, int | float) and not isinstance(value, bool):
         return unit_kind(column_unit), None
     for kind in ("mass", "volume"):
-        if parse_quantity(value, kind, column_unit).value is not None:
+        if parse_quantity(value, kind, column_unit, DECIMAL_POINT).value is not None:
             return kind, None
-    counted = parse_quantity(value, "count", None)
+    counted = parse_quantity(value, "count", None, DECIMAL_POINT)
     return ("count", counted.unit) if counted.value is not None else (None, None)
 
 
@@ -181,7 +188,8 @@ def _header_unit_for(field: str, label: str) -> str | None:
 
 
 def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | None = None) -> dict:
-    """A mapping to confirm, with the reason for each column (``why``: previous, data, header, none)."""
+    """A mapping to confirm, with the reason for each column (``why``: previous, data, header, none) and for each
+    quantity column's number format (``number_why``: previous, data, changed — see :func:`number_format.propose`)."""
     prev_columns = (previous or {}).get("columns") or {}
     columns: dict[str, dict] = {}
     why: dict[str, str] = {}
@@ -237,10 +245,23 @@ def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | 
     if len(categories) == 1 and why[categories[0]] != "previous" \
             and facts[categories[0]]["path_order"] == LEAF_FIRST:
         columns[categories[0]]["path_order"] = LEAF_FIRST  # a previous import's order is kept as it was confirmed
+    # An answer counts for the sheet it was given on; the upload it was chosen for is never carried over.
+    same_sheet = (previous or {}).get("sheet") == sample.sheet
+    number_why: dict[str, str] = {}
+    for label, spec in columns.items():
+        last = spec.pop("number_format", None)
+        spec.pop(number_format.UPLOAD_KEY, None)
+        if not number_format.is_quantity(spec["field"]):
+            continue
+        chosen, reason = number_format.propose(facts[label]["numbers"], last if same_sheet else None)
+        if chosen:
+            spec["number_format"] = chosen
+        if reason:
+            number_why[label] = reason
     key = list((previous or {}).get("key") or [])
     if not key or not all(_key_part_mapped(k, columns) for k in key):
         key = _suggest_key(columns, facts)
-    return {"sheet": sample.sheet, "columns": columns, "key": key, "why": why}
+    return {"sheet": sample.sheet, "columns": columns, "key": key, "why": why, "number_why": number_why}
 
 
 def _key_part_mapped(part: str, columns: dict[str, dict]) -> bool:
@@ -298,6 +319,15 @@ def validate(mapping: Any) -> dict:
                     hint="Mass in mg, g, kg, t, lb or oz; volume in ml, cl, dl, l or m3.",
                 )
             clean["unit"] = unit
+        fmt = spec.get("number_format")
+        if fmt and number_format.is_quantity(field):
+            if fmt not in NUMBER_FORMATS:
+                raise PrismError(f"'{fmt}' is not a number format (column '{label}').", code="mapping_invalid",
+                                 hint="Use decimal_comma (1.000,5) or decimal_point (1,000.5).")
+            clean["number_format"] = fmt
+            upload = spec.get(number_format.UPLOAD_KEY)
+            if isinstance(upload, str) and _UPLOAD_ID.match(upload):
+                clean[number_format.UPLOAD_KEY] = upload
         if field == "category":
             level = spec.get("level") or 1
             if not isinstance(level, int) or not 1 <= level <= MAX_CATEGORY_LEVELS:

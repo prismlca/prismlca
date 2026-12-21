@@ -13,6 +13,14 @@ import ImportSheet from './ImportSheet'
  */
 const P = '/api/v1/orchestration/portfolios/pf'
 
+/** A column whose values show nothing about their decimal sign and never read two ways. */
+const NO_NUMBERS: ColumnInfo['numbers'] = {
+  shows: [],
+  examples: { decimal_comma: [], decimal_point: [] },
+  ambiguous: 0,
+  readings: []
+}
+
 const inspection: Inspection = {
   upload_id: 'a'.repeat(64),
   file: 'list.csv',
@@ -30,7 +38,8 @@ const inspection: Inspection = {
       gtin: false,
       kind: null,
       path_order: null,
-      path_example: null
+      path_example: null,
+      numbers: NO_NUMBERS
     },
     {
       key: 'Bezeichnung',
@@ -41,7 +50,8 @@ const inspection: Inspection = {
       gtin: false,
       kind: null,
       path_order: null,
-      path_example: null
+      path_example: null,
+      numbers: NO_NUMBERS
     },
     {
       key: 'Inhalt',
@@ -52,7 +62,8 @@ const inspection: Inspection = {
       gtin: false,
       kind: 'volume',
       path_order: null,
-      path_example: null
+      path_example: null,
+      numbers: NO_NUMBERS
     }
   ],
   suggestion: {
@@ -63,7 +74,8 @@ const inspection: Inspection = {
       Inhalt: { field: 'volume' }
     },
     key: ['article_no'],
-    why: { 'Art.-Nr.': 'data', Bezeichnung: 'none', Inhalt: 'data' }
+    why: { 'Art.-Nr.': 'data', Bezeichnung: 'none', Inhalt: 'data' },
+    number_why: {}
   }
 }
 
@@ -77,7 +89,8 @@ const pathColumn = (key: string): ColumnInfo => ({
   gtin: false,
   kind: null,
   path_order: 'leaf_first',
-  path_example: ['Shampoo', 'Hair care']
+  path_example: ['Shampoo', 'Hair care'],
+  numbers: NO_NUMBERS
 })
 const leafFirst: Inspection = {
   ...inspection,

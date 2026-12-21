@@ -246,12 +246,19 @@ export interface RunLive {
 /** Which end of a category path written into one cell is the top level (backend orchestration/normalize.py). */
 export type PathOrder = 'root_first' | 'leaf_first'
 
+/** Which sign a quantity column's numbers use as the decimal one (backend orchestration/number_format.py). */
+export type NumberFormat = 'decimal_comma' | 'decimal_point'
+
 export interface MappingColumnSpec {
   field: string
   unit?: string
   level?: number
   /** Said only when the paths are written leaf first ("Shampoo > Hair care"); absent is root first. */
   path_order?: PathOrder
+  /** How the column's numbers that read either way ("1.000") are read. */
+  number_format?: NumberFormat
+  /** The upload the person chose the number format for: only such an answer may go against the cells. */
+  number_format_upload?: string
 }
 
 /** One column as the mapping proposal sees it: its label and a few values. */
