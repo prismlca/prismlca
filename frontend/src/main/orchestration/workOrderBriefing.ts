@@ -67,6 +67,14 @@ export interface WorkOrderBrief {
 const show = (v: unknown): string =>
   v === null || v === undefined || v === '' ? '(empty)' : typeof v === 'string' ? v : JSON.stringify(v)
 
+/** A value of the product list in a change: quoted, so text from the list never stands as a line of the briefing. */
+const delivered = (v: unknown): string =>
+  v === null || v === undefined || v === '' ? '(empty)' : JSON.stringify(v)
+
+/** A changed field's name; an unread cell's text is named as such, and a column name stays on one line. */
+const changedField = (field: string): string =>
+  (field.startsWith('unread.') ? `${field.slice(7)} (not read)` : field).replace(/\s+/g, ' ')
+
 const where = (o: { process?: string; uid?: string; label?: string | null }): string =>
   [o.label ? `“${o.label}”` : '', o.process ? `in ${o.process}${o.uid ? `/${o.uid}` : ''}` : '']
     .filter(Boolean)
@@ -134,7 +142,7 @@ export function workOrderBlock(w: WorkOrderBrief, model: string): string {
   if (w.product_changes.length) {
     lines.push('The product data changed since the model was built (field: before → after):')
     for (const c of w.product_changes.slice(0, MAX_ITEMS))
-      lines.push(`- ${c.field}: ${show(c.before)} → ${show(c.after)}`)
+      lines.push(`- ${changedField(c.field)}: ${delivered(c.before)} → ${delivered(c.after)}`)
     lines.push(
       'Bring the model in line with the data as it is now (<product> above); what the change does not touch stays.'
     )

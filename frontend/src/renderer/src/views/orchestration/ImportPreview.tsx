@@ -16,7 +16,12 @@ function show(v: unknown): string {
 }
 
 function changeText(c: FieldChange): string {
-  const field = c.field === 'category_hints' ? 'category' : c.field.replace(/^extra\./, '')
+  const field =
+    c.field === 'category_hints'
+      ? 'category'
+      : c.field.startsWith('unread.')
+        ? `${c.field.slice(7)} (not read)`
+        : c.field.replace(/^extra\./, '')
   return `${field}: ${show(c.before)} → ${show(c.after)}`
 }
 

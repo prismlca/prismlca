@@ -59,6 +59,12 @@ EXTRA, IGNORE = "extra", "ignore"
 #: and no model goes stale for them. Target → the part of the supplier value it feeds.
 SUPPLIER = {"supplier_value": "value", "supplier_unit": "unit", "supplier_per": "per",
             "supplier_source": "source", "supplier_boundary": "boundary"}
+#: Not a mapping target: the text of every delivered cell the import could not read, by field, with the unit the
+#: mapping gives its column. It stands among the fields so that it counts for the hash — a model built while the
+#: cell said "6 x 1,5 l" is out of date when it says "6 x 2 l", though neither was read. Never a value of the field
+#: it is named after. Its provenance, when a ``content`` cell filled that field all the same, is kept under
+#: ``unread.<field>``.
+UNREAD = "unread"
 MAX_CATEGORY_LEVELS = 6
 #: Which end of a category path written into one cell is the top level. Root first ("Hair care > Shampoo")
 #: is what a mapping means when it says nothing; leaf first ("Shampoo > Hair care") is said in the mapping.
@@ -329,7 +335,8 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
     level?, path_order?, number_format?}; a column the mapping does not name is kept as an extra field.
 
     A ``content`` cell fills the field of its kind only where no column mapped to that field gave a value:
-    a column that names the net mass says more than one that mixes kinds."""
+    a column that names the net mass says more than one that mixes kinds. A cell that delivered text the import
+    could not read keeps that text under :data:`UNREAD`, never as the field's value."""
     fields: dict[str, Any] = {}
     provenance: dict[str, Any] = {}
     warnings: list[tuple[str, str]] = []
@@ -352,7 +359,7 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
             continue
         if label in unevaluated:
             key = f"extra.{label}" if field == EXTRA else field
-            provenance[key] = {"column": label, "missing": True, "problem": "formula without a stored value"}
+            provenance[key] = {"column": label, "missing": True, "problem": "formula without a stored result"}
             warnings.append(
                 (key, f"'{label}' holds a formula no spreadsheet application has calculated; open the file "
                       "in one, save it, and import again")
@@ -382,6 +389,8 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
             entry: dict[str, Any] = {"column": label, "from": clean_text(value)} | _read_with(value, spec.get("number_format"))
             if quantity.value is None:
                 entry.update(missing=True, problem=quantity.problem)
+                if spec.get("unit"):  # what a bare number in the cell would have meant
+                    entry["unit"] = spec["unit"]
                 warnings.append((field, f"{label}: {quantity.problem}"))
             else:
                 fields[field] = {"value": quantity.value, "unit": quantity.unit}
@@ -397,6 +406,9 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
     for target, (quantity, entry) in declared.items():
         if target not in fields:
             fields[target] = quantity
+            rejected = provenance.get(target) or {}
+            if rejected.get("missing") and (rejected.get("from") or rejected.get("problem")):
+                provenance[f"{UNREAD}.{target}"] = rejected
             provenance[target] = entry
         elif fields[target] != quantity:
             other = provenance[target]
@@ -412,6 +424,9 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
             provenance["category_hints"] = {"columns": sorted(category_columns), "missing": True}
     if extra:
         fields["extra"] = extra
+    unread = _unread(provenance)
+    if unread:
+        fields[UNREAD] = unread
     return Normalized(fields, provenance, warnings, content, supplier)
 
 
@@ -428,6 +443,17 @@ def _supplier_cell(field: str, value: Any) -> Any:
         return None
     number, _unit = parse_number(text)
     return number if number is not None else text
+
+
+def _unread(provenance: dict) -> dict[str, str]:
+    """The text of each delivered cell the import could not read, by field, with the unit the mapping gives its
+    column: a new unit makes the same text mean something else."""
+    out = {}
+    for key, entry in provenance.items():
+        if entry.get("missing") and entry.get("from"):
+            unit = f" (column unit {entry['unit']})" if entry.get("unit") else ""
+            out[key.removeprefix(f"{UNREAD}.")] = entry["from"] + unit
+    return out
 
 
 def _declared_content(label: str, value: Any, number_format: str | None, declared: dict, provenance: dict,
@@ -487,11 +513,12 @@ def external_key(fields: dict, key_fields: list[str], content: dict | None = Non
 
 
 def diff(before: dict, after: dict) -> list[dict]:
-    """Field by field what changed between two normalised records — extra fields one by one."""
+    """Field by field what changed between two normalised records — extra fields and unread cells one by one."""
     def flat(record: dict) -> dict:
-        out = {k: v for k, v in record.items() if k != "extra"}
-        for label, value in (record.get("extra") or {}).items():
-            out[f"extra.{label}"] = value
+        out = {k: v for k, v in record.items() if k not in (EXTRA, UNREAD)}
+        for group in (EXTRA, UNREAD):
+            for label, value in (record.get(group) or {}).items():
+                out[f"{group}.{label}"] = value
         return out
 
     a, b = flat(before), flat(after)

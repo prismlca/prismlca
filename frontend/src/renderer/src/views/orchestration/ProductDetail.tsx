@@ -16,6 +16,8 @@ const LABEL = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.label])
 function fieldLabel(key: string): string {
   if (key === 'category_hints') return 'Category'
   if (key.startsWith('extra.')) return key.slice(6)
+  // A delivered cell the import could not read, apart from the field's value.
+  if (key.startsWith('unread.')) return `${fieldLabel(key.slice(7))} (not read)`
   return LABEL.get(key) ?? key
 }
 
@@ -68,10 +70,13 @@ export default function ProductDetail(props: Props): JSX.Element {
       </aside>
     )
 
+  // Unread cell texts are not data: each shows as a missing row below, with what the cell said.
   const fields = Object.entries(p.fields).flatMap(([k, v]) =>
-    k === 'extra' && v && typeof v === 'object'
-      ? Object.entries(v as Record<string, unknown>).map(([label, x]) => [`extra.${label}`, x] as const)
-      : [[k, v] as const]
+    k === 'unread'
+      ? []
+      : k === 'extra' && v && typeof v === 'object'
+        ? Object.entries(v as Record<string, unknown>).map(([label, x]) => [`extra.${label}`, x] as const)
+        : [[k, v] as const]
   )
   const missing = Object.entries(p.provenance).filter(([, prov]) => prov.missing)
 
