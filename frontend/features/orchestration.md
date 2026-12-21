@@ -19,7 +19,9 @@ page writes a model.
   says what the data takes (backups, product lists, records) with "Free … MB" (or "Nothing to free"), which
   deletes what the keeping rules let go: backups older than 30 days that are not their model's newest,
   originals of older deliveries, uploads never imported; never a backup of a run that has not ended, so it
-  works during a run. The General page's Reset switches the mode off and keeps the data. Neither the switch
+  works during a run. Below it a note says the data belongs to the workspace and moves with it: back up the
+  workspace in the workspace box, restore the backup on the other computer, then switch the mode on there and
+  enter the AI provider keys (both stay with each computer). The General page's Reset switches the mode off and keeps the data. Neither the switch
   nor "Remove…" changes a model.
 - Portfolios: "Create a portfolio" on the empty page, later "Portfolio" (plus); the "Portfolio" dropdown,
   "Rename portfolio", "Delete portfolio" (with a confirmation). Names are unique per workspace.

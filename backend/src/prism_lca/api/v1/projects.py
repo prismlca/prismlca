@@ -141,6 +141,8 @@ def restore_project(request: Request, body: RestoreRequest) -> dict:
                 study.migrate_active_workspace(prefer_legacy=True)
             except OSError as exc:
                 study_error = exc
+            # The records came with the backup and are now the active workspace's: as when it is opened.
+            _end_runs_nothing_works()
     # `overwrite=True` replaces a project directory under a path that may already be cached, audit
     # log included — so the counts have to go even though no project was activated here. Also when the
     # study step below failed: the restore itself has happened.
@@ -196,6 +198,7 @@ def _workspace_opened(request: Request, name: str) -> None:
         _ensure_library(request.app)
         _safe_locations(request.app)
         _hygiene()
+        _end_runs_nothing_works()
         # The same one-time migration the app start runs, for the same reason: a project that was last
         # opened by an older version still keeps its parameters and scenarios project-wide, and the
         # per-model readers see none of them until it has run. Startup only ever migrates the project
@@ -206,6 +209,23 @@ def _workspace_opened(request: Request, name: str) -> None:
             _params.migrate_project_to_models()
         except Exception as exc:  # noqa: BLE001 - never let a migration block a project switch
             _log.swallowed(exc, "activate_project")
+
+
+def _end_runs_nothing_works() -> None:
+    """A batch run's records say "running" only while this app works it, and nothing works a run of the
+    workspace being opened (or restored over the active one): a run holds its workspace from its first product
+    to its last, so the switch or the restore would have been refused. Records that say so all the same came along with the workspace — the app was closed during
+    a run there while another workspace was open, or a backup taken during a run was restored — and are put where
+    the app start puts them (the main process sweeps the workspace it starts in): interrupted, for Resume."""
+    from prism_lca.engine import reservation
+    from prism_lca.orchestration import runs
+
+    if reservation.status() is not None:
+        return
+    try:
+        runs.sweep_after_restart()
+    except Exception as exc:  # noqa: BLE001 - records left as they are wait for the next app start
+        _log.swallowed(exc, "activate_project.runs")
 
 
 # `:path` for the same reason as activate.
