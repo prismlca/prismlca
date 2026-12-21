@@ -1,7 +1,8 @@
 /**
  * The column mapping to confirm: for each column of the list, the product field it feeds (with its unit
- * or category level, and for the one category column whose cells hold paths, which end is the top
- * level), and below the table the fields that identify a product from one delivery to the next.
+ * or category level, for the one category column whose cells hold paths which end is the top level, and
+ * for a quantity whose values read two ways its number format), and below the table the fields that
+ * identify a product from one delivery to the next.
  */
 import {
   EXTRA_FIELD,
@@ -12,8 +13,10 @@ import {
   VOLUME_UNITS,
   type MappingColumnSpec
 } from '../../../../shared/orchestration'
-import type { ColumnInfo, Mapping } from './api'
+import type { ColumnInfo, Mapping, NumberWhy } from './api'
 import { categorySpec } from './categorySpec'
+import { isQuantity, numberSpec, showsNumberPick } from './numberFormat'
+import NumberFormatPick from './NumberFormatPick'
 
 const KIND = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.kind]))
 const LABEL = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.label]))
@@ -40,10 +43,20 @@ interface Props {
   columns: ColumnInfo[]
   mapping: Mapping
   why: Record<string, string>
+  numberWhy: Record<string, NumberWhy>
+  /** The upload the mapping is for: a number format the person chooses is chosen for it. */
+  uploadId: string
   onChange: (m: Mapping) => void
 }
 
-export default function MappingTable({ columns, mapping, why, onChange }: Props): JSX.Element {
+export default function MappingTable({
+  columns,
+  mapping,
+  why,
+  numberWhy,
+  uploadId,
+  onChange
+}: Props): JSX.Element {
   const setColumn = (label: string, spec: MappingColumnSpec): void => {
     const next = { ...mapping, columns: { ...mapping.columns, [label]: spec } }
     const valid = new Set(keyOptions(next).map((k) => k.id))
@@ -90,7 +103,15 @@ export default function MappingTable({ columns, mapping, why, onChange }: Props)
                       value={spec.field}
                       onChange={(e) => {
                         const field = e.target.value
-                        setColumn(c.key, field === 'category' ? categorySpec(c, 1) : { field })
+                        // A number format chosen stays with the column; a quantity without one takes the
+                        // one its values show.
+                        const numbers = isQuantity(field)
+                          ? numberSpec(c, spec, numberWhy[c.key])
+                          : numberSpec(undefined, spec, undefined)
+                        setColumn(
+                          c.key,
+                          field === 'category' ? { ...categorySpec(c, 1), ...numbers } : { field, ...numbers }
+                        )
                       }}
                     >
                       {PRODUCT_FIELDS.map((f) => (
@@ -112,9 +133,7 @@ export default function MappingTable({ columns, mapping, why, onChange }: Props)
                         className="orch-select"
                         aria-label={`Unit for ${c.key}`}
                         value={spec.unit ?? ''}
-                        onChange={(e) =>
-                          setColumn(c.key, { field: spec.field, unit: e.target.value || undefined })
-                        }
+                        onChange={(e) => setColumn(c.key, { ...spec, unit: e.target.value || undefined })}
                       >
                         <option value="">from the values</option>
                         {(kind === 'mass' ? MASS_UNITS : VOLUME_UNITS).map((u) => (
@@ -132,7 +151,7 @@ export default function MappingTable({ columns, mapping, why, onChange }: Props)
                         value={spec.unit ?? ''}
                         onChange={(e) =>
                           setColumn(c.key, {
-                            field: spec.field,
+                            ...spec,
                             unit: e.target.value.trim() ? e.target.value : undefined
                           })
                         }
@@ -164,7 +183,8 @@ export default function MappingTable({ columns, mapping, why, onChange }: Props)
                                 setColumn(c.key, {
                                   field: 'category',
                                   level: spec.level ?? 1,
-                                  ...(e.target.value === 'leaf_first' ? { path_order: 'leaf_first' } : {})
+                                  ...(e.target.value === 'leaf_first' ? { path_order: 'leaf_first' } : {}),
+                                  ...numberSpec(undefined, spec, undefined)
                                 })
                               }
                             >
@@ -186,6 +206,16 @@ export default function MappingTable({ columns, mapping, why, onChange }: Props)
                           </>
                         ) : null}
                       </div>
+                    ) : null}
+                    {showsNumberPick(c, spec, numberWhy[c.key]) ? (
+                      <NumberFormatPick
+                        column={c}
+                        spec={spec}
+                        why={numberWhy[c.key]}
+                        uploadId={uploadId}
+                        columns={columns}
+                        onChange={(next) => setColumn(c.key, next)}
+                      />
                     ) : null}
                   </td>
                 </tr>

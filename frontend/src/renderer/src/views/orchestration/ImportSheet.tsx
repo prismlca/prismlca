@@ -1,16 +1,18 @@
 /**
  * Importing a product list, in three steps: choose the file, confirm how its columns map to product
- * fields, see what the import would change — then import. The next delivery of the same list starts
- * from the mapping it had last time.
+ * fields, see what the import would change — then import exactly what was shown. The next delivery of the
+ * same list starts from the mapping it had last time. A quantity column whose values read two ways
+ * ("1.000 g") and do not show which holds the changes back until the person chooses its number format.
  */
 import { useState } from 'react'
 
 import Overlay from '../../components/Overlay'
 import { SparkleIcon } from '../../components/icons'
-import { orch, readBase64, type Inspection, type Mapping, type Preview } from './api'
+import { orch, readBase64, type Inspection, type Mapping, type NumberWhy, type Preview } from './api'
 import { categorySpec } from './categorySpec'
 import ImportPreview from './ImportPreview'
 import MappingTable from './MappingTable'
+import { isQuantity, numberOpen, numberSpec } from './numberFormat'
 
 interface Props {
   portfolioId: string
@@ -29,8 +31,11 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
   const [inspection, setInspection] = useState<Inspection | null>(null)
   const [mapping, setMapping] = useState<Mapping | null>(null)
   const [why, setWhy] = useState<Record<string, string>>({})
+  const [numberWhy, setNumberWhy] = useState<Record<string, NumberWhy>>({})
   const [label, setLabel] = useState('')
   const [preview, setPreview] = useState<Preview | null>(null)
+  // The mapping the shown changes were computed with: the import takes exactly that one.
+  const [previewed, setPreviewed] = useState<Mapping | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -53,6 +58,7 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
     setInspection(res)
     setMapping({ sheet: res.suggestion.sheet, columns: res.suggestion.columns, key: res.suggestion.key })
     setWhy(res.suggestion.why)
+    setNumberWhy(res.suggestion.number_why ?? {})
     setPreview(null)
   }
 
@@ -78,22 +84,27 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
       setError(advice.error)
       return
     }
-    // The model sees five values of a column and says nothing about its path order: a column that is a
-    // category already keeps the order it has, a new one takes the order read from all its values.
+    // The model sees five values of a column and says nothing about its path order or number format: a
+    // column that is a category already keeps the order it has, a new one takes the order read from all its
+    // values; a number format chosen stays, else a quantity takes the one its values show.
     setMapping((cur) => {
       if (!cur) return cur
       const advised = Object.entries(advice.columns).map(([label, spec]) => {
-        if (spec.field !== 'category') return [label, spec]
-        const level = spec.level ?? 1
         const had = cur.columns[label]
+        const column = inspection.columns.find((c) => c.key === label)
+        if (spec.field !== 'category')
+          return [
+            label,
+            isQuantity(spec.field)
+              ? { ...spec, ...numberSpec(column, had, numberWhy[label]) }
+              : { ...spec, ...numberSpec(undefined, had, undefined) }
+          ]
+        const level = spec.level ?? 1
         return [
           label,
           had?.field === 'category'
             ? { ...had, level }
-            : categorySpec(
-                inspection.columns.find((c) => c.key === label),
-                level
-              )
+            : { ...categorySpec(column, level), ...numberSpec(undefined, had, undefined) }
         ]
       })
       return {
@@ -108,25 +119,43 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
 
   const showPreview = async (): Promise<void> => {
     if (!inspection || !mapping) return
+    const sent = mapping
     const res = await step('Comparing with the portfolio…', () =>
-      orch.preview(portfolioId, inspection.upload_id, sourceId, mapping)
+      orch.preview(portfolioId, inspection.upload_id, sourceId, sent)
     )
-    if (res) setPreview(res)
+    if (res) {
+      setPreview(res)
+      setPreviewed(sent)
+    }
   }
 
   const commit = async (): Promise<void> => {
-    if (!inspection || !mapping) return
+    if (!inspection || !previewed) return
     const res = await step('Importing…', () =>
       orch.commit(
         portfolioId,
         inspection.upload_id,
         sourceId,
         sourceId ? null : label.trim() || null,
-        mapping
+        previewed
       )
     )
     if (res) onImported()
   }
+
+  const unanswered =
+    inspection && mapping
+      ? inspection.columns
+          .filter((c) =>
+            numberOpen(
+              c,
+              mapping.columns[c.key] ?? { field: 'extra' },
+              numberWhy[c.key],
+              inspection.upload_id
+            )
+          )
+          .map((c) => c.key)
+      : []
 
   return (
     <Overlay onClose={onClose} className="modal sheet orch-import" label="Import product list">
@@ -195,7 +224,14 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
                 <SparkleIcon /> Suggest with AI
               </button>
             </div>
-            <MappingTable columns={inspection.columns} mapping={mapping} why={why} onChange={setMapping} />
+            <MappingTable
+              columns={inspection.columns}
+              mapping={mapping}
+              why={why}
+              numberWhy={numberWhy}
+              uploadId={inspection.upload_id}
+              onChange={setMapping}
+            />
           </>
         ) : null}
         {error ? <div className="wb-error orch-import-error">{error}</div> : null}
@@ -218,12 +254,17 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
           </>
         ) : (
           <>
+            {unanswered.length ? (
+              <span className="hint-sm">
+                Choose the number format for {unanswered.join(', ')} to see the changes.
+              </span>
+            ) : null}
             <button className="btn sm" onClick={onClose}>
               Cancel
             </button>
             <button
               className="btn sm primary"
-              disabled={!!busy || !mapping}
+              disabled={!!busy || !mapping || unanswered.length > 0}
               onClick={() => void showPreview()}
             >
               Show changes

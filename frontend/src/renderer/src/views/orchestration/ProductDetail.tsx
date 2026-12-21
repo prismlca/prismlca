@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 
 import { PRODUCT_FIELDS } from '../../../../shared/orchestration'
 import { localTime, orch, quantityText, type ProductDetail as Detail, type Quantity } from './api'
+import { readWith } from './numberFormat'
 import ProductReview from './ProductReview'
 import { STATE_LABEL } from './ProductTable'
 import type { Scores } from './reviewApi'
@@ -123,6 +124,9 @@ export default function ProductDetail(props: Props): JSX.Element {
                   {show(v)}
                   {prov?.converted ? <span className="orch-from">{prov.converted}</span> : null}
                   {from ? <span className="orch-from">column {from}</span> : null}
+                  {prov?.number_format ? (
+                    <span className="orch-from">{readWith(prov.number_format)}</span>
+                  ) : null}
                 </td>
               </tr>
             )

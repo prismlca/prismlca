@@ -9,7 +9,9 @@ A product absent from a full snapshot is marked "no longer delivered", never del
 has one, is the user's. A product whose data changed leaves its model behind: one waiting for review or accepted
 is ``stale`` from this import on (bindings.py ``outdate``), and the work order "Product data updated" proposes
 bringing it up to the new data. A row whose key is missing or repeated is not imported and is listed with its row
-number, so the person can fix the file — a repeated key never overwrites the product it names.
+number, so the person can fix the file — a repeated key never overwrites the product it names. A quantity column
+whose numbers read two ways (``1.000 g``) is read by the number format its cells show or the mapping answers;
+preview and import refuse a mapping that leaves it open (number_format.py), before anything is written.
 
 Uploads land in ``sources/pending/`` under their hash; the import moves the file to ``sources/``, where it
 stays as the original of that snapshot while it is one of its source's newest (storage.py). Uploads nobody
@@ -23,13 +25,15 @@ import re
 import sqlite3
 import time
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import bindings, store, tree
+from prism_lca.orchestration import bindings, number_format, store, tree
 from prism_lca.orchestration import mapping as mapping_mod
+from prism_lca.orchestration.connectors.base import SourceRecord
 from prism_lca.orchestration.connectors.file import FileConnector
 from prism_lca.orchestration.normalize import content_hash, diff, external_key, normalize
 from prism_lca.orchestration.portfolios import check_portfolio
@@ -154,36 +158,42 @@ def _existing(conn: sqlite3.Connection | None, source_id: str | None) -> dict[st
     }
 
 
-def plan(conn: sqlite3.Connection | None, source_id: str | None, connector: FileConnector, mapping: dict) -> Plan:
-    out = Plan()
-    columns, key_fields = mapping["columns"], mapping["key"]
-    by_key: dict[str, list[Row]] = {}
+def _records(connector: FileConnector) -> Iterator[SourceRecord]:
     cursor: str | None = None
     while True:
         page = connector.read(cursor)
-        for record in page.records:
-            out.rows += 1
-            norm = normalize(record.values, record.unevaluated, columns)
-            key = external_key(norm.fields, key_fields, norm.content)
-            reasons = []
-            if key is None:
-                reasons.append("the key (" + ", ".join(key_fields) + ") is empty")
-            if not norm.fields.get("name"):
-                reasons.append("no product name")
-            if reasons:
-                out.invalid.append({"row": record.position, "key": key, "reasons": reasons})
-                continue
-            row = Row(record.position, key, norm.fields, norm.provenance, dict(record.values),
-                      content_hash(norm.fields))
-            by_key.setdefault(key, []).append(row)
-            count = norm.fields.get("count")
-            if count:
-                out.counted.setdefault(count["unit"].casefold(), [count["unit"], 0])[1] += 1
-            for fname, message in norm.warnings:
-                out.warnings.append({"row": record.position, "key": key, "field": fname, "message": message})
+        yield from page.records
         if page.next_cursor is None:
-            break
+            return
         cursor = page.next_cursor
+
+
+def plan(conn: sqlite3.Connection | None, source_id: str | None, connector: FileConnector, mapping: dict) -> Plan:
+    """What importing the upload with ``mapping`` would do. The mapping is the one :func:`number_format.settle`
+    returned: every quantity column with numbers that read two ways says how they are read."""
+    out = Plan()
+    columns, key_fields = mapping["columns"], mapping["key"]
+    by_key: dict[str, list[Row]] = {}
+    for record in _records(connector):
+        out.rows += 1
+        norm = normalize(record.values, record.unevaluated, columns)
+        key = external_key(norm.fields, key_fields, norm.content)
+        reasons = []
+        if key is None:
+            reasons.append("the key (" + ", ".join(key_fields) + ") is empty")
+        if not norm.fields.get("name"):
+            reasons.append("no product name")
+        if reasons:
+            out.invalid.append({"row": record.position, "key": key, "reasons": reasons})
+            continue
+        row = Row(record.position, key, norm.fields, norm.provenance, dict(record.values),
+                  content_hash(norm.fields))
+        by_key.setdefault(key, []).append(row)
+        count = norm.fields.get("count")
+        if count:
+            out.counted.setdefault(count["unit"].casefold(), [count["unit"], 0])[1] += 1
+        for fname, message in norm.warnings:
+            out.warnings.append({"row": record.position, "key": key, "field": fname, "message": message})
 
     existing = _existing(conn, source_id)
     for key, rows in by_key.items():
@@ -289,13 +299,26 @@ def inspect(portfolio_id: str, upload_id: str, sheet: str | None, source_id: str
     }
 
 
+def _settled(connector: FileConnector, clean: dict, source: sqlite3.Row | None) -> dict:
+    """The mapping with every unclear number format answered, or the refusal that names the columns."""
+    previous = json.loads(source["mapping"]) if source is not None else None
+    return number_format.settle(_records(connector), clean, previous, connector.sha256)
+
+
+def _with_applied_formats(clean: dict, settled: dict) -> dict:
+    """The mapping as confirmed, with the number format every column with ambiguous cells was read by."""
+    applied = {label: spec["number_format"] for label, spec in settled["columns"].items() if spec.get("number_format")}
+    return {**clean, "columns": {label: {**spec, "number_format": applied[label]} if label in applied else spec
+                                 for label, spec in clean["columns"].items()}}
+
+
 def preview(portfolio_id: str, upload_id: str, source_id: str | None, raw_mapping: dict) -> dict:
     clean = mapping_mod.validate(raw_mapping)
     connector = open_upload(upload_id, clean["sheet"])
     with store.reading() as conn:
         check_portfolio(conn, portfolio_id)
-        _source(conn, portfolio_id, source_id)
-        result = plan(conn, source_id, connector, clean)
+        source = _source(conn, portfolio_id, source_id)
+        result = plan(conn, source_id, connector, _settled(connector, clean, source))
     return describe(result, clean)
 
 
@@ -309,18 +332,22 @@ def commit(portfolio_id: str, upload_id: str, source_id: str | None, label: str 
         connector = open_upload(upload_id, clean["sheet"], base)
         check_portfolio(conn, portfolio_id)
         source = _source(conn, portfolio_id, source_id)
+        settled = _settled(connector, clean, source)  # refuses before anything is written
+        # The next delivery starts from the formats this one was read with, also those the cells settled.
+        kept = json.dumps(_with_applied_formats(clean, settled), ensure_ascii=False)
         if source is None:
             source_id = str(uuid.uuid4())
             conn.execute(
                 "INSERT INTO source (id, portfolio_id, adapter, label, mapping, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (source_id, portfolio_id, connector.adapter, (label or connector.filename).strip()[:200],
-                 json.dumps(clean, ensure_ascii=False), now),
+                (source_id, portfolio_id, connector.adapter, (label or connector.filename).strip()[:200], kept, now),
             )
         else:
-            conn.execute("UPDATE source SET mapping = ? WHERE id = ?", (json.dumps(clean, ensure_ascii=False), source_id))
-        result = plan(conn, source_id, connector, clean)
+            conn.execute("UPDATE source SET mapping = ? WHERE id = ?", (kept, source_id))
+        result = plan(conn, source_id, connector, settled)
         snapshot_id = str(uuid.uuid4())
-        summary = {**stats(result), "invalid_rows": result.invalid[:LIST_LIMIT], "warning_rows": result.warnings[:LIST_LIMIT]}
+        summary = {**stats(result), "invalid_rows": result.invalid[:LIST_LIMIT], "warning_rows": result.warnings[:LIST_LIMIT],
+                   "number_formats": {label: spec["number_format"] for label, spec in settled["columns"].items()
+                                      if spec.get("number_format")}}
         conn.execute(
             "INSERT INTO source_snapshot (id, source_id, taken_at, origin, stats) VALUES (?, ?, ?, ?, ?)",
             (snapshot_id, source_id, now, json.dumps(connector.identity(), ensure_ascii=False),

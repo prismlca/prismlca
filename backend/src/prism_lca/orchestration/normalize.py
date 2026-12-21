@@ -7,9 +7,11 @@ Unicode composition, ``250`` against ``250.0``, the order of the columns or of t
 *says* reaches it: a new value, a value removed, a column mapped differently.
 
 Quantities are normalised into one unit per kind — mass in kg, volume in l — with the conversion kept in
-the provenance. A missing quantity is absent, never zero; one that cannot be read unambiguously (``1.000 g``
-is a thousand grams in Germany and one gram elsewhere; ``6 x 250 ml`` is a pack, not a volume) is absent
-too, with the problem said where the import preview shows it.
+the provenance. A missing quantity is absent, never zero; one that cannot be read unambiguously (``6 x 250 ml``
+is a pack, not a volume) is absent too, with the problem said where the import preview shows it. A number with
+one separator before exactly three digits (``1.000 g`` is a thousand grams in Germany and one gram elsewhere) is
+read by the column's number format (``number_format`` in the mapping, number_format.py); a cell that shows its
+own decimal sign (``0,5``, ``1.000,5``) is read by it whatever the column says.
 
 Some products declare their content as a count, not as a mass or volume: laundry detergent in wash loads,
 toilet paper in rolls, tablets in pieces. Such a content is a ``count`` with its unit as written (``20 Wl``):
@@ -63,12 +65,17 @@ VOLUME_UNITS = {"ml": 1e-3, "cl": 1e-2, "dl": 0.1, "l": 1.0, "ltr": 1.0, "m3": 1
 BASE = {"mass": "kg", "volume": "l"}
 #: Longer than this, a count's unit is a description rather than a unit.
 MAX_COUNT_UNIT = 24
+#: Which sign a column's numbers use as the decimal one: what the mapping says (``number_format``) and what a
+#: cell shows. AMBIGUOUS is a number that reads either way (``1.000``).
+DECIMAL_COMMA, DECIMAL_POINT, AMBIGUOUS = "decimal_comma", "decimal_point", "ambiguous"
+NUMBER_FORMATS = (DECIMAL_COMMA, DECIMAL_POINT)
+_DECIMAL_SIGN = {DECIMAL_COMMA: ",", DECIMAL_POINT: "."}
 
 _SPACE = re.compile(r"\s+")
 #: A number and, optionally, a unit of one word in any script ("250 ml", "20 Wl", "3 Stück", "20 Stk.", "2 m3").
 _QUANTITY = re.compile(r"^\s*([0-9][0-9.,'   ]*)\s*([^\W\d_]+3?)?\.?\s*$")
-_THOUSANDS_DOT = re.compile(r"^[1-9]\d{0,2}(\.\d{3})+$")
-_THOUSANDS_COMMA = re.compile(r"^[1-9]\d{0,2}(,\d{3})+$")
+#: Whole numbers grouped in thousands by one sign: one to three digits, then groups of exactly three.
+_GROUPED = {sign: re.compile(rf"^[1-9]\d{{0,2}}(?:{re.escape(sign)}\d{{3}})+$") for sign in ",."}
 #: Separators of a category path written into one cell ("Personal care > Hair care"). A slash only with
 #: space around it: "Wasch-/Reinigungsmittel" is one category.
 _PATH_SPLIT = re.compile(r"\s*(?:>|»|\|)\s*|\s+[/\\]\s+")
@@ -115,27 +122,84 @@ def clean_text(value: Any) -> str | None:
     return text or None
 
 
-def parse_number(text: str) -> tuple[float | None, str | None]:
-    """A number written by a person, in either decimal convention; (None, why) when it cannot be read or
-    could mean two things."""
-    text = text.strip()  # quoted in the messages without the space that stood before its unit ("1.000 g")
-    raw = text.replace(" ", "").replace(" ", "").replace(" ", "").replace("'", "")
-    if not raw:
-        return None, "empty"
+#: Marks that group thousands and nothing else ("1 000", "1'000"): spaces of three widths and the apostrophe.
+_GROUP_MARKS = re.compile("[\xa0\u202f ']")
+#: A whole part grouped by such marks, then optionally one decimal sign and its digits.
+_MARK_GROUPED = re.compile(r"^([1-9]\d{0,2}(?:_\d{3})+)(?:([.,])(\d+))?$")
+
+
+def _shape(raw: str) -> tuple[str, str | None]:
+    """What the separators of a number say, and by which sign: ``plain`` (none), ``decimal``, ``thousands`` (a
+    whole number grouped by the sign), ``either`` (one sign before exactly three digits: ``1.000``), ``bad``.
+
+    Spaces and apostrophes only group thousands: they must stand between groups of three (``1 000``,
+    ``1'000,5``), and then a comma or point after them is the decimal sign (``1 5`` is not a number). With both
+    signs the last is the decimal one, and the part before it must be grouped in thousands by the other
+    (``1.000,5``; ``1.0,5`` is not a number). One sign twice or more, grouped, can only group thousands
+    (``1.234.567``). One sign once is a decimal one unless it stands before exactly three digits after one to
+    three that do not start with 0: ``0,500`` and ``12,50`` are decimals, ``1.000`` and ``1,012`` read
+    either way."""
+    if _GROUP_MARKS.search(raw):
+        match = _MARK_GROUPED.match(_GROUP_MARKS.sub("_", raw))
+        if not match:
+            return "bad", None
+        return ("decimal", match.group(2)) if match.group(2) else ("plain", None)
     if "," in raw and "." in raw:
-        decimal = "," if raw.rfind(",") > raw.rfind(".") else "."
-        thousands = "." if decimal == "," else ","
-        raw = raw.replace(thousands, "").replace(decimal, ".")
-    elif "," in raw:
-        if _THOUSANDS_COMMA.match(raw):
-            return None, f"'{text}' could be read with a thousands separator or a decimal comma"
-        raw = raw.replace(",", ".")
-    elif _THOUSANDS_DOT.match(raw):
-        return None, f"'{text}' could be read with a thousands separator or a decimal point"
+        sign = "," if raw.rfind(",") > raw.rfind(".") else "."
+        whole, _, fraction = raw.rpartition(sign)
+        grouped = _GROUPED["." if sign == "," else ","].match(whole)
+        return ("decimal", sign) if grouped and fraction.isdigit() else ("bad", None)
+    sign = "," if "," in raw else "." if "." in raw else None
+    if sign is None:
+        return "plain", None
+    if _GROUPED[sign].match(raw):
+        return ("either" if raw.count(sign) == 1 else "thousands"), sign
+    return ("decimal", sign) if raw.count(sign) == 1 else ("bad", None)
+
+
+def decimal_shown(number: str) -> str | None:
+    """Which decimal sign a written number shows: DECIMAL_COMMA (``0,5``, ``1.000,5``, ``1.234.567``),
+    DECIMAL_POINT, AMBIGUOUS (``1.000``), or None (no separator, or not a number)."""
+    shape, sign = _shape(number.strip())
+    if shape == "either":
+        return AMBIGUOUS
+    if shape in ("decimal", "thousands"):
+        comma_is_decimal = (sign == ",") == (shape == "decimal")
+        return DECIMAL_COMMA if comma_is_decimal else DECIMAL_POINT
+    return None
+
+
+def parse_number(text: str, number_format: str | None = None) -> tuple[float | None, str | None]:
+    """A number written by a person, in either decimal convention; (None, why) when it cannot be read, or when it
+    could mean two things and ``number_format`` (the column's, from the mapping) does not say which."""
+    text = text.strip()  # quoted in the messages without the space that stood before its unit ("1.000 g")
+    if not text:
+        return None, "empty"
+    shape, sign = _shape(text)
+    raw = _GROUP_MARKS.sub("", text)
+    if shape == "bad":
+        return None, f"'{text}' is not a number"
+    if shape == "either":
+        if number_format not in _DECIMAL_SIGN:
+            word = "comma" if sign == "," else "point"
+            return None, f"'{text}' could be read with a thousands separator or a decimal {word}"
+        shape = "decimal" if _DECIMAL_SIGN[number_format] == sign else "thousands"
+    if shape == "thousands":
+        raw = raw.replace(sign, "")
+    elif shape == "decimal":
+        raw = raw.replace("." if sign == "," else ",", "").replace(sign, ".")
     try:
         return float(raw), None
     except ValueError:
         return None, f"'{text}' is not a number"
+
+
+def quantity_text(value: Any) -> tuple[str, str | None] | None:
+    """The number and the unit as a text cell writes them ("1.000", "g"); None for anything else."""
+    if not isinstance(value, str):
+        return None
+    match = _QUANTITY.match(value)
+    return (match.group(1).strip(), match.group(2)) if match else None
 
 
 @dataclass(frozen=True)
@@ -147,7 +211,8 @@ class Quantity:
     unit: str | None = None
 
 
-def _read(value: Any, column_unit: str | None) -> tuple[float | None, str | None, str | None]:
+def _read(value: Any, column_unit: str | None, number_format: str | None = None
+          ) -> tuple[float | None, str | None, str | None]:
     """A cell's number and unit, or the problem: a number in the column's unit, or text with its own unit."""
     if isinstance(value, bool):
         return None, None, f"'{value}' is not a quantity"
@@ -157,7 +222,7 @@ def _read(value: Any, column_unit: str | None) -> tuple[float | None, str | None
     match = _QUANTITY.match(text)
     if not match:
         return None, None, f"could not read '{text}' as one quantity"
-    number, why = parse_number(match.group(1))
+    number, why = parse_number(match.group(1), number_format)
     if number is None:
         return None, None, why
     return number, match.group(2) or column_unit, None
@@ -177,9 +242,9 @@ def count_unit(unit: str) -> tuple[str | None, str | None]:
     return name, None
 
 
-def parse_quantity(value: Any, kind: str, column_unit: str | None) -> Quantity:
+def parse_quantity(value: Any, kind: str, column_unit: str | None, number_format: str | None = None) -> Quantity:
     """A mass, volume or count from a cell: a number in the column's unit, or text with its own unit."""
-    number, unit, problem = _read(value, column_unit)
+    number, unit, problem = _read(value, column_unit, number_format)
     if number is None:
         return Quantity(None, problem)
     if not unit:
@@ -206,19 +271,19 @@ def parse_quantity(value: Any, kind: str, column_unit: str | None) -> Quantity:
     return Quantity(float(result), None, note, base)
 
 
-def parse_content(value: Any) -> tuple[str | None, Quantity]:
+def parse_content(value: Any, number_format: str | None = None) -> tuple[str | None, Quantity]:
     """A content as a label declares it, and the field it feeds: a mass the net mass, a volume the volume,
     anything else counted (``20 Wl``, ``10 St``) the count. Each cell names its unit; a bare number says
     nothing about its kind."""
     if isinstance(value, int | float) and not isinstance(value, bool):
         return None, Quantity(None, f"'{canonical_number(value)}' has no unit: a content names its unit in each cell")
-    number, unit, problem = _read(value, None)
+    number, unit, problem = _read(value, None, number_format)
     if number is None:
         return None, Quantity(None, problem)
     if not unit:
         return None, Quantity(None, "no unit: a content names its unit in each cell")
     kind = unit_kind(unit) or "count"
-    return CONTENT_TARGET[kind], parse_quantity(value, kind, None)
+    return CONTENT_TARGET[kind], parse_quantity(value, kind, None, number_format)
 
 
 def split_path(value: Any) -> list[str]:
@@ -254,7 +319,7 @@ class Normalized:
 
 def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict[str, dict]) -> Normalized:
     """One record through the mapping. ``columns`` is the mapping's column part: label → {field, unit?,
-    level?, path_order?}; a column the mapping does not name is kept as an extra field.
+    level?, path_order?, number_format?}; a column the mapping does not name is kept as an extra field.
 
     A ``content`` cell fills the field of its kind only where no column mapped to that field gave a value:
     a column that names the net mass says more than one that mixes kinds."""
@@ -293,15 +358,15 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
                 categories.append((int(spec.get("level") or 1), value, spec.get("path_order") == LEAF_FIRST))
             continue
         if field == CONTENT:
-            _declared_content(label, value, declared, provenance, warnings)
+            _declared_content(label, value, spec.get("number_format"), declared, provenance, warnings)
             continue
         if value is None:
             provenance[field] = {"column": label, "missing": True}
             continue
         kind = field_kind(field)
         if kind:
-            quantity = parse_quantity(value, kind, spec.get("unit"))
-            entry: dict[str, Any] = {"column": label, "from": clean_text(value)}
+            quantity = parse_quantity(value, kind, spec.get("unit"), spec.get("number_format"))
+            entry: dict[str, Any] = {"column": label, "from": clean_text(value)} | _read_with(value, spec.get("number_format"))
             if quantity.value is None:
                 entry.update(missing=True, problem=quantity.problem)
                 warnings.append((field, f"{label}: {quantity.problem}"))
@@ -337,13 +402,14 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
     return Normalized(fields, provenance, warnings, content)
 
 
-def _declared_content(label: str, value: Any, declared: dict, provenance: dict, warnings: list) -> None:
+def _declared_content(label: str, value: Any, number_format: str | None, declared: dict, provenance: dict,
+                      warnings: list) -> None:
     """One cell of a ``content`` column: the quantity it declares, kept for the field of its kind."""
     if value is None:
         provenance[CONTENT] = {"column": label, "missing": True}
         return
-    target, quantity = parse_content(value)
-    entry: dict[str, Any] = {"column": label, "from": clean_text(value)}
+    target, quantity = parse_content(value, number_format)
+    entry: dict[str, Any] = {"column": label, "from": clean_text(value)} | _read_with(value, number_format)
     if target is None or quantity.value is None:
         provenance[CONTENT] = entry | {"missing": True, "problem": quantity.problem}
         warnings.append((CONTENT, f"{label}: {quantity.problem}"))
@@ -351,6 +417,13 @@ def _declared_content(label: str, value: Any, declared: dict, provenance: dict, 
     if quantity.converted:
         entry["converted"] = quantity.converted
     declared[target] = ({"value": quantity.value, "unit": quantity.unit}, entry)
+
+
+def _read_with(value: Any, number_format: str | None) -> dict:
+    """For the provenance of a cell that reads two ways (``1.000 g``): the number format it was read with."""
+    written = quantity_text(value)
+    ambiguous = number_format and written and decimal_shown(written[0]) == AMBIGUOUS
+    return {"number_format": number_format} if ambiguous else {}
 
 
 def content_hash(fields: dict) -> str:

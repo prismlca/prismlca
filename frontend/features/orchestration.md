@@ -33,7 +33,8 @@ page writes a model.
   "Classification state" and "Missing only"; ticking rows shows the "Selected products" bar ("Move to node",
   "Family" + "Set family", "Confirm", "Unclassifiable", "Back to pending", "Build models"; with every row of a
   page ticked — "Select all products on this page" — "Select all N matching" ticks the matches on every page);
-  a row opens the "Product" panel (data with the column each value came from, family and why — a reason that
+  a row opens the "Product" panel (data with the column each value came from — and, for a value that reads two
+  ways, "read with a decimal comma" or "… point" —, family and why — a reason that
   points at another product of the list names it by its key —, deliveries). The
   table's "Model" column says where a product's model stands ("Being built", "Ready for review", "Accepted",
   "Outdated", with what changed in its title). Long lists come in pages, here and in every other table of the
@@ -161,7 +162,12 @@ page writes a model.
   to the column name; for the one
   category column whose cells hold paths "Path order for <column>", "Top level first" or "Top level last",
   proposed from the values, with "Tree: <top> › <below>" for one of them as it will be read and "The values
-  read top level last" when it is set against them),
+  read top level last" when it is set against them; for a quantity column with a value that reads two ways
+  ("1.000 g") "Number format for <column>", "1.000,5" or "1,000.5" — proposed
+  where the column's own values show their decimal sign ("The column writes ‘0,5 kg’", "‘1.000 g’ reads as
+  1000 g"), empty where they cannot tell, write both ways, or write the other way than the last delivery ("…
+  choose again"), with both readings of such a value and, as a hint only, what other columns write; while one
+  is empty "Show changes" waits and the line beside it names the columns),
   "Identify a product by", "Suggest with AI" (one paid request) → "Show changes" (new, changed with each
   change, back again, missing, cannot be imported, warnings; "Contents read as counts" names each counted unit
   with its rows, so a misspelt unit shows) → "Import".
