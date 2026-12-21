@@ -5,7 +5,8 @@
  * summaries, the knowledge entries every follower will read and the playbook. A family whose pilots have a
  * red light starts open. You release a family (its followers start, as copies of or beside the closest
  * pilot, as the profile says) or leave it out (its followers are cancelled); the bar at the bottom of the
- * card says what the followers are expected to cost and lets the run go on.
+ * card says what the followers are expected to cost and lets the run go on. Above the families, what the
+ * pilots' reviewers doubted about the run's settings, once for the run (SettingDoubts).
  */
 import { useEffect, useState } from 'react'
 
@@ -13,6 +14,7 @@ import type { PilotSummary, ReleaseDecision, RunForecast } from '../../../../sha
 import PilotFamily, { worstLight, type Choice } from './PilotFamily'
 import { releasedForecast } from './pilotForecast'
 import { usd } from './runApi'
+import SettingDoubts from './SettingDoubts'
 import { useScores } from './useScores'
 
 interface Props {
@@ -129,6 +131,7 @@ export default function PilotRelease(p: Props): JSX.Element | null {
           </button>
         </p>
       ) : null}
+      {view.summary.setting_doubts ? <SettingDoubts doubts={view.summary.setting_doubts} /> : null}
       <div className="orch-card-table">
         <table className="orch-table orch-fam-table" aria-label="Families and their pilots">
           <thead>

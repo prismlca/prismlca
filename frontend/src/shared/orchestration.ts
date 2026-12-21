@@ -117,6 +117,30 @@ export interface PilotEntry {
 }
 
 /** A run's pilots per family, with what they wrote: what a person sees before releasing a family. */
+/** A pilot named beside what its reviewer wrote about the run's settings. */
+interface DoubtPilot {
+  task_id: string
+  product: string | null
+  family: string | null
+}
+
+/** What the pilots' reviewers doubted about the run's settings (backend orchestration/setting_doubts.py). */
+export interface SettingDoubtsSummary {
+  /** The run's pilots, and those whose review was read — with doubts or without. */
+  pilots: number
+  read: number
+  /** One group per setting a reviewer doubted, most-named first. */
+  settings: Array<{
+    name: string
+    tags: string[]
+    pilots: Array<DoubtPilot & { doubts: Array<{ text: string; also: string[] }> }>
+  }>
+  /** Doubts no tag places, in the reviewer's words, per pilot. */
+  untagged: Array<DoubtPilot & { doubts: string[] }>
+  /** Pilots whose review could not be read: no_review | cut_off | too_long | unreadable | empty_line. */
+  unread: Array<DoubtPilot & { why: string }>
+}
+
 export interface PilotSummary {
   run_id: string
   phase: string
@@ -157,6 +181,8 @@ export interface PilotSummary {
       summary: string | null
     }>
   }>
+  /** Absent from a backend before it read them. */
+  setting_doubts?: SettingDoubtsSummary
 }
 
 /** What the followers would cost, read from what the pilots cost (main/orchestration/forecast.ts). */

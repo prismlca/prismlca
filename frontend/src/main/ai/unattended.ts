@@ -18,6 +18,15 @@ import { unknownActions, type ToolEffect } from './tools/effects'
 /** How a run meets its user: a chat with someone at the window, or nobody until it ends. */
 export type Interaction = 'chat' | 'unattended'
 
+/** What a review inside an unattended run is told was settled from outside, and how the text tags it. */
+export interface ReviewFrame {
+  /** One section of the dossier, written for the reviewer. */
+  text: string
+  /** The short name of each thing the text tags ("S1" → "Goal"), recorded with the review: the reviewer
+   *  cites the tags, and what a tag named may change after the review. */
+  tags: Record<string, string>
+}
+
 /** What a caller of an unattended run hands in. */
 export interface UnattendedPolicy {
   /** The rules for working without anyone to ask — they replace the chat's question and confirmation
@@ -25,9 +34,9 @@ export interface UnattendedPolicy {
   rules: string
   /** Tools of the caller's own, offered beside the chat's (the executor's tool slot). */
   tools?: Readonly<Record<string, Tool>>
-  /** What a review inside the run is told was settled from outside for the model under review: one
-   *  section of the dossier, written for the reviewer. Absent = nothing was; a chat never has one. */
-  reviewFrame?: string
+  /** What a review inside the run is told was settled from outside for the model under review. Absent =
+   *  nothing was; a chat never has one. */
+  reviewFrame?: ReviewFrame
 }
 
 /**

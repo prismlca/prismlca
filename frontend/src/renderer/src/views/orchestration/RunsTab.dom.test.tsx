@@ -9,7 +9,8 @@ import RunsTab from './RunsTab'
  * The run board: a working run with what it has spent, holds back and can overrun, its products in hand
  * (a click opens the model's chat, Take over asks first), Pause, Stop now and Cancel remaining (asked
  * first); a paused run says why it waits and offers Resume; built pilots wait for their release, one row per
- * family, a family with a red light open; Batch health shows what the records say.
+ * family, a family with a red light open, the reviewers' doubts about the run settings above them; Batch
+ * health shows what the records say.
  */
 const B = '/api/v1/orchestration'
 
@@ -136,7 +137,28 @@ const pilotView = {
         knowledge: [],
         pilots: [pilot('t2', 'Liquid soap', 'Soap')]
       }
-    ]
+    ],
+    // What the pilots' reviewers doubted about the run's settings, once for the run.
+    setting_doubts: {
+      pilots: 2,
+      read: 2,
+      settings: [
+        {
+          name: 'Goal',
+          tags: ['S1'],
+          pilots: [
+            {
+              task_id: 't1',
+              product: 'Shampoo Repair',
+              family: 'Shampoo',
+              doubts: [{ text: 'a public overview from estimated recipes', also: [] }]
+            }
+          ]
+        }
+      ],
+      untagged: [],
+      unread: []
+    }
   },
   forecast: {
     families: [
@@ -265,6 +287,10 @@ describe('the run board', () => {
     ).toBe('true')
     expect(within(shampoo).getByLabelText('Knowledge from the pilots of Shampoo').textContent).toContain(
       'Shampoo bottles are HDPE.'
+    )
+    // Above the families, once: what the reviewers doubted about the run's settings.
+    expect(within(release).getByRole('button', { name: 'Doubts about Goal' }).textContent).toContain(
+      'doubted in 1 of 2 pilots'
     )
     const soap = within(release).getByRole('rowgroup', { name: 'Family Soap' })
     expect(within(soap).queryByRole('button', { name: 'Open the pilot Liquid soap' })).toBeNull()

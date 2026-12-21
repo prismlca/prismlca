@@ -114,6 +114,11 @@ def test_a_run_builds_its_pilots_first_waits_for_their_release_and_its_followers
     refused = client.post(f"{API}/runs/{run['id']}/state", json={"to": "running"}, headers=H)
     assert refused.status_code == 409 and refused.json()["error"]["code"] == "run_pilots_waiting"
 
+    # What a pilot's reviewer doubted about the run's settings, in the pilot's own chat.
+    _ok(client.post("/api/v1/provenance/review", json={
+        "database": built["Shampoo Family"]["database"], "chat": "c", "frame_tags": {"S1": "Goal"},
+        "review": "[F1] The cap.\n[F2] Run settings: [S1] the goal promises more than the data carry"}, headers=H))
+
     # What the release shows: each family's pilots with their models, and the entries the pilots wrote.
     summary = _ok(client.get(f"{API}/runs/{run['id']}/pilots", headers=H))
     assert summary["waiting_for_release"] is True
@@ -122,6 +127,12 @@ def test_a_run_builds_its_pilots_first_waits_for_their_release_and_its_followers
     assert [k["topic"] for k in families["Shampoo"]["knowledge"]] == ["Shampoo bottle material"]
     assert families["Shampoo"]["followers"] == 2 and families["Hand soap"]["followers"] == 1
     assert all(p["database"] and p["self_score"] == 80 for p in families["Shampoo"]["pilots"])
+    # Once for the run: the settings its pilots' reviewers doubted, and the pilots without a review to read.
+    doubts = summary["setting_doubts"]
+    assert (doubts["pilots"], doubts["read"], len(doubts["unread"])) == (4, 1, 3)
+    assert [(s["name"], [p["product"] for p in s["pilots"]]) for s in doubts["settings"]] == [
+        ("Goal", ["Shampoo Family"])]
+    assert {u["why"] for u in doubts["unread"]} == {"no_review"}
 
     released = _ok(client.post(f"{API}/runs/{run['id']}/release", json={"decisions": [
         {"family": "Shampoo", "release": True, "playbook": "Model the bottle first, then the formulation."},

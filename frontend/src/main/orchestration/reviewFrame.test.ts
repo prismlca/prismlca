@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest'
 import type { ToolCtx } from '../ai/tools/context'
 import { TOOL_BY_NAME } from '../ai/tools/index'
 import { batchPolicy } from './batchPolicy'
-import { reviewFrame, settingLines } from './reviewFrame'
+import { frameSettings, reviewFrame } from './reviewFrame'
 import type { Profile } from './runRecords'
 
 /**
  * A reviewer inside a batch run is told what the run's profile settled for every product, so a doubt
- * about a setting is not held against the one model under review. The section is the profile itself.
+ * about a setting is not held against the one model under review. The section is the profile itself,
+ * each setting under a tag the reviewer cites, so the pilots' release can count the doubts per setting.
  */
+
+const lines = (p: Profile, rules?: Parameters<typeof frameSettings>[1]): string[] =>
+  frameSettings(p, rules).map((s) => s.line)
 
 const PROFILE: Profile = {
   purpose: 'Screening footprints of the range, as an overview.',
@@ -24,48 +28,64 @@ const PROFILE: Profile = {
   transport_defaults: { distribution_km: 500, mode: 'lorry' }
 }
 
-describe('settingLines', () => {
-  it('names each setting the person made, in the profile’s own words', () => {
-    expect(settingLines(PROFILE, [{ id: 'R1', text: 'Packaging always has its own process.' }, ''])).toEqual([
-      '- Goal of the study, word for word the same in every model of the run: “Screening footprints of the range, as an overview.”',
-      '- Functional unit: 1 piece as sold; also reported 100 ml',
-      '- System boundary: cradle-to-grave',
-      '- Life-cycle stages: materials, packaging',
-      '- Background database: background 3.x',
-      '- Impact methods: IPCC 2021 › climate change › GWP 100a',
-      '- Electricity: grid mix of the country of manufacture',
-      '- Country of sale, recorded as the study’s geography: DE',
-      '- Sources the builder may use, and no other: product data, background database (no web research)',
-      "- Distribution: 500 km by lorry, where the product's data says nothing",
-      '- Fixed rule R1: Packaging always has its own process.'
+describe('frameSettings', () => {
+  it('names each setting the person made, in the profile’s own words, each under its tag', () => {
+    expect(lines(PROFILE, [{ id: 'R1', text: 'Packaging always has its own process.' }, ''])).toEqual([
+      '- [S1] Goal of the study, word for word the same in every model of the run: “Screening footprints of the range, as an overview.”',
+      '- [S2] Functional unit: 1 piece as sold; also reported 100 ml',
+      '- [S3] System boundary: cradle-to-grave',
+      '- [S4] Life-cycle stages: materials, packaging',
+      '- [S5] Background database: background 3.x',
+      '- [S6] Impact methods: IPCC 2021 › climate change › GWP 100a',
+      '- [S7] Electricity: grid mix of the country of manufacture',
+      '- [S8] Country of sale, recorded as the study’s geography: DE',
+      '- [S9] Sources the builder may use, and no other: product data, background database (no web research)',
+      "- [S10] Distribution: 500 km by lorry, where the product's data says nothing",
+      '- [S11] Fixed rule R1: Packaging always has its own process.'
     ])
   })
 
+  it('numbers only the settings that were made, so a tag means what this profile set', () => {
+    const settings = frameSettings({ purpose: 'x', electricity: 'grid mix' }, ['Use the market.'])
+    expect(settings.map((s) => [s.tag, s.name])).toEqual([
+      ['S1', 'Goal'],
+      ['S2', 'Electricity'],
+      ['S3', 'Allowed sources'],
+      ['S4', 'Fixed rule 1']
+    ])
+    expect(reviewFrame({ purpose: 'x', electricity: 'grid mix' }, ['Use the market.']).tags).toEqual({
+      S1: 'Goal',
+      S2: 'Electricity',
+      S3: 'Allowed sources',
+      S4: 'Fixed rule 1'
+    })
+  })
+
   it('says that distribution lies outside a boundary that ends at the gate', () => {
-    expect(
-      settingLines({ boundary: 'cradle-to-gate', transport_defaults: { distribution_km: 500 } })
-    ).toContain('- Distribution: outside the system boundary (cradle-to-gate), so not to be modelled')
+    expect(lines({ boundary: 'cradle-to-gate', transport_defaults: { distribution_km: 500 } })).toContain(
+      '- [S3] Distribution: outside the system boundary (cradle-to-gate), so not to be modelled'
+    )
   })
 
   it('names a method family whose indicators are all taken, and web research where it is allowed', () => {
-    const lines = settingLines({
+    const made = lines({
       method_family: 'EF v3.1',
       allowed_sources: ['product data', 'web research'],
       web_research: true
     })
-    expect(lines).toContain('- Impact methods: every indicator of EF v3.1')
-    expect(lines).toContain('- Sources the builder may use, and no other: product data, web research')
+    expect(made).toContain('- [S1] Impact methods: every indicator of EF v3.1')
+    expect(made).toContain('- [S2] Sources the builder may use, and no other: product data, web research')
   })
 
   it('hands over a rule in full, as the builder gets it', () => {
     const rule = 'y'.repeat(1900)
-    expect(settingLines({ purpose: 'x' }, [rule]).at(-1)).toBe(`- Fixed rule 1: ${rule}`)
+    expect(lines({ purpose: 'x' }, [rule]).at(-1)).toBe(`- [S3] Fixed rule 1: ${rule}`)
   })
 })
 
 describe('reviewFrame', () => {
   it('keeps a doubt about a setting apart from a model that departs from one', () => {
-    const frame = reviewFrame(PROFILE)
+    const frame = reviewFrame(PROFILE).text
     expect(frame).toMatch(/^SET BY THE RUN, NOT BY THIS MODEL: /)
     // A doubt about a setting keeps an id, so its outcome and the report still carry it, but only one,
     // and never among the grave ones.
@@ -74,6 +94,8 @@ describe('reviewFrame', () => {
     expect(frame).toContain(
       'in ONE finding under "Worth a look", written as a single line that begins "Run settings:"'
     )
+    // Each doubt names its setting by tag, which is what the pilots' release counts by.
+    expect(frame).toContain('each doubt starting with the tag of the setting it doubts ("[S3] …")')
     // The counter-case stays a finding: the reviewer still judges whether the model follows the settings.
     expect(frame).toContain('A model that departs from one')
     expect(frame).toContain('is a finding of its own, in the group it deserves')
@@ -81,10 +103,13 @@ describe('reviewFrame', () => {
 })
 
 describe('review_model in a batch run', () => {
-  const dossierOf = async (frame: string | undefined): Promise<string> => {
+  const posted: unknown[] = []
+  const dossierOf = async (frame: ToolCtx['reviewFrame']): Promise<string> => {
     let dossier = ''
+    posted.length = 0
     const ctx: ToolCtx = {
-      api: async (method, path) => {
+      api: async (method, path, body) => {
+        if (method === 'POST' && path === '/api/v1/provenance/review') posted.push(body)
         if (method === 'POST') return { id: 'new-review' }
         if (path.startsWith('/api/v1/study')) return { goal: PROFILE.purpose }
         if (path.startsWith('/api/v1/provenance/review')) return []
@@ -115,14 +140,23 @@ describe('review_model in a batch run', () => {
   )
 
   it('tells the reviewer what the run settled, right after the goal and scope it qualifies', async () => {
-    expect(policy.reviewFrame).toBe(
+    expect(policy.reviewFrame).toEqual(
       reviewFrame(PROFILE, [{ id: 'R1', text: 'Packaging always has its own process.' }])
     )
     const dossier = await dossierOf(policy.reviewFrame)
     const at = dossier.indexOf('SET BY THE RUN, NOT BY THIS MODEL')
     expect(at).toBeGreaterThan(dossier.indexOf('GOAL & SCOPE:'))
     expect(at).toBeLessThan(dossier.indexOf('HEALTH CHECK:'))
-    expect(dossier).toContain('- Fixed rule R1: Packaging always has its own process.')
+    expect(dossier).toContain('- [S11] Fixed rule R1: Packaging always has its own process.')
+  })
+
+  it('logs what each tag named with the review, so its tags stay readable when the profile changes', async () => {
+    await dossierOf(policy.reviewFrame)
+    expect(posted).toHaveLength(1)
+    expect(posted[0]).toMatchObject({
+      database: 'demo-model',
+      frame_tags: { S1: 'Goal', S6: 'Impact methods', S11: 'Fixed rule R1' }
+    })
   })
 
   it('a work order hands in no profile, so its reviews are told nothing about settings', () => {
@@ -147,5 +181,6 @@ describe('review_model in a batch run', () => {
     const chat = await dossierOf(undefined)
     expect(chat).not.toMatch(/SET BY THE RUN|batch run/)
     expect(chat).toContain('GOAL & SCOPE:')
+    expect(posted[0]).not.toHaveProperty('frame_tags')
   })
 })

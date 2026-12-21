@@ -8,9 +8,11 @@ already chosen (its refill pack, its larger bottle) comes after the others: it w
 from and is a pilot of its own. Every other product is a follower. With no pilot, the run starts in its series.
 
 **The wave.** While a run is in its ``pilots`` phase it takes pilots only; once none is left to build, it
-pauses for ``pilots`` (runs.take_next). The release (:func:`release`) lets each family go or leaves it out
-— a family left out has its followers cancelled, and a later run gives it new pilots — marks the pilots'
-knowledge entries as seen, writes the family's playbook if one was given, and resumes the run in its series.
+pauses for ``pilots`` (runs.take_next). What the release shows (:func:`summary`) includes, once for the run, what
+the pilots' reviewers doubted about its settings (setting_doubts.py). The release (:func:`release`) lets each
+family go or leaves it out — a family left out has its followers cancelled, and a later run gives it new pilots
+— marks the pilots' knowledge entries as seen, writes the family's playbook if one was given, and resumes the run
+in its series.
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ from prism_lca.orchestration import (  # runs as a module: it imports this one
     cited_datasets,
     knowledge,
     runs,
+    setting_doubts,
     store,
 )
 from prism_lca.orchestration.knowledge import PLAYBOOK_TOPIC
@@ -267,13 +270,16 @@ def summary(run_id: str) -> dict:
         for r in conn.execute("SELECT family_key FROM pilot_release WHERE run_id = ?", (run_id,)):
             fam(r[0])["released"] = True
         out = [f for f in families.values() if f["pilots"]]
+        # What the pilots' reviewers doubted about the run's settings, once for the run (setting_doubts.py).
+        doubts = setting_doubts.collect([{**p, "family": f["family"]} for f in out for p in f["pilots"]])
         profile = conn.execute("SELECT body FROM profile_revision WHERE id = ?",
                                (run["profile_revision_id"],)).fetchone()
         # The models the run was started under, for the forecast: not the profile as it reads now.
         roles = (json.loads(profile["body"]) if profile else {}).get("roles") or {}
         return {"run_id": run_id, "phase": run["phase"], "state": run["state"], "roles": roles,
                 "waiting_for_release": waiting_for_release(conn, run_id), "spent_usd": run["spent_usd"],
-                "families": sorted(out, key=lambda f: (f["family"] is None, f["family"] or ""))}
+                "families": sorted(out, key=lambda f: (f["family"] is None, f["family"] or "")),
+                "setting_doubts": doubts}
 
 
 # -- the release -----------------------------------------------------------------------------------------

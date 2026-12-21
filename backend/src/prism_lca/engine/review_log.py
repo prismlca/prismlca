@@ -24,6 +24,9 @@ MAX_REVIEWS = 10
 #: The review text is evidence, not snapshot material; capped so ten of them stay a small file.
 MAX_REVIEW_CHARS = 12_000
 MAX_RESOLUTIONS = 40
+#: The tags a review's frame may name, and how long a name may be.
+MAX_FRAME_TAGS = 40
+_FRAME_TAG = re.compile(r"^S\d{1,2}$")
 
 RESOLUTIONS = ("fixed", "rejected", "open")
 
@@ -137,6 +140,18 @@ def clean_resolutions(items: object) -> list[dict]:
     return out
 
 
+def clean_frame_tags(tags: object) -> dict[str, str]:
+    """What each tag of a review's frame named (``{"S1": "Goal"}``), as the caller handed it in; the rest dropped."""
+    if not isinstance(tags, dict):
+        return {}
+    out: dict[str, str] = {}
+    for tag, name in list(tags.items())[:MAX_FRAME_TAGS]:
+        tag, name = str(tag).strip(), str(name or "").strip()
+        if _FRAME_TAG.match(tag) and name:
+            out[tag] = name[:120]
+    return out
+
+
 def _same_words(a: str, b: str) -> bool:
     return " ".join(a.casefold().split()) == " ".join(b.casefold().split())
 
@@ -223,6 +238,11 @@ class ReviewLogStore(JsonFileStore):
             for r in self.list(database)
         ]
 
+    def lists(self, databases: list[str]) -> dict[str, list[dict]]:
+        """Several models' reviews from one read of the log."""
+        data = self._load()
+        return {db: list(data.get(db) or []) for db in databases}
+
     def latest(self, database: str) -> dict | None:
         reviews = self.list(database)
         return reviews[-1] if reviews else None
@@ -239,6 +259,7 @@ class ReviewLogStore(JsonFileStore):
         model_fingerprint: str | None = None,
         fp_schema: int | None = None,
         complete: bool | None = None,
+        frame_tags: dict | None = None,
     ) -> dict:
         with self._lock:
             text = str(review or "").strip()
@@ -276,6 +297,12 @@ class ReviewLogStore(JsonFileStore):
             # Cut off at the reviewer's deadline: findings it had not reached are missing.
             if partial:
                 entry["partial"] = True
+            # A review inside an unattended run was told what was settled from outside, each thing under a
+            # tag its text may cite ("[S3] …"); what each tag named is kept with it, verbatim and never read
+            # here, because what it named may change after the review.
+            tags = clean_frame_tags(frame_tags)
+            if tags:
+                entry["frame_tags"] = tags
             stored.append(entry)
             data[database] = stored[-MAX_REVIEWS:]
             self._save(data)

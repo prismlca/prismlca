@@ -56,6 +56,9 @@ class ReviewLogRequest(BaseModel):
     fp_schema: int | None = None
     #: Whether every part of the dossier reached the reviewer; absent = yes unless ``gaps`` names a part.
     complete: bool | None = None
+    #: What each tag in the dossier's frame named, ``{"S1": "Goal"}`` — only a review inside an unattended run
+    #: that was told what was settled from outside has one.
+    frame_tags: dict[str, str] | None = None
 
 
 class ResolutionsRequest(BaseModel):
@@ -101,6 +104,7 @@ def record_review(body: ReviewLogRequest) -> dict:
             model_fingerprint=body.model_fingerprint,
             fp_schema=body.fp_schema,
             complete=body.complete,
+            frame_tags=body.frame_tags,
         )
 
 
