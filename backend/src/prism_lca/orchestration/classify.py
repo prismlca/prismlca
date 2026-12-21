@@ -8,8 +8,9 @@ products, takes the proposals back and keeps the states honest:
        │                    └──(person: another family)──► confirmed
        └──(model: the data does not say)──► unclassifiable
 
-A proposal only ever lands on a product that is still pending: a run that answers late never overwrites
-what a person decided in the meantime. Families are grown from the list itself (a family is a leaf of the
+A proposed family is in use at once: runs, pilots, knowledge and precedents go by ``family_key`` and never ask
+who set it, so confirming only marks the proposal. A proposal only ever lands on a product that is still
+pending: a run that answers late never overwrites what was decided in the meantime, proposed or confirmed. Families are grown from the list itself (a family is a leaf of the
 portfolio's tree, below the product's category); the model is shown the families so far and reuses them.
 """
 from __future__ import annotations
