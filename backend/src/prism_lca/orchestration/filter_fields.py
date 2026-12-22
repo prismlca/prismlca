@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from prism_lca.orchestration import review
+from prism_lca.orchestration import knowledge_seen, review
 from prism_lca.orchestration.model_index.fields import (
     BOOL,
     NUMBER,
@@ -113,6 +113,11 @@ def product_fields() -> dict[str, Field]:
         "portfolio.descendant_of": Function(BOOL, ("node",), _descendant_of,
                                             "whether the product sits in that tree node or below it",
                                             unknown="the product is not placed in the tree yet"),
+        "unchecked_knowledge": Scalar(BOOL, "(CASE WHEN b.id IS NULL OR b.attempt_id IS NULL THEN NULL ELSE EXISTS ("
+                                            f"SELECT 1 FROM knowledge k WHERE {knowledge_seen.OPEN}) END)",
+                                      "whether a knowledge entry for its family, or for all families, holds in a "
+                                      "version its model has not seen",
+                                      unknown="the model is not published"),
         "uses_knowledge": Function(BOOL, ("entry",), _uses_knowledge,
                                    "whether its model applied that knowledge entry, e.g. uses_knowledge(\"K-0042\")",
                                    unknown="no model yet"),

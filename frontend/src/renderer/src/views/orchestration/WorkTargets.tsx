@@ -8,8 +8,9 @@ import { useEffect, useState } from 'react'
 
 import type { ConfirmSpec } from '../ConfirmDialog'
 import Pager from './Pager'
+import { RecheckAnswers, RecheckEntries } from './RecheckEntries'
 import { workOrderApi, type Outcome, type Verdict, type WorkOrder, type WorkTarget } from './workOrderApi'
-import { OUTCOME_LABEL, VERDICT_LABEL, opText, scoreText } from './workOrderText'
+import { OUTCOME_LABEL, opText, scoreText, verdictLabels } from './workOrderText'
 
 const PAGE = 100
 
@@ -178,7 +179,7 @@ export default function WorkTargets(props: Props): JSX.Element {
           <option value="">Every target ({order.targets_total.toLocaleString('en')})</option>
           {(Object.entries(order.counts.verdict) as Array<[Verdict, number]>).map(([v, n]) => (
             <option key={v} value={`v:${v}`}>
-              Dry run: {VERDICT_LABEL[v]} ({n.toLocaleString('en')})
+              Dry run: {verdictLabels(order)[v]} ({n.toLocaleString('en')})
             </option>
           ))}
           {(Object.entries(order.counts.outcome) as Array<[Outcome, number]>).map(([o, n]) => (
@@ -213,7 +214,7 @@ export default function WorkTargets(props: Props): JSX.Element {
                 <td className="orch-name">{t.product_name ?? t.product_id}</td>
                 <td>{t.model ?? <i>none</i>}</td>
                 <td>
-                  <b>{VERDICT_LABEL[t.verdict]}</b>
+                  <b>{verdictLabels(order)[t.verdict]}</b>
                   {t.ops.length ? (
                     <ul className="orch-wo-ops">
                       {t.ops.map((o) => (
@@ -228,6 +229,7 @@ export default function WorkTargets(props: Props): JSX.Element {
                         {d.note ?? d.not_found?.join('; ')}
                       </span>
                     ))}
+                  {t.entries ? <RecheckEntries entries={t.entries} /> : null}
                   {answering(t) ? <Answer {...props} t={t} /> : null}
                 </td>
                 <td>
@@ -241,6 +243,7 @@ export default function WorkTargets(props: Props): JSX.Element {
                         </span>
                       ) : null}
                       {t.task.note ? <span className="hint-sm">{t.task.note}</span> : null}
+                      {t.answers ? <RecheckAnswers answers={t.answers} /> : null}
                     </>
                   ) : t.task ? (
                     <span className="hint-sm">{t.task.state.replace(/_/g, ' ')}</span>

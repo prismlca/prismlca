@@ -44,7 +44,7 @@ page writes a model.
   "Outdated", with what changed in its title). Long lists come in pages, here and in every other table of the
   page: `"role=navigation:/^Pages of /"` with "x–y of N products", "Previous page of products" and "Next
   page of products" (the noun is what the table lists: "targets", "entries", a review group's name).
-- Work orders tab ("Work orders", region "Work orders"): "New work order"; the list ("Work order list", each
+- Work orders tab ("Work orders", region "Work orders"): "New work order", "Check against newer knowledge"; the list ("Work order list", each
   "Open the work order <title>", with its state and how many targets) beside the open order. The open order:
   "Work order title"; "Which products" with "Describe the products in words" + "Propose a filter · model ·
   about $x" (asks the chat model, checked by a preview first; the label names the model and the estimate) and the "Filter" itself, below it "What the filter selects" (how
@@ -54,7 +54,8 @@ page writes a model.
   ("wait for my decision" or "go to the AI worker"), "No plan: every target to the AI worker", the "Plan" as
   sentences ("Remove step n") and "Edit the plan as JSON" ("Plan as JSON", "Check and use", "Close"). "Dry
   run" fills the "Targets" table (product, model, the verdict — "Would change", "Already as planned", "Nothing
-  matches", "Needs a decision", "No model yet" — with every step from what to what; "Which targets" filters by
+  matches", "Needs a decision" — "Goes to the AI worker" where the order hands those to it —, "No model yet" — with
+  every step from what to what; "Which targets" filters by
   verdict or result, "Search targets" by product or model) and writes nothing; "Start" (only for a dry run of
   the filter and plan as they are now) runs exactly those targets as a batch run — when some go to an AI worker
   it first asks "Start “<title>”?": how many targets go to the AI worker and with which model, how many follow
@@ -72,6 +73,14 @@ page writes a model.
   family set before, the draft says how many ("Families to check"), as does each such model under "Outdated" in
   the review queue. The run board shows a work order target's result as a chip
   beside its state.
+  "Check against newer knowledge" opens the draft "Newer knowledge" (the one that waits, or a new one; the label
+  "newer knowledge") and runs its dry run: the filter `unchecked_knowledge` selects the published models with
+  knowledge entries they have not seen yet, in place of "What should change" region "What the AI worker does" says
+  what happens, and each target lists "Knowledge entries to check" ("K-0012 (v1) Cap material"). Start asks like
+  any order whose targets go to the AI worker. After the run each target's result lists "What the AI worker
+  answered" per entry ("applied", "already followed", "does not apply", "unclear, still open", with the reason). A
+  batch run that builds models proposes this draft when it ends and an entry is open for one of its portfolio's
+  models; the profile without the knowledge base as a source refuses it.
 - "Build models" first asks: how many products are built at a time, each product's cap (named as the default
   where the profile leaves it at 0, and a follower's as a pilot's where it has none of its own), the budget, and
   how far over its budget the run can end at most ("At worst it ends $x over its budget, as long as no
@@ -455,6 +464,13 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
 - A reference value never makes a model outdated: switching the research on, a new range, a supplier value or an
   anchor changes the review priority when it is next read, for models already accepted too (they stay accepted).
 - Results of a model waiting for review are those it was published with; once accepted, those accepted.
+- What a model has seen of the knowledge base is recorded when it is published: the entries its worker was shown,
+  each at its version, under the product data and the family of that moment. An entry stays open for the model
+  until then, or until a re-check's worker has answered it applied, already followed or not applicable; a
+  correction, new product data or another family open it again, a restored model has seen again what it had seen
+  before. A re-check hands each target the entries open at its start (one written later waits for the next check),
+  its workers write, correct and claim nothing in the knowledge base, and an accepted model the worker leaves as it
+  was stays accepted.
 - A work order's draft is saved a moment after the last keystroke; there is no save button. A dry run made
   before the filter or the plan changed is "out of date", and Start stays off until it is run again; a model
   edited since the dry run makes Start refuse with its name.

@@ -36,7 +36,7 @@ from typing import Any
 from prism_lca.engine import model_fingerprint, reservation
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import backups, basis, bindings, review, store
+from prism_lca.orchestration import backups, basis, bindings, knowledge_seen, review, store
 from prism_lca.orchestration.model_index import index
 from prism_lca.orchestration.runs import FINAL, event
 
@@ -248,14 +248,29 @@ def settle(task_id: str, lease: int, report: dict, signals: dict | None, methods
     return {"outcome": outcome, "binding_state": state}
 
 
-def after_agent_publish(task_id: str, content: str) -> None:
-    """An AI worker's target ended published: changed or unchanged by the content digest against the backup."""
+def after_agent_publish(task_id: str, content: str) -> str | None:
+    """An AI worker's target ended published: changed or unchanged by the content digest against the backup. An
+    accepted model the worker left as it was, for the same product data and with the same fingerprint (upstream
+    models, parameters and methods included), stays accepted: what the person accepted is still what it holds and
+    what it results in, and the publish (bindings.py) put it up for review only because it publishes every model
+    that way. Returns the binding's state when it went back to accepted, else None."""
     with store.writing() as conn:
         backup = backups.row(conn, task_id, "before_task")
         if backup is None:
-            return
+            return None
         outcome = "unchanged" if content == backup["content"] else "changed"
         conn.execute("UPDATE task SET outcome = ? WHERE id = ?", (outcome, task_id))
+        was = _load(backup["binding"]) or {}
+        if outcome == "unchanged" and was.get("state") == "accepted" and was.get("accepted_at"):
+            kept = conn.execute(
+                "UPDATE binding SET state = 'accepted', stale_reason = NULL, updated_at = ? WHERE id = ? "
+                "AND state = 'needs_review' AND accepted_at IS ? AND product_revision_id IS ? AND fingerprint IS ? "
+                "AND fp_schema IS ?",
+                (now_iso(), backup["binding_id"], was["accepted_at"], was.get("product_revision_id"),
+                 was.get("fingerprint"), was.get("fp_schema")))
+            if kept.rowcount:
+                return "accepted"
+        return None
 
 
 #: Task states a maintenance target can end in without settle or publish.
@@ -428,6 +443,14 @@ def restored(backup_id: str, op: str, methods: list | None) -> dict:
             cols = list(u)
             conn.execute(f"INSERT INTO knowledge_use ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
                          tuple(u[c] for c in cols))
+        # What the model had seen of the knowledge base comes back with it. A backup from before that record holds
+        # none, and what was recorded since describes a state that is gone: every entry is open again.
+        conn.execute("DELETE FROM knowledge_seen WHERE binding_id = ?", (binding["id"],))
+        if backup["seen"] is not None:
+            for s in _load(backup["seen"]) or []:
+                cols = list(s)
+                conn.execute(f"INSERT INTO knowledge_seen ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                             tuple(s[c] for c in cols))
         conn.execute("UPDATE operation SET state = 'done', outcome = 'applied', updated_at = ? WHERE id = ?", (now, op))
         conn.execute("UPDATE backup SET restored_at = ?, restore_op = ? WHERE id = ?", (now, op, backup_id))
         index.mark_stale(conn, binding["database"])

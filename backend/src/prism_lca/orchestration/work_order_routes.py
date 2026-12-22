@@ -11,7 +11,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
 from prism_lca.engine import reservation
-from prism_lca.orchestration import briefing, maintenance, selection, work_orders
+from prism_lca.orchestration import briefing, knowledge_recheck, maintenance, selection, work_orders
 from prism_lca.orchestration import work_plan as wp
 from prism_lca.orchestration.deps import DEPENDENCIES
 
@@ -66,6 +66,12 @@ def listing(portfolio_id: str) -> list[dict]:
 def create(portfolio_id: str, body: OrderBody) -> dict:
     return work_orders.create(portfolio_id, body.title, selection_text=body.selection, intent=body.intent,
                               plan=body.plan)
+
+
+@router.post("/portfolios/{portfolio_id}/work-orders/knowledge",
+             summary="The draft that checks models against knowledge they have not seen: the waiting one, or a new one")
+def knowledge_draft(portfolio_id: str) -> dict:
+    return work_orders.get(knowledge_recheck.draft(portfolio_id))
 
 
 @router.get("/work-orders/{order_id}", summary="A work order with its counts and first page of targets")

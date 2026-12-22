@@ -147,14 +147,15 @@ def search_knowledge(task_id: str, query: str | None, family: str | None = None)
 
 def work_order_of(task_id: str) -> dict | None:
     """What an AI worker maintaining a model is told about its work order: the change in words and as a plan, why
-    its model is ambiguous or what the plan found there, and — for an update of product data — what changed in
-    the data since the model was built. None for a task that builds a model."""
+    its model is ambiguous or what the plan found there, for an update of product data what changed in the data
+    since the model was built, and for a knowledge re-check the entries to check it against. None for a task that
+    builds a model."""
     with store.reading() as conn:
         if conn is None:
             return None
         row = conn.execute(
             "SELECT t.strategy, t.product_id, t.binding_id, wo.title, wo.intent, wo.plan, wo.origin, wt.question, "
-            "wt.detail, wt.ops FROM task t JOIN run r ON r.id = t.run_id JOIN work_order wo ON wo.id = r.work_order_id "
+            "wt.detail, wt.ops, wt.entries FROM task t JOIN run r ON r.id = t.run_id JOIN work_order wo ON wo.id = r.work_order_id "
             "LEFT JOIN work_target wt ON wt.work_order_id = wo.id AND wt.product_id = t.product_id "
             "WHERE t.id = ?", (task_id,)).fetchone()
         if row is None or row["strategy"] != "agent":
@@ -176,6 +177,8 @@ def work_order_of(task_id: str) -> dict | None:
     return {"title": row["title"], "intent": row["intent"], "origin": row["origin"], "plan": _json(row["plan"]),
             "question": _json(row["question"]), "found": _json(row["detail"]), "ops": _json(row["ops"]) or [],
             "product_changes": diff, "handed_in": handed_in,
+            # A knowledge re-check: the entries its start froze for this model, each to be answered in the finish.
+            "knowledge": (_json(row["entries"]) or []) if row["origin"] == "knowledge" else None,
             "edited": _edited_since_built([*earlier, (was, before)]) if handed_in else None}
 
 

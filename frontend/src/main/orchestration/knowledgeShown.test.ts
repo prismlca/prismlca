@@ -29,7 +29,7 @@ function tool(routes: Parameters<typeof fakeBackend>[0], briefed: Briefing['know
     family: 'shampoo',
     knowledge: true,
     sharePrecedents: true,
-    briefed
+    shown: new KnowledgeShown(briefed)
   })
   const sent = (path = WRITE) =>
     seen.filter((s) => s.path === path).map((s) => (s.body as { shown: unknown }).shown)

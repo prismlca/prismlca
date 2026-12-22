@@ -12,7 +12,7 @@ import sqlite3
 from typing import Any
 
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import claims, knowledge, range_sources, store
+from prism_lca.orchestration import claims, knowledge, knowledge_seen, range_sources, store
 from prism_lca.orchestration.knowledge_reach import with_reach
 from prism_lca.orchestration.runs import event
 
@@ -93,12 +93,25 @@ def _cites_range(conn: sqlite3.Connection, ctx: dict, raw: dict) -> dict | None:
     return {"refused": why, "code": "cites_literature_range", "entries": []} if why else None
 
 
+#: What a worker of a knowledge re-check is told when it tries to write: the run checks models against the knowledge
+#: base as it stood when the run started, so nothing in it moves while the run is under way.
+READ_ONLY = ("This run checks models against the knowledge base and changes nothing in it. If an entry you were "
+             "handed looks wrong, or contradicts another, answer it as \"unclear\" in finish with the reason: a person "
+             "reads it there.")
+
+
+def _read_only(conn: sqlite3.Connection, ctx: dict) -> dict | None:
+    if knowledge_seen.in_recheck(conn, ctx["task_id"]):
+        return {"refused": READ_ONLY, "code": "knowledge_read_only", "entries": []}
+    return None
+
+
 def write(attempt_id: str, raw: dict, distinct_from: list[str], shown: dict[str, int]) -> dict:
     """``shown``: the entries the attempt has read, as its tool counted what reached the model (id -> version);
     the backend trusts that count."""
     with store.writing() as conn:
         ctx = _context(conn, attempt_id)
-        if refused := _cites_range(conn, ctx, raw):
+        if refused := _read_only(conn, ctx) or _cites_range(conn, ctx, raw):
             return refused
         try:
             entry = knowledge.write(conn, ctx["portfolio_id"], raw, _author(ctx), default_family=ctx["family"],
@@ -115,7 +128,7 @@ def write(attempt_id: str, raw: dict, distinct_from: list[str], shown: dict[str,
 def replace(attempt_id: str, kid: str, version: Any, raw: dict, reason: Any, shown: dict[str, int]) -> dict:
     with store.writing() as conn:
         ctx = _context(conn, attempt_id)
-        if refused := _cites_range(conn, ctx, raw):
+        if refused := _read_only(conn, ctx) or _cites_range(conn, ctx, raw):
             return refused
         try:
             out = knowledge.replace(conn, kid, version, raw, reason, _author(ctx), portfolio_id=ctx["portfolio_id"],
@@ -148,6 +161,8 @@ def apply(attempt_id: str, kid: str, version: Any, how: str) -> dict:
 def claim(attempt_id: str, topic: str, scope: object) -> dict:
     with store.writing() as conn:
         ctx = _context(conn, attempt_id)
+        if refused := _read_only(conn, ctx):
+            return refused
         out = claims.claim(conn, ctx, topic, scope)
         if "entry" in out:
             out["entry"] = _reach(conn, ctx, [out["entry"]])[0]

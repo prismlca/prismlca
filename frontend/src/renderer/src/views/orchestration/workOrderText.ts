@@ -1,5 +1,5 @@
 /** The words the work order panels use: verdicts, outcomes, one line per step and per plan step. */
-import type { Outcome, PlanOp, Verdict } from './workOrderApi'
+import type { Outcome, PlanOp, Verdict, WorkOrder } from './workOrderApi'
 
 export const VERDICT_LABEL: Record<Verdict, string> = {
   would_change: 'Would change',
@@ -8,6 +8,11 @@ export const VERDICT_LABEL: Record<Verdict, string> = {
   ambiguous: 'Needs a decision',
   not_ready: 'No model yet'
 }
+
+/** The verdict labels of one order: where the order hands its ambiguous targets to the AI worker, they wait for no
+ *  decision. */
+export const verdictLabels = (order: Pick<WorkOrder, 'ambiguous'>): Record<Verdict, string> =>
+  order.ambiguous === 'agent' ? { ...VERDICT_LABEL, ambiguous: 'Goes to the AI worker' } : VERDICT_LABEL
 
 export const OUTCOME_LABEL: Record<Outcome, string> = {
   changed: 'Changed',

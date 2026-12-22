@@ -127,9 +127,11 @@ def test_a_file_from_before_counts_its_families_from_its_data_then(client, token
     from prism_lca.orchestration import schema
 
     pid, _ids = _setup(client, token)
+    # The file without the column, then the migration that adds it, run on the file. Only that one: later migrations
+    # create tables and columns, which cannot be created twice, so the file is not set back a version as a whole.
     conn = sqlite3.connect(store.data_dir() / store.DB_NAME)
     conn.execute("ALTER TABLE product DROP COLUMN family_revision_id")
-    conn.execute(f"PRAGMA user_version = {schema.VERSION - 1}")
+    conn.executescript(next(m for m in schema.MIGRATIONS if "ADD COLUMN family_revision_id" in m))
     conn.close()
     assert _behind(client, pid) == []
     _deliver(client, pid, A_1=CONDITIONER)

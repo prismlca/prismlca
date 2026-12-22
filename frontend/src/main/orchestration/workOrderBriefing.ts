@@ -2,11 +2,13 @@
  * The part of a briefing that comes from a work order, for an AI worker that changes an existing model
  * instead of building one: what the order asks for, in words and as its plan; what the plan found in this
  * model, step by step with the value each holds now and is to hold; why the run could not carry it out on
- * its own here; when product data changed, which fields changed since the model was built; and what a person changed
- * in the model outside any run since a run built it, so the worker keeps a correction instead of undoing it.
+ * its own here; when product data changed, which fields changed since the model was built; for a knowledge re-check,
+ * the entries to check the model against and how each is answered; and what a person changed in the model outside
+ * any run since a run built it, so the worker keeps a correction instead of undoing it.
  *
  * Text a model reads, so English, and tested on a model before it changed.
  */
+import { entryLine } from './knowledgeLines'
 
 const MAX_ITEMS = 30
 
@@ -62,6 +64,8 @@ export interface WorkOrderBrief {
   /** Whether a run had handed the model in for review before this order (waiting, accepted or outdated since). */
   handed_in?: boolean
   edited?: WorkOrderEdited | null
+  /** A knowledge re-check: the entries its start froze for this model, each answered in the finish. */
+  knowledge?: Array<Record<string, unknown>> | null
 }
 
 const show = (v: unknown): string =>
@@ -131,8 +135,41 @@ function questionLines(q: NonNullable<WorkOrderBrief['question']>): string[] {
   return lines
 }
 
+/** The answers a re-check's finish gives, one per entry it was handed (run_routes.py `KnowledgeAnswer`). */
+export const RECHECK_RESULTS = ['applied', 'satisfied', 'not_applicable', 'unclear'] as const
+
+/** `<work_order origin="knowledge">`: the entries a re-check hands this model, and how each is answered. Every entry
+ *  is listed in full, however many: each one needs its answer in the finish. */
+function recheckBlock(w: WorkOrderBrief, model: string): string {
+  return [
+    '<work_order origin="knowledge">',
+    `The model “${model}” exists and was built before: this attempt checks it against knowledge entries it has not`,
+    'seen yet — written or corrected for its family, or for every family, since it was built — and changes it only',
+    'where one of them holds for it. It was backed up before this attempt, so a person can put it back.',
+    'The entries to check:',
+    ...(w.knowledge ?? []).map((k) => `- ${entryLine(k)}`),
+    'For each entry, read its scope, then compare it with the model and the product data (<product> above):',
+    '- It holds for this product and the model does not follow it yet: change the model as far as the entry',
+    '  says, apply it (`orchestration` action `apply`), and answer "applied".',
+    '- The model follows it already: apply it as well, so a later correction names this model, and answer',
+    '  "satisfied".',
+    '- It does not concern this product (another material, process, kind of product or region): answer',
+    '  "not_applicable".',
+    '- It looks wrong, contradicts another entry or the product data, or the model cannot follow it without',
+    '  more than the entry says: leave that part of the model as it is and answer "unclear".',
+    'Where the model has a different value already: one the product data or the profile gives stays, and the',
+    'entry is "unclear"; any other (an assumption, an earlier choice) gives way to the entry.',
+    'Answer every entry in finish: knowledge: [{id, version, result, reason}], the reason in one sentence. Then',
+    'finish with status "done", whatever the answers are.',
+    'Change only what these entries call for. Everything else in the model stays as it is: no rebuilding, no',
+    'tidying, no datasets swapped beyond what an entry needs. The knowledge base is read only in this run.',
+    '</work_order>'
+  ].join('\n')
+}
+
 /** `<work_order>`: the change this attempt makes to the model, and what the run found out about it. */
 export function workOrderBlock(w: WorkOrderBrief, model: string): string {
+  if (w.origin === 'knowledge') return recheckBlock(w, model)
   const lines = [
     `<work_order origin="${w.origin}">`,
     `The model “${model}” exists and was built before: this attempt changes it, it does not rebuild it.`,

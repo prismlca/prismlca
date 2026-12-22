@@ -125,8 +125,9 @@ def _delete_rows(folder: Path, portfolio_id: str) -> set[str]:
         # workspace's, not the portfolio's — only the record of which product they were built for goes.
         runs_ = "SELECT id FROM run WHERE portfolio_id = ?"
         tasks = f"SELECT id FROM task WHERE run_id IN ({runs_})"
-        conn.execute(f"DELETE FROM knowledge_use WHERE binding_id IN (SELECT id FROM binding WHERE product_id IN "
-                     f"({products}))", (portfolio_id,))
+        for table in ("knowledge_use", "knowledge_seen"):
+            conn.execute(f"DELETE FROM {table} WHERE binding_id IN (SELECT id FROM binding WHERE product_id IN "
+                         f"({products}))", (portfolio_id,))
         # Its reference values (references.py) name its products and runs.
         for sql in references.DELETE_FIRST:
             conn.execute(sql, (portfolio_id,))

@@ -66,6 +66,24 @@ export interface WorkTarget {
     report: { lead?: { method: string[] | null; before: number | null; after: number | null } } | null
   } | null
   backup: { id: string; restored_at: string | null; freed_at?: string | null } | null
+  /** A knowledge re-check: the entries open for the model (dry run) or handed to its worker (started). */
+  entries?: RecheckEntry[] | null
+  /** A knowledge re-check: what its worker answered for each entry, from its last finish. */
+  answers?: RecheckAnswer[] | null
+}
+
+export interface RecheckEntry {
+  id: string
+  version: number
+  topic?: string | null
+  statement?: string | null
+}
+
+export interface RecheckAnswer {
+  id: string
+  version: number
+  result: 'applied' | 'satisfied' | 'not_applicable' | 'unclear'
+  reason?: string
 }
 
 export interface WorkOrder {
@@ -150,6 +168,9 @@ export const workOrderApi = {
   },
   create: (portfolioId: string, draft: Draft) =>
     api<WorkOrder>('POST', `${R}/portfolios/${enc(portfolioId)}/work-orders`, draft),
+  /** The draft that checks models against knowledge they have not seen: the one that waits, or a new one. */
+  knowledgeDraft: (portfolioId: string) =>
+    api<WorkOrder>('POST', `${R}/portfolios/${enc(portfolioId)}/work-orders/knowledge`),
   update: (id: string, draft: Draft) => api<WorkOrder>('POST', `${R}/work-orders/${enc(id)}`, draft),
   cancel: (id: string) => api<WorkOrder>('POST', `${R}/work-orders/${enc(id)}/cancel`),
   dryRun: (id: string) => api<WorkOrder>('POST', `${R}/work-orders/${enc(id)}/dry-run`),

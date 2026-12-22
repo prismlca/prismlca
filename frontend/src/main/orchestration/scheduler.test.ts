@@ -92,6 +92,10 @@ interface World {
   handedOver: string[]
   /** Reading the briefing fails, as a backend error would. */
   failBriefing?: boolean
+  /** The knowledge entries the briefing lists. */
+  knowledge?: Array<Record<string, unknown>>
+  /** The profile's allowed sources; unset is the default (all of them). */
+  sources?: string[]
 }
 
 function world() {
@@ -129,12 +133,13 @@ function world() {
         background: { database: 'bg' },
         methods: [['m']],
         cost_cap_per_product_usd: { pilot: 4 },
-        roles: { review: 'anthropic/reviewer' }
+        roles: { review: 'anthropic/reviewer' },
+        ...(w.sources ? { allowed_sources: w.sources } : {})
       }
     },
     rules: { rev: 0, rules: [], skills: [] },
     family: { key: null, path: [] },
-    knowledge: [],
+    knowledge: w.knowledge ?? [],
     previous_attempt: w.task.attempts
       ? {
           id: `a-${w.task.attempts}`,
@@ -323,6 +328,33 @@ describe('a batch run', () => {
     // The window lists the new model before the worker's first edit.
     expect(events[0]).toMatchObject({ chatId: 'chat-1', type: 'refresh', graph: false })
     expect((events[0] as { database?: string }).database).toBe(w.binding?.database)
+  })
+
+  it('publishes the model with the knowledge entries its worker was shown', async () => {
+    const { w, api, seen } = world()
+    w.knowledge = [{ id: 'K-0001', version: 2, topic: 'Cap', statement: 'Caps are PP.', scope: {} }]
+    turn.script = async (_req, _c, ctx) => {
+      await finish(ctx)
+      return answered()
+    }
+    await start(api)
+    await settled()
+    const publish = seen.find((s) => s.path.endsWith('/publish'))
+    expect((publish?.body as { shown: unknown }).shown).toEqual([{ id: 'K-0001', version: 2 }])
+  })
+
+  it('publishes none of them where the profile keeps the knowledge base from its workers', async () => {
+    const { w, api, seen } = world()
+    w.knowledge = [{ id: 'K-0001', version: 2, topic: 'Cap', statement: 'Caps are PP.', scope: {} }]
+    w.sources = ['product data', 'background database']
+    turn.script = async (_req, _c, ctx) => {
+      await finish(ctx)
+      return answered()
+    }
+    await start(api)
+    await settled()
+    const publish = seen.find((s) => s.path.endsWith('/publish'))
+    expect((publish?.body as { shown: unknown }).shown).toEqual([])
   })
 
   it('never gates or publishes an attempt that answered without finishing', async () => {

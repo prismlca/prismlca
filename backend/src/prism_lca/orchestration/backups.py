@@ -94,14 +94,16 @@ def row(conn: Any, task_id: str, kind: str) -> dict | None:
     return dict(r) if r else None
 
 
-def _beside(conn: Any, binding: dict) -> tuple[list[dict], list[dict], list[dict]]:
+def _beside(conn: Any, binding: dict) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
     results = [dict(r) for r in conn.execute("SELECT * FROM idx_result WHERE model = ?", (binding["database"],))]
     assumptions = [dict(r) for r in conn.execute(
         "SELECT a.id, a.state, a.body FROM assumption a JOIN task t ON t.id = a.task_id WHERE t.binding_id = ? "
         "ORDER BY a.id", (binding["id"],))]
     knowledge = [dict(r) for r in conn.execute(
         "SELECT * FROM knowledge_use WHERE binding_id = ? ORDER BY knowledge_id", (binding["id"],))]
-    return results, assumptions, knowledge
+    seen = [dict(r) for r in conn.execute(
+        "SELECT * FROM knowledge_seen WHERE binding_id = ? ORDER BY knowledge_id, version", (binding["id"],))]
+    return results, assumptions, knowledge, seen
 
 
 def take(task_id: str, kind: str = "before_task") -> dict:
@@ -134,14 +136,15 @@ def take(task_id: str, kind: str = "before_task") -> dict:
         if found:  # another call of the same task got there first: its backup stands
             path.unlink(missing_ok=True)
             return found
-        results, assumptions, knowledge = _beside(conn, binding)
+        results, assumptions, knowledge, seen = _beside(conn, binding)
         conn.execute(
             "INSERT INTO backup (id, kind, task_id, binding_id, model, birth, content, fingerprint, sha256, binding, "
-            "results, assumptions, knowledge, created_at, bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "results, assumptions, knowledge, seen, created_at, bytes) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (backup_id, kind, task_id, binding["id"], binding["database"], binding["birth"], point["content"],
              fingerprint, hashlib.sha256(data).hexdigest(), json.dumps(binding, ensure_ascii=False),
              json.dumps(results, ensure_ascii=False), json.dumps(assumptions, ensure_ascii=False),
-             json.dumps(knowledge, ensure_ascii=False), now_iso(), len(packed)),
+             json.dumps(knowledge, ensure_ascii=False), json.dumps(seen, ensure_ascii=False), now_iso(), len(packed)),
         )
         return row(conn, task_id, kind)  # type: ignore[return-value]
 
