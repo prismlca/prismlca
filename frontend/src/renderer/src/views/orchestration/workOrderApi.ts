@@ -87,6 +87,9 @@ export interface WorkOrder {
   targets_total: number
   /** Targets answered since the last run left them waiting for a decision: what a follow-up run takes. */
   answered_waiting: number
+  /** For a draft "Product data updated": how many of the products to update have a new name or category since
+   *  their family was set. */
+  family_behind?: number
   counts: { verdict: Partial<Record<Verdict, number>>; outcome: Partial<Record<Outcome, number>> }
 }
 

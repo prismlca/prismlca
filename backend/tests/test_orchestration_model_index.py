@@ -162,6 +162,7 @@ def test_rows_an_older_reference_rule_left_are_read_again_once(client, token, pr
     assert _rows("idx_model")[0]["reference_code"] == "bottle"
 
     conn = sqlite3.connect(store.data_dir() / store.DB_NAME)
+    conn.execute("ALTER TABLE product DROP COLUMN family_revision_id")  # what a later step adds, it adds again
     conn.execute("PRAGMA user_version = 9")  # a file from the build before the reference rule changed
     conn.close()
     with store.reading():

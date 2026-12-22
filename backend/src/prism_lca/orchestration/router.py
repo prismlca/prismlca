@@ -68,6 +68,8 @@ class TreeBody(BaseModel):
 
 class Decision(BaseModel):
     product_id: str
+    #: The product data the model was shown (``classify/pending``); without it, the data as they are now.
+    revision_id: str | None = None
     family: str | None = Field(default=None, max_length=200)
     duplicate_of: str | None = None
     note: str | None = Field(default=None, max_length=1000)
@@ -195,9 +197,10 @@ def list_products(
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=200, ge=1, le=portfolios.MAX_PAGE),
     ids_only: bool = False,
+    family_behind: bool = False,
 ) -> dict:
     return portfolios.products(portfolio_id, node=node, q=q, classification=classification, delivery=delivery,
-                               sort=sort, offset=offset, limit=limit, ids_only=ids_only)
+                               sort=sort, offset=offset, limit=limit, ids_only=ids_only, behind=family_behind)
 
 
 @router.get("/portfolios/{portfolio_id}/products/{product_id}", summary="A product with its revisions")

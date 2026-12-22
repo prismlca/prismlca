@@ -13,7 +13,7 @@ from pathlib import Path
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import backups, references, store, tree
+from prism_lca.orchestration import backups, family_behind, references, store, tree
 from prism_lca.orchestration.normalize import diff
 
 #: The most ids one "select all matching" returns: what the bulk actions take at once (router.py).
@@ -211,6 +211,7 @@ def listing() -> dict:
                 "created_at": p["created_at"],
                 "products": sum(counts.values()),
                 "missing": missing,
+                "family_behind": family_behind.count(conn, p["id"]),
                 "classification": {k: counts.get(k, 0) for k in ("pending", "proposed", "confirmed", "unclassifiable")},
                 "sources": sources,
             })
@@ -236,8 +237,9 @@ def contains_pattern(q: str) -> str:
 
 def products(portfolio_id: str, *, node: str | None = None, q: str | None = None,
              classification: str | None = None, delivery: str | None = None, sort: str = "name",
-             offset: int = 0, limit: int = 200, ids_only: bool = False) -> dict:
+             offset: int = 0, limit: int = 200, ids_only: bool = False, behind: bool = False) -> dict:
     """One page of products. ``node`` = a node and its subtree, or "none" for products without a place.
+    ``behind``: only products whose name or category changed since their family was set (family_behind.py).
     ``ids_only``: the ids of every matching product instead (at most :data:`MAX_IDS`) — what "select all
     matching" checks, so a selection is never only the rows that happen to be loaded."""
     limit = max(1, min(MAX_PAGE, limit))
@@ -257,6 +259,8 @@ def products(portfolio_id: str, *, node: str | None = None, q: str | None = None
         if delivery:
             where.append("p.delivery = ?")
             args.append(delivery)
+        if behind:
+            where.append(family_behind.BEHIND)
         if q and q.strip():
             needle = contains_pattern(q)
             where.append(
@@ -274,7 +278,7 @@ def products(portfolio_id: str, *, node: str | None = None, q: str | None = None
                                               [*args, MAX_IDS])]
             return {"total": total, "ids": ids}
         rows = conn.execute(
-            f"SELECT p.*, r.normalized, r.created_at AS revised_at, "
+            f"SELECT p.*, r.normalized, r.created_at AS revised_at, {family_behind.SINCE} AS family_since, "
             f"(SELECT COUNT(*) FROM product_revision x WHERE x.product_id = p.id) AS revisions, "
             f"(SELECT label FROM source s WHERE s.id = p.source_id) AS source_label, "
             f"(SELECT b.database FROM binding b WHERE b.product_id = p.id AND b.state != 'deleted') AS model_db, "
@@ -298,6 +302,8 @@ def _row(r: sqlite3.Row) -> dict:
         "volume": fields.get("volume"),
         "count": fields.get("count"),
         "family": r["family_key"],
+        # The name and category the family was set on, when a delivery changed one of them since.
+        "family_since": family_behind.since(r["family_since"]),
         "classification": r["classification"],
         "classification_note": r["classification_note"],
         "near_duplicate_of": r["near_duplicate_of"],
@@ -318,7 +324,8 @@ def product(portfolio_id: str, product_id: str) -> dict:
     with store.reading() as conn:
         check_portfolio(conn, portfolio_id)
         row = conn.execute(
-            "SELECT p.*, r.normalized, r.created_at AS revised_at, 0 AS revisions, s.label AS source_label "
+            f"SELECT p.*, r.normalized, r.created_at AS revised_at, {family_behind.SINCE} AS family_since, "
+            "0 AS revisions, s.label AS source_label "
             "FROM product p LEFT JOIN product_revision r ON r.id = p.current_revision_id "
             "JOIN source s ON s.id = p.source_id WHERE p.id = ? AND p.portfolio_id = ?",
             (product_id, portfolio_id),

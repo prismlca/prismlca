@@ -22,6 +22,12 @@ export const STATE_LABEL: Record<Classification, string> = {
 const detailText = (r: ProductRow): string =>
   [r.brand, r.key, quantityText(r.volume ?? r.mass_net ?? r.count)].filter(Boolean).join(' · ')
 
+/** Why a product's family wants a look: what the product was when the family was set. */
+export const sinceText = (since: NonNullable<ProductRow['family_since']>): string =>
+  `The family was set when the product was “${since.name ?? 'no name'}”` +
+  `${since.category.length ? ` in ${since.category.join(' › ')}` : ''}. Its name or category changed since. ` +
+  'Set another family, or confirm this one.'
+
 interface Props {
   rows: ProductRow[]
   /** Each product's review priority and the worker's own score, by product id. */
@@ -96,6 +102,11 @@ export default function ProductTable(p: Props): JSX.Element {
               <td className="orch-num orch-col-detail">{quantityText(r.volume ?? r.mass_net ?? r.count)}</td>
               <td className="orch-family">
                 {r.family ?? ''}
+                {r.family_since ? (
+                  <span className="orch-chip warn" title={sinceText(r.family_since)}>
+                    check
+                  </span>
+                ) : null}
                 {r.near_duplicate_of ? (
                   <span className="orch-chip" title="A variant of another product in this list">
                     variant

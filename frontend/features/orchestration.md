@@ -30,7 +30,10 @@ page writes a model.
   every proposal of the portfolio as confirmed — a proposed family is in use either way); the
   "Product tree" ("All products", categories, families in italics, "Without a place"; "New node", "Rename
   node" or a double-click, "Remove node" for empty nodes); the "Products" table with "Search products",
-  "Classification state" and "Missing only"; ticking rows shows the "Selected products" bar ("Move to node",
+  "Classification state", "Missing only" and, while there are any, "New name or category (n)" — products whose
+  name or category a delivery changed since their family was set, marked "check" beside the family with what the
+  product was then; setting a family or "Confirm" on the ticked products settles it, "Confirm all proposals" does
+  not —; ticking rows shows the "Selected products" bar ("Move to node",
   "Family" + "Set family", "Confirm", "Unclassifiable", "Back to pending", "Build models"; with every row of a
   page ticked — "Select all products on this page" — "Select all N matching" ticks the matches on every page);
   a row opens the "Product" panel (data with the column each value came from — and, for a value that reads two
@@ -65,7 +68,9 @@ page writes a model.
   Start when one goes to the AI worker), "Open in Runs".
   An import that changes products with a model proposes a draft "Product data updated" here (no plan: the AI
   worker updates each model to the new data), and their models ready for review or accepted turn "Outdated"
-  ("The product data changed: volume."). The run board shows a work order target's result as a chip
+  ("The product data changed: volume."). While some of those products have a new name or category and still the
+  family set before, the draft says how many ("Families to check"), as does each such model under "Outdated" in
+  the review queue. The run board shows a work order target's result as a chip
   beside its state.
 - "Build models" first asks: how many products are built at a time, each product's cap (named as the default
   where the profile leaves it at 0, and a follower's as a pilot's where it has none of its own), the budget, and
@@ -191,7 +196,8 @@ page writes a model.
   is empty "Show changes" waits and the line beside it names the columns),
   "Identify a product by", "Suggest with AI" (one paid request) → "Show changes" (new, changed with each
   change — a new text in a cell that could not be read is one, "<field> (not read)" —, back again, missing, cannot
-  be imported, warnings; "Contents read as counts" names each counted unit with its rows, so a misspelt unit shows)
+  be imported, warnings; "Families kept" says how many products get a new name or category and keep their
+  family; "Contents read as counts" names each counted unit with its rows, so a misspelt unit shows)
   → "Import". When the import did not take some supplier values (no indicator ticked yet, an unreadable value or
   unit), the sheet stays open on them, each with its row and reason, until "Close".
 - Profile tab: every field applies when it is left and makes a new revision ("Revision N" and its local time

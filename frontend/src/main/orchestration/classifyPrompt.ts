@@ -15,6 +15,8 @@ import { collectText, type CostSample } from '../ai/stream'
 /** One product as the backend hands it over (`/classify/pending`). */
 export interface ClassifyItem {
   product_id: string
+  /** The product data shown here; it goes back with the answer, never to the model. */
+  revision_id?: string
   key: string
   name: string | null
   brand: string | null
@@ -28,6 +30,8 @@ export interface ClassifyItem {
 
 export interface ClassifyDecision {
   product_id: string
+  /** The product data the family was proposed for: a delivery may change them while the model answers. */
+  revision_id?: string
   family: string | null
   duplicate_of: string | null
   note: string
@@ -130,6 +134,7 @@ export function decisionsFrom(reply: string, items: ClassifyItem[]): ClassifyDec
       Number.isInteger(dup) && dup >= 1 && dup <= items.length && dup !== n ? items[dup - 1].product_id : null
     out.push({
       product_id: items[n - 1].product_id,
+      ...(items[n - 1].revision_id ? { revision_id: items[n - 1].revision_id } : {}),
       family,
       duplicate_of: duplicate,
       note: typeof a.reason === 'string' ? keyedReason(a.reason.trim(), items).slice(0, 300) : ''

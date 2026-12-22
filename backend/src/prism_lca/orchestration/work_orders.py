@@ -20,7 +20,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import dry_run, selection, storage, store
+from prism_lca.orchestration import dry_run, family_behind, selection, storage, store
 from prism_lca.orchestration import work_plan as wp
 from prism_lca.orchestration.model_index import index
 from prism_lca.orchestration.portfolios import check_portfolio
@@ -167,6 +167,9 @@ def get(order_id: str) -> dict:
         rows = _all_targets(conn, order_id)
         runs = [dict(r) for r in conn.execute(
             "SELECT id, state, created_at FROM run WHERE work_order_id = ? ORDER BY created_at", (order_id,))]
+        # Before it starts, a family can still be corrected: its AI workers are briefed with the family of that moment.
+        behind = family_behind.count_to_update(conn, row["portfolio_id"]) \
+            if row["origin"] == "resync" and row["state"] == "draft" else 0
     dry = _load(row["dry_run"]) or {}
     outcomes = [_outcome(r) for r in rows]
     return {
@@ -176,7 +179,7 @@ def get(order_id: str) -> dict:
         "run_id": row["run_id"], "runs": runs, "targets": [_target(r) for r in rows[:TARGET_PAGE]],
         "targets_total": len(rows), "counts": _counts(rows, outcomes),
         "answered_waiting": sum(1 for r, o in zip(rows, outcomes, strict=True) if r["choice"] and o == "needs_decision"),
-        "created_at": row["created_at"], "updated_at": row["updated_at"],
+        "family_behind": behind, "created_at": row["created_at"], "updated_at": row["updated_at"],
     }
 
 

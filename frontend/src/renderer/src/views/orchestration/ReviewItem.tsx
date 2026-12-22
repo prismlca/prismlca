@@ -140,6 +140,12 @@ export default function ReviewItem({
       </div>
       <ReferenceLines checks={e.reference_check} />
       {e.stale_reason ? <div className="hint-sm">{e.stale_reason}</div> : null}
+      {e.state === 'stale' && e.family_behind ? (
+        <div className="hint-sm">
+          Its name or category changed since its family “{e.family}” was set. Check the family on the Products
+          tab before its model is updated.
+        </div>
+      ) : null}
       {e.state === 'stale' && e.needs_run?.length ? (
         <div className="hint-sm">Only a new run brings it back to review: {e.needs_run.join('; ')}.</div>
       ) : e.state === 'stale' && e.held_by_run ? (

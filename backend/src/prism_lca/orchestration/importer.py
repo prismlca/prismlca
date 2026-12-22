@@ -8,7 +8,8 @@ re-sorted or had its columns moved shows every product unchanged.
 A product absent from a full snapshot is marked "no longer delivered", never deleted: its model, once it
 has one, is the user's. A product whose data changed leaves its model behind: one waiting for review or accepted
 is ``stale`` from this import on (bindings.py ``outdate``), and the work order "Product data updated" proposes
-bringing it up to the new data. A row whose key is missing or repeated is not imported and is listed with its row
+bringing it up to the new data. A product with a new name or category keeps its family: the preview counts them, and
+the page shows them until someone settles it (family_behind.py). A row whose key is missing or repeated is not imported and is listed with its row
 number, so the person can fix the file — a repeated key never overwrites the product it names. A quantity column
 whose numbers read two ways (``1.000 g``) is read by the number format its cells show or the mapping answers;
 preview and import refuse a mapping that leaves it open (number_format.py), before anything is written.
@@ -31,7 +32,7 @@ from pathlib import Path
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import bindings, number_format, references, store, tree
+from prism_lca.orchestration import bindings, family_behind, number_format, references, store, tree
 from prism_lca.orchestration import mapping as mapping_mod
 from prism_lca.orchestration.connectors.base import SourceRecord
 from prism_lca.orchestration.connectors.file import FileConnector
@@ -145,6 +146,8 @@ class Plan:
     #: Contents read as counts, by unit without case: (the unit as first written, rows). The preview names
     #: them, so that a misspelt mass or volume unit read as a count ("300 mll") is seen before the import.
     counted: dict[str, list] = field(default_factory=dict)
+    #: The family of every changed product whose name or category changes: the import keeps it (family_behind.py).
+    kept_family: dict[str, str] = field(default_factory=dict)
     #: Rows whose supplier columns hold a value.
     supplier: int = 0
 
@@ -155,7 +158,7 @@ def _existing(conn: sqlite3.Connection | None, source_id: str | None) -> dict[st
     return {
         r["external_key"]: r
         for r in conn.execute(
-            "SELECT p.id, p.external_key, p.delivery, r.content_hash, r.normalized FROM product p "
+            "SELECT p.id, p.external_key, p.delivery, p.family_key, r.content_hash, r.normalized FROM product p "
             "LEFT JOIN product_revision r ON r.id = p.current_revision_id WHERE p.source_id = ?",
             (source_id,),
         )
@@ -222,7 +225,10 @@ def plan(conn: sqlite3.Connection | None, source_id: str | None, connector: File
             out.unchanged.append((old["id"], row))
         else:
             before = json.loads(old["normalized"]) if old["normalized"] else {}
-            out.changed.append((old["id"], row, diff(before, row.fields)))
+            changes = diff(before, row.fields)
+            out.changed.append((old["id"], row, changes))
+            if old["family_key"] and family_behind.changed([c["field"] for c in changes]):
+                out.kept_family[old["id"]] = old["family_key"]
     if connector.full_snapshot:
         for key, old in existing.items():
             if key not in by_key and old["delivery"] == "present":
@@ -250,11 +256,12 @@ def describe(p: Plan, mapping: dict) -> dict:
     """What the preview shows: complete counts, and the first entries of every list."""
     return {
         "stats": stats(p),
+        "kept_families": len(p.kept_family),
         "key": mapping["key"],
         "new": [{"row": r.position, "key": r.key, "name": r.fields.get("name")} for r in p.new[:LIST_LIMIT]],
         "changed": [
             {"product_id": pid, "row": r.position, "key": r.key, "name": r.fields.get("name"), "changes": changes,
-             "reappeared": pid in p.reappeared}
+             "reappeared": pid in p.reappeared, "kept_family": p.kept_family.get(pid)}
             for pid, r, changes in p.changed[:LIST_LIMIT]
         ],
         "reappeared": [

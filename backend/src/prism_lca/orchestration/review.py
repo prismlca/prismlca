@@ -31,8 +31,8 @@ from typing import Any
 from prism_lca.engine._store import now_iso
 from prism_lca.engine.review_log import ReviewLogStore, grades_at
 from prism_lca.errors import PrismError
+from prism_lca.orchestration import family_behind, reference_check, scoring, setting_doubts, store
 from prism_lca.orchestration import profile as profiles
-from prism_lca.orchestration import reference_check, scoring, setting_doubts, store
 from prism_lca.orchestration.portfolios import check_portfolio
 
 #: Share of each family's yellow and green models in the sample, at least one.
@@ -203,7 +203,7 @@ def results_of(conn: sqlite3.Connection, model: str, fingerprint: str | None) ->
 # -- what each product stands at -----------------------------------------------------------------------
 _PRODUCTS = (
     "SELECT p.id, p.external_key, p.family_key, p.near_duplicate_of, p.current_revision_id, "
-    "json_extract(rv.normalized, '$.name') AS name FROM product p "
+    f"json_extract(rv.normalized, '$.name') AS name, {family_behind.BEHIND} AS family_behind FROM product p "
     "LEFT JOIN product_revision rv ON rv.id = p.current_revision_id WHERE p.portfolio_id = ?"
 )
 
@@ -330,6 +330,7 @@ def evaluate(conn: sqlite3.Connection, portfolio_id: str) -> dict:
         e: dict[str, Any] = {
             "product_id": p["id"], "key": p["external_key"], "name": p["name"], "family": p["family_key"],
             "near_duplicate_of": p["near_duplicate_of"], "kind": None,
+            "family_behind": bool(p["family_behind"]),
         }
         binding = known.bindings.get(p["id"])
         task = known.latest_tasks.get(p["id"])
@@ -450,7 +451,7 @@ def _item(e: dict) -> dict:
     keys = ("product_id", "key", "name", "family", "binding_id", "model", "state", "kind", "priority", "light",
             "reasons", "self_score", "self_reason", "summary", "stale_reason", "chat_id", "task_id", "note",
             "lead_result", "per_quantity", "reference_check", "accepted_at", "task_state", "run_title",
-            "after_build")
+            "after_build", "family_behind")
     return {k: e.get(k) for k in keys}
 
 

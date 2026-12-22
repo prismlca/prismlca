@@ -42,6 +42,7 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
   const [q, setQ] = useState('')
   const [state, setState] = useState<Classification | ''>('')
   const [missingOnly, setMissingOnly] = useState(false)
+  const [behindOnly, setBehindOnly] = useState(false)
   const [rows, setRows] = useState<ProductRow[]>([])
   const [total, setTotal] = useState(0)
   const [offset, setOffset] = useState(0)
@@ -66,9 +67,10 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
       node: node === 'all' ? null : node,
       q: q.trim(),
       classification: state || null,
-      delivery: missingOnly ? 'missing' : null
+      delivery: missingOnly ? 'missing' : null,
+      family_behind: behindOnly || null
     }),
-    [node, q, state, missingOnly]
+    [node, q, state, missingOnly, behindOnly]
   )
 
   /** One page of the filter's products; a page past the end (products went away) falls back to the last. */
@@ -250,6 +252,19 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
               />
               Missing only
             </label>
+            {portfolio.family_behind || behindOnly ? (
+              <label
+                className="orch-toggle"
+                title="Products whose name or category changed since their family was set. Set another family, or select them and confirm it."
+              >
+                <input
+                  type="checkbox"
+                  checked={behindOnly}
+                  onChange={(e) => setBehindOnly(e.target.checked)}
+                />
+                New name or category ({(portfolio.family_behind ?? 0).toLocaleString('en')})
+              </label>
+            ) : null}
           </div>
           {selected.size ? (
             <SelectionActions
