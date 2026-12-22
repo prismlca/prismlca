@@ -24,13 +24,38 @@ PERSON = {"kind": "person", "role": "person", "label": "you"}
 
 class WriteBody(BaseModel):
     entry: dict[str, Any]
-    distinct_from: list[str] = Field(default_factory=list, max_length=20)
+    distinct_from: list[str] = Field(default_factory=list, max_length=knowledge.MAX_DISTINCT)
+
+
+class ShownEntry(BaseModel):
+    id: str = Field(max_length=40)
+    version: int
+
+
+class Shown(BaseModel):
+    #: The entries the worker's attempt has read, each at the version it read, as its tool counted what reached
+    #: the model. Required: a worker writes nothing past an entry of its scope it has not read.
+    shown: list[ShownEntry] = Field(max_length=5000)
+
+    def read(self) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for e in self.shown:
+            out[e.id] = max(e.version, out.get(e.id, 0))
+        return out
+
+
+class WorkerWriteBody(WriteBody, Shown):
+    pass
 
 
 class ReplaceBody(BaseModel):
     version: int
     entry: dict[str, Any]
     reason: str = Field(default="", max_length=2000)
+
+
+class WorkerReplaceBody(ReplaceBody, Shown):
+    pass
 
 
 class WithdrawBody(BaseModel):
@@ -128,13 +153,13 @@ def knowledge_seen(portfolio_id: str, body: SeenBody) -> dict:
 
 # -- a worker's knowledge base and claims -----------------------------------------------------------------
 @router.post("/attempts/{attempt_id}/knowledge", summary="The worker writes a knowledge entry")
-def worker_write(attempt_id: str, body: WriteBody) -> dict:
-    return worker_knowledge.write(attempt_id, body.entry, body.distinct_from)
+def worker_write(attempt_id: str, body: WorkerWriteBody) -> dict:
+    return worker_knowledge.write(attempt_id, body.entry, body.distinct_from, body.read())
 
 
 @router.post("/attempts/{attempt_id}/knowledge/{kid}/replace", summary="The worker corrects a knowledge entry")
-def worker_replace(attempt_id: str, kid: str, body: ReplaceBody) -> dict:
-    return worker_knowledge.replace(attempt_id, kid, body.version, body.entry, body.reason)
+def worker_replace(attempt_id: str, kid: str, body: WorkerReplaceBody) -> dict:
+    return worker_knowledge.replace(attempt_id, kid, body.version, body.entry, body.reason, body.read())
 
 
 @router.post("/attempts/{attempt_id}/knowledge/{kid}/apply", summary="The worker's model uses this entry")

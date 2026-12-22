@@ -12,6 +12,7 @@
  */
 import { knowledge, precedents, type KnowledgeEntry } from './consistencyRecords'
 import { modelBrief } from './coreCalls'
+import type { ShownEntry } from './knowledgeShown'
 import type { ToolDeps } from './tool'
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
@@ -34,8 +35,15 @@ function entryOf(args: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(ENTRY_FIELDS.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]))
 }
 
+/** As many as the backend takes (knowledge.py, MAX_DISTINCT): a refusal over several answers asks for every id
+ *  named so far, and a cut list would meet the first ones again. */
+const MAX_DISTINCT = 200
 const ids = (v: unknown): string[] =>
-  Array.isArray(v) ? v.map(String).slice(0, 20) : typeof v === 'string' && v.trim() ? [v.trim()] : []
+  Array.isArray(v)
+    ? v.map(String).slice(0, MAX_DISTINCT)
+    : typeof v === 'string' && v.trim()
+      ? [v.trim()]
+      : []
 
 const version = (v: unknown): number | null =>
   Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : null
@@ -64,14 +72,23 @@ function correctionAnswer(out: { entry: KnowledgeEntry; affected?: Array<Record<
   }
 }
 
-export async function consistencyAction(action: string, args: Record<string, unknown>, deps: ToolDeps) {
+/** `shown`: what the model has read of the knowledge base at this call (knowledgeShown.ts); a write and a
+ *  correction send it, and wait until the worker has read what their scope holds. */
+export async function consistencyAction(
+  action: string,
+  args: Record<string, unknown>,
+  deps: ToolDeps,
+  shown: ShownEntry[]
+) {
   if (!deps.knowledge && action !== 'precedents')
     return 'The processing profile does not allow the knowledge base as a source: settle it from the allowed sources and record an estimate with assume.'
   switch (action) {
     case 'knowledge_write': {
       if (!text(args.topic) || !text(args.statement))
         return 'knowledge_write needs topic (the question, in a few words) and statement (the answer).'
-      return asJson(await knowledge.write(deps.api, deps.attemptId, entryOf(args), ids(args.distinct_from)))
+      return asJson(
+        await knowledge.write(deps.api, deps.attemptId, entryOf(args), ids(args.distinct_from), shown)
+      )
     }
     case 'knowledge_replace': {
       const v = version(args.version)
@@ -85,7 +102,8 @@ export async function consistencyAction(action: string, args: Record<string, unk
         text(args.id),
         v,
         entryOf(rest),
-        text(args.reason)
+        text(args.reason),
+        shown
       )
       return asJson('refused' in out ? out : correctionAnswer(out))
     }

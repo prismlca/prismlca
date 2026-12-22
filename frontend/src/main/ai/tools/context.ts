@@ -132,6 +132,18 @@ export interface ToolCtx {
    */
   preApproved?: boolean
   /**
+   * The model round of the call: set by the agent loop before each request, the same for every call of one
+   * reply, which all run before the model reads any of their answers. A tool that must know whether the model
+   * has seen an earlier answer compares it (orchestration/knowledgeShown.ts). Absent outside the chat's loop.
+   */
+  round?: number
+  /**
+   * Every round whose tool answers the model never read: the loop dropped them to fit the context before its
+   * next reply (agent.ts, the overflow rescue), leaving a summary in their place. Kept for the whole run, so a
+   * tool that reads it late misses none.
+   */
+  unreadRounds?: number[]
+  /**
    * The version of the thing the approval card described as going (a chapter's text), where the card
    * named one: a tool that deletes it runs only while it is still that version. Set with
    * `preApproved`, for the same one call.

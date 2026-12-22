@@ -239,7 +239,8 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
           rules: b.rules,
           family: b.family.key,
           knowledge: allowedSources(profile).includes('knowledge base'),
-          sharePrecedents: profile.share_precedents !== false
+          sharePrecedents: profile.share_precedents !== false,
+          briefed: b.knowledge
         },
         b.work_order ? null : profile
       ),
