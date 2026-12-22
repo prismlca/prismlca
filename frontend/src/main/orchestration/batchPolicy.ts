@@ -32,7 +32,9 @@ const RULES = `- **Unattended run.** Nobody answers during this run: there is no
 const SHARE = `- **Share what the other products will need.** A decision that holds beyond this product (a material, a
   typical share, a transport route, a dataset choice) goes into the knowledge base with
   \`knowledge_write\`, so the next product does not settle it again, or differently. \`apply\` every entry
-  you rely on. A fact about this product alone is an assumption, not an entry.
+  you rely on. A fact about this product alone is an assumption, not an entry. An entry
+  that only does not fit this product is not wrong: leave it and record what holds here with \`assume\`.
+  Correct an entry (\`knowledge_replace\`) when it is wrong for the products it is for.
 `
 
 const ONLY = (

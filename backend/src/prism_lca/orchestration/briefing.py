@@ -24,6 +24,7 @@ from prism_lca import _log
 from prism_lca.engine import model_fingerprint, reservation
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import backups, knowledge, returning, review, store
+from prism_lca.orchestration.knowledge_reach import with_reach
 from prism_lca.orchestration.precedents import package_records
 from prism_lca.orchestration.profile import indicators
 from prism_lca.orchestration.runs import previous_attempt
@@ -84,7 +85,8 @@ def for_task(task_id: str) -> dict:
                 ],
             },
             "family": {"key": family, "path": _family_path(conn, product["node_id"] if product else None)},
-            "knowledge": knowledge.search(conn, task["portfolio_id"], family, None),
+            "knowledge": with_reach(conn, task["portfolio_id"],
+                                    knowledge.search(conn, task["portfolio_id"], family, None), task["product_id"]),
             # Pilot or follower, and how its model started (precedents.start_of decides it before the
             # first briefing; a retry is briefed with the same precedent).
             "role": task["role"] or "pilot",
@@ -134,12 +136,13 @@ def search_knowledge(task_id: str, query: str | None, family: str | None = None)
         if conn is None:
             return []
         row = conn.execute(
-            "SELECT r.portfolio_id, COALESCE(t.family_key, p.family_key) AS family_key FROM task t "
+            "SELECT r.portfolio_id, t.product_id, COALESCE(t.family_key, p.family_key) AS family_key FROM task t "
             "JOIN run r ON r.id = t.run_id JOIN product p ON p.id = t.product_id WHERE t.id = ?", (task_id,)
         ).fetchone()
         if row is None:
             raise PrismError("No such task.", code="orchestration_not_found", status_code=404)
-        return knowledge.search(conn, row["portfolio_id"], family or row["family_key"], query)
+        found = knowledge.search(conn, row["portfolio_id"], family or row["family_key"], query)
+        return with_reach(conn, row["portfolio_id"], found, row["product_id"])
 
 
 def work_order_of(task_id: str) -> dict | None:

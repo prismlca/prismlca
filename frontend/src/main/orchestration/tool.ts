@@ -64,7 +64,9 @@ apply records neither: it notes that your model follows an entry that is already
 
 Actions:
 - knowledge_search {query, family?}: entries that apply, most specific first. Read the scope: an entry
-  for "shampoo" does not apply to conditioner unless it says so.
+  for "shampoo" does not apply to conditioner unless it says so. used_by, on every entry you are shown,
+  is how far it reaches: "3 of 400 products" means the models of 3 other products use it, of the 400 it
+  is for (its family, or the whole batch for an entry for every family).
 - apply {id, version, how?}: your model uses this entry, at the version you read. Call it for every entry
   you rely on: if the entry is corrected later, your model is named for review.
 - knowledge_write {topic, statement, basis, estimated, key?, value?, unit?, low?, high?, scope?,
@@ -76,10 +78,15 @@ Actions:
   entry: apply that one, or replace it. If yours is a different matter, write it again with
   distinct_from: [the ids it named]. It also refuses while entries of this scope stand that have not
   been shown to you at their current version, and shows them: read them, then send the write again.
-- knowledge_replace {id, version, reason, ...the fields that change}: correct an entry that is wrong,
-  naming the version you read. Every other model that used an older version is named for review; that
-  needs nothing from you. Refused like a write while its scope holds entries not shown to you, this one
-  included.
+- knowledge_replace {id, version, reason, ...the fields that change}: correct an entry that is wrong for
+  the products it is for, naming the version you read, with what shows it in reason. An entry that only
+  does not fit THIS product is not wrong: leave it, and record what holds here with assume (or, when
+  other products need it too, write an entry with a narrower scope and distinct_from). A correction
+  sends every other model that uses the entry back to a person for review: published and accepted ones
+  at once, ones still being built when they are published. That needs nothing from you, but weigh it
+  with used_by: the more models rest on the entry, the surer you have to be that it is wrong, and the
+  more a wrong one matters. An entry you are sure is wrong is corrected, however many use it. Refused
+  like a write while its scope holds entries not shown to you, this one included.
 - claim {topic, scope?}: before you research a question the whole family will need. "yours": research
   it and write the entry. "held": another product is on it — build everything else first, then
   knowledge_search for its answer before you finish. "settled": the entry exists; apply it.
@@ -88,8 +95,10 @@ Actions:
   built. Examples to learn from, not templates: this product's own data wins.
 - rules: the fixed rules again, with their ids.
 - assume {target, statement, value?, unit?, basis, knowledge_id?, adapts?, drop?}: an assumption for THIS
-  product. It is written into the model as a marked block in the comment of the exchange or process, or
-  in the description of the parameter — you do not write it there yourself, and editing that comment or
+  product, also where it departs from an entry that holds for the others. knowledge_id names an entry
+  the assumption rests on, never one it departs from: naming it records that your model uses it. It
+  is written into the model as a marked block in the comment of the exchange or process, or in the
+  description of the parameter — you do not write it there yourself, and editing that comment or
   description keeps the block. target is {kind: "exchange", database, code, exchange: <the exchange's
   uid>}, {kind: "process", database, code} or {kind: "parameter", database, name}. Record it after the
   exchange, process or parameter exists. To change an assumption — yours or one your model inherited —

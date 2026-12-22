@@ -309,6 +309,49 @@ def test_a_correction_names_the_models_that_used_the_entry_and_leaves_the_publis
     assert {m["database"] for m in detail["models"]} == {"Model 0", "Model 1", "Model 2"}
 
 
+def test_a_worker_sees_on_every_entry_how_many_other_products_a_correction_would_reach(client, project):
+    pid, ids = _setup(client)
+    _ok(client.post(f"{API}/portfolios/{pid}/classify/decide",
+                    json={"product_ids": ids[-1:], "family": "Soap", "state": "confirmed"}, headers=H))
+    a, b, soap = _in_hand(client, pid, ids)
+
+    def reach(held) -> dict:
+        found = _ok(client.get(f"{API}/tasks/{held['task']['id']}/knowledge?query=bottle", headers=H))["entries"]
+        briefed = _ok(client.get(f"{API}/tasks/{held['task']['id']}/briefing", headers=H))["knowledge"]
+        shown = {e["id"]: e["used_by"] for e in found}
+        assert {e["id"]: e["used_by"] for e in briefed} == shown  # the briefing says what the search says
+        return shown
+
+    # The writer's own model is not among those a correction sends back; the family's products are what it is of.
+    own = _write(client, a["attempt"], topic="Bottle material", statement="The bottle is HDPE.")["entry"]
+    assert own["used_by"] == "0 of 2 products"
+    everyone = _write(client, soap["attempt"], topic="Transport to stores", statement="Bottle by lorry, 300 km.",
+                      scope={"family": "all"})["entry"]
+    assert everyone["used_by"] == "0 of 3 products"
+    assert reach(a) == {"K-0001": "0 of 2 products", "K-0002": "1 of 3 products"}
+    assert reach(b) == {"K-0001": "1 of 2 products", "K-0002": "1 of 3 products"}
+    # A refusal names it too, and says what is no correction; so does a question that is settled.
+    refused = _write(client, b["attempt"], topic="Bottle material", statement="PET.")
+    assert refused["code"] == "knowledge_exists" and refused["entries"][0]["used_by"] == "1 of 2 products"
+    assert "record what holds here with assume" in refused["refused"]
+    settled = _ok(client.post(f"{API}/attempts/{b['attempt']}/claims", json={"topic": "Bottle material"}, headers=H))
+    assert settled["entry"]["used_by"] == "1 of 2 products"
+    # A person's refusal carries neither: they write for no one product.
+    person = _ok(client.post(f"{API}/portfolios/{pid}/knowledge", json={"entry": {
+        "topic": "Bottle material", "statement": "PET.", "basis": "x", "estimated": True,
+        "scope": {"family": "Shampoo"}}}, headers=H))
+    assert "assume" not in person["refused"] and "used_by" not in person["entries"][0]
+    # A correction reaches exactly the models counted before it.
+    out = _ok(client.post(f"{API}/attempts/{b['attempt']}/knowledge/K-0001/replace",
+                          json={"version": 1, "entry": {"statement": "The bottle is PET."}, "reason": "The label.",
+                                "shown": read_all()}, headers=H))
+    assert [m["database"] for m in out["affected"]] == ["Model 0"] and out["entry"]["used_by"] == "1 of 2 products"
+    # A product that moved to another family still uses the entry: it counts in both numbers, never "2 of 1".
+    _ok(client.post(f"{API}/portfolios/{pid}/classify/decide",
+                    json={"product_ids": ids[:1], "family": "Soap", "state": "confirmed"}, headers=H))
+    assert reach(b)["K-0001"] == "1 of 2 products"
+
+
 def test_an_assumption_resting_on_an_entry_uses_it_and_a_correction_names_its_model(client, project):
     pid, ids = _setup(client)
     a, b = _in_hand(client, pid, ids[:2])

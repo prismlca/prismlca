@@ -329,7 +329,8 @@ def _refuse(similar: list[dict], unread: list[sqlite3.Row], waived: list[str] | 
             f"Not saved: {unread_ids} hold for this scope and have not been shown to you at their current version "
             "(below, closest first). Check them against your question and the rules. If one settles it, apply it and "
             "change your model where it has to, within your task (apply itself changes nothing in the model); if one "
-            f"is wrong, knowledge_replace it with the reason. Otherwise send this call again.{later}",
+            "is wrong for the products it is for, knowledge_replace it with the reason; if one only does not fit this "
+            f"product, leave it and record what holds here with assume. Otherwise send this call again.{later}",
             named, "knowledge_unread")
 
 
