@@ -172,14 +172,19 @@ const pilotView = {
   }
 }
 
-function mount(opts: { state: string; active: string | null; extra?: Record<string, unknown> }) {
+function mount(opts: {
+  state: string
+  active: string | null
+  extra?: Record<string, unknown>
+  pilots?: unknown
+}) {
   const calls = {
     pauseRun: vi.fn(async () => ({})),
     stopRun: vi.fn(async () => ({})),
     cancelRun: vi.fn(async () => ({})),
     resumeRun: vi.fn(async () => ({ runId: 'r1' })),
     takeOverTask: vi.fn(async () => ({})),
-    runPilots: vi.fn(async () => pilotView),
+    runPilots: vi.fn(async () => (opts.pilots ?? pilotView) as typeof pilotView),
     releasePilots: vi.fn(async (_runId: string, _decisions: unknown) => ({ runId: 'r1' }))
   }
   const onGoToChat = vi.fn()
@@ -319,6 +324,87 @@ describe('the run board', () => {
         { family: 'Soap', release: false, playbook: '' }
       ])
     )
+  })
+
+  /** A run that releases its families itself: Shampoo and Deo went on, Soap's pilot failed. */
+  const selfReleasing = {
+    ...pilotView,
+    summary: {
+      ...pilotView.summary,
+      automatic: true,
+      waiting_for_release: false,
+      families: [
+        {
+          ...pilotView.summary.families[0],
+          family: 'Deo',
+          released: true,
+          released_by: 'auto',
+          pilots: [{ ...pilot('t3', 'Deo Fresh', 'Deo'), blocking: [] }]
+        },
+        {
+          ...pilotView.summary.families[0],
+          released: true,
+          released_by: 'auto',
+          pilots: [{ ...pilot('t1', 'Shampoo Repair', 'Shampoo'), blocking: ['[F1] The bottle is missing.'] }]
+        },
+        {
+          ...pilotView.summary.families[1],
+          standing: 'held',
+          reasons: [{ task_id: 't2', product: 'Liquid soap', why: 'its model could not be built' }]
+        }
+      ]
+    }
+  }
+  const selfReleasingRun = {
+    phase: 'pilots',
+    waiting_for_release: false,
+    pilots: { total: 3, built: 2, families: 3, released: 2, auto: 2, held: 1, automatic: true }
+  }
+
+  it('shows a run that releases itself its held families while it works, and what it let go, findings first', async () => {
+    const { calls, onGoToChat } = mount({
+      state: 'running',
+      active: 'r1',
+      extra: { ...selfReleasingRun, moved_on: ['profile (indicators)'] },
+      pilots: selfReleasing
+    })
+    const release = await screen.findByRole('region', { name: 'Pilot release' })
+    expect(screen.getByRole('group', { name: 'Pilots' }).textContent).toContain(
+      '2 of 3 families released · 1 waits for you'
+    )
+    expect(within(release).getByText('Waits: Liquid soap – its model could not be built')).toBeTruthy()
+    expect(within(release).queryByRole('rowgroup', { name: 'Family Shampoo' })).toBeNull()
+    // Nothing is decided beforehand: the button waits for a choice.
+    const go = within(release).getByRole('button', { name: 'Choose what to release' }) as HTMLButtonElement
+    expect(go.disabled).toBe(true)
+    fireEvent.click(within(release).getByRole('button', { name: 'Release Soap' }))
+    fireEvent.click(within(release).getByRole('button', { name: 'Release 1 family' }))
+    await waitFor(() =>
+      expect(calls.releasePilots).toHaveBeenCalledWith('r1', [
+        { family: 'Soap', release: true, playbook: '' }
+      ])
+    )
+
+    const auto = screen.getByRole('region', { name: 'Released automatically' })
+    expect(auto.textContent).toContain('2 families · 1 with a blocking finding in a pilot')
+    const rows = within(auto).getAllByRole('row').slice(1)
+    expect(rows.map((r) => r.querySelector('td')?.textContent)).toEqual(['Shampoo', 'Deo'])
+    expect(within(rows[0]).getByText('[F1] The bottle is missing.')).toBeTruthy()
+    fireEvent.click(within(auto).getByRole('button', { name: 'Open the pilot Shampoo Repair' }))
+    expect(onGoToChat).toHaveBeenCalledWith('Shampoo Repair', 'chat-t1')
+  })
+
+  it('offers Resume, not the release, to a paused run that has more to do than wait for you', async () => {
+    mount({
+      state: 'interrupted',
+      active: null,
+      extra: { ...selfReleasingRun, pause_rule: 'budget' },
+      pilots: selfReleasing
+    })
+    expect(await screen.findByRole('button', { name: 'Resume batch run' })).toBeTruthy()
+    const release = await screen.findByRole('region', { name: 'Pilot release' })
+    fireEvent.click(within(release).getByRole('button', { name: 'Leave out Soap' }))
+    expect(within(release).getByRole('button', { name: 'Leave out 1 family' })).toBeTruthy()
   })
 
   it('asks before the release when the profile changed since the run started', async () => {

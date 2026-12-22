@@ -253,6 +253,7 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-fam-body h5 { margin: 0 0 6px; font-size: var(--fs-sec); font-weight: 600; color: var(--muted); }
 .orch-fam-knowledge .orch-table td { vertical-align: top; }
 .orch-fam-knowledge .orch-table td.orch-fam-statement { min-width: 30ch; white-space: normal; }
+.orch-table td.orch-fam-finding { min-width: 40ch; white-space: normal; }
 .orch-fam-playbook { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sec); font-weight: 600; color: var(--muted); }
 .orch-fam-playbook textarea { min-height: 52px; font-weight: 400; }
 .orch-pilot { padding: 8px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); }

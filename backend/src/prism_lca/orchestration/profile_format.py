@@ -28,6 +28,8 @@ DEFAULT_SOURCES = ("product data", "knowledge base", "background database")
 #: ``research`` looks for a literature range per family before the pilots, when ``reference_research`` is on.
 ROLES = ("classify", "pilot", "follower", "review", "research")
 FOLLOWER_STARTS = ("copy", "new")
+#: Who releases a family once its pilots are built: a person, or the run itself (pilot_release.py).
+PILOT_RELEASES = ("manual", "automatic")
 MAX_TEXT = 1_000
 
 DEFAULT_STAGES = ["raw materials", "manufacturing", "packaging", "distribution", "use", "end of life"]
@@ -58,6 +60,7 @@ def default_body(backgrounds: list[str]) -> dict:
         "budget_usd": 50,
         "cost_cap_per_product_usd": {"pilot": 4.0, "follower": 1.5},
         "pilots_per_family": 1,
+        "pilot_release": "manual",
         "followers_start": "copy",
         "share_precedents": True,
         "done": {"methods_computed": "all", "health_errors": 0, "review": "required"},
@@ -75,7 +78,8 @@ NO_EQUIVALENT: Any = _NoEquivalent()
 
 #: What each key means in a revision written without it: the value the readers take in its place — the worker's
 #: briefing and the review frame (main/orchestration/briefing.ts, reviewFrame.ts, provision.ts, gates.ts, taskWork.ts,
-#: costs.ts) and the backend's (runs.py, pilots.py, precedents.py) — and :func:`validate` writes when a body leaves
+#: costs.ts) and the backend's (runs.py, pilots.py, pilot_release.py,
+#: precedents.py) — and :func:`validate` writes when a body leaves
 #: it out, so saving an older revision unchanged makes no new one. Nested like the body.
 #:
 #: A key added to the profile gets its entry here in the same change, with the value runs were built with while
@@ -103,6 +107,7 @@ ABSENT: dict[str, Any] = {
     "budget_usd": 0.0,
     "cost_cap_per_product_usd": {"pilot": 0.0, "follower": 0.0},
     "pilots_per_family": 2,
+    "pilot_release": "manual",
     "followers_start": "copy",
     "share_precedents": True,
     "done": {"methods_computed": "all", "health_errors": 0, "review": "required"},
@@ -211,6 +216,10 @@ def validate(body: Any, backgrounds: list[str]) -> dict:
     if isinstance(pilots, bool) or not isinstance(pilots, int) or not 0 <= pilots <= 3:
         raise _bad("Pilots per family is a whole number from 0 to 3.")
     out["pilots_per_family"] = pilots
+    release = body.get("pilot_release", "manual")
+    if release not in PILOT_RELEASES:
+        raise _bad("Pilots are released by hand or automatically ('manual' or 'automatic').")
+    out["pilot_release"] = release
     start = body.get("followers_start", "copy")
     if start not in FOLLOWER_STARTS:
         raise _bad("Followers start as a copy of a released model or as a new model ('copy' or 'new').")

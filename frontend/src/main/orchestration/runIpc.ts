@@ -170,7 +170,9 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
             : undefined
         return {
           ...previewOf(body, n, costs.dearest_request_usd ?? 0, costs.ledger_requests ?? 0),
-          ...(plan ? { pilots: plan.pilots, followers: plan.followers } : {}),
+          ...(plan
+            ? { pilots: plan.pilots, followers: plan.followers, pilotRelease: plan.pilot_release }
+            : {}),
           ...(research ? { research } : {}),
           followerCapUsd: follower.usd,
           followerCapSource: follower.source
@@ -252,18 +254,20 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
     }
   })
 
-  /** Release the families a person lets go (the others are left out), and let the run go on with them. */
+  /** Release or leave out the families a person decided on. A run that only waited for this goes on; one that works
+   *  takes their followers by itself, and one paused for another reason stays paused. */
   ipcMain.handle(
     'orchestration:run:release',
     async (_e, runId: string, decisions: ReleaseDecision[]): Promise<RunStart> => {
       if (!getSettings().orchestrationEnabled) return { error: OFF }
       try {
-        const clean = (Array.isArray(decisions) ? decisions : []).slice(0, 500).map((d) => ({
+        const clean = (Array.isArray(decisions) ? decisions : []).map((d) => ({
           family: typeof d?.family === 'string' ? d.family : null,
           release: d?.release !== false,
           playbook: typeof d?.playbook === 'string' ? d.playbook.slice(0, 2000) : ''
         }))
-        await pilots.release(deps.apiRequest, runId, clean)
+        const out = await pilots.release(deps.apiRequest, runId, clean)
+        if (out.state !== 'running' || activeRunId() === runId) return { runId }
         const refused = await startRun(scheduler, runId)
         if (refused) {
           await runs.setState(deps.apiRequest, runId, 'interrupted', refused).catch(() => undefined)

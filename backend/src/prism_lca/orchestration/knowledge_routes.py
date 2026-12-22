@@ -1,6 +1,6 @@
 """``/api/v1/orchestration`` routes that keep a batch consistent across its products: the knowledge base
 (knowledge.py; a person's writes here, a worker's through its attempt, worker_knowledge.py), claims, the
-pilot wave and its release (pilots.py), and precedents (precedents.py).
+pilot wave and its release (pilots.py, pilot_release.py), and precedents (precedents.py).
 
 What the knowledge base refuses is answered, not raised — ``{refused, code, entries}`` — for a person as for
 a worker: both read the sentence and the entries it names. While a batch run holds the workspace, a person's
@@ -17,6 +17,7 @@ from prism_lca.orchestration import (
     copied_texts,
     knowledge,
     knowledge_conflicts,
+    pilot_release,
     pilots,
     precedents,
     store,
@@ -102,7 +103,8 @@ class ReleaseDecision(BaseModel):
 
 
 class ReleaseBody(BaseModel):
-    decisions: list[ReleaseDecision] = Field(default_factory=list, max_length=500)
+    # Each family decided now, up to as many as a run has products; left out: every family that waits is released.
+    decisions: list[ReleaseDecision] | None = Field(default=None, max_length=5000)
 
 
 class DiscardCopyBody(BaseModel):
@@ -127,7 +129,7 @@ def _refused(r: knowledge.Refusal) -> dict:
 # -- a person's knowledge base ----------------------------------------------------------------------------
 @router.get("/portfolios/{portfolio_id}/knowledge", summary="The portfolio's knowledge entries")
 def list_knowledge(portfolio_id: str, query: str | None = Query(default=None, max_length=300),
-                   group: str | None = Query(default=None, pattern="^followers$"),
+                   group: str | None = Query(default=None, pattern="^unseen$"),
                    offset: int = Query(0, ge=0), limit: int = Query(knowledge.LIST_PAGE, ge=1, le=500)) -> dict:
     return knowledge.listing(portfolio_id, query, group, offset=offset, limit=limit)
 
@@ -216,7 +218,8 @@ def run_pilots(run_id: str) -> dict:
 
 @router.post("/runs/{run_id}/release", summary="Release the families whose pilots a person has seen")
 def release_pilots(run_id: str, body: ReleaseBody) -> dict:
-    return pilots.release(run_id, [d.model_dump() for d in body.decisions])
+    decisions = None if body.decisions is None else [d.model_dump() for d in body.decisions]
+    return pilot_release.release(run_id, decisions)
 
 
 # -- precedents -------------------------------------------------------------------------------------------

@@ -18,7 +18,7 @@ reference (reference_check.py); a stratified sample of the rest — 5 % of each
 family, at least one — drawn by a fixed hash over all published models of the family, accepted ones
 included, so accepting a sampled model does not pull in another; green models the worker itself doubted;
 products the worker deferred; and models that went stale. Decision needs and pilot releases are listed with it
-(decisions.py, pilots.py).
+(decisions.py, pilot_release.py).
 """
 from __future__ import annotations
 
@@ -31,7 +31,14 @@ from typing import Any
 from prism_lca.engine._store import now_iso
 from prism_lca.engine.review_log import ReviewLogStore, grades_at
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import family_behind, reference_check, scoring, setting_doubts, store
+from prism_lca.orchestration import (
+    family_behind,
+    reference_check,
+    references,
+    scoring,
+    setting_doubts,
+    store,
+)
 from prism_lca.orchestration import profile as profiles
 from prism_lca.orchestration.normalize import (
     CONTENT_TARGET,
@@ -219,16 +226,21 @@ class _Portfolio:
     """What the products of one portfolio stand at, read in a few queries over the whole portfolio rather than
     several per product: the live bindings, each product's latest task, the published attempts' finish, the
     attempt facts of the tasks that published, their chats, the products' quantities and the models' results.
-    A portfolio of thousands of products is read at every queue, score table and results export."""
+    A portfolio of thousands of products is read at every queue, score table and results export. With ``only``, just
+    these products are read."""
 
-    def __init__(self, conn: sqlite3.Connection, portfolio_id: str) -> None:
-        mine = "SELECT id FROM product WHERE portfolio_id = ?"
+    def __init__(self, conn: sqlite3.Connection, portfolio_id: str, only: set[str] | None = None) -> None:
+        mine, some = "SELECT id FROM product WHERE portfolio_id = ?", ""
+        args = [portfolio_id]
+        if only is not None:
+            some = " AND product_id IN (SELECT value FROM json_each(?))"
+            args.append(json.dumps(sorted(only)))
         self.bindings = {b["product_id"]: b for b in conn.execute(
-            f"SELECT * FROM binding WHERE state != 'deleted' AND product_id IN ({mine})", (portfolio_id,))}
+            f"SELECT * FROM binding WHERE state != 'deleted' AND product_id IN ({mine}){some}", args)}
         self.latest_tasks = {t["product_id"]: t for t in conn.execute(
             "SELECT * FROM (SELECT t.*, r.title AS run_title, ROW_NUMBER() OVER (PARTITION BY t.product_id "
             "ORDER BY r.created_at DESC, t.updated_at DESC) AS rn FROM task t JOIN run r ON r.id = t.run_id "
-            "WHERE r.portfolio_id = ?) WHERE rn = 1", (portfolio_id,))}
+            f"WHERE r.portfolio_id = ?{some}) WHERE rn = 1", args)}
         published = [b for b in self.bindings.values() if b["state"] in PUBLISHED and b["signals"]]
         self._finishes = dict(self._many(conn, "SELECT id, finish FROM attempt WHERE id IN ({})",
                                          [b["attempt_id"] for b in published if b["attempt_id"]]))
@@ -352,19 +364,65 @@ def _lead_method(profile_body: dict, entries: list[dict]) -> list[str] | None:
     return json.loads(max(counts, key=lambda k: counts[k])) if counts else None
 
 
+def _settings(conn: sqlite3.Connection, portfolio_id: str) -> tuple[dict, dict]:
+    """The portfolio's profile as it stands now, and its review settings."""
+    profile = conn.execute("SELECT body FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
+                           (portfolio_id,)).fetchone()
+    settings = conn.execute("SELECT review_settings FROM portfolio WHERE id = ?", (portfolio_id,)).fetchone()
+    return ((_load(profile["body"]) if profile else None) or {},
+            (_load(settings["review_settings"]) if settings else None) or {})
+
+
 def evaluate(conn: sqlite3.Connection, portfolio_id: str) -> dict:
     """Every product of the portfolio with what a person reviews of it: published models with their priority,
     products the gates gave up on, deferred ones, and each checked against its reference values — plus the lead
     method, the thresholds used and what the references say of whole families."""
-    profile = conn.execute("SELECT body FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
-                           (portfolio_id,)).fetchone()
-    body = (_load(profile["body"]) if profile else None) or {}
-    settings = conn.execute("SELECT review_settings FROM portfolio WHERE id = ?", (portfolio_id,)).fetchone()
-    settings = (_load(settings["review_settings"]) if settings else None) or {}
+    body, settings = _settings(conn, portfolio_id)
     limits = scoring.thresholds(settings)
-    entries: list[dict] = []
     known = _Portfolio(conn, portfolio_id)
-    for p in conn.execute(_PRODUCTS, (portfolio_id,)).fetchall():
+    entries = _entries(conn, portfolio_id, known)
+    _with_statements(conn, [e for e in entries if e["kind"] == "published"])
+    _with_grades([e for e in entries if e["kind"] == "published"], known.model_hashes)
+    lead = _lead_method(body, [e for e in entries if e["kind"] == "published"])
+    _per_quantity_all(entries, lead)
+    refs = reference_check.gather(conn, portfolio_id, body, entries, method_key(lead) if lead else None, settings)
+    _score_all(entries, refs, limits)
+    return {"entries": entries, "lead": lead, "thresholds": limits, "settings": settings, "refs": refs,
+            "family_hints": reference_check.family_hints(entries, refs)}
+
+
+def far_off_references(conn: sqlite3.Connection, portfolio_id: str, product_ids: list[str]) -> dict[str, str]:
+    """Of these products' published models, those whose result is far off a reference value, with which one
+    (reference_check.py ``far_off``). Reads only them and the anchor models they are measured against: a run asks each
+    time it takes a product."""
+    anchors = {a["product_id"] for a in references.anchors(conn, portfolio_id) if a["active"]}
+    if not product_ids or not (anchors or references.supplier_values(conn, portfolio_id)
+                               or references.current_ranges(conn, portfolio_id)):
+        return {}
+    body, settings = _settings(conn, portfolio_id)
+    only = set(product_ids) | anchors
+    entries = _entries(conn, portfolio_id, _Portfolio(conn, portfolio_id, only), only)
+    lead = _lead_method(body, [e for e in entries if e["kind"] == "published"])
+    _per_quantity_all(entries, lead)
+    refs = reference_check.gather(conn, portfolio_id, body, entries, method_key(lead) if lead else None, settings)
+    out = {}
+    for e in entries:
+        if e["product_id"] in product_ids and e["kind"] == "published":
+            reference_check.check(e, refs)
+            if why := reference_check.far_off(e["reference_check"]):
+                out[e["product_id"]] = why
+    return out
+
+
+def _entries(conn: sqlite3.Connection, portfolio_id: str, known: _Portfolio,
+             only: set[str] | None = None) -> list[dict]:
+    """Every product of the portfolio (with ``only``: these) with what its latest state gives a person to review."""
+    entries: list[dict] = []
+    some, args = "", [portfolio_id]
+    if only is not None:
+        some = " AND p.id IN (SELECT value FROM json_each(?))"
+        args.append(json.dumps(sorted(only)))
+    for p in conn.execute(_PRODUCTS + some, args).fetchall():
         e: dict[str, Any] = {
             "product_id": p["id"], "key": p["external_key"], "name": p["name"], "family": p["family_key"],
             "near_duplicate_of": p["near_duplicate_of"], "kind": None,
@@ -397,14 +455,7 @@ def evaluate(conn: sqlite3.Connection, portfolio_id: str) -> dict:
     for e in entries:
         if "quantities" in e:
             e["quantity"] = _quantity(e["quantities"])
-    _with_statements(conn, [e for e in entries if e["kind"] == "published"])
-    _with_grades([e for e in entries if e["kind"] == "published"], known.model_hashes)
-    lead = _lead_method(body, [e for e in entries if e["kind"] == "published"])
-    _per_quantity_all(entries, lead)
-    refs = reference_check.gather(conn, portfolio_id, body, entries, method_key(lead) if lead else None, settings)
-    _score_all(entries, refs, limits)
-    return {"entries": entries, "lead": lead, "thresholds": limits, "settings": settings, "refs": refs,
-            "family_hints": reference_check.family_hints(entries, refs)}
+    return entries
 
 
 def _with_statements(conn: sqlite3.Connection, entries: list[dict]) -> None:
@@ -618,12 +669,12 @@ def scores(portfolio_id: str, ids: list[str] | None = None) -> dict:
 
 
 def _pilot_runs(conn: sqlite3.Connection, portfolio_id: str) -> list[dict]:
-    from prism_lca.orchestration import pilots
+    from prism_lca.orchestration import pilot_release
 
     out = []
     for r in conn.execute("SELECT id, title, updated_at FROM run WHERE portfolio_id = ? AND state = 'interrupted' "
                           "AND phase = 'pilots' ORDER BY created_at", (portfolio_id,)):
-        if pilots.waiting_for_release(conn, r["id"]):
+        if pilot_release.waiting_for_release(conn, r["id"]):
             out.append({"run_id": r["id"], "title": r["title"], "updated_at": r["updated_at"]})
     return out
 

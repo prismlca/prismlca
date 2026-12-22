@@ -58,7 +58,7 @@ def test_a_copy_lists_what_it_kept_and_not_what_was_rewritten(client, project):
     assert _build(client, pilot, during=write)["database"] == built
     assert _texts(client, pilot) == {"original": None, "texts": []}  # a pilot is no copy
     assert _take(client, run["id"]) is None  # the run waits for its pilot's release
-    _ok(client.post(f"{API}/runs/{run['id']}/release", json={"decisions": []}, headers=H))
+    _ok(client.post(f"{API}/runs/{run['id']}/release", json={}, headers=H))
     follower = _take(client, run["id"])
     assert _ok(client.post(f"{API}/tasks/{follower['id']}/start", headers=H))["strategy"] == "copy"
     _ok(client.post("/api/v1/databases/foreground/duplicate",

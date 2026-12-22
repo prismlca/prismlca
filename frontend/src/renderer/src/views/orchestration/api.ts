@@ -230,6 +230,7 @@ export interface ProfileBody {
   budget_usd: number
   cost_cap_per_product_usd: { pilot: number; follower: number }
   pilots_per_family?: number
+  pilot_release?: 'manual' | 'automatic'
   followers_start?: 'copy' | 'new'
   share_precedents?: boolean
   /** Research each pilot family's literature range before the pilots start. */

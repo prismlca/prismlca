@@ -4,7 +4,8 @@
  * when a product's cap trips, which the run holds back from its budget (main/orchestration/costs.ts). That
  * bound rests on what a request has cost so far, so the sentence says so. The requests in flight are limited
  * for the run as a whole, not per product, which the text says where more than one product is built at once.
- * And which products it builds first: a family's pilots, before a person releases the rest of it; where the
+ * And which products it builds first: a family's pilots, before a person or the run itself releases the rest of it,
+ * and what then still holds the spending; where the
  * models it creates are found afterwards; and what of the portfolio the run sends to the AI provider. A cap the
  * profile leaves at 0 is no "no cap": the default holds then, and the sentence says so. Where the profile asks for
  * literature ranges, what each family's search is told — exactly, before anything is sent — and what it is expected
@@ -42,15 +43,24 @@ export function pilotText(p: RunPreview): string {
   const perFamily = new Map<string, number>()
   for (const x of pilots) if (x.family) perFamily.set(x.family, (perFamily.get(x.family) ?? 0) + 1)
   const theirs = Math.max(0, ...perFamily.values()) > 1 ? 'pilots' : 'pilot'
+  const first = ` It builds ${pilots.length === 1 ? 'one pilot' : `${pilots.length} pilots`} first (${names.join(', ')}${more}) `
+  if (p.pilotRelease === 'automatic')
+    return (
+      first +
+      'and does not wait for you: ' +
+      (followers === 1
+        ? `the other product follows as soon as its family’s ${theirs} ${theirs === 'pilot' ? 'is' : 'are'} built and checked, with ${cap}. `
+        : `the other ${followers} products follow family by family, as soon as a family’s ${theirs} ` +
+          `${theirs === 'pilot' ? 'is' : 'are'} built and checked, each with ${cap}. `) +
+      'What the AI review finds in a pilot holds nothing back. A family waits for you only when a pilot did not end well, scores itself 30 of 100 or less, or is five times or more off a reference value. ' +
+      `${p.budgetUsd ? 'After the start, only the budget holds the spending.' : 'The profile sets no budget, so after the start only you hold the spending.'}`
+    )
   const rest =
     followers === 1
       ? `the other product is built once you have looked at its family’s ${theirs} and released the family, with ${cap}.`
       : `the other ${followers} products are built family by family, once you have looked at a family’s ${theirs} ` +
         `and released it, each with ${cap}.`
-  return (
-    ` It builds ${pilots.length === 1 ? 'one pilot' : `${pilots.length} pilots`} first (${names.join(', ')}${more}) ` +
-    `and then waits for you: ${rest}`
-  )
+  return `${first}and then waits for you: ${rest}`
 }
 
 /** What leaves the computer once the run starts, and for whom: said at the click that sends it, not only in the

@@ -1,7 +1,7 @@
 /**
  * The portfolio's knowledge base: the decisions that hold for many products, written by the batch's
  * workers and by you, valid the moment they are written. Entries the followers added after their family's
- * pilots were released stand in a group of their own until you have read them ("New from followers") —
+ * pilots were released stand in a group of their own until you have read them ("Not seen yet") —
  * what the pilots wrote you saw at their release. An entry opens under its row with its history and the models
  * that used it; you correct or withdraw it there. Contradictions that models' re-checks named stand above the
  * list until they are resolved (KnowledgeConflicts.tsx). A new entry of your own holds for every family unless you name one.
@@ -49,7 +49,7 @@ export default function KnowledgeBase({
   const [conflicts, setConflicts] = useState<KnowledgeConflict[]>([])
   const [entries, setEntries] = useState<KnowledgeEntry[] | null>(null)
   const [unseen, setUnseen] = useState(0)
-  const [group, setGroup] = useState<'followers' | null>(null)
+  const [group, setGroup] = useState<'unseen' | null>(null)
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState<string | null>(null)
   const [adding, setAdding] = useState<typeof EMPTY | null>(null)
@@ -179,14 +179,11 @@ export default function KnowledgeBase({
           <button className={`seg-btn${group === null ? ' on' : ''}`} onClick={() => setGroup(null)}>
             All
           </button>
-          <button
-            className={`seg-btn${group === 'followers' ? ' on' : ''}`}
-            onClick={() => setGroup('followers')}
-          >
-            New from followers{unseen ? ` (${unseen})` : ''}
+          <button className={`seg-btn${group === 'unseen' ? ' on' : ''}`} onClick={() => setGroup('unseen')}>
+            Not seen yet{unseen ? ` (${unseen})` : ''}
           </button>
         </div>
-        {group === 'followers' && unseen ? (
+        {group === 'unseen' && unseen ? (
           <button className="btn sm" onClick={() => void markSeen(null)}>
             Mark all as seen
           </button>

@@ -12,7 +12,7 @@ from prism_lca.orchestration import pilots
 
 @pytest.fixture
 def plan(monkeypatch):
-    monkeypatch.setattr(pilots, "released_families", lambda conn, pid: set())
+    monkeypatch.setattr(pilots, "released_families", lambda conn, pid, automatic: set())
 
     def run(members: list[dict], n: int = 1) -> dict[str, dict]:
         return pilots.plan_roles(None, "pf", members, {"pilots_per_family": n})

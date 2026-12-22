@@ -91,7 +91,8 @@ page writes a model.
   where the profile leaves it at 0, and a follower's as a pilot's where it has none of its own), the budget, and
   how far over its budget the run can end at most ("At worst it ends $x over its budget, as long as no
   request costs more than $y"), and which pilots it builds first ("It builds one pilot first (…) and then
-  waits for you", the rest built family by family once a family's pilot is released; or, when every product
+  waits for you", the rest built family by family once a family's pilot is released; where the profile releases pilots
+  automatically "… and does not wait for you", with what then still holds the spending; or, when every product
   follows a family released before, that it is built from what that settled),
   where its models are found ("filed together in the portfolio’s folder on the Overview"), what the literature
   research before the pilots is told for each family and is expected to cost (where the profile asks for it),
@@ -112,7 +113,7 @@ page writes a model.
   ("Working", "Pausing", "Stopping", "Paused" with the reason it waits) and its figures as tiles: "Run
   progress" (finished of all, with a bar and the counts working, needing you and waiting), "Run cost" (spent,
   of the budget, held back, at most how much over; else what is left), "Pilots" (how many in how many
-  families, how far built or released; only for a run with pilots) and "Products at a time" (fewer after the
+  families, how far built or released, and how many wait for you; only for a run with pilots) and "Products at a time" (fewer after the
   provider was overloaded); "Pause batch run" (no new attempt, the ones in flight end with their checks),
   "Stop batch run now", "Cancel the rest of the batch run" (asks first), "Resume batch run" (asks first like
   the strip's when the profile or rules changed since the run started). "Products being
@@ -145,6 +146,17 @@ page writes a model.
   out) lets the run go on with the released ones and cancels the followers of the others. When the profile or
   rules changed since the run started it asks first, "Release on the old profile?", with "Release anyway" and
   "Cancel and build anew" (new pilots too; playbooks written here are not kept).
+- A run whose profile releases pilots automatically ("Release pilots") lets a family go on by itself as soon as all its
+  pilots are built, checked and not Outdated; what their AI review found holds nothing back. A family with a pilot that
+  failed, was put off, waits for a decision, was taken over or is Outdated, that scores itself 30 of 100 or less, or whose
+  result is five times or more off a reference value (supplier value, anchor, literature range) waits for you while the others go on: "Pilot
+  release" then lists only such families, also while the run works, each with "Waits: <product> – <why>". Nothing is
+  chosen there beforehand ("Choose what to release" is off until you choose); "Release <n> families" lets them join the
+  run, "Leave out <n> families" cancels their followers, and a family you do not choose goes on waiting. Paused for
+  another reason, the run keeps "Resume batch run"; only when nothing but these families is left it waits with "Pilots
+  built". Below, "Released automatically" (table "Families released automatically") lists the families it let go, those
+  with a blocking finding in a pilot first ("Open the pilot <product>", own score, the findings), the first 20 and "Show
+  all <n> families".
 - While a run works, each model it builds has its chat driven by the run (see chat.md: "Take over"). Those
   chats put no "Assistant finished in …" row above the views; a chat taken over does again.
 - Review queue tab ("Review queue (n)": models waiting for review, decisions to answer, pilots to release):
@@ -231,7 +243,7 @@ page writes a model.
   how many products a batch run builds side by side. Under "Models and budget" a model per role ("Classification
   model", "Pilot models model", "Following models model", "AI review model" — the model that checks every built
   model, "Literature research model"), "Cost cap per pilot in USD" and "Cost cap per follower in USD" side by side,
-  the budget; under "Pilots and followers": "Pilots per family" (0 to 3, 1 at first), "Learn from released models",
+  the budget; under "Pilots and followers": "Pilots per family" (0 to 3, 1 at first), "Release pilots" ("by hand" at first, or "automatically"), "Learn from released models",
   "Followers start" ("as a copy" or "new"); under "Reference values": "Research literature ranges" (off at first;
   a run then researches each pilot family without a fitting range before its pilots start, with web search). There is no setting to skip a person's review: every model waits for acceptance. A change
   under "Goal" or "Data and methods" that leaves
@@ -240,7 +252,8 @@ page writes a model.
   the fixed rules on the Knowledge tab.
 - Knowledge tab: the fixed rules — the user's own skills as tick boxes (frozen when ticked; "Take the new
   text" after an edit in Settings), and rules of the portfolio ("Rule R1", "Remove rule R1", "Rule" with the
-  plus) — above the "Knowledge base": "Search knowledge", "Knowledge shown" ("All", "New from followers (n)"
+  plus) — above the "Knowledge base": "Search knowledge", "Knowledge shown" ("All", "Not seen yet (n)": what workers
+  wrote and no person has looked at, the entries most models use first,
   with "Mark all as seen" and "Mark K-… as seen"; 200 entries a page), "New knowledge entry" (topic,
   statement, basis, family; "Add entry"), and the table "Knowledge entries" ("Open knowledge entry K-…"; the
   statement cut to three lines, a dataset it cites by code shown by its name). An open entry ("Knowledge entry
@@ -419,7 +432,7 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
 - An attempt ended by "Stop batch run now", a product's own Stop or Take over, or by the provider's
   failure does not count against the three a product gets.
 - A run builds its pilots first only for families not released before (by an earlier run, or with an
-  accepted model); with "Pilots per family" 0 every product starts at once. A product without a family is
+  accepted model; a run released by hand does not count a family another run released itself); with "Pilots per family" 0 every product starts at once. A product without a family is
   built like a pilot and needs no release.
 - A follower built as a copy keeps the assumptions it came with, marked as inherited; the run does not finish
   it while one stands unchanged in the model. The model of a copy is named like any other model.

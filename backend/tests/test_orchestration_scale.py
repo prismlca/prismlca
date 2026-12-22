@@ -463,7 +463,7 @@ def test_the_knowledge_list_pages_and_counts_what_followers_left_unseen(client, 
     page = listing(offset=1, limit=2)
     assert page["entries"] == every["entries"][1:3] and (page["total"], page["unseen"]) == (5, 2)
     assert (page["offset"], page["limit"]) == (1, 2)
-    followers = listing(group="followers")
+    followers = listing(group="unseen")
     assert sorted(e["id"] for e in followers["entries"]) == sorted(made[:2]) and followers["total"] == 2
     found = listing(query="bottle")
     assert [e["id"] for e in found["entries"]] == [made[1]] and (found["total"], found["unseen"]) == (1, 2)

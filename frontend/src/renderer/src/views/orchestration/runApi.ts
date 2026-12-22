@@ -72,13 +72,22 @@ export interface RunDetail extends Omit<RunSummary, 'tasks' | 'finished'> {
   limits?: { workers: number; budget_usd: number; cap_usd: number; follower_cap_usd?: number }
   /** Pilots first, then the series once a person has released their families. */
   phase?: 'pilots' | 'series' | null
-  /** Its pilots are built and their families wait for a person's release (whatever paused it). */
+  /** A person's release of families is all that is left for it to go on (whatever paused it). */
   waiting_for_release?: boolean
   /** Tasks per state, and how many there are: the board pages the tasks themselves (`runApi.tasks`). */
   counts: Record<string, number>
   total: number
   /** The pilot wave in figures: pilots, how many are built, their families and how many were released. */
-  pilots?: { total: number; built: number; families: number; released: number }
+  pilots?: {
+    total: number
+    built: number
+    families: number
+    released: number
+    /** Of those released, how many the run released itself; how many wait for a person; whether it releases itself. */
+    auto?: number
+    held?: number
+    automatic?: boolean
+  }
   /** A run that builds models, or one that changes them for a work order. */
   kind?: 'build' | 'maintenance'
   /** What of the profile and fixed rules it builds against changed since it started, e.g. "profile (system

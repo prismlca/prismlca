@@ -152,7 +152,7 @@ def _supplier(e: dict, sv: dict, boundary: str) -> dict:
                                 f"given for {sv['boundary']} while the profile says {boundary}: shown, not counted."}
     f, sign = scoring.distance(built, low, high)
     points = scoring.reference_points("supplier", f, sign)
-    return out | {"state": "off" if points else "within", "factor": f, "points": points,
+    return out | {"state": "off" if points else "within", "factor": f, "points": points, "itself": [v, v],
                   "detail": f"{_num(built)} {sv['unit']} per {sv['per']} against the supplier value {_num(v)}, "
                             f"tolerated {_num(low)} – {_num(high)} (×{t:g} either way): "
                             f"{_how_far(f, sign, built, low, high)}."}
@@ -184,10 +184,12 @@ def _anchor(e: dict, anchors: list[dict]) -> dict | None:
     value = pq["value"]
     f, sign = scoring.distance(value, low, high)
     points = scoring.reference_points("anchor", f, sign)
+    values = [a["value"] for a in same]
     names = ", ".join(a["name"] or a["model"] or "?" for a in same[:3])
     unit = (e.get("lead_result") or {}).get("unit") or ""
     return {"kind": "anchor", "state": "off" if points else "within", "built": value, "low": low, "high": high,
-            "per": pq["basis"], "factor": f, "points": points, "anchors": [a["binding_id"] for a in same],
+            "per": pq["basis"], "factor": f, "points": points,
+            "itself": [min(values), max(values)], "anchors": [a["binding_id"] for a in same],
             "detail": f"{_num(value)}{f' {unit}' if unit else ''} per {pq['basis']} against the band of its family's "
                       f"anchor{'s' if len(same) > 1 else ''} "
                       f"{_num(low)} – {_num(high)} ({names}): {_how_far(f, sign, value, low, high)}."}
@@ -223,7 +225,8 @@ def _literature(e: dict, row: dict | None) -> dict | None:
     # Inside earns the bonus only where it says something: two studies or more, and an end on both sides.
     bonus = n >= 2 and low is not None and high is not None
     return {"kind": "literature", "state": state, "built": value, "low": low, "high": high, "n": n,
-            "approx": bool(rng.get("approx")), "per": pq["basis"], "factor": f, "points": points, "bonus": bonus,
+            "approx": bool(rng.get("approx")), "per": pq["basis"], "factor": f, "points": points,
+            "itself": [low, high], "bonus": bonus,
             "detail": detail}
 
 
@@ -290,6 +293,28 @@ def check(e: dict, refs: dict) -> tuple[dict | None, dict | None]:
         bonus = {"signal": "reference_bonus", "points": -scoring.WITHIN_LITERATURE_BONUS,
                  "detail": f"Inside its family's literature range: {lit['detail']}"}
     return line, bonus
+
+
+#: A result this many times off a reference value is taken for an error of calculation, unit or data until a person has
+#: looked. Measured from the value itself (a range: from its end), not from the edge of what is tolerated around it.
+FAR_OFF = 5.0
+_ITSELF = {"supplier": "its supplier value", "anchor": "its family's anchor", "literature": "its family's literature range"}
+
+
+def far_off(checks: dict | None) -> str | None:
+    """Which of a model's references its result is far off, in words that follow its name; None when it is near them
+    all, or inside what a person tolerates."""
+    for kind, c in (checks or {}).items():
+        if c.get("state") != "off":
+            continue
+        low, high = c["itself"]
+        factor, sign = scoring.distance_open(c["built"], low, high)
+        if sign:
+            return f"its result has another sign than {_ITSELF[kind]}, or is zero"
+        if factor is not None and factor >= FAR_OFF:
+            return (f"its result lies {factor:.1f}× {'above' if is_above(c['built'], low, high) else 'below'} "
+                    f"{_ITSELF[kind]}")
+    return None
 
 
 def family_hints(entries: list[dict], refs: dict) -> dict[str, dict]:
