@@ -23,6 +23,8 @@ export interface ImportStatus {
   cancellable?: boolean
   /** Epoch seconds the job started at. */
   started_at?: number | null
+  /** The workspace a copy takes the background data from; null for an import. */
+  copied_from?: string | null
 }
 
 /** Why the job cannot be followed right now. `final`: the engine has stopped; nothing answers until a restart. */
@@ -102,7 +104,7 @@ export default function ImportProgress({
           {elapsed !== null ? <span className="muted">Running for {elapsedLabel(elapsed)}</span> : null}
           {running && status.cancellable && onCancel ? (
             <button className="btn" onClick={() => void cancel()} disabled={cancelling}>
-              {cancelling ? 'Cancelling…' : 'Cancel import'}
+              {cancelling ? 'Cancelling…' : status.copied_from ? 'Cancel copy' : 'Cancel import'}
             </button>
           ) : null}
         </div>

@@ -12,7 +12,9 @@ const base = {
   project: 'Main',
   error: null,
   onImport: () => {},
-  projectPicker: null
+  projectPicker: null,
+  copyStarted: null,
+  onCopied: () => {}
 }
 
 describe('SetupGate', () => {

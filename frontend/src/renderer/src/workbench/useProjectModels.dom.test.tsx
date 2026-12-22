@@ -593,9 +593,7 @@ describe('dialog submits report when the thing exists', () => {
     act(() => result.current.openModel('bottle'))
     const created = vi.fn()
     await act(async () => {
-      await expect(result.current.submitNewProject({ name: 'demo' }, created)).rejects.toThrow(
-        'already exists'
-      )
+      await expect(result.current.submitNewProject('demo', null, created)).rejects.toThrow('already exists')
     })
     expect(created).not.toHaveBeenCalled()
     expect(result.current.project).toBe('demo')

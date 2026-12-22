@@ -10,8 +10,10 @@
 import { useEffect } from 'react'
 import Modal from '../components/Modal'
 import type { DatabaseInfo } from '../lib/api'
+import type { BackgroundChoice } from '../lib/backgroundSources'
 import { useLocationSuggestions } from '../lib/useLocationSuggestions'
 import type { ExchangeFacts } from './exchangeFacts'
+import NewWorkspaceModal from './NewWorkspaceModal'
 
 export type ModalState =
   | null
@@ -33,6 +35,7 @@ export interface WorkbenchModalsProps {
   restrictUnits: boolean
   onClose: () => void
   onSubmit: (values: Record<string, string>) => void | Promise<unknown>
+  onNewWorkspace: (name: string, copy: BackgroundChoice | null) => Promise<unknown>
 }
 
 export default function WorkbenchModals({
@@ -42,7 +45,8 @@ export default function WorkbenchModals({
   unitVocab,
   restrictUnits,
   onClose,
-  onSubmit
+  onSubmit,
+  onNewWorkspace
 }: WorkbenchModalsProps): JSX.Element | null {
   if (!modal) return null
   if (modal.kind === 'newModel')
@@ -85,23 +89,7 @@ export default function WorkbenchModals({
         ]}
       />
     )
-  if (modal.kind === 'newProject')
-    return (
-      <Modal
-        title="New workspace"
-        submitLabel="Create"
-        onClose={onClose}
-        onSubmit={onSubmit}
-        fields={[
-          {
-            key: 'name',
-            label: 'Workspace name (e.g. ecoinvent-3.11 for a second release)',
-            value: '',
-            required: true
-          }
-        ]}
-      />
-    )
+  if (modal.kind === 'newProject') return <NewWorkspaceModal onClose={onClose} onCreate={onNewWorkspace} />
   if (modal.kind === 'restoreAs')
     return (
       <Modal

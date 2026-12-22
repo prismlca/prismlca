@@ -29,7 +29,8 @@ navigation sits on every page but is described here.
 - Last models: the models opened most recently, with their folder and process count.
 - Latest news loads only on "Load news from prismlca.com", or at every start when that is switched on
   under Settings → General. What's new lists every feature entry.
-- Workspace box: switch workspace, "＋" for a new one (it starts at the setup sheet), back up and restore
+- Workspace box: switch workspace, "＋" for a new one (it starts at the setup sheet, or with background
+  data copied from another workspace — [background.md](background.md)), back up and restore
   (file dialogs), delete the workspace you are in (with a confirmation).
 - "Take the tour again" replays the welcome tour.
 
