@@ -113,7 +113,8 @@ def test_a_run_builds_its_pilots_first_waits_for_their_release_and_its_followers
     assert set(built) == pilots
     run = _ok(client.get(f"{API}/runs/{run['id']}", headers=H))
     assert run["state"] == "interrupted" and run["pause_rule"] == "pilots"
-    assert run["pilots"] == {"total": 4, "built": 4, "families": 2, "released": 0}  # the board's head
+    assert run["pilots"] == {"total": 4, "built": 4, "families": 2, "released": 0,
+                             "auto": 0, "held": 0, "automatic": False}  # the board's head
     # Resume is not the way on: the families wait for a person.
     refused = client.post(f"{API}/runs/{run['id']}/state", json={"to": "running"}, headers=H)
     assert refused.status_code == 409 and refused.json()["error"]["code"] == "run_pilots_waiting"
@@ -204,7 +205,7 @@ def test_a_follower_inherits_the_knowledge_its_copy_used_and_goes_stale_with_it(
     built = _build(client, pilot, knowledge={"topic": "Bottle material", "statement": "HDPE.", "basis": "Labels.",
                                              "estimated": False})
     assert _take(client, run["id"]) is None
-    _ok(client.post(f"{API}/runs/{run['id']}/release", json={"decisions": []}, headers=H))  # unnamed: released
+    _ok(client.post(f"{API}/runs/{run['id']}/release", json={}, headers=H))  # unnamed: released
     follower = _take(client, run["id"])
     assert _ok(client.post(f"{API}/tasks/{follower['id']}/start", headers=H))["precedent"]["database"] == built["database"]
     _ok(client.post("/api/v1/databases/foreground/duplicate",
@@ -231,7 +232,8 @@ def test_without_pilots_or_with_released_families_a_run_starts_in_its_series(cli
     run = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": list(by_name.values())},
                           headers=H))["run"]
     assert run["phase"] == "series" and {t["role"] for t in run["tasks"]} == {"follower"}
-    assert run["pilots"] == {"total": 0, "built": 0, "families": 0, "released": 0}
+    assert run["pilots"] == {"total": 0, "built": 0, "families": 0, "released": 0,
+                             "auto": 0, "held": 0, "automatic": False}
     start = _ok(client.post(f"{API}/tasks/{run['tasks'][0]['id']}/start", headers=H))
     assert start["strategy"] == "new" and "no released pilot" in start["reason"]
 
@@ -246,7 +248,7 @@ def test_the_board_counts_the_pilots_without_a_family_as_one_released_family(cli
     while (task := _take(client, run["id"])) is not None:
         _build(client, task)
     assert _ok(client.get(f"{API}/runs/{run['id']}?tasks=false", headers=H))["pilots"]["families"] == 3
-    _ok(client.post(f"{API}/runs/{run['id']}/release", json={"decisions": []}, headers=H))  # all released
+    _ok(client.post(f"{API}/runs/{run['id']}/release", json={}, headers=H))  # all released
     wave = _ok(client.get(f"{API}/runs/{run['id']}?tasks=false", headers=H))["pilots"]
     assert wave["families"] == wave["released"] == 3
 
@@ -257,7 +259,7 @@ def test_sharing_precedents_off_starts_every_follower_new(client, project):
     run = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": shampoo}, headers=H))["run"]
     _build(client, _take(client, run["id"]))
     assert _take(client, run["id"]) is None
-    _ok(client.post(f"{API}/runs/{run['id']}/release", json={"decisions": []}, headers=H))
+    _ok(client.post(f"{API}/runs/{run['id']}/release", json={}, headers=H))
     follower = _take(client, run["id"])
     start = _ok(client.post(f"{API}/tasks/{follower['id']}/start", headers=H))
     assert start == {"strategy": "new", "reason": "The profile shares no product's model with another."}
@@ -286,7 +288,7 @@ def test_followers_of_released_families_work_in_the_wave_and_the_release_names_o
     first = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": shampoo}, headers=H))["run"]
     _build(client, _take(client, first["id"]))
     assert _take(client, first["id"]) is None
-    _ok(client.post(f"{API}/runs/{first['id']}/release", json={"decisions": []}, headers=H))
+    _ok(client.post(f"{API}/runs/{first['id']}/release", json={}, headers=H))
     _ok(client.post(f"{API}/runs/{first['id']}/state", json={"to": "cancelled"}, headers=H))
 
     # A later run: Shampoo is released, Hand soap new. Its pilot goes first; Shampoo's followers need no
@@ -380,7 +382,7 @@ def test_a_follower_not_built_yet_starts_again_when_its_precedent_is_gone_and_ke
     run = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": shampoo}, headers=H))["run"]
     _build(client, _take(client, run["id"]))
     assert _take(client, run["id"]) is None
-    _ok(client.post(f"{API}/runs/{run['id']}/release", json={"decisions": []}, headers=H))
+    _ok(client.post(f"{API}/runs/{run['id']}/release", json={}, headers=H))
     follower = _take(client, run["id"])
     start = _ok(client.post(f"{API}/tasks/{follower['id']}/start", headers=H))
     assert start["strategy"] == "copy"
@@ -404,7 +406,7 @@ def test_a_copy_made_before_its_precedent_went_keeps_its_start(client, project):
     run = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": shampoo}, headers=H))["run"]
     _build(client, _take(client, run["id"]))
     assert _take(client, run["id"]) is None
-    _ok(client.post(f"{API}/runs/{run['id']}/release", json={"decisions": []}, headers=H))
+    _ok(client.post(f"{API}/runs/{run['id']}/release", json={}, headers=H))
     follower = _take(client, run["id"])
     start = _ok(client.post(f"{API}/tasks/{follower['id']}/start", headers=H))
     # Copied, then stopped before the bind; the precedent goes meanwhile.
@@ -446,7 +448,7 @@ def test_a_follower_copies_its_precedent_by_its_current_name_and_inherits_the_ve
                    knowledge={"topic": "Bottle material", "statement": "HDPE.", "basis": "Labels.",
                               "estimated": False})
     assert _take(client, run["id"]) is None
-    _ok(client.post(f"{API}/runs/{run['id']}/release", json={"decisions": []}, headers=H))
+    _ok(client.post(f"{API}/runs/{run['id']}/release", json={}, headers=H))
     follower = _take(client, run["id"])
     assert _ok(client.post(f"{API}/tasks/{follower['id']}/start", headers=H))["precedent"]["database"] == \
         built["database"]
@@ -507,7 +509,7 @@ def test_a_refill_with_the_same_recipe_is_not_the_second_pilot(monkeypatch):
     """The far end of the sizes is often the first pilot's own refill pack: the same recipe built twice."""
     from prism_lca.orchestration import pilots
 
-    monkeypatch.setattr(pilots, "released_families", lambda conn, pid: set())
+    monkeypatch.setattr(pilots, "released_families", lambda conn, pid, automatic: set())
 
     def soap(pid, litres, ingredients):
         return {"id": pid, "family": "Liquid soap",
@@ -563,7 +565,7 @@ def test_a_follower_discards_its_copy_with_the_reason_and_builds_anew(client, pr
                    knowledge={"topic": "Bottle material", "statement": "HDPE.", "basis": "Labels.",
                               "estimated": False})
     assert _take(client, run["id"]) is None
-    _ok(client.post(f"{API}/runs/{run['id']}/release", json={"decisions": []}, headers=H))
+    _ok(client.post(f"{API}/runs/{run['id']}/release", json={}, headers=H))
     follower = _take(client, run["id"])
     start = _ok(client.post(f"{API}/tasks/{follower['id']}/start", headers=H))
     _ok(client.post("/api/v1/databases/foreground/duplicate",
@@ -657,7 +659,7 @@ def test_only_a_running_attempt_of_a_copied_model_discards_it(client, project):
                         json={"attempt_id": built["attempt"], "reason": "r"}, headers=H)
     assert ended.status_code == 409 and ended.json()["error"]["code"] == "attempt_ended"
     assert _take(client, run["id"]) is None
-    _ok(client.post(f"{API}/runs/{run['id']}/release", json={"decisions": []}, headers=H))
+    _ok(client.post(f"{API}/runs/{run['id']}/release", json={}, headers=H))
     follower = _take(client, run["id"])
     attempt = _ok(client.post(f"{API}/tasks/{follower['id']}/attempts",
                               json={"lease": follower["lease"], "turn_id": "t-g", "chat_id": "cg"}, headers=H))["id"]

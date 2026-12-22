@@ -64,7 +64,7 @@ function mount() {
     routes: {
       [`GET ${B}/portfolios/pf/knowledge-conflicts`]: { conflicts: [] },
       [`GET ${B}/portfolios/pf/knowledge`]: (_b: unknown, path: string) => ({
-        ...page(path.includes('group=followers') ? [fresh] : [entry('K-0001'), fresh]),
+        ...page(path.includes('group=unseen') ? [fresh] : [entry('K-0001'), fresh]),
         unseen: 1
       }),
       [`POST ${B}/portfolios/pf/knowledge/seen`]: seen,
@@ -85,7 +85,7 @@ describe('the knowledge base', () => {
     const base = await screen.findByRole('region', { name: 'Knowledge base' })
     const table = await within(base).findByRole('table', { name: 'Knowledge entries' })
     expect(within(table).getByRole('button', { name: 'Open knowledge entry K-0001' })).toBeTruthy()
-    fireEvent.click(await within(base).findByRole('button', { name: 'New from followers (1)' }))
+    fireEvent.click(await within(base).findByRole('button', { name: 'Not seen yet (1)' }))
     await waitFor(() =>
       expect(within(base).queryByRole('button', { name: 'Open knowledge entry K-0001' })).toBeNull()
     )

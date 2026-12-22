@@ -83,6 +83,8 @@ export interface RunPreview {
   /** The pilots built first, per family not released before, and how many products follow them. */
   pilots?: Array<{ product_id: string; product: string | null; family: string | null; reason: string }>
   followers?: number
+  /** Who releases a family once its pilots are built: a person, or the run itself. */
+  pilotRelease?: 'manual' | 'automatic'
   /** A follower's cost cap (the profile's, else a pilot's). */
   followerCapUsd?: number
   /** Where a product's cap comes from: the profile, or the default because the profile sets none (0). */
@@ -197,12 +199,20 @@ export interface PilotSummary {
   phase: string
   state: string
   waiting_for_release: boolean
+  /** The run releases its families itself (the profile's "Release pilots"). */
+  automatic?: boolean
   spent_usd: number
   /** The roles' models of the run's own profile (frozen when the run was created). */
   roles?: { pilot?: string; follower?: string; review?: string }
   families: Array<{
     family: string | null
     released: boolean
+    /** Who released it: 'auto' for the run itself. */
+    released_by?: string | null
+    /** Where a family not released stands: a pilot still to be built (open), all ended well (ready), one did not
+     *  (held, with why), or left out by a person. */
+    standing?: 'open' | 'ready' | 'held' | 'left_out' | null
+    reasons?: Array<{ task_id: string; product: string | null; why: string }>
     followers: number
     knowledge: PilotEntry[]
     /** The family's literature range that fits the run's profile, shown beside the pilots; never a target. */
@@ -236,6 +246,8 @@ export interface PilotSummary {
       finish_status: string | null
       self_score: number | null
       summary: string | null
+      /** The blocking findings its last AI review left open, in the reviewer's words. */
+      blocking?: string[]
       /** The pilot's result per kg, l or counted unit, with its checks against the references. */
       built?: {
         per_quantity: { value: number; basis: string } | null

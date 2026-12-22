@@ -74,6 +74,15 @@ describe('the run preview', () => {
     expect(previewText({ ...base, pilots: two, followers: 4, followerCapUsd: 1.5 })).toContain(
       'once you have looked at a family’s pilot and released it'
     )
+    // Released by the run itself: it says so, and what still holds the spending.
+    const auto = { ...base, pilots, followers: 10, followerCapUsd: 1.5, pilotRelease: 'automatic' as const }
+    expect(previewText(auto)).toContain(
+      'and does not wait for you: the other 10 products follow family by family, as soon as a family’s pilots are ' +
+        'built and checked, each with a cap of $1.50. What the AI review finds in a pilot holds nothing back.'
+    )
+    expect(previewText(auto)).not.toContain('waits for you: ')
+    expect(previewText(auto)).toContain('After the start, only the budget holds the spending.')
+    expect(previewText({ ...auto, budgetUsd: 0 })).toContain('only you hold the spending')
     expect(previewText({ ...base, pilots, followers: 0 })).not.toContain('pilot')
     expect(previewText({ ...base, pilots: [], followers: 12, followerCapUsd: 1.5 })).toContain(
       'All 12 products belong to families released before'

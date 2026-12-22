@@ -1,4 +1,4 @@
-"""The pilot wave: per family, a few products are built first, and the run stops until a person has seen them.
+"""The pilot wave: per family, a few products are built first, and the rest of it only once the family is released.
 
 **Who is a pilot.** When a run is created, each family of its products that has not been released before
 (``pilot_release``) gets up to ``pilots_per_family`` pilots (profile, 0–3; a new profile builds 1, a profile
@@ -8,17 +8,16 @@ size, since every follower learns from it; the second has complete data from the
 already chosen (its refill pack, its larger bottle) comes after the others: it would build the same recipe again. A product without a family has nothing to learn
 from and is a pilot of its own. Every other product is a follower. With no pilot, the run starts in its series.
 
-**The wave.** While a run is in its ``pilots`` phase it takes pilots only; once none is left to build, it
-pauses for ``pilots`` (runs.take_next). A family's pilots are built one after another, in the order they were
+**The wave.** While a run is in its ``pilots`` phase it takes pilots, and followers only of families that wait for no
+release; once nothing of that is left, it pauses for ``pilots`` (runs.take_next). Who releases a family, a person or
+the run itself, is in pilot_release.py. A family's pilots are built one after another, in the order they were
 chosen (their ``rank``): the first pilot of every family before any second, and a later one only once the earlier
 ones of its family are no longer queued or being built (:func:`after_earlier_pilots`). It then finds the
 knowledge entries they wrote in its briefing and its searches, instead of answering the family's questions a
 second time beside them. It still builds its own model from its own data.
 
 What the release shows (:func:`summary`) includes, once for the run, what the pilots' reviewers doubted about its
-settings (setting_doubts.py). The release (:func:`release`) lets each family go or leaves it out — a family left
-out has its followers cancelled, and a later run gives it new pilots — marks the pilots' knowledge entries as
-seen, writes the family's playbook if one was given, and resumes the run in its series.
+settings (setting_doubts.py), and per family who released it, or why it waits.
 """
 from __future__ import annotations
 
@@ -26,18 +25,16 @@ import json
 import math
 import re
 import sqlite3
-from typing import Any
 
-from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import (  # runs as a module: it imports this one
     cited_datasets,
     knowledge,
+    pilot_release,
     runs,
     setting_doubts,
     store,
 )
-from prism_lca.orchestration.knowledge import PLAYBOOK_TOPIC
 from prism_lca.orchestration.normalize import MEASURED_BASES, field_kind
 from prism_lca.orchestration.profile_format import default_body
 
@@ -49,7 +46,6 @@ MAX_PILOTS = 3
 #: The fields whose presence makes a product's data "complete" for choosing pilots.
 COMPLETENESS = ("mass_net", "mass_gross", "volume", "area", "length", "count", "ingredients", "materials", "packaging",
                 "description", "dimensions", "origin_country", "manufacturer", "brand")
-NOT_RELEASED = "Its family was not released after the pilots; a later run builds it with new pilots."
 
 
 def pilots_per_family(profile: dict) -> int:
@@ -57,9 +53,13 @@ def pilots_per_family(profile: dict) -> int:
     return n if isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= MAX_PILOTS else DEFAULT_PILOTS
 
 
-def released_families(conn: sqlite3.Connection, portfolio_id: str) -> set[str]:
-    """Families whose followers may start without pilots: released before, or with an accepted model."""
-    out = {r[0] for r in conn.execute("SELECT family_key FROM pilot_release WHERE portfolio_id = ?", (portfolio_id,))}
+def released_families(conn: sqlite3.Connection, portfolio_id: str, automatic: bool) -> set[str]:
+    """Families whose followers may start without pilots: released before, or with an accepted model. A release no
+    person made counts only for a run that releases its families itself (``automatic``): one that waits for a person
+    would otherwise build followers from pilots nobody has looked at."""
+    out = {r[0] for r in conn.execute(
+        "SELECT family_key FROM pilot_release WHERE portfolio_id = ? AND (? OR released_by != ?)",
+        (portfolio_id, automatic, pilot_release.AUTO))}
     out |= {r[0] for r in conn.execute(
         "SELECT DISTINCT p.family_key FROM binding b JOIN product p ON p.id = b.product_id "
         "WHERE p.portfolio_id = ? AND b.state = 'accepted' AND p.family_key IS NOT NULL", (portfolio_id,))}
@@ -143,7 +143,7 @@ def plan_roles(conn: sqlite3.Connection, portfolio_id: str, products: list[dict]
     """Each product's role and why: ``products`` are ``{id, family, fields}`` in the run's order. A pilot also
     has its ``rank`` in its family, the order it is built in (1 for a pilot without a family)."""
     n = pilots_per_family(profile)
-    released = released_families(conn, portfolio_id)
+    released = released_families(conn, portfolio_id, profile.get("pilot_release") == "automatic")
     out: dict[str, dict] = {}
     families: dict[str, list[dict]] = {}
     for p in products:
@@ -198,7 +198,7 @@ def preview(portfolio_id: str, product_ids: list[str], profile: dict | None) -> 
     which the Profile tab shows and the first save keeps."""
     with store.reading() as conn:
         if conn is None:
-            return {"pilots": [], "followers": 0, "pilots_per_family": DEFAULT_PILOTS}
+            return {"pilots": [], "followers": 0, "pilots_per_family": DEFAULT_PILOTS, "pilot_release": "manual"}
         if profile is None:
             row = conn.execute("SELECT body FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
                                (portfolio_id,)).fetchone()
@@ -208,7 +208,8 @@ def preview(portfolio_id: str, product_ids: list[str], profile: dict | None) -> 
     pilots = [{"product_id": r["id"], "product": r["fields"].get("name"), "family": r["family"],
                "reason": roles[r["id"]]["reason"]} for r in rows if roles[r["id"]]["role"] == "pilot"]
     followers = sum(1 for r in rows if roles[r["id"]]["role"] == "follower")
-    return {"pilots": pilots, "followers": followers, "pilots_per_family": pilots_per_family(profile)}
+    return {"pilots": pilots, "followers": followers, "pilots_per_family": pilots_per_family(profile),
+            "pilot_release": profile.get("pilot_release") or "manual"}
 
 
 def products_of(conn: sqlite3.Connection, portfolio_id: str, ids: list[str]) -> list[dict]:
@@ -253,10 +254,6 @@ def assign(conn: sqlite3.Connection, run_id: str, portfolio_id: str, profile: di
     return phase
 
 
-#: The family of the pilot that wrote a knowledge entry — its scope may name another family, or none; ``''``
-#: for a pilot without a family. Over ``knowledge``.
-AUTHOR_FAMILY = ("COALESCE((SELECT COALESCE(a.family_key, '') FROM task a WHERE a.id = knowledge.author_task_id), "
-                 "knowledge.family_key, '')")
 #: A task the pilot wave may take: a pilot, or a follower whose family builds no pilot in this run (released
 #: before, or with an accepted model) and so waits for no release. A follower carries the answer in its plan
 #: (``wave``, set with the roles), so a run of thousands need not look through its pilots for every follower; one
@@ -298,16 +295,6 @@ def wave_open(conn: sqlite3.Connection, run_id: str) -> bool:
     ).fetchone() is not None
 
 
-def waiting_for_release(conn: sqlite3.Connection, run_id: str) -> bool:
-    row = conn.execute("SELECT phase FROM run WHERE id = ?", (run_id,)).fetchone()
-    if row is None or row["phase"] != "pilots" or wave_open(conn, run_id):
-        return False
-    return conn.execute(
-        f"SELECT 1 FROM task t WHERE t.run_id = ? AND t.role = 'follower' AND t.state IN ('queued','interrupted') "
-        f"AND NOT {IN_WAVE} LIMIT 1", (run_id,),
-    ).fetchone() is not None
-
-
 # -- what the release shows ----------------------------------------------------------------------------
 def summary(run_id: str) -> dict:
     """The run's pilots per family with their models, costs and finishes, the knowledge they wrote, and the
@@ -324,7 +311,7 @@ def summary(run_id: str) -> dict:
         def fam(key: str | None) -> dict:
             k = key or ""
             return families.setdefault(k, {"family": key, "pilots": [], "followers": 0, "knowledge": [],
-                                           "released": False})
+                                           "released": False, "released_by": None, "standing": None, "reasons": []})
 
         for t in conn.execute(
             "SELECT t.*, b.database, b.state AS binding_state, json_extract(pr.normalized, '$.name') AS product "
@@ -355,12 +342,16 @@ def summary(run_id: str) -> dict:
                 f["followers"] += 1
         # An entry belongs to the family of the pilot that wrote it, whatever scope the pilot gave it: its family
         # is the one released with it.
-        for r in conn.execute(f"SELECT *, {AUTHOR_FAMILY} AS pilot_family FROM knowledge WHERE run_id = ? AND "
+        for r in conn.execute(f"SELECT *, {knowledge.AUTHOR_FAMILY} AS pilot_family FROM knowledge WHERE run_id = ? AND "
                               "author_role = 'pilot' ORDER BY id", (run_id,)):
             fam(r["pilot_family"] or None)["knowledge"].append(knowledge.entry_of(r))
         cited_datasets.with_names(conn, [e for f in families.values() for e in f["knowledge"]])
-        for r in conn.execute("SELECT family_key FROM pilot_release WHERE run_id = ?", (run_id,)):
-            fam(r[0])["released"] = True
+        for r in conn.execute("SELECT family_key, released_by FROM pilot_release WHERE run_id = ?", (run_id,)):
+            fam(r[0]).update(released=True, released_by=r[1])
+        for key, f in pilot_release.undecided(conn, run_id).items():
+            fam(key).update(standing=f["standing"], reasons=f["reasons"])
+        for key in pilot_release.left_out(conn, run_id):
+            fam(key)["standing"] = "left_out"
         out = [f for f in families.values() if f["pilots"]]
         # What the pilots' reviewers doubted about the run's settings, once for the run (setting_doubts.py).
         doubts = setting_doubts.collect([{**p, "family": f["family"]} for f in out for p in f["pilots"]])
@@ -370,82 +361,17 @@ def summary(run_id: str) -> dict:
         # The models the run was started under, for the forecast: not the profile as it reads now.
         roles = (json.loads(profile["body"]) if profile else {}).get("roles") or {}
         return {"run_id": run_id, "phase": run["phase"], "state": run["state"], "roles": roles,
-                "waiting_for_release": waiting_for_release(conn, run_id), "spent_usd": run["spent_usd"],
+                "waiting_for_release": pilot_release.waiting_for_release(conn, run_id),
+                "automatic": pilot_release.automatic(conn, run_id), "spent_usd": run["spent_usd"],
                 "families": sorted(out, key=lambda f: (f["family"] is None, f["family"] or "")),
                 "setting_doubts": doubts}
-
-
-# -- the release -----------------------------------------------------------------------------------------
-def release(run_id: str, decisions: list[dict], by: str = "you") -> dict:
-    """Release the families a person lets go, leave the others out, and resume the run in its series.
-
-    ``decisions``: ``{family, release, playbook?}`` per family that waits; a family not named is released.
-    """
-    with store.writing() as conn:
-        run = conn.execute("SELECT * FROM run WHERE id = ?", (run_id,)).fetchone()
-        if run is None:
-            raise PrismError("No run with this id in this workspace.", code="orchestration_not_found", status_code=404)
-        if run["phase"] != "pilots":
-            raise PrismError("This run has no pilots waiting for a release.", code="run_state", status_code=409)
-        if wave_open(conn, run_id):
-            raise PrismError("Some pilots are still to be built: resume the run, and release once they are done.",
-                             code="run_pilots_open", status_code=409)
-        if run["state"] not in ("interrupted",):
-            raise PrismError(f"The run is {run['state']}; only a run that waits can be released.", code="run_state",
-                             status_code=409)
-        said = {(d.get("family") or ""): d for d in decisions}
-        # Only families with pilots in this run wait for a release; the others' followers worked in the wave.
-        families = {r[0] or "" for r in conn.execute(
-            "SELECT DISTINCT family_key FROM task WHERE run_id = ? AND COALESCE(role, 'pilot') = 'pilot'", (run_id,))}
-        now, released, left_out = now_iso(), [], []
-        for key in sorted(families):
-            d = said.get(key, {})
-            if d.get("release", True) is False:
-                left_out.append(key)
-                conn.execute(
-                    "UPDATE task SET state = 'cancelled', note = ?, updated_at = ? WHERE run_id = ? AND role = "
-                    "'follower' AND COALESCE(family_key, '') = ? AND state IN ('queued','interrupted')",
-                    (NOT_RELEASED, now, run_id, key),
-                )
-                continue
-            released.append(key)
-            if key:
-                conn.execute("INSERT OR IGNORE INTO pilot_release (portfolio_id, family_key, run_id, released_at, "
-                             "released_by) VALUES (?, ?, ?, ?, ?)", (run["portfolio_id"], key, run_id, now, by))
-            conn.execute(f"UPDATE knowledge SET seen_at = ? WHERE run_id = ? AND author_role = 'pilot' AND seen_at IS "
-                         f"NULL AND {AUTHOR_FAMILY} = ?", (now, run_id, key))
-            if key and str(d.get("playbook") or "").strip():
-                _playbook(conn, run["portfolio_id"], key, str(d["playbook"]).strip(), run_id, by)
-        conn.execute("UPDATE run SET phase = 'series', state = 'running', pause_rule = NULL, note = NULL, "
-                     "updated_at = ? WHERE id = ?", (now, run_id))
-        conn.execute("UPDATE task SET state = 'queued', updated_at = ? WHERE run_id = ? AND state = 'interrupted'",
-                     (now, run_id))
-        runs.event(conn, run_id, None, "released", {"released": released, "left_out": left_out})
-        runs.event(conn, run_id, None, "running", None)
-    return {**runs.get_run(run_id), "released": released, "left_out": left_out}
-
-
-def _playbook(conn: sqlite3.Connection, portfolio_id: str, family: str, text: str, run_id: str, by: str) -> None:
-    """The family's playbook as its knowledge entry: written the first time, a new version after that."""
-    author = {"kind": "person", "role": "person", "label": by, "run_id": run_id}
-    raw: dict[str, Any] = {"topic": PLAYBOOK_TOPIC, "statement": text[:knowledge.MAX_TEXT], "estimated": False,
-                           "basis": "Drawn from the family's pilots at their release, and read by a person.",
-                           "scope": {"family": family}}
-    sig = f"{knowledge.norm(PLAYBOOK_TOPIC)}@{knowledge.scope_sig(knowledge.clean_scope(raw['scope'], family))}"
-    row = conn.execute("SELECT id, version FROM knowledge WHERE portfolio_id = ? AND state = 'active' AND topic_sig = ?",
-                       (portfolio_id, sig)).fetchone()
-    if row is not None:
-        knowledge.replace(conn, row["id"], row["version"], raw, "the pilots of a later run were released", author)
-    else:
-        knowledge.write(conn, portfolio_id, raw, author, default_family=family, distinct_from=[
-            r[0] for r in conn.execute("SELECT id FROM knowledge WHERE portfolio_id = ? AND state = 'active'",
-                                       (portfolio_id,))])
 
 
 def _with_references(conn: sqlite3.Connection, portfolio_id: str, families: list[dict]) -> None:
     """Each pilot's built result per kg, l, m², m or counted unit beside its reference values — the family's literature
     range, the product's supplier value, the family's anchors — as the review measures them (reference_check.py).
-    Shown before a person releases the family; nothing here holds it back."""
+    Shown before a person releases the family, with the blocking findings its last AI review left open; nothing here
+    holds it back."""
     from prism_lca.orchestration import review
 
     ev = review.evaluate(conn, portfolio_id)
@@ -458,3 +384,5 @@ def _with_references(conn: sqlite3.Connection, portfolio_id: str, families: list
             e = by_product.get(p["product_id"]) or {}
             p["built"] = {"per_quantity": e.get("per_quantity"), "lead_result": e.get("lead_result"),
                           "checks": e.get("reference_check")} if e.get("kind") == "published" else None
+            p["blocking"] = [x["finding"] for x in (e.get("signals") or {}).get("review", {}).get("open") or []
+                             if x.get("grade") == "blocking"]

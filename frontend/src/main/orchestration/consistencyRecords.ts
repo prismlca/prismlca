@@ -118,13 +118,19 @@ export const pilots = {
       pilots: Array<{ product_id: string; product: string | null; family: string | null; reason: string }>
       followers: number
       pilots_per_family: number
+      pilot_release?: 'manual' | 'automatic'
     }>(api, 'POST', `${R}/portfolios/${enc(portfolioId)}/runs/plan`, { product_ids: productIds }),
   summary: (api: Transport, runId: string) =>
     call<PilotSummary>(api, 'GET', `${R}/runs/${enc(runId)}/pilots`),
   release: (api: Transport, runId: string, decisions: ReleaseDecision[]) =>
-    call<{ released: string[]; left_out: string[] }>(api, 'POST', `${R}/runs/${enc(runId)}/release`, {
-      decisions
-    })
+    call<{ state: string; released: string[]; left_out: string[] }>(
+      api,
+      'POST',
+      `${R}/runs/${enc(runId)}/release`,
+      {
+        decisions
+      }
+    )
 }
 
 export const precedents = {

@@ -527,8 +527,8 @@ LIST_PAGE = 200
 
 def listing(portfolio_id: str, query: str | None = None, group: str | None = None, *, offset: int = 0,
             limit: int = LIST_PAGE) -> dict:
-    """The portfolio's entries with how many models use each, a page of them; ``group='followers'``: entries
-    workers wrote after their family's pilots, not seen by a person yet. ``unseen`` counts those whatever is
+    """The portfolio's entries with how many models use each, a page of them; ``group='unseen'``: entries
+    of workers no person has seen yet, those most models use first. ``unseen`` counts those whatever is
     shown, so the page needs one call for the list and its tab's count."""
     with store.reading() as conn:
         if conn is None:
@@ -537,7 +537,7 @@ def listing(portfolio_id: str, query: str | None = None, group: str | None = Non
         unseen = conn.execute("SELECT COUNT(*) FROM knowledge WHERE portfolio_id = ? AND " + _UNSEEN,
                               (portfolio_id,)).fetchone()[0]
         sql = "SELECT * FROM knowledge WHERE portfolio_id = ?"
-        if group == "followers":
+        if group == "unseen":
             sql += " AND " + _UNSEEN
         rows = conn.execute(sql + " ORDER BY state = 'withdrawn', family_key IS NULL, family_key, id", (portfolio_id,))
         words = [w for w in norm(query or "").split() if len(w) > 1]
@@ -547,11 +547,21 @@ def listing(portfolio_id: str, query: str | None = None, group: str | None = Non
             if words and not all(w in norm(json.dumps(e, ensure_ascii=False)) for w in words):
                 continue
             out.append(e)
+        if group == "unseen":
+            out.sort(key=lambda e: -e["uses"])  # stable: equally used ones keep the list's order
         page = cited_datasets.with_names(conn, out[offset:offset + limit])
     return {"entries": page, "total": len(out), "unseen": unseen, "offset": offset, "limit": limit}
 
 
-_UNSEEN = "state = 'active' AND author_role = 'follower' AND seen_at IS NULL"
+#: The family of the pilot that wrote a knowledge entry — its scope may name another family, or none; ``''``
+#: for a pilot without a family. Over ``knowledge``.
+AUTHOR_FAMILY = ("COALESCE((SELECT COALESCE(a.family_key, '') FROM task a WHERE a.id = knowledge.author_task_id), "
+                 "knowledge.family_key, '')")
+#: Entries of workers no person has looked at. A pilot's entry is one of them only where the run released its family
+#: itself (pilot_release.py); where a person releases it, the release shows the entry.
+_UNSEEN = ("state = 'active' AND seen_at IS NULL AND (author_role = 'follower' OR (author_role = 'pilot' AND EXISTS ("
+           "SELECT 1 FROM pilot_release r WHERE r.run_id = knowledge.run_id AND r.released_by = 'auto' AND "
+           f"r.family_key = {AUTHOR_FAMILY})))")
 
 
 def detail(kid: str) -> dict:

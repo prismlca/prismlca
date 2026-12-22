@@ -33,7 +33,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import classify, decisions, pilots, precedents, store
+from prism_lca.orchestration import classify, decisions, pilot_release, pilots, precedents, store
 from prism_lca.orchestration.decisions import FAMILY_REPORT as KIND
 from prism_lca.orchestration.decisions import is_family_report
 from prism_lca.orchestration.portfolios import check_portfolio
@@ -296,10 +296,12 @@ def _into(conn: sqlite3.Connection, portfolio_id: str, task_id: str, family: str
     if t["state"] in FINAL:
         return {"task_id": task_id, "to": t["state"], "why": "it had ended"}
     plan = {k: v for k, v in (_load(t["plan"]) or {}).items() if k not in ("start", "rank", "after", "wave", "why")}
-    if family in pilots.released_families(conn, portfolio_id):
+    # A family a person left out of this run does not build in it, whoever released it before.
+    out = family in pilot_release.left_out(conn, t["run_id"])
+    if not out and family in pilots.released_families(conn, portfolio_id, pilot_release.automatic(conn, t["run_id"])):
         plan.update(why=f"A person moved it to “{family}”, whose pilots were released before.", wave=True)
-    # Past the release a family not released was left out by a person: its followers do not build in this run.
-    elif t["phase"] == "pilots" and _pilot_left(conn, t["run_id"], family, task_id):
+    # Nor does one that is not released once the pilot wave is over.
+    elif not out and t["phase"] == "pilots" and _pilot_left(conn, t["run_id"], family, task_id):
         plan.update(why=f"A person moved it to “{family}”; it follows that family's pilots.", wave=False)
     else:
         note = (f"Moved to “{family}”, which has no released pilot yet: the next run builds it as that family's "

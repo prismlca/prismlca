@@ -26,8 +26,8 @@ from prism_lca.orchestration.profile_format import filled
 
 #: Profile keys that steer how a run works and reach no model: a change to one never leaves a model behind.
 RUN_ONLY = frozenset({
-    "roles", "concurrency", "budget_usd", "cost_cap_per_product_usd", "pilots_per_family", "followers_start",
-    "share_precedents", "done", "reference_research",
+    "roles", "concurrency", "budget_usd", "cost_cap_per_product_usd", "pilots_per_family", "pilot_release",
+    "followers_start", "share_precedents", "done", "reference_research",
 })
 #: What a stale reason calls a profile key: the profile page's name for it.
 LABELS = {

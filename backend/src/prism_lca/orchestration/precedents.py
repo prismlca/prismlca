@@ -1,7 +1,7 @@
 """Precedents: the earlier models a follower learns from, and the one it may start as a copy of.
 
 **Which models.** Only good ones (K4): a model a person accepted, or a pilot of a family a person released
-after seeing it — never a follower that only passed the gates, so no copy is made of a copy nobody looked
+after seeing it, or, for a run that releases its families itself, one such a run released — never a follower that only passed the gates, so no copy is made of a copy nobody looked
 at. Ranked for a product: its near-duplicate partner first, accepted before released, then the closest size
 of the same kind, then the most shared words in the name.
 
@@ -37,7 +37,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import store
+from prism_lca.orchestration import pilot_release, store
 from prism_lca.orchestration.knowledge import norm
 from prism_lca.orchestration.model_index import index
 from prism_lca.orchestration.pilots import size_of
@@ -51,8 +51,9 @@ def _load(text: str | None) -> Any:
 
 
 def candidates(conn: sqlite3.Connection, portfolio_id: str, family: str | None, product_id: str,
-               query: str | None = None) -> list[dict]:
-    """Good models of ``family`` for this product, best first (see the module docstring)."""
+               query: str | None = None, *, automatic: bool) -> list[dict]:
+    """Good models of ``family`` for this product, best first (see the module docstring). ``automatic``: whether the
+    run that asks releases its families itself; only then does a release no person made count."""
     if not family:
         return []
     me = conn.execute("SELECT p.near_duplicate_of, pr.normalized FROM product p JOIN product_revision pr "
@@ -67,8 +68,9 @@ def candidates(conn: sqlite3.Connection, portfolio_id: str, family: str | None, 
         "JOIN product_revision pr ON pr.id = b.product_revision_id LEFT JOIN task t ON t.id = b.task_id "
         "WHERE p.portfolio_id = ? AND p.family_key = ? AND b.product_id != ? AND (b.state = 'accepted' OR "
         "(b.state = 'needs_review' AND COALESCE(t.role, 'pilot') = 'pilot' AND EXISTS (SELECT 1 FROM pilot_release "
-        "r WHERE r.portfolio_id = p.portfolio_id AND r.family_key = p.family_key AND r.run_id = t.run_id)))",
-        (portfolio_id, family, product_id),
+        "r WHERE r.portfolio_id = p.portfolio_id AND r.family_key = p.family_key AND r.run_id = t.run_id AND "
+        "(? OR r.released_by != ?))))",
+        (portfolio_id, family, product_id, automatic, pilot_release.AUTO),
     ).fetchall()
     ranked = []
     for r in rows:
@@ -97,6 +99,11 @@ def _task(conn: sqlite3.Connection, task_id: str) -> sqlite3.Row:
     return row
 
 
+def _automatic(task: sqlite3.Row) -> bool:
+    """Whether the task's run releases its families itself (pilot_release.py)."""
+    return (_load(task["profile"]) or {}).get("pilot_release") == "automatic"
+
+
 def _built(conn: sqlite3.Connection, task_id: str, made: Callable[[str], bool] | None) -> bool:
     """Whether the task's model exists already: bound, or made by a provision step stopped before it was bound
     (``made`` tells whether a whole model carries a birth id)."""
@@ -114,7 +121,8 @@ def start_of(task_id: str, made: Callable[[str], bool] | None = None) -> dict:
         plan = _load(t["plan"]) or {}
         stored = (plan.get("start") or {}).get("precedent")
         if stored and not t["binding_id"] and not _built(conn, task_id, made) and stored["binding_id"] not in {
-                c["binding_id"] for c in candidates(conn, t["portfolio_id"], t["family_key"], t["product_id"])}:
+                c["binding_id"] for c in candidates(conn, t["portfolio_id"], t["family_key"], t["product_id"],
+                                                       automatic=_automatic(t))}:
             # Nothing is built from it yet, and it is no longer a released model of the family (deleted,
             # outdated, or its name taken by another model while the run paused): decided again. A copy made
             # from it keeps its start, so that what it inherits is what it came from.
@@ -139,7 +147,7 @@ def start_of(task_id: str, made: Callable[[str], bool] | None = None) -> dict:
         elif profile.get("share_precedents") is False:
             start = {"strategy": "new", "reason": "The profile shares no product's model with another."}
         else:
-            found = candidates(conn, t["portfolio_id"], family, t["product_id"])
+            found = candidates(conn, t["portfolio_id"], family, t["product_id"], automatic=_automatic(t))
             if not found:
                 start = {"strategy": "new", "reason": "Its family has no released pilot or accepted model yet."}
             elif profile.get("followers_start", "copy") == "copy" and not t["binding_id"]:
@@ -327,5 +335,6 @@ def for_tool(task_id: str, query: str | None) -> list[dict]:
         t = _task(conn, task_id)
         if (_load(t["profile"]) or {}).get("share_precedents") is False:
             return []
-        found = candidates(conn, t["portfolio_id"], t["family_key"], t["product_id"], query)
+        found = candidates(conn, t["portfolio_id"], t["family_key"], t["product_id"], query,
+                           automatic=_automatic(t))
     return [{**c, **package_records(c["binding_id"])} for c in found]

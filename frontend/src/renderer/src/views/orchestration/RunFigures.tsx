@@ -83,8 +83,8 @@ function PilotsTile({ run }: { run: RunDetail }): JSX.Element | null {
         {p.total} <small>in {families}</small>
       </div>
       <div className="orch-tile-sub">
-        {run.phase === 'series'
-          ? `${p.released} of ${families} released`
+        {run.phase === 'series' || p.automatic
+          ? `${p.released} of ${families} released${p.held ? ` · ${p.held} wait${p.held === 1 ? 's' : ''} for you` : ''}`
           : run.waiting_for_release
             ? 'All built: they wait for your release'
             : `${p.built} of ${p.total} built`}

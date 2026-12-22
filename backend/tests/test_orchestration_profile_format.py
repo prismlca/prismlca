@@ -102,7 +102,7 @@ def test_today_s_entries_stay_as_they_are():
         "allowed_sources": ["product data", "knowledge base", "background database"], "web_research": False,
         "reference_research": False, "roles": roles, "concurrency": 4, "budget_usd": 0.0,
         "cost_cap_per_product_usd": {"pilot": 0.0, "follower": 0.0},
-        "pilots_per_family": 2, "followers_start": "copy", "share_precedents": True,
+        "pilots_per_family": 2, "pilot_release": "manual", "followers_start": "copy", "share_precedents": True,
         "done": {"methods_computed": "all", "health_errors": 0, "review": "required"},
     }
 

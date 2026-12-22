@@ -98,7 +98,7 @@ const enc = encodeURIComponent
 
 export const knowledgeApi = {
   /** A page of entries, how many the search keeps (`total`), and how many from followers wait (`unseen`). */
-  list: (portfolioId: string, query = '', group: 'followers' | null = null, offset = 0) => {
+  list: (portfolioId: string, query = '', group: 'unseen' | null = null, offset = 0) => {
     const q = new URLSearchParams()
     if (query.trim()) q.set('query', query.trim())
     if (group) q.set('group', group)

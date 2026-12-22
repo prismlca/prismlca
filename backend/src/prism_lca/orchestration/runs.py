@@ -23,6 +23,7 @@ from prism_lca.orchestration import (
     knowledge_conflicts,
     knowledge_seen,
     ledger,
+    pilot_release,
     pilots,
     references,
     run_health,
@@ -34,8 +35,6 @@ from prism_lca.orchestration.profile_format import DEFAULT_CONCURRENCY
 
 #: Task states a worker is in the middle of; a restart finds them interrupted.
 ACTIVE = ("provisioning", "running", "gating", "publishing")
-#: Why a run in its pilot wave waits once its pilots are built.
-PILOTS_NOTE = "The pilots are built. Look at them and release their families; the followers start then."
 #: Task states nothing more happens in without a person.
 FINAL = ("finished", "taken_over", "failed", "cancelled", "needs_attention")
 #: How many attempts a task gets before a person has to look at it.
@@ -217,17 +216,8 @@ def get_run(run_id: str, with_tasks: bool = True) -> dict:
             "SELECT state, COUNT(*) AS n FROM task WHERE run_id = ? GROUP BY state", (run_id,))}
         profile = conn.execute("SELECT body FROM profile_revision WHERE id = ?", (row["profile_revision_id"],)).fetchone()
         dearest, requests = ledger.dearest_request(conn, row["portfolio_id"])
-        waiting = pilots.waiting_for_release(conn, run_id)
-        # The pilot wave in figures, for the board's head: how many pilots, how many built, in how many
-        # families, and how many of those a person has released — as the release said it, which counts the
-        # pilots without a family as one family, as the release table shows them.
-        wave = conn.execute(
-            "SELECT COUNT(*) AS total, COALESCE(SUM(state = 'finished'), 0) AS built, "
-            "COUNT(DISTINCT COALESCE(family_key, '')) AS families FROM task WHERE run_id = ? AND role = 'pilot'",
-            (run_id,)).fetchone()
-        said = conn.execute("SELECT detail FROM event WHERE run_id = ? AND kind = 'released' ORDER BY id DESC "
-                            "LIMIT 1", (run_id,)).fetchone()
-        released = len((_load(said["detail"]) or {}).get("released") or []) if said else 0
+        waiting = pilot_release.waiting_for_release(conn, run_id)
+        wave = pilot_release.figures(conn, run_id, row["phase"])
         moved = basis.moved_on(conn, row["portfolio_id"], row["profile_revision_id"], row["rule_revision_id"]) \
             if row["state"] in ("running", "interrupted") else []
     body = _load(profile["body"]) if profile else {}
@@ -248,8 +238,7 @@ def get_run(run_id: str, with_tasks: bool = True) -> dict:
         "research": {"on": body.get("reference_research") is True,
                      "model": str((body.get("roles") or {}).get("research") or "")},
         "counts": counts, "total": sum(counts.values()),
-        "pilots": {"total": wave["total"], "built": wave["built"],
-                   "families": wave["families"] if wave["total"] else 0, "released": released},
+        "pilots": wave,
     }
     if tasks is not None:
         out["tasks"] = tasks
@@ -322,14 +311,14 @@ def set_run_state(run_id: str, to: str, note: str | None = None, rule: str | Non
             return get_run_inside(conn, run_id)
         if row["state"] not in moves[to]:
             raise PrismError(f"The run is {row['state']}; it cannot become {to}.", code="run_state", status_code=409)
-        if to == "running" and pilots.waiting_for_release(conn, run_id):
+        if to == "running" and pilot_release.waiting_for_release(conn, run_id):
             raise PrismError(
-                "The pilots are built: look at them on the run board and release their families; the followers "
-                "start with the release.", code="run_pilots_waiting", status_code=409)
+                "Families wait for you: look at their pilots on the run board and release them; the followers start with "
+                "the release.", code="run_pilots_waiting", status_code=409)
         paused_for = (rule or "user") if to == "interrupted" else None
-        if paused_for and pilots.waiting_for_release(conn, run_id):
+        if paused_for and pilot_release.waiting_for_release(conn, run_id):
             # Paused (or stopped) as the last pilots ended: what it waits for now is their release.
-            paused_for, note = "pilots", PILOTS_NOTE
+            paused_for, note = "pilots", pilot_release.note(conn, run_id)
         conn.execute("UPDATE run SET state = ?, note = ?, pause_rule = ?, updated_at = ? WHERE id = ?",
                      (to, note, paused_for, now_iso(), run_id))
         if to == "running":
@@ -381,8 +370,9 @@ def sweep_after_restart() -> dict:
         ).rowcount
         for run_id in were:
             # Closed as the last pilots ended: what the run waits for is their release, not Resume.
-            if pilots.waiting_for_release(conn, run_id):
-                conn.execute("UPDATE run SET pause_rule = 'pilots', note = ? WHERE id = ?", (PILOTS_NOTE, run_id))
+            if pilot_release.waiting_for_release(conn, run_id):
+                conn.execute("UPDATE run SET pause_rule = 'pilots', note = ? WHERE id = ?",
+                             (pilot_release.note(conn, run_id), run_id))
         researches = references.fail_unfinished(conn)
     return {"tasks": tasks, "runs": runs, "researches": researches}
 
@@ -407,7 +397,8 @@ def take_next(run_id: str) -> dict | None:
         # In the pilot wave the pilots are taken first, a family's one after another, and followers only of
         # families that wait for no release; the others wait for it. Otherwise the workers spread over the
         # families (task_order.py).
-        wave = run["phase"] == "pilots"
+        # A run that releases its families itself does so here, before it chooses (pilot_release.py).
+        wave = run["phase"] == "pilots" and pilot_release.settle(conn, run_id)
         queued = task_order.queued()
         in_order = f" ORDER BY {pilots.WAVE_ORDER + ', ' if wave else ''}{task_order.SPREAD} LIMIT 1"
         row = conn.execute(
@@ -431,12 +422,13 @@ def take_next(run_id: str) -> dict | None:
                 "SELECT COUNT(*) FROM task t WHERE t.run_id = ? AND t.state = 'interrupted'"
                 + (f" AND {pilots.IN_WAVE}" if wave else ""), (run_id,)
             ).fetchone()[0]
-            if not waiting and wave and pilots.waiting_for_release(conn, run_id):
+            if not waiting and wave and pilot_release.waiting_for_release(conn, run_id):
+                note = pilot_release.note(conn, run_id)
                 conn.execute("UPDATE run SET state = 'interrupted', pause_rule = 'pilots', note = ?, updated_at = ? "
-                             "WHERE id = ?", (PILOTS_NOTE, now_iso(), run_id))
+                             "WHERE id = ?", (note, now_iso(), run_id))
                 conn.execute("UPDATE task SET state = 'interrupted', updated_at = ? WHERE run_id = ? AND state = "
                              "'queued'", (now_iso(), run_id))
-                event(conn, run_id, None, "interrupted", {"note": PILOTS_NOTE, "rule": "pilots"})
+                event(conn, run_id, None, "interrupted", {"note": note, "rule": "pilots"})
                 return None
             if waiting:
                 note = ("A product stopped on its own waits for Resume." if waiting == 1

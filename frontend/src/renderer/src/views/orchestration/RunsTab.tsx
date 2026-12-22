@@ -1,16 +1,16 @@
 /**
  * The Runs tab: the board of the portfolio's batch run — where it stands and what it costs, its operations,
- * the products being built now with a click into each one's chat, the release of its pilots once they are
- * built, what its records say across products (Batch health), and every product of the run. Resume and the
+ * the products being built now with a click into each one's chat, its pilots — those that
+ * wait for your release, and those the run released itself (RunPilots) —, what its records say across products (Batch health), and every product of the run. Resume and the
  * release ask first when the profile or rules changed since the run started (useGoOn); a new run over what it
  * left asks for its own start (useBuildRun).
  */
 import { useEffect, useState } from 'react'
 
 import ConfirmDialog, { type ConfirmSpec } from '../ConfirmDialog'
-import PilotRelease from './PilotRelease'
 import RunBoardHead from './RunBoardHead'
 import RunHealth from './RunHealth'
+import RunPilots, { showsPilots } from './RunPilots'
 import RunTasks from './RunTasks'
 import RunWorkers from './RunWorkers'
 import { waitsForRelease } from './runApi'
@@ -92,19 +92,21 @@ export default function RunsTab({ portfolioId, onGoToChat }: Props): JSX.Element
         </div>
       ) : null}
       {live ? <RunWorkers live={live} now={now} onOpen={onGoToChat} onTakeOver={askTakeOver} /> : null}
-      {!working && waitsForRelease(run) ? (
-        <PilotRelease
+      {showsPilots(run, working) ? (
+        <RunPilots
           // A run of its own: what you opened and chose for one run's families is not carried to another's.
           key={run.id}
           portfolioId={portfolioId}
-          runId={run.id}
-          updatedAt={run.updated_at}
+          run={run}
+          working={working}
           busy={board.busy}
-          blocked={!!board.active}
+          blocked={!!board.active && !working}
           onOpen={onGoToChat}
-          onRelease={(decisions) =>
-            void goOn.ask(run, () => orchestration.releasePilots(run.id, decisions), true)
-          }
+          onRelease={(decisions) => {
+            const release = (): Promise<{ error?: string }> => orchestration.releasePilots(run.id, decisions)
+            // Only a run that goes on by this release is asked about: one that works, or stays paused, is not started.
+            void (!working && waitsForRelease(run) ? goOn.ask(run, release, true) : act(release))
+          }}
         />
       ) : null}
       {board.health ? <RunHealth health={board.health} working={working} /> : null}

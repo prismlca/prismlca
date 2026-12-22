@@ -422,10 +422,10 @@ def test_a_person_reads_corrects_and_withdraws_entries_and_sees_what_workers_add
     with store.writing() as conn:
         conn.execute("UPDATE task SET role = 'follower' WHERE id = ?", (a["task"]["id"],))
     _write(client, a["attempt"], topic="Cap material", statement="PP.")
-    group = _ok(client.get(f"{API}/portfolios/{pid}/knowledge", params={"group": "followers"}, headers=H))["entries"]
+    group = _ok(client.get(f"{API}/portfolios/{pid}/knowledge", params={"group": "unseen"}, headers=H))["entries"]
     assert [e["id"] for e in group] == ["K-0001"] and group[0]["author"]["role"] == "follower"
     _ok(client.post(f"{API}/portfolios/{pid}/knowledge/seen", json={"ids": ["K-0001"]}, headers=H))
-    assert _ok(client.get(f"{API}/portfolios/{pid}/knowledge", params={"group": "followers"}, headers=H))["entries"] == []
+    assert _ok(client.get(f"{API}/portfolios/{pid}/knowledge", params={"group": "unseen"}, headers=H))["entries"] == []
     # A person's own entry, then a refused duplicate, a correction and a withdrawal.
     mine = _ok(client.post(f"{API}/portfolios/{pid}/knowledge",
                            json={"entry": {"topic": "Electricity mix", "statement": "Country of sale.",

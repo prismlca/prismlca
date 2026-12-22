@@ -66,7 +66,7 @@ def _released_run(client, pid, by_name) -> str:
                           headers=H))["run"]
     while (task := _take(client, run["id"])) is not None:
         _build(client, task)
-    _ok(client.post(f"{API}/runs/{run['id']}/release", json={"decisions": []}, headers=H))
+    _ok(client.post(f"{API}/runs/{run['id']}/release", json={}, headers=H))
     return run["id"]
 
 
@@ -266,7 +266,7 @@ def test_a_deleted_copy_s_assumptions_are_dropped_and_a_fresh_copy_inherits_its_
     run = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": shampoo}, headers=H))["run"]
     _build(client, _take(client, run["id"]), assume=[{"code": "p1", "statement": "The cap weighs 3 g."}])
     assert _take(client, run["id"]) is None
-    _ok(client.post(f"{API}/runs/{run['id']}/release", json={"decisions": []}, headers=H))
+    _ok(client.post(f"{API}/runs/{run['id']}/release", json={}, headers=H))
 
     def copied(task, name: str) -> int:
         """The task's copy made, bound and its assumptions inherited, as provision.ts does."""
@@ -328,7 +328,7 @@ def test_moved_into_a_family_a_person_left_out_at_its_release_it_is_not_built_in
     while (task := _take(client, run["id"])) is not None:
         _build(client, task)
     _ok(client.post(f"{API}/runs/{run['id']}/release", json={"decisions": [
-        {"family": "Hand soap", "release": False}]}, headers=H))
+        {"family": "Hand soap", "release": False}, {"family": "Shampoo", "release": True}]}, headers=H))
     follower = _take(client, run["id"])
     assert follower["product_name"].startswith("Shampoo")
     _report(client, follower, _in_hand(client, follower, "Copy"), "Hand soap", "Copy")

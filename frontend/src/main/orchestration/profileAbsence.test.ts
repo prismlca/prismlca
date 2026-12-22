@@ -38,6 +38,7 @@ const ABSENT: Body = {
   budget_usd: 0,
   cost_cap_per_product_usd: { pilot: 0, follower: 0 },
   pilots_per_family: 2,
+  pilot_release: 'manual',
   followers_start: 'copy',
   share_precedents: true,
   done: { methods_computed: 'all', health_errors: 0, review: 'required' }
@@ -63,6 +64,7 @@ const FULL: Body = {
   budget_usd: 50,
   cost_cap_per_product_usd: { pilot: 4, follower: 1.5 },
   pilots_per_family: 3,
+  pilot_release: 'automatic',
   followers_start: 'new',
   share_precedents: false,
   done: { methods_computed: 'all', health_errors: 2, review: 'required' }

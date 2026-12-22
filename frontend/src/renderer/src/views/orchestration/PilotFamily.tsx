@@ -1,7 +1,7 @@
 /**
  * One family in the pilots' release table: a row with its figures — the pilots' review lights, their own
  * scores and cost, the followers and what they are expected to cost, the knowledge the pilots wrote — and
- * the choice to release it or leave it out. Opened, the row shows each pilot with its summary and its result beside
+ * the choice to release it or leave it out (none yet for a family that waits while its run goes on). Opened, the row shows each pilot with its summary and its result beside
  * the family's reference values (shown, never holding a release back), the knowledge entries every follower will
  * read, and the playbook for the followers.
  */
@@ -16,7 +16,8 @@ import { rangeText } from './referenceApi'
 import { resultText } from './reviewApi'
 
 export type Family = PilotSummary['families'][number]
-export type Choice = { release: boolean; playbook: string }
+/** `release` null: not decided, the family goes on waiting. */
+export type Choice = { release: boolean | null; playbook: string }
 
 /** The columns of the release table, for the opened row to span them. */
 export const FAMILY_COLUMNS = 9
@@ -60,18 +61,19 @@ export default function PilotFamily(p: Props): JSX.Element {
   const { family: f, name, choice: c, scores } = p
   const cost = f.pilots.reduce((n, t) => n + t.cost_usd, 0)
   const estimated = f.knowledge.filter((k) => k.estimated).length
-  const expected = !c.release ? (
-    <span className="orch-muted">cancelled</span>
-  ) : p.perFollowerUsd != null && f.followers ? (
-    `≈ ${usd(f.followers * p.perFollowerUsd)}`
-  ) : (
-    '–'
-  )
+  const expected =
+    c.release === false ? (
+      <span className="orch-muted">cancelled</span>
+    ) : p.perFollowerUsd != null && f.followers ? (
+      `≈ ${usd(f.followers * p.perFollowerUsd)}`
+    ) : (
+      '–'
+    )
 
   return (
     <tbody aria-label={`Family ${name}`}>
       <tr
-        className={`orch-fam-row${p.open ? ' open' : ''}${c.release ? '' : ' out'}`}
+        className={`orch-fam-row${p.open ? ' open' : ''}${c.release === false ? ' out' : ''}`}
         onClick={(e) => {
           if (!(e.target as HTMLElement).closest('button, textarea, a')) p.onToggle()
         }}
@@ -88,6 +90,11 @@ export default function PilotFamily(p: Props): JSX.Element {
             </span>
             <span className="orch-fam-name">{name}</span>
           </button>
+          {f.reasons?.map((r) => (
+            <div key={r.task_id} className="hint-sm">
+              Waits: {r.product ?? 'a pilot'} – {r.why}
+            </div>
+          ))}
         </td>
         <td className="orch-num">{f.pilots.length}</td>
         <td>
@@ -117,15 +124,15 @@ export default function PilotFamily(p: Props): JSX.Element {
             <button
               className={`seg-btn${c.release ? ' on' : ''}`}
               aria-label={`Release ${name}`}
-              aria-pressed={c.release}
+              aria-pressed={c.release === true}
               onClick={() => p.onChoose({ release: true })}
             >
               Release
             </button>
             <button
-              className={`seg-btn${c.release ? '' : ' on'}`}
+              className={`seg-btn${c.release === false ? ' on' : ''}`}
               aria-label={`Leave out ${name}`}
-              aria-pressed={!c.release}
+              aria-pressed={c.release === false}
               onClick={() => p.onChoose({ release: false })}
             >
               Leave out

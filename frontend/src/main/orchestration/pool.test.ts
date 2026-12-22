@@ -486,4 +486,37 @@ describe('the window’s handle on runs', () => {
       overrunUsd: 1.86
     })
   })
+
+  it('sends every decision of a release, and starts only a run that goes on by it', async () => {
+    const { api, seen } = poolWorld({ products: 1 })
+    const sent: unknown[] = []
+    let state = 'interrupted'
+    registerRunIpc(
+      {
+        apiRequest: async (
+          method: string,
+          path: string,
+          body?: unknown,
+          headers?: Record<string, string>
+        ) => {
+          if (!path.endsWith('/release')) return api(method, path, body, headers)
+          sent.push(body)
+          return { status: 200, body: { state, released: [], left_out: [] } }
+        },
+        getWindow: () => null
+      } as unknown as Parameters<typeof registerRunIpc>[0],
+      host
+    )
+    const decisions = Array.from({ length: 700 }, (_, i) => ({ family: `F${i}`, release: false }))
+    const release = handlers.get('orchestration:run:release')!
+    // Paused for something else: the release is recorded, and nothing starts.
+    expect(await release(null, 'run-1', decisions)).toEqual({ runId: 'run-1' })
+    expect((sent[0] as { decisions: unknown[] }).decisions).toHaveLength(700)
+    expect(activeRunId()).toBeNull()
+    expect(seen).toEqual([])
+    state = 'running'
+    expect(await release(null, 'run-1', decisions.slice(0, 1))).toEqual({ runId: 'run-1' })
+    expect(activeRunId()).toBe('run-1')
+    await stopRun('run-1')
+  })
 })
