@@ -17,7 +17,16 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import basis, claims, ledger, pilots, references, run_health, store
+from prism_lca.orchestration import (
+    basis,
+    claims,
+    ledger,
+    pilots,
+    references,
+    run_health,
+    store,
+    task_order,
+)
 from prism_lca.orchestration.portfolios import check_portfolio, contains_pattern
 from prism_lca.orchestration.profile_format import DEFAULT_CONCURRENCY
 
@@ -381,12 +390,14 @@ def take_next(run_id: str) -> dict | None:
         if run["state"] != "running":
             return None
         # In the pilot wave the pilots are taken first, a family's one after another, and followers only of
-        # families that wait for no release; the others wait for it.
+        # families that wait for no release; the others wait for it. Otherwise the workers spread over the
+        # families (task_order.py).
         wave = run["phase"] == "pilots"
-        queued = "SELECT t.id, t.lease FROM task t WHERE t.run_id = ? AND t.state = 'queued'"
+        queued = task_order.queued()
+        in_order = f" ORDER BY {pilots.WAVE_ORDER + ', ' if wave else ''}{task_order.SPREAD} LIMIT 1"
         row = conn.execute(
-            queued + (f" AND {pilots.IN_WAVE} AND {pilots.after_earlier_pilots()} ORDER BY {pilots.WAVE_ORDER}"
-                      if wave else " ORDER BY t.sort") + " LIMIT 1", (run_id,)
+            queued + (f" AND {pilots.IN_WAVE} AND {pilots.after_earlier_pilots()}" if wave else "") + in_order,
+            (run_id,),
         ).fetchone()
         if row is None:
             busy = conn.execute(
@@ -398,8 +409,7 @@ def take_next(run_id: str) -> dict | None:
                 # A pilot still to build never lets the run end or wait: with nothing in hand, one that waits for
                 # an earlier pilot of its family is taken all the same (pilots.after_earlier_pilots says why
                 # none should be left waiting here).
-                row = conn.execute(f"{queued} AND {pilots.IN_WAVE} ORDER BY {pilots.WAVE_ORDER} LIMIT 1",
-                                   (run_id,)).fetchone()
+                row = conn.execute(f"{queued} AND {pilots.IN_WAVE}{in_order}", (run_id,)).fetchone()
         if row is None:
             # A product stopped on its own (Stop in its chat) still waits: the run waits with it, not done.
             waiting = conn.execute(

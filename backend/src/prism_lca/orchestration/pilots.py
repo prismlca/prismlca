@@ -266,8 +266,9 @@ IN_WAVE = ("(COALESCE(t.role, 'pilot') = 'pilot' OR COALESCE(json_extract(t.plan
 
 
 #: The order the wave takes its tasks in: pilots before followers, a family's first pilots before its later ones,
-#: then the run's order. Over ``task t``.
-WAVE_ORDER = ("COALESCE(t.role, 'pilot') = 'pilot' DESC, COALESCE(json_extract(t.plan, '$.rank'), 1), t.sort")
+#: then the run's order. It leaves the followers' order among themselves open (task_order.py). Over ``task t``.
+WAVE_ORDER = ("COALESCE(t.role, 'pilot') = 'pilot' DESC, COALESCE(json_extract(t.plan, '$.rank'), 1), "
+              "CASE WHEN COALESCE(t.role, 'pilot') = 'pilot' THEN t.sort END")
 
 
 def after_earlier_pilots() -> str:
