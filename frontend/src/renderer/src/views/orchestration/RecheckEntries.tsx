@@ -1,9 +1,9 @@
 /**
  * A knowledge re-check's target: the entries it is checked against — open for its model at the dry run, handed to
- * its worker once started — and, after its run, what the worker answered for each, with its reason. An entry
+ * its worker once started —, what a pre-check said of each, and, after its run, what the worker answered for each, with its reason. An entry
  * without an answer stays open for the model and comes up in the next re-check.
  */
-import type { RecheckAnswer, RecheckEntry } from './workOrderApi'
+import type { PrecheckVerdict, RecheckAnswer, RecheckEntry } from './workOrderApi'
 
 const RESULT_LABEL: Record<RecheckAnswer['result'], string> = {
   applied: 'applied',
@@ -12,13 +12,37 @@ const RESULT_LABEL: Record<RecheckAnswer['result'], string> = {
   unclear: 'unclear, still open'
 }
 
-export function RecheckEntries({ entries }: { entries: RecheckEntry[] }): JSX.Element | null {
+const PRECHECK_LABEL: Record<PrecheckVerdict['result'], string> = {
+  needs_work: 'would change the model',
+  satisfied: 'already followed',
+  not_applicable: 'does not apply',
+  unclear: 'unclear'
+}
+
+function Precheck({ verdict: v }: { verdict: PrecheckVerdict | undefined }): JSX.Element | null {
+  if (!v) return null
+  return (
+    <span className="hint-sm" title={`Answered by ${v.model}`}>
+      Pre-check: {PRECHECK_LABEL[v.result]}
+      {v.reason ? ` — ${v.reason}` : ''}
+    </span>
+  )
+}
+
+export function RecheckEntries({
+  entries,
+  precheck
+}: {
+  entries: RecheckEntry[]
+  precheck?: PrecheckVerdict[] | null
+}): JSX.Element | null {
   if (!entries.length) return null
   return (
     <ul className="orch-wo-ops" aria-label="Knowledge entries to check">
       {entries.map((e) => (
         <li key={`${e.id}@${e.version}`} title={e.statement ?? undefined}>
           {e.id} (v{e.version}) {e.topic ?? ''}
+          <Precheck verdict={precheck?.find((v) => v.id === e.id && v.version === e.version)} />
         </li>
       ))}
     </ul>

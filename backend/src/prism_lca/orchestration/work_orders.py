@@ -23,6 +23,7 @@ from prism_lca.errors import PrismError
 from prism_lca.orchestration import (
     dry_run,
     family_behind,
+    knowledge_precheck,
     knowledge_recheck,
     selection,
     storage,
@@ -143,7 +144,7 @@ _TARGETS = """
 """
 
 
-def _target(r: sqlite3.Row) -> dict:
+def _target(r: sqlite3.Row, prechecks: dict[str, list[dict]] | None = None) -> dict:
     task = None
     if r["task_id"]:
         task = {"id": r["task_id"], "state": r["task_state"], "strategy": r["task_strategy"],
@@ -153,6 +154,8 @@ def _target(r: sqlite3.Row) -> dict:
         "model": r["model"], "verdict": r["verdict"], "ops": _load(r["ops"]) or [], "detail": _load(r["detail"]),
         "question": _load(r["question"]), "choice": _load(r["choice"]), "run_id": r["run_id"], "task": task,
         "entries": _load(r["entries"]),
+        # A knowledge re-check: what a pre-check said of its entries (knowledge_precheck.py), for this state.
+        "precheck": (prechecks or {}).get(r["product_id"]) or None,
         # A knowledge re-check: the worker's answer per entry, from its last finish.
         "answers": (_load(r["task_finish"]) or {}).get("knowledge") if r["task_finish"] else None,
         "backup": {"id": r["backup_id"], "restored_at": r["restored_at"], "freed_at": r["backup_freed_at"]}
@@ -182,6 +185,9 @@ def get(order_id: str) -> dict:
         rows = _all_targets(conn, order_id)
         runs = [dict(r) for r in conn.execute(
             "SELECT id, state, created_at FROM run WHERE work_order_id = ? ORDER BY created_at", (order_id,))]
+        knowledge = row["origin"] == "knowledge"
+        prechecks = knowledge_precheck.verdicts(conn, order_id) if knowledge else {}
+        precheck = knowledge_precheck.summary(conn, order_id) if knowledge else None
         # Before it starts, a family can still be corrected: its AI workers are briefed with the family of that moment.
         behind = family_behind.count_to_update(conn, row["portfolio_id"]) \
             if row["origin"] == "resync" and row["state"] == "draft" else 0
@@ -191,25 +197,29 @@ def get(order_id: str) -> dict:
         "id": row["id"], "portfolio_id": row["portfolio_id"], "title": row["title"], "origin": row["origin"],
         "state": row["state"], "selection": row["selection"], "intent": row["intent"], "plan": _load(row["plan"]),
         "ambiguous": row["ambiguous"], "dry_run": dry, "dry_run_current": _current(row, dry),
-        "run_id": row["run_id"], "runs": runs, "targets": [_target(r) for r in rows[:TARGET_PAGE]],
+        "run_id": row["run_id"], "runs": runs, "targets": [_target(r, prechecks) for r in rows[:TARGET_PAGE]],
         "targets_total": len(rows), "counts": _counts(rows, outcomes),
         "answered_waiting": sum(1 for r, o in zip(rows, outcomes, strict=True) if r["choice"] and o == "needs_decision"),
-        "family_behind": behind, "created_at": row["created_at"], "updated_at": row["updated_at"],
+        "family_behind": behind, "precheck": precheck, "created_at": row["created_at"], "updated_at": row["updated_at"],
     }
 
 
 def targets(order_id: str, *, verdict: str | None = None, outcome: str | None = None, q: str | None = None,
-            offset: int = 0, limit: int = TARGET_PAGE) -> dict:
-    """One page of the order's targets, optionally only one verdict, one outcome, or names containing ``q``;
+            precheck: str | None = None, offset: int = 0, limit: int = TARGET_PAGE) -> dict:
+    """One page of the order's targets, optionally only one verdict, one outcome, names containing ``q``, or what a
+    pre-check's verdicts come to (``nothing`` or ``work``, knowledge_precheck.standing);
     ``total`` counts every target the filter keeps."""
     with store.reading() as conn:
-        _order(conn, order_id)
+        row = _order(conn, order_id)
         rows = _all_targets(conn, order_id)
+        prechecks = knowledge_precheck.verdicts(conn, order_id) if row["origin"] == "knowledge" else {}
     needle = (q or "").strip().casefold()
     kept = [r for r in rows
             if (verdict is None or r["verdict"] == verdict) and (outcome is None or _outcome(r) == outcome)
+            and (precheck is None or precheck == knowledge_precheck.standing(_load(r["entries"]),
+                                                                             prechecks.get(r["product_id"]) or []))
             and (not needle or needle in (r["product_name"] or "").casefold() or needle in (r["model"] or "").casefold())]
-    return {"targets": [_target(r) for r in kept[offset:offset + limit]], "total": len(kept), "offset": offset,
+    return {"targets": [_target(r, prechecks) for r in kept[offset:offset + limit]], "total": len(kept), "offset": offset,
             "limit": limit}
 
 

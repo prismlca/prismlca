@@ -21,6 +21,7 @@ import { registerSettingsIpc } from '../ipc/settings'
 import type { AiIpcDeps, RunControllers } from '../ipc/shared'
 import { registerRunIpc } from '../orchestration/runIpc'
 import { batchRunning } from '../orchestration/scheduler'
+import { precheckRunning } from '../orchestration/precheck'
 import { classifyRunning, registerOrchestrationIpc } from '../orchestration/service'
 import { activeWork } from './activeWork'
 import { RunHost } from './runHost'
@@ -81,7 +82,8 @@ export function registerAi(deps: MainDeps): {
       bridge.pendingAsks.list().map((ask) => ask.chatId),
       importMatchRunning(),
       classifyRunning(),
-      batchRunning()
+      batchRunning(),
+      precheckRunning()
     )
   return { mcp, chat, batch, work }
 }
