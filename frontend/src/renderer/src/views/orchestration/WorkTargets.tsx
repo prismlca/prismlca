@@ -104,7 +104,7 @@ function Answer({
 export default function WorkTargets(props: Props): JSX.Element {
   const { order, onReload, onConfirm, onError } = props
   const [restoring, setRestoring] = useState<string | null>(null)
-  /** "" every target, "v:<verdict>" one verdict, "o:<outcome>" one outcome. */
+  /** "" every target, "v:<verdict>" one verdict, "o:<outcome>" one outcome, "p:<standing>" what a pre-check came to. */
   const [show, setShow] = useState('')
   const [q, setQ] = useState('')
   const [offset, setOffset] = useState(0)
@@ -123,6 +123,7 @@ export default function WorkTargets(props: Props): JSX.Element {
           .targets(order.id, {
             verdict: show.startsWith('v:') ? (show.slice(2) as Verdict) : undefined,
             outcome: show.startsWith('o:') ? (show.slice(2) as Outcome) : undefined,
+            precheck: show.startsWith('p:') ? (show.slice(2) as 'nothing' | 'work') : undefined,
             q,
             offset,
             limit: PAGE
@@ -187,6 +188,12 @@ export default function WorkTargets(props: Props): JSX.Element {
               Result: {OUTCOME_LABEL[o]} ({n.toLocaleString('en')})
             </option>
           ))}
+          {order.precheck && order.precheck.nothing + order.precheck.work ? (
+            <>
+              <option value="p:nothing">Pre-check: nothing to change ({order.precheck.nothing})</option>
+              <option value="p:work">Pre-check: something to do or unclear ({order.precheck.work})</option>
+            </>
+          ) : null}
         </select>
         <input
           className="orch-input"
@@ -229,7 +236,7 @@ export default function WorkTargets(props: Props): JSX.Element {
                         {d.note ?? d.not_found?.join('; ')}
                       </span>
                     ))}
-                  {t.entries ? <RecheckEntries entries={t.entries} /> : null}
+                  {t.entries ? <RecheckEntries entries={t.entries} precheck={t.precheck} /> : null}
                   {answering(t) ? <Answer {...props} t={t} /> : null}
                 </td>
                 <td>

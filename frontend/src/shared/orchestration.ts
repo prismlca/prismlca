@@ -28,6 +28,32 @@ export interface ClassifyEstimate {
   error?: string
 }
 
+/** What a pre-check says of a knowledge entry for one model: it would change it, or not and why, or it cannot tell. */
+export type PrecheckResult = 'needs_work' | 'satisfied' | 'not_applicable' | 'unclear'
+
+/** Where the pre-check of a knowledge re-check stands; sent as it goes (`orchestration:precheck-progress`). */
+export interface PrecheckProgress {
+  orderId: string
+  done: number
+  total: number
+}
+
+export interface PrecheckOutcome extends PrecheckProgress {
+  spentUsd: number
+  /** Why models are left without a verdict: stopped, cost limit, a provider error, a model changed meanwhile. */
+  error?: string
+}
+
+/** What a pre-check would ask and cost, said before it starts. */
+export interface PrecheckEstimate {
+  /** The models with an entry that has no verdict yet. */
+  targets: number
+  modelLabel: string
+  /** Dollars, low to high; null when the model's price is not known here. */
+  usd: { low: number; high: number } | null
+  error?: string
+}
+
 /** What starting or resuming a batch run answers. */
 export interface RunStart {
   runId?: string

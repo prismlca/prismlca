@@ -656,6 +656,35 @@ MIGRATIONS: list[str] = [
       JOIN knowledge k ON k.id = u.knowledge_id AND k.version = u.version AND k.state = 'active'
       WHERE b.state != 'deleted' AND u.inherited = 0 AND u.attempt_id = b.attempt_id;
     """,
+    # What a pre-check said of a model's open knowledge entries (knowledge_precheck.py), for the state it read, and
+    # the journal of its requests.
+    """
+    CREATE TABLE knowledge_precheck (        -- advice only: an entry stays open whatever it says
+      binding_id TEXT NOT NULL,
+      knowledge_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      result TEXT NOT NULL CHECK (result IN ('needs_work','satisfied','not_applicable','unclear')),
+      reason TEXT,
+      model TEXT NOT NULL,                  -- the language model that answered
+      fingerprint TEXT NOT NULL,            -- the model hash it was given for; another state, and it no longer holds
+      product_revision_id TEXT NOT NULL,
+      family_key TEXT,
+      at TEXT NOT NULL,
+      PRIMARY KEY (binding_id, knowledge_id, version)
+    );
+    CREATE TABLE precheck_ledger (           -- one row per provider request of a pre-check
+      request_id TEXT PRIMARY KEY,
+      work_order_id TEXT NOT NULL,
+      portfolio_id TEXT NOT NULL,
+      model TEXT NOT NULL,
+      cost_usd REAL NOT NULL DEFAULT 0,     -- 0 when the provider named no cost
+      prompt INTEGER NOT NULL DEFAULT 0,
+      cached INTEGER NOT NULL DEFAULT 0,
+      completion INTEGER NOT NULL DEFAULT 0,
+      at TEXT NOT NULL
+    );
+    CREATE INDEX precheck_ledger_order ON precheck_ledger(work_order_id);
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

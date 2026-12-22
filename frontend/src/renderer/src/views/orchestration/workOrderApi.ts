@@ -4,6 +4,7 @@
  * came to. Starting a run, putting a backup back and the proposals go through the main process
  * (`window.prism.orchestration`), because the run works there and a restore writes to the core.
  */
+import type { PrecheckResult } from '../../../../shared/orchestration'
 import { api } from '../../lib/api'
 
 const R = '/api/v1/orchestration'
@@ -68,10 +69,20 @@ export interface WorkTarget {
   backup: { id: string; restored_at: string | null; freed_at?: string | null } | null
   /** A knowledge re-check: the entries open for the model (dry run) or handed to its worker (started). */
   entries?: RecheckEntry[] | null
+  /** A knowledge re-check: what a pre-check said of these entries, as long as it holds for the model as it is. */
+  precheck?: PrecheckVerdict[] | null
   /** A knowledge re-check: what its worker answered for each entry, from its last finish. */
   answers?: RecheckAnswer[] | null
 }
 
+export interface PrecheckVerdict {
+  id: string
+  version: number
+  result: PrecheckResult
+  reason: string | null
+  /** The language model that answered. */
+  model: string
+}
 export interface RecheckEntry {
   id: string
   version: number
@@ -108,6 +119,9 @@ export interface WorkOrder {
   /** For a draft "Product data updated": how many of the products to update have a new name or category since
    *  their family was set. */
   family_behind?: number
+  /** For a knowledge re-check: how many targets a pre-check found nothing to change in, how many it did or could not
+   *  tell, how many have an entry without a verdict, and what its requests cost. */
+  precheck?: { nothing: number; work: number; open: number; spent_usd: number } | null
   counts: { verdict: Partial<Record<Verdict, number>>; outcome: Partial<Record<Outcome, number>> }
 }
 
@@ -157,7 +171,14 @@ export const workOrderApi = {
   get: (id: string) => api<WorkOrder>('GET', `${R}/work-orders/${enc(id)}`),
   targets: (
     id: string,
-    q: { verdict?: Verdict; outcome?: Outcome; q?: string; offset: number; limit: number }
+    q: {
+      verdict?: Verdict
+      outcome?: Outcome
+      precheck?: 'nothing' | 'work'
+      q?: string
+      offset: number
+      limit: number
+    }
   ) => {
     const params = new URLSearchParams()
     for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') params.set(k, String(v))

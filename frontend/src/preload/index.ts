@@ -35,6 +35,9 @@ import type {
   MappingColumnSample,
   PilotSummary,
   PlanSuggestion,
+  PrecheckEstimate,
+  PrecheckOutcome,
+  PrecheckProgress,
   ProposalEstimate,
   ReleaseDecision,
   RestoreOutcome,
@@ -251,6 +254,18 @@ const api = {
       ipcRenderer.invoke('orchestration:work-order:follow-up', orderId, seen) as Promise<RunStart>,
     restoreBackup: (backupId: string) =>
       ipcRenderer.invoke('orchestration:work-order:restore', backupId) as Promise<RestoreOutcome>,
+    /** The pre-check of a knowledge re-check (main/orchestration/precheck.ts): what it would cost, and the
+     *  requests, on a click. */
+    estimatePrecheck: (orderId: string) =>
+      ipcRenderer.invoke('orchestration:precheck:estimate', orderId) as Promise<PrecheckEstimate>,
+    precheck: (orderId: string) =>
+      ipcRenderer.invoke('orchestration:precheck', orderId) as Promise<PrecheckOutcome>,
+    stopPrecheck: () => ipcRenderer.invoke('orchestration:precheck:stop') as Promise<void>,
+    onPrecheckProgress: (fn: (p: PrecheckProgress) => void) => {
+      const listener = (_e: unknown, p: PrecheckProgress): void => fn(p)
+      ipcRenderer.on('orchestration:precheck-progress', listener)
+      return () => ipcRenderer.removeListener('orchestration:precheck-progress', listener)
+    },
     /** Outdated models back to review without a run — these, or every one of the portfolio that may go: the run
      *  that calculates them again, started. */
     backToReview: (portfolioId: string, bindingIds: string[] | null) =>

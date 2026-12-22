@@ -10,8 +10,9 @@ from prism_lca.engine import reservation
 
 
 def _unchanged_while_a_run_works(request: Request) -> None:
-    # The sweep after a restart runs before any run can hold the workspace again.
-    if request.method not in ("GET", "HEAD") and not request.url.path.endswith("/runs/sweep"):
+    # The sweep after a restart runs before any run can hold the workspace again; what a pre-check's request cost is
+    # booked whoever holds it, for the money is spent.
+    if request.method not in ("GET", "HEAD") and not request.url.path.endswith(("/runs/sweep", "/precheck/book")):
         reservation.assert_may_write("changing the orchestration data")
 
 

@@ -19,6 +19,8 @@ import { useAppSettings } from '../../lib/appSettings'
 import type { ConfirmSpec } from '../ConfirmDialog'
 import FilterEditor from './FilterEditor'
 import PlanEditor from './PlanEditor'
+import PrecheckBar from './PrecheckBar'
+import { usePrecheckRun } from './precheckRun'
 import { workOrderText } from './runPreview'
 import WorkTargets from './WorkTargets'
 import { useProposalEstimate } from './useProposalEstimate'
@@ -184,6 +186,9 @@ export default function WorkOrdersTab({
   }
 
   const draftState = order?.state === 'draft'
+  // Its pre-check judges the dry run as it is: a new one, or the start, would throw away what it is paid for.
+  const precheck = usePrecheckRun()
+  const prechecking = precheck.running && precheck.orderId === order?.id
   const followUp = order?.state === 'started' && order.answered_waiting > 0
   return (
     <div className="orch-wo" role="region" aria-label="Work orders">
@@ -296,12 +301,18 @@ export default function WorkOrdersTab({
                 <span className="spacer" />
                 {draftState ? (
                   <>
-                    <button className="btn sm" disabled={busy !== null} onClick={dryRun}>
+                    <button className="btn sm" disabled={busy !== null || prechecking} onClick={dryRun}>
                       {busy === 'dry' ? 'Running…' : 'Dry run'}
                     </button>
                     <button
                       className="btn sm primary"
-                      disabled={busy !== null || dirty || !order.dry_run_current || !order.targets_total}
+                      disabled={
+                        busy !== null ||
+                        prechecking ||
+                        dirty ||
+                        !order.dry_run_current ||
+                        !order.targets_total
+                      }
                       onClick={() => start()}
                     >
                       Start
@@ -324,6 +335,15 @@ export default function WorkOrdersTab({
                   </>
                 )}
               </div>
+              <PrecheckBar
+                key={order.id}
+                order={order}
+                disabled={busy !== null || dirty}
+                provider={provider}
+                onConfirm={onConfirm}
+                onReload={() => open(order.id)}
+                onError={setError}
+              />
               <WorkTargets
                 order={order}
                 onOrder={show}

@@ -76,7 +76,13 @@ page writes a model.
   "Check against newer knowledge" opens the draft "Newer knowledge" (the one that waits, or a new one; the label
   "newer knowledge") and runs its dry run: the filter `unchecked_knowledge` selects the published models with
   knowledge entries they have not seen yet, in place of "What should change" region "What the AI worker does" says
-  what happens, and each target lists "Knowledge entries to check" ("K-0012 (v1) Cap material"). Start asks like
+  what happens, and each target lists "Knowledge entries to check" ("K-0012 (v1) Cap material"). After the dry run
+  the group "Pre-check" offers "Pre-check with AI…": the click asks first ("Pre-check <n> models with AI?", with the
+  model, the provider and about what it costs), "Pre-check" sends one request per model ("Pre-checking… 3 of 39",
+  "Stop the pre-check"; Dry run and Start wait). Then each entry says "Pre-check: would change the model", "already
+  followed", "does not apply" or "unclear", with the reason; the group counts the models with nothing to change, and
+  "Which targets" filters by it ("Pre-check: nothing to change (n)"). It is advice: every target still goes to the AI
+  worker. A verdict goes when the model, its product data, its family or the entry changes. Start asks like
   any order whose targets go to the AI worker. After the run each target's result lists "What the AI worker
   answered" per entry ("applied", "already followed", "does not apply", "unclear, still open", with the reason). A
   batch run that builds models proposes this draft when it ends and an entry is open for one of its portfolio's
