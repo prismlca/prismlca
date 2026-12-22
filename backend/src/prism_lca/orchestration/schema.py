@@ -614,6 +614,12 @@ MIGRATIONS: list[str] = [
         AND json_type(canary, '$.value') IN ('integer','real') AND json_extract(canary, '$.value') != 0
         AND json_type(canary, '$.method') = 'array';
     """,
+    # The product data a family was set on, so that a later delivery with another name or category shows
+    # (family_behind.py). When the families of an older file were set is not on record: they count from its data now.
+    """
+    ALTER TABLE product ADD COLUMN family_revision_id TEXT;
+    UPDATE product SET family_revision_id = current_revision_id WHERE family_key IS NOT NULL;
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

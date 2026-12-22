@@ -97,6 +97,8 @@ export interface ReviewItem {
   self_reason: string | null
   summary: string | null
   stale_reason: string | null
+  /** Its name or category changed since its family was set. */
+  family_behind?: boolean
   chat_id: string | null
   note: string | null
   lead_result: { score: number | null; unit: string } | null

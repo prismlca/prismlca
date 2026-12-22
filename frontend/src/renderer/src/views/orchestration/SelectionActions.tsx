@@ -115,7 +115,7 @@ export default function SelectionActions(p: Props): JSX.Element {
       <button
         className="btn sm"
         onClick={p.onConfirm}
-        title="Mark the proposed family of the selected products as confirmed. Runs use it either way."
+        title="Mark the family of the selected products as confirmed, also for a new name or category. Runs use a proposed family either way."
       >
         Confirm
       </button>

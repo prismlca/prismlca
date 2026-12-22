@@ -23,6 +23,8 @@ export interface Portfolio {
   created_at: string
   products: number
   missing: number
+  /** Products whose name or category changed since their family was set (backend family_behind.py). */
+  family_behind?: number
   classification: Record<Classification, number>
   sources: SourceInfo[]
 }
@@ -43,6 +45,8 @@ export interface ProductRow {
   /** The content declared as a count (20 wash loads), when the data give neither mass nor volume. */
   count?: Quantity | null
   family: string | null
+  /** What the family was set on, when a delivery changed the name or category since; null otherwise. */
+  family_since?: { name: string | null; category: string[] } | null
   classification: Classification
   classification_note: string | null
   near_duplicate_of: string | null
@@ -158,6 +162,8 @@ export interface SupplierImport {
 
 export interface Preview {
   stats: ImportStats
+  /** How many changed products get a new name or category and keep their family. */
+  kept_families?: number
   key: string[]
   new: { row: number; key: string; name: string | null }[]
   changed: {
@@ -167,6 +173,8 @@ export interface Preview {
     name: string | null
     changes: FieldChange[]
     reappeared: boolean
+    /** Its family, when its name or category changes: the import keeps it. */
+    kept_family?: string | null
   }[]
   reappeared: { product_id: string; key: string; name: string | null }[]
   missing: { product_id: string; key: string; name: string | null }[]
@@ -250,6 +258,8 @@ export interface ProductQuery {
   q?: string
   classification?: Classification | null
   delivery?: 'present' | 'missing' | null
+  /** Only products whose name or category changed since their family was set. */
+  family_behind?: true | null
   sort?: 'name' | 'key' | 'family' | 'classification'
 }
 

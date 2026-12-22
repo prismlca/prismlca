@@ -44,6 +44,13 @@ describe('classification answers', () => {
     ])
   })
 
+  it('hands back the product data each answer was given for, and never shows it to the model', () => {
+    const shown = items.map((it) => ({ ...it, revision_id: `rev-${it.product_id}` }))
+    const reply = JSON.stringify({ answers: [{ item: 2, family: 'Soap' }] })
+    expect(decisionsFrom(reply, shown)[0]).toMatchObject({ product_id: 'b', revision_id: 'rev-b' })
+    expect(classifyMessage(shown, [])).not.toContain('rev-')
+  })
+
   it('names a product of the batch by its key, not by the item number only the request knew', () => {
     const reply = JSON.stringify({
       answers: [

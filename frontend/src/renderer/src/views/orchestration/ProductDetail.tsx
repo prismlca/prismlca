@@ -8,7 +8,7 @@ import { PRODUCT_FIELDS } from '../../../../shared/orchestration'
 import { localTime, orch, quantityText, type ProductDetail as Detail, type Quantity } from './api'
 import { readWith } from './numberFormat'
 import ProductReview from './ProductReview'
-import { STATE_LABEL } from './ProductTable'
+import { STATE_LABEL, sinceText } from './ProductTable'
 import type { Scores } from './reviewApi'
 
 const LABEL = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.label]))
@@ -98,6 +98,7 @@ export default function ProductDetail(props: Props): JSX.Element {
         <span className={`orch-state ${p.classification}`}>{STATE_LABEL[p.classification]}</span>{' '}
         {p.family ?? ''}
       </p>
+      {p.family_since ? <p className="hint-sm">{sinceText(p.family_since)}</p> : null}
       {p.classification_note ? <p className="hint-sm">{p.classification_note}</p> : null}
       {p.duplicate ? (
         <p className="hint-sm">

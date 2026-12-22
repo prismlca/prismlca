@@ -74,6 +74,15 @@ export default function ImportPreview({ preview }: { preview: Preview }): JSX.El
           one of them be a mass or a volume, its unit is misspelt in the list.
         </p>
       ) : null}
+      {preview.kept_families ? (
+        <p className="hint-sm" aria-label="Families kept">
+          {preview.kept_families === 1
+            ? 'One product gets a new name or category and keeps its family.'
+            : `${preview.kept_families.toLocaleString('en')} products get a new name or category and keep their family.`}{' '}
+          If one is another kind of product now, change its family after the import: “New name or category” on
+          the Products tab lists them.
+        </p>
+      ) : null}
       <Section title="Cannot be imported" count={s.invalid} shown={preview.invalid.length} open>
         {preview.invalid.map((i) => (
           <li key={`i${i.row}`}>
@@ -92,6 +101,7 @@ export default function ImportPreview({ preview }: { preview: Preview }): JSX.El
                 {changeText(x)}
               </div>
             ))}
+            {c.kept_family ? <div className="hint-sm">keeps its family: {c.kept_family}</div> : null}
           </li>
         ))}
       </Section>

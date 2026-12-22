@@ -223,6 +223,16 @@ export default function WorkOrdersTab({
                 <span className="hint-sm">{ORIGIN_LABEL[order.origin]}</span>
               ) : null}
             </div>
+            {order.family_behind ? (
+              <p className="hint-sm" aria-label="Families to check">
+                {order.family_behind === 1
+                  ? 'One product of this portfolio with changed data has a new name or category and still the family set before.'
+                  : `${order.family_behind.toLocaleString('en')} products of this portfolio with changed data have a new name or category and still the family set before.`}{' '}
+                {order.family_behind === 1 ? 'Check it' : 'Check them'} on the Products tab (“New name or
+                category”) before you start: the AI worker updates each model with the knowledge of its
+                family. A model whose product is another kind now may be better built anew.
+              </p>
+            ) : null}
             <FilterEditor
               portfolioId={portfolioId}
               estimate={proposal?.filter}

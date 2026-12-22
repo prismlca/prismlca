@@ -66,7 +66,7 @@ def pending(portfolio_id: str, limit: int = MAX_PENDING) -> dict:
         ).fetchone()[0]
         items = []
         for r in conn.execute(
-            "SELECT p.id, p.external_key, r.normalized FROM product p JOIN product_revision r "
+            "SELECT p.id, p.external_key, r.id AS revision_id, r.normalized FROM product p JOIN product_revision r "
             "ON r.id = p.current_revision_id WHERE p.portfolio_id = ? AND p.classification = 'pending' "
             "AND p.delivery = 'present'",
             (portfolio_id,),
@@ -74,6 +74,7 @@ def pending(portfolio_id: str, limit: int = MAX_PENDING) -> dict:
             f = json.loads(r["normalized"])
             items.append({
                 "product_id": r["id"],
+                "revision_id": r["revision_id"],
                 "key": r["external_key"],
                 "name": f.get("name"),
                 "brand": f.get("brand"),
@@ -120,7 +121,9 @@ def _place(conn: sqlite3.Connection, portfolio_id: str, product_id: str, family:
 
 
 def apply(portfolio_id: str, decisions: list[dict]) -> dict:
-    """Proposals from the model. Each lands only on a product that is still pending."""
+    """Proposals from the model. Each lands only on a product that is still pending. ``revision_id`` is the product
+    data the model was shown: a delivery may have changed them while it answered, and the family is recorded as set on
+    what it was proposed for (family_behind.py)."""
     applied = skipped = 0
     with store.writing() as conn:
         check_portfolio(conn, portfolio_id)
@@ -143,13 +146,14 @@ def apply(portfolio_id: str, decisions: list[dict]) -> dict:
                 family = _family_name(conn, portfolio_id, family)
                 conn.execute(
                     "UPDATE product SET family_key = ?, classification = 'proposed', classification_note = ?, "
-                    "near_duplicate_of = ? WHERE id = ?",
-                    (family, note, duplicate, product_id),
+                    "near_duplicate_of = ?, family_revision_id = COALESCE((SELECT x.id FROM product_revision x "
+                    "WHERE x.id = ? AND x.product_id = product.id), current_revision_id) WHERE id = ?",
+                    (family, note, duplicate, d.get("revision_id"), product_id),
                 )
                 _place(conn, portfolio_id, product_id, family)
             else:
                 conn.execute(
-                    "UPDATE product SET family_key = NULL, classification = 'unclassifiable', "
+                    "UPDATE product SET family_key = NULL, family_revision_id = NULL, classification = 'unclassifiable', "
                     "classification_note = ?, near_duplicate_of = ? WHERE id = ?",
                     (note, duplicate, product_id),
                 )
@@ -159,7 +163,9 @@ def apply(portfolio_id: str, decisions: list[dict]) -> dict:
 
 
 def confirm(portfolio_id: str, product_ids: list[str] | None) -> dict:
-    """A person accepts proposals: the listed products, or every proposal when none are listed."""
+    """A person accepts proposals: the listed products, or every proposal when none are listed. Listed products are
+    ones the person looked at: their family now stands for the product data as they are (family_behind.py), also where
+    it was confirmed before. "Every proposal" says nothing about a single product, so it leaves that open."""
     with store.writing() as conn:
         check_portfolio(conn, portfolio_id)
         if product_ids is None:
@@ -172,8 +178,9 @@ def confirm(portfolio_id: str, product_ids: list[str] | None) -> dict:
             for start in range(0, len(product_ids), 500):
                 ids = product_ids[start:start + 500]
                 n += conn.execute(
-                    f"UPDATE product SET classification = 'confirmed' WHERE portfolio_id = ? "
-                    f"AND classification = 'proposed' AND id IN ({','.join('?' * len(ids))})",
+                    f"UPDATE product SET classification = 'confirmed', family_revision_id = current_revision_id "
+                    f"WHERE portfolio_id = ? AND (classification = 'proposed' OR (classification = 'confirmed' "
+                    f"AND family_revision_id IS NOT current_revision_id)) AND id IN ({','.join('?' * len(ids))})",
                     [portfolio_id, *ids],
                 ).rowcount
     return {"confirmed": n}
@@ -194,9 +201,10 @@ def decide(portfolio_id: str, product_ids: list[str], family: str | None, state:
         for product_id in product_ids:
             n = conn.execute(
                 "UPDATE product SET family_key = ?, classification = ?, classification_note = ?, "
+                "family_revision_id = CASE WHEN ? = 'confirmed' THEN current_revision_id END, "
                 "near_duplicate_of = CASE WHEN ? = 'pending' THEN NULL ELSE near_duplicate_of END "
                 "WHERE id = ? AND portfolio_id = ?",
-                (name, state, note, state, product_id, portfolio_id),
+                (name, state, note, state, state, product_id, portfolio_id),
             ).rowcount
             if n:
                 changed += 1
