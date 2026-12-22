@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from prism_lca import _log
+from prism_lca.engine import inventory_slices
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.search.abbrev import _WASTE_INTENT
 from prism_lca.search.facets import NO_FILTERS, Filters
@@ -198,9 +199,8 @@ def _read(db_file: Path, name: str, rows: dict[str, int]) -> dict[str, list[tupl
     con = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
     try:
         table: dict[str, list[tuple[int, str, bool]]] = {}
-        for code, data in con.execute(
-            "select output_code, data from exchangedataset where output_database = ? and type = 'production'",
-            (name,),
+        for code, data in inventory_slices.exchange_rows(
+            con, name, "output_code, case when type = 'production' then data end"
         ):
             row = rows.get(code)
             if row is None or not data:

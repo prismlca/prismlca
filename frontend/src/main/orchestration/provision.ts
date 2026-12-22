@@ -87,18 +87,32 @@ async function inherit(api: Transport, task: TaskRecord, database: string): Prom
   await precedents.inherit(api, task, mapping, [...(await modelMarkers(api, database))])
 }
 
-/** How long a copy refused with "database is locked" waits before it is made again. Another worker's write
- *  can hold the store longer than its own wait; a step that is safe to repeat should not end a product. */
+/** How long a copy refused with "database is locked" waits before it is made again. A long read or another
+ *  write can hold the store longer than a write waits for it; a step that is safe to repeat should not end a
+ *  product. */
 export const LOCKED_WAITS_MS = [2_000, 5_000, 10_000]
 const locked = (e: unknown): boolean => /database is locked/i.test(e instanceof Error ? e.message : String(e))
+
+/** Take a step that looks for its own outcome first, again from its beginning while the store is locked.
+ *  The whole step and not only its main write: clearing away what the refused one left is a write as well. */
+async function pastLocks<T>(step: () => Promise<T>): Promise<T> {
+  for (const wait of LOCKED_WAITS_MS) {
+    try {
+      return await step()
+    } catch (e) {
+      if (!locked(e)) throw e
+      await new Promise((r) => setTimeout(r, wait))
+    }
+  }
+  return step()
+}
 
 /** Make the copy, or find the one made before an interruption; a half-made one is deleted and made again. */
 async function makeCopy(
   api: Transport,
   source: string,
   target: { name: string; birth: string },
-  op: string,
-  tried = 0
+  op: string
 ): Promise<string> {
   const before = await bornState(api, target.birth)
   if (before.database && !before.pending) return before.database
@@ -110,10 +124,6 @@ async function makeCopy(
     // A copy whose answer was lost may still have finished: the birth id tells.
     const made = await bornState(api, target.birth).catch(() => null)
     if (made?.database && !made.pending) return made.database
-    if (locked(e) && tried < LOCKED_WAITS_MS.length) {
-      await new Promise((r) => setTimeout(r, LOCKED_WAITS_MS[tried]))
-      return makeCopy(api, source, target, op, tried + 1)
-    }
     throw e
   }
   return name
@@ -166,7 +176,7 @@ export async function provision(
     // when the step was planned: a model may have taken that name since.
     const source = copyOf ?? target.copy_of
     try {
-      database = await makeCopy(api, source, target, planned.id)
+      database = await pastLocks(() => makeCopy(api, source, target, planned.id))
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e)
       await tasks.closeOperation(api, planned.id, 'conflict', why)

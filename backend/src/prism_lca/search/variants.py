@@ -13,6 +13,7 @@ import threading
 from pathlib import Path
 
 from prism_lca import _log
+from prism_lca.engine import inventory_slices
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.search import abbrev, vocabulary
 
@@ -73,9 +74,7 @@ class QueryVariants:
         con = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
         try:
             rows = []
-            for name, product, data in con.execute(
-                "select name, product, data from activitydataset where database = ?", (db_name,)
-            ):
+            for name, product, data in inventory_slices.activity_rows(con, db_name, "name, product, data"):
                 d = pickle.loads(data) if data else {}  # the user's own Brightway file, as Brightway reads it
                 d = d if isinstance(d, dict) else {}
                 rows.append(abbrev.Row(name=name or "", product=product or "", unit=str(d.get("unit") or ""),

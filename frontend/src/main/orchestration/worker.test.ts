@@ -506,6 +506,62 @@ describe('providing the model', () => {
     }
   })
 
+  it('a lock met while clearing away the half-made copy is waited out like one met while copying', async () => {
+    let half: string | null = null
+    let copies = 0
+    let deletes = 0
+    const { api, seen } = fakeBackend({
+      'GET /api/v1/orchestration/tasks/t-1/binding': () => ({ binding: null }),
+      'POST /api/v1/orchestration/tasks/t-1/operations': (b) => ({
+        id: 'op-1',
+        target: b.target,
+        state: 'planned'
+      }),
+      'GET /api/v1/orchestration/model-names': () => ({ names: half ? [half] : [] }),
+      'GET /api/v1/databases/born/': () => ({ database: half, pending: half !== null }),
+      'POST /api/v1/databases/foreground/duplicate': (b) => {
+        if (copies++ > 0) return {}
+        // Registered, then refused at its first row: what the store leaves behind.
+        half = b.name as string
+        throw new Refusal(500, 'OperationalError: database is locked')
+      },
+      'POST /api/v1/databases/foreground/delete': () => {
+        if (deletes++ === 0) throw new Refusal(500, 'OperationalError: database is locked')
+        half = null
+        return {}
+      },
+      'POST /api/v1/study': () => ({}),
+      'POST /api/v1/orchestration/tasks/t-1/bind': () => ({ id: 'b-1', created: true }),
+      'GET /api/v1/databases/copy-map': () => ({ processes: {}, exchanges: {} }),
+      'GET /api/v1/model/graph/': () => ({ nodes: [], edges: [] }),
+      'GET /api/v1/params': () => [],
+      'POST /api/v1/orchestration/tasks/t-1/inherit': () => ({ assumptions: 0, knowledge: 0 }),
+      'POST /api/v1/orchestration/operations/op-1/close': () => ({ closed: true })
+    })
+    const start = {
+      strategy: 'copy' as const,
+      reason: 'released pilot',
+      precedent: {
+        binding_id: 'b-0',
+        database: 'Pilot',
+        product: 'Pilot',
+        family: 'shampoo',
+        state: 'released' as const,
+        near_duplicate: false
+      }
+    }
+    vi.useFakeTimers()
+    try {
+      const made = provision(api, task, briefing({ start }))
+      await vi.runAllTimersAsync()
+      expect(await made).toEqual({ database: 'Shampoo 250 ml' })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect([copies, deletes]).toEqual([2, 2])
+    expect(seen.find((s) => s.path.endsWith('/op-1/close'))?.body).toMatchObject({ state: 'done' })
+  })
+
   it('a bound model that is gone is a conflict, not a new model', async () => {
     const { api, seen } = fakeBackend({
       'GET /api/v1/orchestration/tasks/t-1/binding': () => ({

@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from prism_lca import _log
+from prism_lca.engine import inventory_slices
 from prism_lca.engine.bootstrap import get_bd
 
 #: How many suppliers are mixed in, biggest first. Set, not tuned.
@@ -47,23 +48,23 @@ def suppliers(db_file: Path, db_name: str, codes: set[str]) -> dict[str, list[st
     amounts; the sign of the production exchange turns them, or a waste market would have no suppliers.
 
     Read from the workspace's SQLite file, read-only, without Brightway: about a second for ecoinvent,
-    because only production rows and same-product inputs of markets are unpickled. Raises `Mismatch` when a
+    because only production rows and same-product inputs of markets are unpickled — and in slices, so that
+    second never keeps a write out (engine/inventory_slices.py). Raises `Mismatch` when a
     market of the index is not in the file — the file then belongs to another workspace, and its suppliers
     must not be mixed into this index."""
     con = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
     try:
         product = {c: (p or "").strip().casefold()
-                   for c, p in con.execute("select code, product from activitydataset where database = ?",
-                                           (db_name,))}
+                   for c, p in inventory_slices.activity_rows(con, db_name, "code, product")}
         if not codes <= product.keys():
             raise Mismatch(f"{len(codes - product.keys())} markets of the index are not in {db_name}")
         sign: dict[str, float] = {}
         found: dict[str, dict[str, float]] = {}
-        for out, inp, in_db, kind, data in con.execute(
-            "select output_code, input_code, input_database, type, data from exchangedataset "
-            "where output_database = ? and type in ('technosphere', 'production')", (db_name,)
+        for out, inp, in_db, kind, data in inventory_slices.exchange_rows(
+            con, db_name, "output_code, input_code, input_database, type, "
+            "case when type in ('technosphere', 'production') then data end"
         ):
-            if out not in codes:
+            if data is None or out not in codes:
                 continue
             if kind == "production":
                 amount = float(pickle.loads(data).get("amount") or 0)  # noqa: S301 — the user's own file
