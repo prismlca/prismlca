@@ -2,11 +2,14 @@
 
 Run from ``backend/``::
 
-    uv run python scripts/full_suite.py                  # guards and full run
+    uv run python scripts/full_suite.py                  # ruff, guards and full run
     uv run python scripts/full_suite.py --durations=20   # options go to pytest in both runs
 
-Two things make it more than ``pytest -n auto``:
+Three things make it more than ``pytest -n auto``:
 
+* **ruff before any test.** CI lints with ``ruff check src tests scripts`` before its tests, and a finding
+  there turns it red whatever the tests say. The script runs that same check first, in about a second, and
+  starts no test when it finds something.
 * **The guards answer first.** A few tests check that generated files and lists are current: the
   third-party notices, the bundle's import list and the modules' size ceilings. They fail more often than
   all the others together, nearly always over a forgotten regeneration step. They run beside the full run
@@ -27,6 +30,7 @@ checkout's venv, run this file with that interpreter and ``PYTHONPATH`` pointing
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import os
 import shutil
 import signal
@@ -53,6 +57,9 @@ GUARDS = (
     "tests/test_bundle_check.py",
     "tests/test_file_size.py",
 )
+
+#: What CI's backend job lints before its tests (``.github/workflows/ci.yml``), run from ``backend/``.
+RUFF = ("check", "src", "tests", "scripts")
 
 #: One lock for every checkout and worktree on this machine. The file's text names the holder.
 LOCK = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "prismlca" / "full-suite.lock"
@@ -196,6 +203,26 @@ def wind_down(running: list[subprocess.Popen]) -> None:
         stop(proc)
 
 
+def lint() -> int:
+    """Run ruff as CI does and return its exit code. Its messages go straight to the terminal."""
+    if importlib.util.find_spec("ruff") is None:
+        print(
+            "[full_suite] ruff is not installed in this environment: "
+            "uv sync --locked --extra dev --extra build brings it.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 1
+    code = subprocess.run([sys.executable, "-m", "ruff", *RUFF], cwd=BACKEND).returncode
+    if code != 0:
+        print(
+            f"\n[full_suite] ruff found the above, as CI would, so no test was run. "
+            f"`ruff check --fix {' '.join(RUFF[1:])}` fixes the findings marked [*].",
+            flush=True,
+        )
+    return code
+
+
 def guards_failed(code: int, output: IO[str], begun: float) -> int:
     output.seek(0)
     sys.stdout.write(output.read())
@@ -215,6 +242,8 @@ def main(args: list[str]) -> int:
             file=sys.stderr,
         )
         return 4  # pytest's own exit code for a usage error
+    if code := lint():
+        return code
     if SIDE_BY_SIDE:
         signal.signal(signal.SIGTERM, _interrupt)
     temp = Path(tempfile.mkdtemp(prefix="prismlca-full-suite-"))
