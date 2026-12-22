@@ -17,6 +17,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from prism_lca.engine import held_files
 from prism_lca.engine._store import prism_meta_dir, read_json, write_json_atomic
 from prism_lca.engine.workspace_gate import StoreLock
 
@@ -90,7 +91,7 @@ def load() -> dict[str, str]:
 def forget() -> None:
     """Drop the names with the ecoinvent database they came from."""
     with _lock:
-        _path().unlink(missing_ok=True)
+        held_files.unlink(_path())
 
 
 def _from_recorded_release(destination: Path) -> None:

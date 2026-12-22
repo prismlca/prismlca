@@ -11,6 +11,7 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
+from prism_lca.engine import held_files
 from prism_lca.engine._store import JsonFileStore, prism_meta_dir, read_json, write_json_atomic
 
 FIELDS = (
@@ -258,13 +259,17 @@ class StudyMetaStore(JsonFileStore):
 
     def get(self, database: str) -> dict:
         path = self._path(database)
-        if not path.exists() and (path.parent / legacy_file_name(database)).exists():
+        legacy = path.parent / legacy_file_name(database)
+        if not path.exists() and legacy.exists():
             # A legacy file still there means a migration did not finish (it is retried per file):
             # catch it up before answering, rather than reading an empty study. Under the store lock
             # (re-entrant), like every write here.
             with self._lock:
                 if not path.exists():
                     migrate_active_workspace()
+                if not path.exists() and legacy.exists():
+                    # The study is in there. Answered as empty, the next update would start a new one beside it.
+                    raise _not_migrated(database, legacy.parent)
         return read_json(path, default={})
 
     def snippets(self, databases: Iterable[str]) -> dict[str, dict]:
@@ -396,7 +401,7 @@ class StudyMetaStore(JsonFileStore):
                 # A rename to the same name maps to the same file; unlinking the source would then delete
                 # what was just written (the names "A B" and "A_B" no longer share a file).
                 if src != dst:
-                    src.unlink()
+                    held_files.unlink(src)
             self._retarget_links(old, new)
 
     def remove_database(self, database: str) -> None:
@@ -405,8 +410,7 @@ class StudyMetaStore(JsonFileStore):
             # A legacy file of the deleted model would otherwise wait for a later model of that name.
             migrate_active_workspace(also=[database])
             path = self._path(database)
-            if path.exists():
-                path.unlink()
+            held_files.unlink(path)
             self._retarget_links(database, None)
 
     def snapshot_database(self, database: str) -> dict:
@@ -423,8 +427,8 @@ class StudyMetaStore(JsonFileStore):
             path = self._path(database)
             if study:
                 self._save(database, study)
-            elif path.exists():
-                path.unlink()
+            else:
+                held_files.unlink(path)
             existing = set(get_bd().databases)
             for other in others:
                 if other != database and other in existing:
@@ -505,6 +509,9 @@ def migrate_legacy_files(
             continue
         try:
             data = read_json(legacy, default=None)
+        except PermissionError:  # held open by someone, not unreadable: the next run takes it
+            out["failed"] += 1
+            continue
         except Exception:  # noqa: BLE001 - unreadable: archived like an orphan, the scan goes on
             data = None
         mine = owners.get(legacy.stem, [])
@@ -577,6 +584,17 @@ def migrate_active_workspace(*, also: Iterable[str] = (), prefer_legacy: bool = 
         return migrate_legacy_files([*get_bd().databases, *also], prefer_legacy=prefer_legacy)
 
 
+def _not_migrated(database: str, folder: Path) -> Exception:
+    from prism_lca.errors import PrismError
+
+    return PrismError(
+        f"The study metadata of ‘{database}’ is still in a file of the old format that could not be carried over.",
+        code="study_migration_failed",
+        status_code=500,
+        hint=f"Check that the workspace folder is writable ({folder}), then try again.",
+    )
+
+
 def ensure_migrated(database: str) -> None:
     """Before a model is renamed or deleted: its legacy file, if any, must be migrated now — while the
     registry still lists it — or the rename stops before anything has changed. A file left behind would
@@ -584,12 +602,5 @@ def ensure_migrated(database: str) -> None:
     migrate_active_workspace()
     legacy = prism_meta_dir() / "studies" / legacy_file_name(database)
     if legacy.exists():
-        from prism_lca.errors import PrismError
-
-        raise PrismError(
-            f"The study metadata of ‘{database}’ could not be prepared for this change.",
-            code="study_migration_failed",
-            status_code=500,
-            hint=f"Check that the workspace folder is writable ({legacy.parent}), then try again.",
-        )
+        raise _not_migrated(database, legacy.parent)
 

@@ -43,7 +43,7 @@ from datetime import UTC
 from pathlib import Path
 from typing import Any, ClassVar
 
-from prism_lca.engine import archive_limits, attachment_pdf, workspace_gate
+from prism_lca.engine import archive_limits, attachment_pdf, held_files, workspace_gate
 from prism_lca.engine._store import JsonFileStore, LoadPolicy, now_iso, prism_meta_dir
 
 #: Hard cap on extracted text per file. ~25k tokens; beyond this the model is reading noise, and the
@@ -182,7 +182,7 @@ def prune_unreferenced(grace_seconds: int | None = None) -> list[str]:
             doomed.add(attachment_id)
         for attachment_id in doomed:
             try:
-                path_of(attachment_id, index.get(attachment_id)).unlink(missing_ok=True)
+                held_files.unlink(path_of(attachment_id, index.get(attachment_id)))
             except OSError:
                 pass  # the index entry goes either way; a stray blob is re-collected next sweep
         index.remove(doomed)
@@ -220,7 +220,7 @@ def store(name: str, data: bytes) -> dict:
             target.parent.mkdir(parents=True, exist_ok=True)
             tmp = target.with_name(target.name + ".tmp")
             tmp.write_bytes(data)
-            tmp.replace(target)
+            held_files.replace(tmp, target)
         index = SourceIndex()
         meta: dict[str, Any] = index.get(attachment_id) or {}
         meta.update(

@@ -32,6 +32,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from prism_lca.engine import held_files
 from prism_lca.engine._store import prism_meta_dir, read_json, write_json_atomic
 
 DIRNAME = "ai_chats"
@@ -68,7 +69,7 @@ def write_chat(chat: dict, directory: Path | None = None) -> None:
 
 
 def delete_chat(chat_id: str) -> None:
-    _chat_path(str(chat_id)).unlink(missing_ok=True)
+    held_files.unlink(_chat_path(str(chat_id)))
 
 
 def entry(chat: dict, plan_progress) -> dict:

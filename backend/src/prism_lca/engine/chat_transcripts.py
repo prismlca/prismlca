@@ -23,11 +23,11 @@ Transcripts are never exported in a bundle: they ARE tool results.
 from __future__ import annotations
 
 import json
-import os
 import re
 from pathlib import Path
 from typing import Any
 
+from prism_lca.engine import held_files
 from prism_lca.engine._store import now_iso, prism_meta_dir
 from prism_lca.engine.workspace_gate import StoreLock
 
@@ -93,18 +93,21 @@ def _write(path: Path, raw: bytes) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_bytes(raw)
-        os.replace(tmp, path)
+        held_files.replace(tmp, path)
         _enforce_folder_cap(keep=path)
 
 
 def read_raw(chat_id: str) -> bytes | None:
     """The stored file byte for byte, or None when there is none — what a set-aside chat keeps
-    (``engine/model_aside.py``); bytes rather than parsed JSON, which would take several times the memory."""
+    (``engine/model_aside.py``); bytes rather than parsed JSON, which would take several times the memory.
+    A file the system refuses to open raises: the chat would be set aside without its transcript."""
     path = _path(chat_id)
     if path is None:
         return None
     try:
-        return path.read_bytes()
+        return held_files.read_bytes(path)
+    except PermissionError:
+        raise
     except OSError:
         return None
 
@@ -118,12 +121,15 @@ def write_raw(chat_id: str, raw: bytes) -> None:
 
 def load(chat_id: str) -> Any | None:
     """The stored transcript, or None when there is none (or it cannot be read — a half-written file
-    from a hard kill is the same as no file: main rebuilds from prose)."""
+    from a hard kill is the same as no file: main rebuilds from prose). A file the system refuses to
+    open is there and intact, so that raises."""
     path = _path(chat_id)
-    if path is None or not path.exists():
+    if path is None:
         return None
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(held_files.read_text(path))
+    except PermissionError:
+        raise
     except (OSError, json.JSONDecodeError):
         return None
 
@@ -134,7 +140,7 @@ def delete(chat_id: str) -> None:
     if path is None:
         return
     with _lock:
-        path.unlink(missing_ok=True)
+        held_files.unlink(path)
 
 
 def delete_many(chat_ids: list[str]) -> None:
@@ -161,5 +167,5 @@ def _enforce_folder_cap(keep: Path) -> None:
     for _mtime, size, p in files:
         if total <= MAX_FOLDER_BYTES:
             break
-        p.unlink(missing_ok=True)
+        held_files.unlink(p)
         total -= size
