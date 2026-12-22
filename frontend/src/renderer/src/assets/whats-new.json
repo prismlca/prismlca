@@ -1157,7 +1157,7 @@
   {
     "date": "2026-07-31",
     "title": "Send someone a model, or take one in",
-    "details": "Export any model from the Overview as a .prism file: processes, parameters, tags, scenarios, goal & scope, report definitions and the canvas, optionally with chats and history. Background datasets travel as references, so the file stays small and carries no licensed data. Import shows what is in the file and whether every reference resolves before anything is written, and arrives as one undoable step."
+    "details": "Export any model from the Overview as a .prism file: processes, parameters, tags, scenarios, goal & scope, report definitions and the canvas, optionally with chats and history. The background datasets it links to travel as references, so the file stays small; a dataset you localized is part of the model and travels in full. Import shows what is in the file and whether every reference resolves before anything is written, and arrives as one undoable step."
   },
   {
     "date": "2026-07-31",

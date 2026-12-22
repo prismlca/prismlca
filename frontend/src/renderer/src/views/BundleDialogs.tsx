@@ -19,6 +19,7 @@ import { bytesFromBase64, deliverBase64, deliverBytes, onDelivery, XLSX_MIME } f
 import { errMsg } from '../lib/errors'
 import EscapeCloser from '../components/EscapeCloser'
 import DialogBox from '../components/DialogBox'
+import LocalizedCopiesNotice from './LocalizedCopiesNotice'
 
 /** The app's window furniture, as markup rather than as a component — there is no generic Sheet, and
  *  inventing one for two dialogs would mean touching ModelInfo and Settings to keep it honest. */
@@ -64,6 +65,7 @@ const LABEL: Record<string, string> = {
   library: 'The datasets from My processes the model draws on — your own data, carried in full',
   parameters: 'Parameters, formulas and their value rules',
   tags: 'Tags',
+  tag_groups: 'Tag groups — their tags and colours',
   scenarios: 'Scenarios',
   study: 'Goal & scope (the study metadata)',
   view: 'Canvas arrangement, colours and the results setup',
@@ -87,6 +89,7 @@ const SHORT: Record<string, string> = {
   library: 'My processes datasets',
   parameters: 'parameters',
   tags: 'tags',
+  tag_groups: 'tag groups',
   scenarios: 'scenarios',
   study: 'goal & scope',
   view: 'canvas and results setup',
@@ -276,12 +279,13 @@ export function ExportBundleSheet({
         </label>
       ))}
       <p className="settings-hint">
-        Background datasets are never copied — the file references them, so it stays small and carries no
-        licensed data; the recipient needs the same ecoinvent or BAFU version.{' '}
+        The file refers to the background datasets your model links to, so the recipient needs the same
+        ecoinvent or BAFU version. A dataset you localized is part of your model and travels in full.{' '}
         {has('library')
           ? 'Your own datasets from My processes that the model uses travel with it.'
           : 'Your own datasets from My processes stay behind — the recipient must already have them.'}
       </p>
+      <LocalizedCopiesNotice database={database} withLibrary={has('library')} />
 
       <h4>For Brightway or the Activity Browser</h4>
       <p className="settings-hint">

@@ -13,6 +13,9 @@ navigation sits on every page but is described here.
   the next ones appear as its list is scrolled towards the end, and a new search starts again at the top.
 - A model row opens the model; its buttons are Model info, Duplicate model, Export model (a save
   dialog) and Delete model (with a confirmation that says it cannot be undone).
+- The export dialog says that a localized dataset travels in full. When the model holds copies recognized by
+  name, product and location, a note ("Localized datasets in this export") lists them with the database they
+  came from; copies in My processes are listed only while that section is ticked.
 - "Model" in the panel and in the toolbar opens the New model dialog: name, "Duplicate from", folder,
   goal and scope. Creating opens the new model on the Model page. Create stays disabled until there is a
   name; a name the backend refuses (one that exists, or one with a slash or a line break) keeps the dialog

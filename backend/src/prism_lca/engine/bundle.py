@@ -20,9 +20,10 @@ the core keeps about a model registers in `bundle_extra` instead. Three properti
 * **Deterministic.** Sorted keys, no timestamp in the content, fixed member order and a fixed ZIP date
   — two exports of the same model are byte-identical, which is what makes a checksum mean something
   and a diff readable.
-* **No licensed data.** Background datasets are *referenced*, never copied: `(database, code)` plus a
-  fingerprint so the import can find them again (see `bundle_resolve`). Exporting a read-only
-  background database is refused rather than helpfully attempted.
+* **Backgrounds are referenced.** A dataset the model links to travels as `(database, code)` plus a
+  fingerprint so the import can find it again (see `bundle_resolve`), and exporting a read-only
+  background database is refused. A dataset the user *localized* is a process of the model and travels in
+  full, inventory included; the export dialog names those (`localized_copies`).
 """
 
 from __future__ import annotations
@@ -121,7 +122,7 @@ class Section:
 # --- graph ------------------------------------------------------------------------------------
 
 
-def _fg_or_400(database: str) -> str:
+def model_or_refuse(database: str) -> str:
     bd = get_bd()
     if database not in bd.databases:
         raise PrismError(
@@ -132,7 +133,7 @@ def _fg_or_400(database: str) -> str:
             f"'{database}' is a background database and cannot be exported as a model.",
             code="read_only_database",
             status_code=409,
-            hint="A bundle carries your own model and references background data — it never copies it, "
+            hint="A bundle carries your own model and only refers to the background database it draws on, "
             "because that data is licensed.",
         )
     return database
@@ -303,12 +304,12 @@ _IMPORT_NOTES = ("prism_unmatched", "prism_coproducts")
 _LIB_FIELDS = (*_ACT_FIELDS, *_IMPORT_NOTES, *_LIBRARY_PROVENANCE)
 
 
-def _library_closure(database: str) -> list[Any]:
+def library_closure(database: str) -> list[Any]:
     """Every library dataset the model reaches: directly, and through other library datasets.
 
     A library dataset may itself draw on another one (a part built from a material the user also
     keeps there); shipping only the first layer would leave the receiver's copy dangling one hop in.
-    Backgrounds are never followed — they are referenced, not carried (the licence rule).
+    Backgrounds are never followed — what links into one stays a reference.
     """
     bd = get_bd()
     if LIBRARY_DB not in bd.databases:
@@ -348,7 +349,7 @@ def write_library(database: str) -> dict:
     """
     datasets: list[dict] = []
     refs: dict[tuple[str, str], dict] = {}
-    for act in _library_closure(database):
+    for act in library_closure(database):
         rows: list[dict] = []
         for ex in sorted(
             act.exchanges(), key=lambda e: (e.input.key[0], e.input.key[1], e.get("type") or "")
@@ -840,7 +841,7 @@ def _canon(obj: Any) -> bytes:
 
 def export_bundle(database: str, include: list[str] | None = None) -> bytes:
     """Pack a model. `include` names sections; `None` means the "model" preset."""
-    _fg_or_400(database)
+    model_or_refuse(database)
     wanted = list(include or PRESETS["model"])
     unknown = [n for n in wanted if n not in SECTION_BY_NAME]
     if unknown:

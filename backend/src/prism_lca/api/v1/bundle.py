@@ -1,6 +1,6 @@
 """Model bundles: export a `.prism` file, look inside one, import it.
 
-Three endpoints, and the middle one is the point. `inspect` runs the whole resolution ladder and
+Of these endpoints `inspect` is the point: it runs the whole resolution ladder and
 reports what would happen **without writing anything**; `import` then applies exactly that. The dry
 run is not a courtesy — it is what makes an import something you can look at before it happens, and it
 comes from the same pure function, so the preview cannot drift from the deed.
@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from prism_lca.api import edit_lane
 from prism_lca.api.v1.deps import require_token
 from prism_lca.engine import bundle as _bundle
-from prism_lca.engine import lca, locations, model_names, model_scope
+from prism_lca.engine import lca, localized_copies, locations, model_names, model_scope
 from prism_lca.engine.bundle_backgrounds import installed_backgrounds
 from prism_lca.engine.bundle_resolve import Verdict, resolve, summary
 from prism_lca.errors import PrismError
@@ -125,6 +125,13 @@ def export(payload: ExportRequest) -> dict:
         "base64": base64.b64encode(data).decode("ascii"),
         "bytes": len(data),
     }
+
+
+# `def` for the same reason: it looks through every installed background.
+@router.get("/localized", summary="Localized copies of background datasets an export of this model carries")
+def localized(database: str) -> dict:
+    """Recognised by name, reference product and location (engine/localized_copies.py)."""
+    return {"copies": localized_copies.find(database)}
 
 
 @router.post("/inspect", summary="What a bundle holds and what would happen (writes nothing)")

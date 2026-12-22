@@ -113,3 +113,50 @@ describe('Export a model — the notes follow the choice', () => {
     expect(screen.getByText(/stay behind — the recipient must already have them/)).toBeInTheDocument()
   })
 })
+
+describe('Export a model — localized datasets', () => {
+  const copy = (name: string, library = false): object => ({
+    name,
+    location: 'DE',
+    databases: ['ecoinvent-3.12-cutoff'],
+    library
+  })
+  const open = (localized: unknown): void => {
+    renderWithPrism(<ExportBundleSheet database="Bottle & cap" onClose={() => {}} />, {
+      routes: {
+        'GET /api/v1/interop/loses': { loses: [] },
+        'GET /api/v1/bundle/localized?database=Bottle%20%26%20cap': localized,
+        'POST /api/v1/bundle/presets': {
+          presets: { model: ['graph', 'library'], full: ['graph', 'library'], graph: ['graph'] },
+          sections: [
+            { name: 'graph', schema: 1, required: true, preset: 'model' },
+            { name: 'library', schema: 1, required: false, preset: 'model' }
+          ]
+        }
+      }
+    })
+  }
+
+  it('names the copies the file carries, and drops the ones of My processes with their section', async () => {
+    const user = userEvent.setup()
+    open({ copies: [copy('steel production'), copy('injection moulding', true)] })
+    const note = await screen.findByRole('note', { name: 'Localized datasets in this export' })
+    await waitFor(() => expect(note).toHaveTextContent('2 localized datasets from ecoinvent-3.12-cutoff'))
+    expect(note).toHaveTextContent('injection moulding (DE)')
+    await user.click(screen.getByLabelText(/The datasets from My processes/))
+    expect(note).toHaveTextContent('1 localized dataset from')
+    expect(note).toHaveTextContent('steel production (DE)')
+    expect(note).not.toHaveTextContent('injection moulding')
+  })
+
+  it('counts what a long list leaves out', async () => {
+    open({ copies: Array.from({ length: 11 }, (_, i) => copy(`dataset ${i}`)) })
+    expect(await screen.findByText('and 3 more')).toBeInTheDocument()
+  })
+
+  it('shows no notice without copies, and still says that a localized dataset travels in full', async () => {
+    open({ copies: [] })
+    expect(await screen.findByText(/A dataset you localized is part of your model/)).toBeInTheDocument()
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+  })
+})
