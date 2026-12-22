@@ -502,7 +502,12 @@ def test_a_declared_content_feeds_mass_volume_or_count_by_its_own_unit(client, p
     assert by_key["3"]["count"] == {"value": 20, "unit": "Wl"} and by_key["3"]["mass_net"] is None
     assert by_key["6"]["count"] == {"value": 125, "unit": "st"}  # kept as written; compared without case
     assert by_key["7"]["count"] is None and by_key["7"]["volume"] is None
-    assert preview["counted"] == [{"unit": "St", "rows": 2}, {"unit": "Wl", "rows": 2}]
+    assert preview["counted"] == [
+        {"kind": "count", "unit": "St", "rows": 2,
+         "examples": [{"row": 6, "text": "10 St"}, {"row": 7, "text": "125 st"}]},
+        {"kind": "count", "unit": "Wl", "rows": 2,
+         "examples": [{"row": 4, "text": "20 Wl"}, {"row": 5, "text": "50 WL"}]},
+    ]
     messages = [w["message"] for w in preview["warnings"]]
     assert "Content says 100 g, Net weight says 105 g: the value of Net weight is used" in messages
     assert "Content: could not read 'abc' as one quantity" in messages

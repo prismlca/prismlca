@@ -1,5 +1,5 @@
 /**
- * A product's supplier value: what the customer says its result is — the indicator, the value per piece, kg or l,
+ * A product's supplier value: what the customer says its result is — the indicator, the value per piece, kg, l, m² or m,
  * the tolerance as a factor, the boundary where it is known and where the value comes from. An import can bring it
  * (its own columns, never the briefing); a value set here replaces an imported one, and a later import leaves it.
  * It goes into the review priority only: neither the worker nor the reviewer ever sees it.
@@ -16,7 +16,7 @@ interface Props {
   onChanged: () => void
 }
 
-const PER = ['piece', 'kg', 'l']
+const PER = ['piece', 'kg', 'l', 'm²', 'm']
 const BOUNDARIES = ['', 'cradle-to-gate', 'cradle-to-grave', 'gate-to-gate']
 
 export default function SupplierValueFields({ productId, supplier, methods, onChanged }: Props): JSX.Element {

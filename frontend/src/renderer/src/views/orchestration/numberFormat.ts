@@ -8,7 +8,7 @@ import { PRODUCT_FIELDS, type MappingColumnSpec, type NumberFormat } from '../..
 import type { ColumnInfo, ColumnNumbers, NumberWhy } from './api'
 
 const KIND = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.kind]))
-const QUANTITY_KINDS = new Set(['mass', 'volume', 'count', 'content'])
+const QUANTITY_KINDS = new Set(['mass', 'volume', 'area', 'length', 'count', 'content'])
 const WORDS: Record<NumberFormat, string> = { decimal_comma: 'decimal comma', decimal_point: 'decimal point' }
 
 /** For a product's value that read two ways ("1.000 g"): the format it was read with. */

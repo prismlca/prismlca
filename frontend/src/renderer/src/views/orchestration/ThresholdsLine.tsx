@@ -66,7 +66,7 @@ export default function ThresholdsLine({ thresholds, lead, busy, onChange }: Pro
           onKeyDown={(e) => e.key === 'Enter' && apply()}
         />
       </label>
-      {lead ? <span className="hint-sm">· outliers by {lead}, per kg or l</span> : null}
+      {lead ? <span className="hint-sm">· outliers by {lead}, per kg, l, m², m or counted unit</span> : null}
     </div>
   )
 }

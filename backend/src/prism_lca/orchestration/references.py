@@ -28,6 +28,7 @@ from typing import Any
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import store
+from prism_lca.orchestration.normalize import BASE, MEASURED_BASES, UNITS, unit_kind
 
 PIECE = "piece"
 #: How far from a supplier value a model may be, as a factor either way, when the value names none.
@@ -97,6 +98,14 @@ def supplier_values(conn: sqlite3.Connection, portfolio_id: str) -> dict[str, di
         (portfolio_id,))}
 
 
+def _base_spelling(per: str) -> str:
+    """A supplier value's ``per`` in the spelling results are put per, where it names an area or length's base unit
+    in another spelling ("m2", "qm", "Meter" → m², m), so that it meets the product's basis; "cm" stays: per cm is
+    not per m."""
+    kind = unit_kind(per)
+    return BASE[kind] if kind in ("area", "length") and UNITS[kind][per.lower()] == 1.0 else per
+
+
 def clean_supplier(raw: dict) -> dict:
     """A supplier value as it is kept, or a refusal that says what is wrong."""
     value = raw.get("value")
@@ -106,7 +115,7 @@ def clean_supplier(raw: dict) -> dict:
     if not unit:
         raise _bad("Say the supplier value's unit, as the result's unit is written (kg CO2-Eq).")
     per = " ".join(str(raw.get("per") or PIECE).split())[:40]
-    per = per.lower() if per.lower() in (PIECE, "kg", "l") else per
+    per = per.lower() if per.lower() in (PIECE, "kg", "l") else _base_spelling(per)
     method = raw.get("method")
     if not isinstance(method, list) or not method or not all(isinstance(p, str) and p for p in method):
         raise _bad("Choose the indicator the supplier value is for.")
@@ -233,8 +242,8 @@ def range_for(conn: sqlite3.Connection, portfolio_id: str, family: str | None, f
 
 def quantity_of(fields: dict) -> tuple[str, float] | None:
     """The basis a product's results are put per (as review.py puts them) and its amount: net mass in kg, else volume
-    in l, else the declared count in its unit."""
-    for name, basis in (("mass_net", "kg"), ("volume", "l")):
+    in l, else area in m², else length in m, else the declared count in its unit."""
+    for name, basis in MEASURED_BASES:
         q = fields.get(name)
         if isinstance(q, dict) and isinstance(q.get("value"), int | float) and q["value"] > 0 and q.get("unit") == basis:
             return basis, float(q["value"])

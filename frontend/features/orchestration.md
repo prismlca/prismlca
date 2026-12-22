@@ -120,7 +120,7 @@ page writes a model.
   scores, the pilots' cost, the followers and what they are expected to cost, how many knowledge entries the pilots wrote, and "Release <family>" or "Leave out
   <family>". "Pilots of <family>" (or a click on the row) opens the family: its pilots ("Open the pilot
   <product>", light, own score, cost, the summary cut to two lines with "Show all of the summary of
-  <product>", its result per kg, l or counted unit with how it stands against the family's references, shown
+  <product>", its result per kg, l, m², m or counted unit with how it stands against the family's references, shown
   and never holding a release back; the family's literature range above them), "Knowledge from the pilots of
   <family>" (a table) and "Playbook for <family>" (optional,
   becomes the family's knowledge entry). A family whose pilots have a red light starts open; "Open all
@@ -155,8 +155,8 @@ page writes a model.
   then the worker's summary, in its own words), the lead result, the worker's own score, "Open the model
   <product>", "Accept <product>", "Select <product> for accepting".
 - Results tab: "Spread per family" (median, lowest and highest of the lead indicator, per piece as built,
-  per kg, per l and "Per counted unit" — per wash load or piece where the data declare the content only as a
-  count, one spread per unit) and "Results per product" (each indicator; a product without a result says why; 100
+  per kg, per l and "Per other unit" — per m² or m where the data declare the content as an area or a length,
+  per wash load or piece where they declare it only as a count, one spread per unit) and "Results per product" (each indicator; a product without a result says why; 100
   products a page, flowing with the page rather than scrolling inside it, "Search results" by name, "Family"
   with "Every family"), "Export layout" ("One row per
   product and indicator" or "One row per product", a column per indicator — refused, with the long layout as the
@@ -183,9 +183,11 @@ page writes a model.
   hidden) → mapping table ("Field for <column>" — its last choices, under "Supplier value (scoring only)", take a
   part of the product's supplier value: never a product field, never a key, and "Suggest with AI" sends their
   column without its values —, "Unit for
-  <column>" — a choice for a mass or volume, typed for "Count of pieces, wash loads"; "Content, mixed units"
-  takes none, each value keeps its own unit —, "Category level for <column>"; the reason of each proposal next
-  to the column name; for the one
+  <column>" — a choice for a mass, volume, area or length, typed for "Count of pieces, wash loads"; "Content,
+  mixed units" takes none, each value keeps its own unit —, "Category level for <column>"; the reason of each
+  proposal next to the column name (a column mapped as a count last time whose values now read as lengths or
+  areas is proposed as a content or a length, "was a count last time", the longer reason on hover); an area or a length is never proposed
+  from the values alone, a width reads the same; for the one
   category column whose cells hold paths "Path order for <column>", "Top level first" or "Top level last",
   proposed from the values, with "Tree: <top> › <below>" for one of them as it will be read and "The values
   read top level last" when it is set against them; for a quantity column with a value that reads two ways
@@ -197,7 +199,8 @@ page writes a model.
   "Identify a product by", "Suggest with AI" (one paid request) → "Show changes" (new, changed with each
   change — a new text in a cell that could not be read is one, "<field> (not read)" —, back again, missing, cannot
   be imported, warnings; "Families kept" says how many products get a new name or category and keep their
-  family; "Contents read as counts" names each counted unit with its rows, so a misspelt unit shows)
+  family; "Contents read as counts, areas or lengths" names each counted, area and length unit as the cells
+  write it, with its rows and up to three cells as written, so a misspelt unit shows: "75 m" meant as 75 ml)
   → "Import". When the import did not take some supplier values (no indicator ticked yet, an unreadable value or
   unit), the sheet stays open on them, each with its row and reason, until "Close".
 - Profile tab: every field applies when it is left and makes a new revision ("Revision N" and its local time

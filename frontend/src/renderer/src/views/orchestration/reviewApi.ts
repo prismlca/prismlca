@@ -38,7 +38,7 @@ export interface Thresholds {
 export interface SupplierValue {
   value: number
   unit: string
-  /** piece, kg or l. */
+  /** piece, kg, l, m², m, or a counted unit an import gave. */
   per: string
   method: string[]
   /** A factor above 1: within value/tolerance … value·tolerance. */
@@ -102,7 +102,7 @@ export interface ReviewItem {
   chat_id: string | null
   note: string | null
   lead_result: { score: number | null; unit: string } | null
-  /** Per kg or l of product, or per counted unit (Wl, St) where the data declare only a count. */
+  /** Per kg, l, m² or m of product, or per counted unit (Wl, St) where the data declare only a count. */
   per_quantity: { value: number; basis: string } | null
   supplier?: SupplierValue | null
   reference_check?: ReferenceChecks | null
@@ -218,7 +218,7 @@ export interface FamilySpread {
   per_piece: Spread | null
   per_kg: Spread | null
   per_l: Spread | null
-  /** Per counted unit (Wl, St), one spread per unit, the most used first. */
+  /** Per m², m or counted unit (Wl, St), one spread per unit, the most used first. */
   per_count?: (Spread & { unit: string })[]
 }
 

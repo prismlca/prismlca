@@ -9,34 +9,42 @@
  */
 import { collectText, type CostSample } from '../ai/stream'
 import {
+  AREA_UNITS,
   EXTRA_FIELD,
   IGNORE_FIELD,
+  LENGTH_UNITS,
   MASS_UNITS,
   MAX_CATEGORY_LEVELS,
   PRODUCT_FIELDS,
   VOLUME_UNITS,
   type MappingAdvice,
   type MappingColumnSample,
-  type MappingColumnSpec
+  type MappingColumnSpec,
+  unitKey
 } from '../../shared/orchestration'
 import { parseJsonReply } from './classifyPrompt'
 
-const FIELD_LINES = PRODUCT_FIELDS.map((f) => {
-  const unit =
-    f.kind === 'mass'
-      ? ` (unit: one of ${MASS_UNITS.join(', ')}, when the header or the values say it)`
-      : f.kind === 'volume'
-        ? ` (unit: one of ${VOLUME_UNITS.join(', ')}, when the header or the values say it)`
-        : f.kind === 'count'
-          ? ` (what one product holds, counted: 20 wash loads, 10 rolls; not how many products a case holds;` +
-            ` unit: what is counted, as the list writes it, e.g. Wl, St, rolls; when the header says it)`
-          : f.kind === 'content'
-            ? ` (a column whose values mix kinds, each with its own unit: 300 ml, 100 g, 20 Wl; no unit)`
-            : f.kind === 'category'
-              ? ` (level: 1 for the top level, 2 for the one below, …; several columns may be categories)`
-              : ''
-  return `- ${f.id}: ${f.label}${unit}`
-})
+const unitsSaid = (units: readonly string[]): string =>
+  `unit: one of ${units.join(', ')}, when the header or the values say it`
+
+/** What the model is told about a field of each kind beyond its label. */
+const HINT: Record<string, string> = {
+  mass: ` (${unitsSaid(MASS_UNITS)})`,
+  volume: ` (${unitsSaid(VOLUME_UNITS)})`,
+  area:
+    ` (what one product holds when it is sold by area: 2.5 m² of floor tiles; not the size of one piece,` +
+    ` which is a dimension; ${unitsSaid(AREA_UNITS)})`,
+  length:
+    ` (what one product holds when it is sold by length: 30 m of foil; not the width, height or thickness` +
+    ` of one piece, which are dimensions; ${unitsSaid(LENGTH_UNITS)})`,
+  count:
+    ` (what one product holds, counted: 20 wash loads, 10 rolls; not how many products a case holds;` +
+    ` unit: what is counted, as the list writes it, e.g. Wl, St, rolls; when the header says it)`,
+  content: ` (a column whose values mix kinds, each with its own unit: 300 ml, 100 g, 20 Wl, 30 m; no unit)`,
+  category: ` (level: 1 for the top level, 2 for the one below, …; several columns may be categories)`
+}
+
+const FIELD_LINES = PRODUCT_FIELDS.map((f) => `- ${f.id}: ${f.label}${HINT[f.kind] ?? ''}`)
 
 export const SYSTEM_MAPPING = [
   'You map the columns of a product list to the product fields of an LCA tool. You get each column',
@@ -65,20 +73,47 @@ export function mappingMessage(columns: MappingColumnSample[]): string {
 }
 
 const KNOWN = new Map<string, (typeof PRODUCT_FIELDS)[number]>(PRODUCT_FIELDS.map((f) => [f.id, f]))
-const UNITS: Record<string, readonly string[]> = { mass: MASS_UNITS, volume: VOLUME_UNITS }
-/** Every spelling of a mass or volume the backend reads, which a count's unit therefore cannot be. */
-const MEASURED = new Set<string>([...MASS_UNITS, ...VOLUME_UNITS, 'gr', 'ltr', 'm³'])
+const UNITS: Record<string, readonly string[]> = {
+  mass: MASS_UNITS,
+  volume: VOLUME_UNITS,
+  area: AREA_UNITS,
+  length: LENGTH_UNITS
+}
+/** Area and length units as a reply may type them, in the spelling the mapping keeps. */
+const SPELLING: Record<string, string> = {
+  mm2: 'mm²',
+  cm2: 'cm²',
+  m2: 'm²',
+  qm: 'm²',
+  meter: 'm',
+  metre: 'm',
+  meters: 'm',
+  metres: 'm'
+}
+/** Every spelling of a mass, volume, area or length the backend reads, which a count's unit therefore cannot be. */
+const MEASURED = new Set<string>([
+  ...MASS_UNITS,
+  ...VOLUME_UNITS,
+  ...AREA_UNITS,
+  ...LENGTH_UNITS,
+  ...Object.keys(SPELLING),
+  'gr',
+  'ltr',
+  'm³'
+])
 const MAX_COUNT_UNIT = 24
 
 /** The unit a reply gives a field, where it fits the field: one of the kind's units, or for a count any
  *  short name of what is counted, kept as written. */
 function unitFor(kind: string, raw: unknown): string | undefined {
   const unit = typeof raw === 'string' ? raw.trim() : ''
+  const key = unitKey(unit)
   if (kind === 'count') {
-    return unit && unit.length <= MAX_COUNT_UNIT && !MEASURED.has(unit.toLowerCase()) ? unit : undefined
+    return unit && unit.length <= MAX_COUNT_UNIT && !MEASURED.has(key) ? unit : undefined
   }
   const units = UNITS[kind]
-  return units && units.includes(unit.toLowerCase()) ? unit.toLowerCase() : undefined
+  const spelt = SPELLING[key] ?? key
+  return units && units.includes(spelt) ? spelt : undefined
 }
 
 /** The reply as a mapping the table can show: unknown headers and fields dropped, a field claimed by a

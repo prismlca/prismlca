@@ -7,7 +7,8 @@ cmp   = "(" expr ")" | term [ op term | "is" [ "not" ] "unknown" ] ;
 op    = "=" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "contains" ;
 term  = name [ "(" [ arg { "," arg } ] ")" ] | number [ unit ] | string | "[" term { "," term } "]" ;
 name  = ident { "." ident } ;      arg = ident op term | term ;
-unit  = "g" | "kg" | "t" | "ml" | "l" | "m3" | "kWh" | "MJ" | "km" | "piece" ;
+unit  = "g" | "kg" | "t" | "ml" | "l" | "m3" | "mm2" | "cm2" | "m2" | "mm" | "cm" | "m" | "km" | "kWh" | "MJ"
+      | "piece" ;
 ```
 
 Strings are written in double quotes, with ``\\"`` and ``\\\\`` inside. Keywords are lower case. The limits of the
@@ -28,12 +29,15 @@ MAX_LIST = 50
 
 KEYWORDS = frozenset({"and", "or", "not", "in", "contains", "is", "unknown"})
 OPERATORS = ("=", "!=", "<", "<=", ">", ">=", "in", "contains")
-#: Unit → (dimension, factor to the dimension's base unit). Mass in kg, volume in l, energy in MJ.
+#: Unit → (dimension, factor to the dimension's base unit). Mass in kg, volume in l, area in m², length in m (the
+#: bases the product data keep, normalize.py), energy in MJ. Area units are written in ASCII (m2): a filter is typed.
 UNITS: dict[str, tuple[str, float]] = {
     "g": ("mass", 1e-3), "kg": ("mass", 1.0), "t": ("mass", 1000.0),
     "ml": ("volume", 1e-3), "l": ("volume", 1.0), "m3": ("volume", 1000.0),
+    "mm2": ("area", 1e-6), "cm2": ("area", 1e-4), "m2": ("area", 1.0),
+    "mm": ("length", 1e-3), "cm": ("length", 1e-2), "m": ("length", 1.0), "km": ("length", 1000.0),
     "kWh": ("energy", 3.6), "MJ": ("energy", 1.0),
-    "km": ("distance", 1.0), "piece": ("count", 1.0),
+    "piece": ("count", 1.0),
 }
 
 _TOKEN = re.compile(

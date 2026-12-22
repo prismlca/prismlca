@@ -40,7 +40,7 @@ export const SYSTEM_FILTER = [
   'The filter language:',
   '- Comparisons: field = value, !=, <, <=, >, >=, field in ["a", "b"], field contains "text".',
   '  Text is compared ignoring case and is written in double quotes. Quantities carry a unit:',
-  '  product.volume >= 500 ml, product.mass < 1 kg (units g kg t ml l m3 kWh MJ km piece).',
+  '  product.volume >= 500 ml, product.mass < 1 kg (units g kg t ml l m3 mm2 cm2 m2 mm cm m km kWh MJ piece).',
   '- Combine with and, or, not and parentheses. field is unknown / field is not unknown test for missing data.',
   '- List fields hold for a product when one of its items meets every condition given, separated by commas:',
   '  inputs.any(name contains "electricity", location = "DE"), tags.any(dimension = "phase", value = "use").',

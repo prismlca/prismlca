@@ -4,6 +4,7 @@
  * that did not change are only counted.
  */
 import type { FieldChange, Preview } from './api'
+import OtherContents from './OtherContents'
 
 function show(v: unknown): string {
   if (v === null || v === undefined || v === '') return '—'
@@ -68,12 +69,7 @@ export default function ImportPreview({ preview }: { preview: Preview }): JSX.El
         ) : null}
         .
       </p>
-      {preview.counted?.length ? (
-        <p className="hint-sm orch-preview-counted" aria-label="Contents read as counts">
-          Contents read as counts: {preview.counted.map((c) => `${c.rows} in ${c.unit}`).join(', ')}. Should
-          one of them be a mass or a volume, its unit is misspelt in the list.
-        </p>
-      ) : null}
+      {preview.counted?.length ? <OtherContents counted={preview.counted} /> : null}
       {preview.kept_families ? (
         <p className="hint-sm" aria-label="Families kept">
           {preview.kept_families === 1

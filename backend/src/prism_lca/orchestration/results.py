@@ -209,7 +209,7 @@ def _families(g: dict) -> list[dict]:
             per, basis = scoring.per_quantity(v["score"], e.get("quantity"), (e.get("signals") or {}).get("reference"))
             if per is not None and basis in ("kg", "l"):
                 f["per_kg" if basis == "kg" else "per_l"].append(per)
-            elif per is not None and basis:  # a counted unit: one spread per unit, units compared without case
+            elif per is not None and basis:  # m², m or a counted unit: one spread per unit, compared without case
                 f["per_count"].setdefault(scoring.basis_key(basis), [basis, []])[1].append(per)
     out = []
     for f in fams.values():

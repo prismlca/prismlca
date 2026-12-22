@@ -38,6 +38,7 @@ from prism_lca.orchestration import (  # runs as a module: it imports this one
     store,
 )
 from prism_lca.orchestration.knowledge import PLAYBOOK_TOPIC
+from prism_lca.orchestration.normalize import MEASURED_BASES, field_kind
 from prism_lca.orchestration.profile_format import default_body
 
 #: What a profile without ``pilots_per_family`` builds (a new profile says 1: profile_format.py).
@@ -46,8 +47,8 @@ DEFAULT_PILOTS = 2
 TYPICAL_FACTOR = 1.5
 MAX_PILOTS = 3
 #: The fields whose presence makes a product's data "complete" for choosing pilots.
-COMPLETENESS = ("mass_net", "mass_gross", "volume", "count", "ingredients", "materials", "packaging", "description",
-                "dimensions", "origin_country", "manufacturer", "brand")
+COMPLETENESS = ("mass_net", "mass_gross", "volume", "area", "length", "count", "ingredients", "materials", "packaging",
+                "description", "dimensions", "origin_country", "manufacturer", "brand")
 NOT_RELEASED = "Its family was not released after the pilots; a later run builds it with new pilots."
 
 
@@ -66,13 +67,12 @@ def released_families(conn: sqlite3.Connection, portfolio_id: str) -> set[str]:
 
 
 def size_of(fields: dict) -> tuple[str, float] | None:
-    """The product's size as one number of one kind: net mass in kg, else volume in l, else the declared
-    count in its unit (sizes in different units are not compared), else the gross mass."""
-    for name in ("mass_net", "volume", "count", "mass_gross"):
+    """The product's size as one number of one kind: net mass in kg, else volume in l, else area in m², else length
+    in m, else the declared count in its unit (sizes in different units are not compared), else the gross mass."""
+    for name in (*(name for name, _ in MEASURED_BASES), "count", "mass_gross"):
         q = fields.get(name)
         if isinstance(q, dict) and isinstance(q.get("value"), int | float) and q["value"] > 0:
-            kind = f"count:{str(q.get('unit') or '').casefold()}" if name == "count" else \
-                ("volume" if name == "volume" else "mass")
+            kind = f"count:{str(q.get('unit') or '').casefold()}" if name == "count" else field_kind(name)
             return kind, float(q["value"])
     return None
 
@@ -105,7 +105,8 @@ def _distance(a: tuple[str, float] | None, b: tuple[str, float] | None) -> float
 
 def _sizes(members: list[dict]) -> tuple[str, list[float]] | None:
     """The sizes the run's products of a family declare, sorted, when all are of one kind (all masses, all volumes,
-    or all counted in one unit); None when they are of several kinds, or when none declares a size."""
+    all areas, all lengths, or all counted in one unit); None when they are of several kinds, or when none declares a
+    size."""
     known = [s for m in members if (s := size_of(m["fields"]))]
     if not known or len({s[0] for s in known}) != 1:
         return None
@@ -442,7 +443,7 @@ def _playbook(conn: sqlite3.Connection, portfolio_id: str, family: str, text: st
 
 
 def _with_references(conn: sqlite3.Connection, portfolio_id: str, families: list[dict]) -> None:
-    """Each pilot's built result per kg, l or counted unit beside its reference values — the family's literature
+    """Each pilot's built result per kg, l, m², m or counted unit beside its reference values — the family's literature
     range, the product's supplier value, the family's anchors — as the review measures them (reference_check.py).
     Shown before a person releases the family; nothing here holds it back."""
     from prism_lca.orchestration import review

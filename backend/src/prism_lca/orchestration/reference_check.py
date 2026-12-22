@@ -7,7 +7,7 @@ model at once, accepted ones included, and changes nothing a model was built fro
 stays accepted; the check on it says so.
 
 Comparisons are at one basis only: a supplier value per piece as sold against the model's result for one piece, one per
-kg, l or counted unit against the result per that quantity (scoring.per_quantity); an anchor or a range against the
+kg, l, m², m or counted unit against the result per that quantity (scoring.per_quantity); an anchor or a range against the
 models of its family whose result is per the same basis. Units are brought together over their prefix (g, kg, t); a
 unit that cannot be brought to the result's makes the reference "not comparable", and it counts nothing.
 """
@@ -45,16 +45,20 @@ def unit_factor(source: str, target: str) -> float | None:
     return None
 
 
+#: What the product data would have to give to scale a model of a measured basis to one piece.
+_BASIS_WORD = {"kg": "net mass", "l": "volume", "m²": "area", "m": "length"}
+
+
 def per_piece(score: float, reference: dict, quantities: dict[str, Any]) -> tuple[float | None, str]:
-    """The model's result for one piece as sold: a model of a mass or volume (1 kg, 250 ml) is scaled by the product
-    data's quantity in the same basis, a model of n pieces divided by n. None with the reason when the product data
-    cannot convert it."""
-    unit = str(reference.get("unit") or "").strip().lower()
+    """The model's result for one piece as sold: a model of a mass, volume, area or length (1 kg, 250 ml, 1 meter) is
+    scaled by the product data's quantity in the same basis, a model of n pieces divided by n. None with the reason
+    when the product data cannot convert it."""
+    unit = str(reference.get("unit") or "").strip()
     amount = reference.get("amount")
-    if unit in scoring.MASS_UNITS or unit in scoring.VOLUME_UNITS:
+    if scoring.reference_basis(unit):
         per, basis = scoring.per_quantity(score, None, reference)
         if per is None or not quantities.get(basis or ""):
-            what = "net mass" if basis == "kg" else "volume"
+            what = _BASIS_WORD.get(basis or "", "quantity")
             return None, (f"the model is for {amount:g} {reference.get('unit')} and the product data give no "
                           f"{what} to scale it to one piece" if isinstance(amount, int | float) else
                           "the model's reference amount is not known")
@@ -106,7 +110,7 @@ def _quantity_per(e: dict, per: str) -> dict | None:
     mass and volume is put per litre for a value per litre. Otherwise the quantity results are put per."""
     want = scoring.basis_key(per)
     quantities = e.get("quantities") or {}
-    if want in ("kg", "l") and quantities.get(want):
+    if want in scoring.BASES and quantities.get(want):
         return {"value": quantities[want], "unit": want}
     count = quantities.get("count")
     if count and scoring.basis_key(str(count.get("unit") or "")) == want:
@@ -316,7 +320,7 @@ def preview(entries: list[dict], refs: dict, binding_id: str, tolerance: float |
     and how many models of the family would then be off it."""
     e = next((x for x in entries if x.get("binding_id") == binding_id), None)
     if e is None or not e.get("family") or not e.get("per_quantity"):
-        return {"possible": False, "detail": "This model has no result per kg, l or counted unit to anchor its family."}
+        return {"possible": False, "detail": "This model has no result per kg, l, m², m or counted unit to anchor its family."}
     pq = e["per_quantity"]
     t = tolerance or references.anchor_tolerance(settings)
     new = {"binding_id": binding_id, "value": pq["value"], "basis": pq["basis"], "tolerance": t,

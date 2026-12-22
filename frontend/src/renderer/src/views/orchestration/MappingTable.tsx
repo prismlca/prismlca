@@ -6,8 +6,10 @@
  * value: kept apart for the scoring, never a field, never a key.
  */
 import {
+  AREA_UNITS,
   EXTRA_FIELD,
   IGNORE_FIELD,
+  LENGTH_UNITS,
   MASS_UNITS,
   MAX_CATEGORY_LEVELS,
   PRODUCT_FIELDS,
@@ -24,8 +26,23 @@ import NumberFormatPick from './NumberFormatPick'
 const KIND = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.kind]))
 const LABEL = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.label]))
 
+/** The units a measured field's column can name, by the field's kind. */
+const MEASURED_UNITS: Record<string, readonly string[]> = {
+  mass: MASS_UNITS,
+  volume: VOLUME_UNITS,
+  area: AREA_UNITS,
+  length: LENGTH_UNITS
+}
+
+/** The longer reason, on hover, where the short one leaves something out. */
+const WHY_MORE: Record<string, string> = {
+  kinds:
+    'Mapped as a count last time. Its values or its unit are lengths or areas, which are now read as such and compared per m or m².'
+}
+
 const WHY: Record<string, string> = {
   previous: 'as last time',
+  kinds: 'was a count last time',
   data: 'from the values',
   header: 'from the header',
   model: 'proposed by the model'
@@ -94,7 +111,9 @@ export default function MappingTable({
                   <td className="orch-name">
                     {c.key}
                     {why[c.key] && why[c.key] !== 'none' ? (
-                      <span className="orch-from">{WHY[why[c.key]] ?? why[c.key]}</span>
+                      <span className="orch-from" title={WHY_MORE[why[c.key]]}>
+                        {WHY[why[c.key]] ?? why[c.key]}
+                      </span>
                     ) : null}
                   </td>
                   <td className="orch-examples" title={c.examples.join(' · ')}>
@@ -143,7 +162,7 @@ export default function MappingTable({
                     </select>
                   </td>
                   <td>
-                    {kind === 'mass' || kind === 'volume' ? (
+                    {kind && MEASURED_UNITS[kind] ? (
                       <select
                         className="orch-select"
                         aria-label={`Unit for ${c.key}`}
@@ -151,7 +170,7 @@ export default function MappingTable({
                         onChange={(e) => setColumn(c.key, { ...spec, unit: e.target.value || undefined })}
                       >
                         <option value="">from the values</option>
-                        {(kind === 'mass' ? MASS_UNITS : VOLUME_UNITS).map((u) => (
+                        {MEASURED_UNITS[kind].map((u) => (
                           <option key={u} value={u}>
                             {u}
                           </option>

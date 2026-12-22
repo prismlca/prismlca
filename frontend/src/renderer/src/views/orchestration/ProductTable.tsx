@@ -18,9 +18,13 @@ export const STATE_LABEL: Record<Classification, string> = {
   unclassifiable: 'Unclassifiable'
 }
 
+/** The size a row shows: the content the data declare, a volume before a mass as a shelf label gives it. */
+const size = (r: ProductRow): ProductRow['volume'] | undefined =>
+  r.volume ?? r.mass_net ?? r.area ?? r.length ?? r.count
+
 /** Brand, key and size on one line, for the name's cell when their own columns are folded away. */
 const detailText = (r: ProductRow): string =>
-  [r.brand, r.key, quantityText(r.volume ?? r.mass_net ?? r.count)].filter(Boolean).join(' · ')
+  [r.brand, r.key, quantityText(size(r))].filter(Boolean).join(' · ')
 
 /** Why a product's family wants a look: what the product was when the family was set. */
 export const sinceText = (since: NonNullable<ProductRow['family_since']>): string =>
@@ -99,7 +103,7 @@ export default function ProductTable(p: Props): JSX.Element {
               </td>
               <td className="orch-brand orch-col-detail">{r.brand ?? ''}</td>
               <td className="orch-key orch-col-detail">{r.key}</td>
-              <td className="orch-num orch-col-detail">{quantityText(r.volume ?? r.mass_net ?? r.count)}</td>
+              <td className="orch-num orch-col-detail">{quantityText(size(r))}</td>
               <td className="orch-family">
                 {r.family ?? ''}
                 {r.family_since ? (

@@ -10,7 +10,9 @@ A mapping is keyed by column *label*, never by position, so a list whose columns
 
 The proposal reads the data before the words. A column whose values carry GTIN check digits is a GTIN;
 one whose values read as quantities with a unit is a mass or a volume, or the content as declared when the
-kinds are mixed ("300 ml", "100 g", "20 Wl"); a column whose every value is
+kinds are mixed ("300 ml", "100 g", "20 Wl", "30 m"). A column of lengths or areas alone is not proposed: a
+width or a sheet size reads the same as the length of a foil roll, so only a person or the model's proposal maps
+it, or a header that names the content. A column whose every value is
 filled and unique can carry the key; a category column whose paths make a tree only when read from the
 right end writes them leaf first; a quantity column whose cells show one decimal sign is read with it
 (number_format.py). Header words are matched only against the fields' own English names
@@ -40,8 +42,10 @@ from prism_lca.orchestration.normalize import (
     QUANTITY_FIELDS,
     ROOT_FIRST,
     SUPPLIER,
+    UNITS,
     count_unit,
     field_kind,
+    parse_content,
     parse_quantity,
     split_path,
     unit_kind,
@@ -70,7 +74,7 @@ LABELS: dict[str, tuple[str, ...]] = {
 }
 
 _UPLOAD_ID = re.compile(r"^[0-9a-f]{64}$")
-_UNIT_IN_HEADER = re.compile(r"[(\[]\s*([a-zA-Zµ³]+)\s*[)\]]")
+_UNIT_IN_HEADER = re.compile(r"[(\[]\s*([a-zA-Zµ²³]+[23]?)\s*[)\]]")
 _PUNCT = re.compile(r"[\s._\-/#:]+")
 
 
@@ -108,6 +112,8 @@ def column_facts(records: list[SourceRecord], label: str) -> dict:
         "unique": len(set(codes)) == len(codes) and len(values) == len(records) and bool(values),
         "gtin": bool(codes) and sum(gtin_valid(c) for c in codes) >= 0.9 * len(codes),
         "kind": _quantity_kind(values, header_unit(label)),
+        # Whether any cell reads as an area or a length by its own unit: a count column must not keep such cells.
+        "area_or_length": any(_cell_kind(v, None)[0] in ("area", "length") for v in values),
         "path_order": path_order(values),
         "path_example": next((parts for parts in map(split_path, values) if len(parts) > 1), None),
         "numbers": number_format.column_numbers(values),
@@ -138,12 +144,12 @@ def path_order(values: list[Any]) -> str | None:
 
 
 def _cell_kind(value: Any, column_unit: str | None) -> tuple[str | None, str | None]:
-    """What a cell reads as — 'mass', 'volume' or 'count' — and a count's unit; (None, None) when it does not
-    read as a quantity. A bare number has the header's unit or says nothing about its kind. A number that reads
+    """What a cell reads as — one of the measured kinds or 'count' — and a count's unit; (None, None) when it does
+    not read as a quantity. A bare number has the header's unit or says nothing about its kind. A number that reads
     with either decimal sign (``1.000 g``) is read with one of them here: the kind does not depend on it."""
     if isinstance(value, int | float) and not isinstance(value, bool):
         return unit_kind(column_unit), None
-    for kind in ("mass", "volume"):
+    for kind in UNITS:
         if parse_quantity(value, kind, column_unit, DECIMAL_POINT).value is not None:
             return kind, None
     counted = parse_quantity(value, "count", None, DECIMAL_POINT)
@@ -151,35 +157,64 @@ def _cell_kind(value: Any, column_unit: str | None) -> tuple[str | None, str | N
 
 
 def _quantity_kind(values: list[Any], unit: str | None) -> str | None:
-    """'mass' or 'volume' when nearly all values read as such a quantity — by their own unit, or by the
-    header's when the cells are plain numbers; 'content' when nearly all read as quantities of mixed kinds,
-    a mass or volume among them ("300 ml", "100 g", "20 Wl"); 'count' when nearly all are counted ("20 Wl").
-    A counted unit takes part only when two cells or more write it: one alone is likelier a misspelt unit
-    ("300 mll") than a content. A count is proposed only where the header says so (:func:`_fits`): prices
-    ("2.99 EUR") read as counts too."""
+    """A measured kind ('mass', 'volume', 'area', 'length') when nearly all values read as such a quantity — by
+    their own unit, or by the header's when the cells are plain numbers; 'content' when nearly all read as
+    quantities of mixed kinds, a measured one among them ("300 ml", "100 g", "20 Wl", "30 m"); 'count' when nearly
+    all are counted ("20 Wl"). A counted unit takes part only when two cells or more write it: one alone is likelier
+    a misspelt unit ("300 mll") than a content. A count is proposed only where the header says so (:func:`_fits`):
+    prices ("2.99 EUR") read as counts too."""
     if not values:
         return None
     column_unit = unit if unit_kind(unit) else None
     cells = [_cell_kind(value, column_unit) for value in values]
     repeated = Counter((u or "").casefold() for k, u in cells if k == "count")
-    kinds = Counter(k for k, u in cells if k in ("mass", "volume") or (k and repeated[(u or "").casefold()] > 1))
+    kinds = Counter(k for k, u in cells if k in UNITS or (k and repeated[(u or "").casefold()] > 1))
     if sum(kinds.values()) < 0.8 * len(values):
         return None
-    if len(kinds) == 1 or not (kinds["mass"] or kinds["volume"]):
-        return "count" if "count" in kinds else next(iter(kinds))
-    return CONTENT
+    return next(iter(kinds)) if len(kinds) == 1 else CONTENT
 
 
 def _fits(field: str, kind: str | None) -> bool:
     """Whether the field a header names fits what the values read as; where it does not, the data wins
-    ("Weight" over volumes). A content needs values that carry their units and are not all of one measured
-    kind: mixed or counted. Plain masses or volumes go to their own field, which also keeps a unit only the
-    header names ("Content (ml)" over 300, 500); "Size" over S, M, L fits nothing. A count takes counted
-    values or bare numbers, whose unit the person names."""
+    ("Weight" over volumes). A content needs values that carry their units and are not all masses or all
+    volumes: mixed, counted, or lengths or areas the header calls the content. Plain masses or volumes go to their
+    own field, which also keeps a unit only the header names ("Content (ml)" over 300, 500); "Size" over S, M, L
+    fits nothing. A count takes counted values or bare numbers, whose unit the person names."""
     if field == CONTENT:
-        return kind in (CONTENT, "count")
+        return kind in (CONTENT, "count", "area", "length")
     expected = field_kind(field)
     return expected is None or kind is None or expected == kind
+
+
+def _read_cells(spec: dict, values: list[Any]) -> set[int]:
+    """Which of a column's cells (by position) a mapping reads as a quantity."""
+    fmt = spec.get("number_format") if spec.get("number_format") in NUMBER_FORMATS else None
+    if spec["field"] == CONTENT:
+        return {i for i, v in enumerate(values) if parse_content(v, fmt)[1].value is not None}
+    kind = field_kind(spec["field"]) or "count"
+    return {i for i, v in enumerate(values) if parse_quantity(v, kind, spec.get("unit"), fmt).value is not None}
+
+
+def _carried(spec: dict, fact: dict, values: list[Any], taken: set) -> tuple[dict, str | None]:
+    """A previous import's column as this one maps it, and the field it moved from, for a count column whose unit or
+    some of whose cells are a length or an area (read as counts before those kinds were known, refused as a count
+    now). A count column the person gave a length or area unit ("m") is that unit's field now: a count in m is no
+    longer a mapping, and the person said metres. A count column whose cells carry their own units moves to
+    ``content``, which reads each cell by its unit, the counted ones as counts — but only where that keeps every cell
+    the count read and reads more; a column unit for bare numbers ("Wl" for 20) is lost in a content, so such a
+    column keeps its mapping, and the preview names the cells it cannot read. Any other column is carried as it
+    was."""
+    if spec.get("field") != "count":
+        return spec, None
+    kept = {k: v for k, v in spec.items() if k not in ("field", "unit")}
+    unit_is = unit_kind(spec.get("unit"))
+    if unit_is in ("area", "length"):
+        return ({"field": unit_is, "unit": spec["unit"]} | kept, "count") if unit_is not in taken else (spec, None)
+    if not fact["area_or_length"] or CONTENT in taken:
+        return spec, None
+    content = {"field": CONTENT} | kept
+    before, after = _read_cells(spec, values), _read_cells(content, values)
+    return (content, "count") if before < after else (spec, None)
 
 
 def _header_unit_for(field: str, label: str) -> str | None:
@@ -189,8 +224,9 @@ def _header_unit_for(field: str, label: str) -> str | None:
 
 
 def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | None = None) -> dict:
-    """A mapping to confirm, with the reason for each column (``why``: previous, data, header, none) and for each
-    quantity column's number format (``number_why``: previous, data, changed — see :func:`number_format.propose`)."""
+    """A mapping to confirm, with the reason for each column (``why``: previous, kinds — a previous count column that
+    now reads as a length, an area or a content, see :func:`_carried` —, data, header, none) and for each quantity
+    column's number format (``number_why``: previous, data, changed — see :func:`number_format.propose`)."""
     prev_columns = (previous or {}).get("columns") or {}
     columns: dict[str, dict] = {}
     why: dict[str, str] = {}
@@ -203,9 +239,16 @@ def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | 
         if spec["field"] not in (EXTRA, IGNORE, "category"):
             taken.add(spec["field"])
 
+    renamed: dict[str, str] = {}
+    carried = {c.key for c in sample.columns if c.key in prev_columns}
+    prev_fields = {prev_columns[label].get("field") for label in carried}
     for column in sample.columns:
         if column.key in prev_columns:
-            take(column.key, dict(prev_columns[column.key]), "previous")
+            values = [r.values[column.key] for r in records if column.key in r.values]
+            spec, before = _carried(dict(prev_columns[column.key]), facts[column.key], values, prev_fields)
+            if before:
+                renamed[before] = spec["field"]
+            take(column.key, spec, "kinds" if before else "previous")
     level = 1 + sum(1 for s in columns.values() if s["field"] == "category")
     for column in sample.columns:
         label = column.key
@@ -218,6 +261,11 @@ def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | 
         plain = _plain_header(label)
         by_header = next((f for f, names in LABELS.items() if plain in names and f not in taken), None)
         kind = fact["kind"]
+        unit = header_unit(label)
+        if by_header == CONTENT and kind in ("area", "length") and kind not in taken and unit_kind(unit) == kind:
+            # "Content (m)" over 30, 50: the header names the unit the numbers are in; a content takes none.
+            take(label, {"field": kind, "unit": unit}, "header")
+            continue
         if by_header and not _fits(by_header, kind):
             by_header = None
         if by_header == "category":
@@ -259,7 +307,8 @@ def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | 
             spec["number_format"] = chosen
         if reason:
             number_why[label] = reason
-    key = list((previous or {}).get("key") or [])
+    # A key part whose column moved to another field follows it, so the products keep their keys.
+    key = [renamed.get(k, k) for k in (previous or {}).get("key") or []]
     if not key or not all(_key_part_mapped(k, columns) for k in key):
         key = _suggest_key(columns, facts)
     return {"sheet": sample.sheet, "columns": columns, "key": key, "why": why, "number_why": number_why}
@@ -284,7 +333,7 @@ def _suggest_key(columns: dict[str, dict], facts: dict[str, dict]) -> list[str]:
         if field in by_field:
             return [field]  # not unique: the preview names the duplicates
     composite = [f for f in ("name", "brand") if f in by_field]
-    size = next((f for f in ("volume", "mass_net", CONTENT, "count") if f in by_field), None)
+    size = next((f for f in ("volume", "mass_net", "area", "length", CONTENT, "count") if f in by_field), None)
     return composite + ([size] if size and composite else [])
 
 
@@ -307,8 +356,8 @@ def validate(mapping: Any) -> dict:
                 raise PrismError(
                     f"{problem[0].upper()}{problem[1:]} (column '{label}').",
                     code="mapping_invalid",
-                    hint="A count's unit names what is counted: Wl, St, rolls. A mass or volume goes to Net mass "
-                         "or Volume.",
+                    hint="A count's unit names what is counted: Wl, St, rolls. A mass, volume, area or length goes "
+                         "to Net mass, Volume, Area or Length.",
                 )
             clean["unit"] = unit
         elif field in QUANTITY_FIELDS and spec.get("unit"):
@@ -317,7 +366,8 @@ def validate(mapping: Any) -> dict:
                 raise PrismError(
                     f"'{unit}' is not a unit of {field_kind(field)} (column '{label}').",
                     code="mapping_invalid",
-                    hint="Mass in mg, g, kg, t, lb or oz; volume in ml, cl, dl, l or m3.",
+                    hint="Mass in mg, g, kg, t, lb or oz; volume in ml, cl, dl, l or m3; area in mm², cm² or "
+                         "m²; length in mm, cm, m or km.",
                 )
             clean["unit"] = unit
         fmt = spec.get("number_format")

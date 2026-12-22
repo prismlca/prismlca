@@ -251,6 +251,27 @@ describe('judging a family’s studies', () => {
     expect(at(book(redirect)).counted).toBe(false)
   })
 
+  it('a conversion to a count in M is no conversion to metres, and the other way round', () => {
+    const url = 'https://link.example.org/article/10.1007/s11367-015-0949-2'
+    const perBasis = (to_basis: unknown[]): unknown =>
+      judgeAnswer(
+        { studies: [study({ to_basis })] },
+        ['m', 'M'],
+        'u',
+        book(url),
+        []
+      ).studies[0].per_basis.map((b) => [b.basis, b.low])
+    const both = [
+      { basis: 'M', factor: 0.5, how: 'per month' },
+      { basis: 'm', factor: 2, how: 'per metre' }
+    ]
+    expect(perBasis(both)).toEqual([
+      ['m', 9.6],
+      ['M', 2.4]
+    ])
+    expect(perBasis([{ basis: 'm', factor: 2, how: 'per metre' }])).toEqual([['m', 9.6]])
+  })
+
   it('refuses what a person could not check: no conversion, no share, two signs, no value, not comparable', () => {
     const url = 'https://link.example.org/article/10.1007/s11367-015-0949-2'
     const judged = (extra: Record<string, unknown>): string =>
