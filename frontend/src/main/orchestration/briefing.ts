@@ -95,6 +95,27 @@ function rulesBlock(r: Briefing['rules']): string {
   ].join('\n')
 }
 
+/** What an entry settles beside its statement: the quantity it names, whether it is an estimate, and where it
+ *  holds when that is narrower than a family or wider than this one. An entry listed here counts as read
+ *  (knowledgeShown.ts), so all of what it decides is in its line; its basis, the why, is not (a search shows it). */
+function entryDetails(k: Record<string, unknown>): string {
+  const has = (v: unknown): boolean => v !== null && v !== undefined && v !== ''
+  const parts: string[] = []
+  const range =
+    has(k.low) || has(k.high) ? ` (${has(k.low) ? k.low : '…'}–${has(k.high) ? k.high : '…'})` : ''
+  if (has(k.key) || range)
+    parts.push(
+      `${has(k.key) ? `${String(k.key)} = ` : ''}${has(k.value) ? String(k.value) : ''}${has(k.unit) ? ` ${String(k.unit)}` : ''}${range}`.trim()
+    )
+  if (k.estimated === true) parts.push('an estimate')
+  if (k.estimated === false) parts.push('a source states it')
+  const scope = (k.scope && typeof k.scope === 'object' ? k.scope : {}) as Record<string, unknown>
+  if (scope.family === '') parts.push('every family')
+  const narrow = ['material', 'process', 'region', 'period'].filter((p) => has(scope[p]))
+  if (narrow.length) parts.push(`only for ${narrow.map((p) => `${p} ${String(scope[p])}`).join(', ')}`)
+  return parts.length ? ` [${parts.join('; ')}]` : ''
+}
+
 function familyBlock(b: Briefing): string {
   const path = b.family.path.length ? b.family.path.join(' › ') : '(no family)'
   // The family's playbook, written by a person at the pilots' release, is read first.
@@ -102,7 +123,7 @@ function familyBlock(b: Briefing): string {
   const entries = [...playbook, ...b.knowledge.filter((k) => k.topic !== 'Playbook')].map((k) => {
     const statement = k.statement ?? k.topic ?? JSON.stringify(k)
     const label = k.topic === 'Playbook' ? 'Playbook of this family, read it first' : String(k.topic ?? '')
-    return `${String(k.id)} (v${String(k.version ?? 1)}) ${label}: ${String(statement)}`
+    return `${String(k.id)} (v${String(k.version ?? 1)}) ${label}: ${String(statement)}${entryDetails(k)}`
   })
   const knowledge = !allowedSources(b.profile.body).includes('knowledge base')
     ? ['The knowledge base is not an allowed source for this portfolio.']

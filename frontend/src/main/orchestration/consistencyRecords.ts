@@ -6,6 +6,7 @@
  */
 import type { PilotSummary, ReleaseDecision } from '../../shared/orchestration'
 import { call, type Transport } from './coreCalls'
+import type { ShownEntry } from './knowledgeShown'
 import type { AssumptionTarget, TaskRecord } from './runRecords'
 
 const enc = encodeURIComponent
@@ -46,10 +47,19 @@ export interface TaskStart {
 }
 
 export const knowledge = {
-  write: (api: Transport, attemptId: string, entry: Record<string, unknown>, distinctFrom: string[]) =>
+  /** `shown`: what the model has read of the base (knowledgeShown.ts); the write waits until it has read its
+   *  scope, a correction the same. */
+  write: (
+    api: Transport,
+    attemptId: string,
+    entry: Record<string, unknown>,
+    distinctFrom: string[],
+    shown: ShownEntry[]
+  ) =>
     call<{ entry: KnowledgeEntry } | Refused>(api, 'POST', `${R}/attempts/${enc(attemptId)}/knowledge`, {
       entry,
-      distinct_from: distinctFrom
+      distinct_from: distinctFrom,
+      shown
     }),
   replace: (
     api: Transport,
@@ -57,13 +67,14 @@ export const knowledge = {
     id: string,
     version: number,
     entry: Record<string, unknown>,
-    reason: string
+    reason: string,
+    shown: ShownEntry[]
   ) =>
     call<{ entry: KnowledgeEntry; affected: Array<{ database: string; state: string }> } | Refused>(
       api,
       'POST',
       `${R}/attempts/${enc(attemptId)}/knowledge/${enc(id)}/replace`,
-      { version, entry, reason }
+      { version, entry, reason, shown }
     ),
   apply: (api: Transport, attemptId: string, id: string, version: number, how: string) =>
     call<{ applied: { id: string; version: number } } | Refused>(

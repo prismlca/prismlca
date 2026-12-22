@@ -54,11 +54,22 @@ def _in_hand(client, pid, ids) -> list[dict]:
     return out
 
 
+def read_all() -> list[dict]:
+    """Every entry at its current version: what the worker of a test that is not about reading sends as ``shown``,
+    as if it had read the whole base."""
+    with store.reading() as conn:
+        rows = conn.execute("SELECT id, version FROM knowledge").fetchall() if conn is not None else []
+    return [{"id": r["id"], "version": r["version"]} for r in rows]
+
+
 def _write(client, attempt, **entry) -> dict:
+    """A worker's write; ``shown`` ({id: version}) is what it has read, by default everything."""
     distinct = entry.pop("distinct_from", [])
+    shown = entry.pop("shown", None)
     base = {"basis": "Typical for the category.", "estimated": True}
-    return _ok(client.post(f"{API}/attempts/{attempt}/knowledge",
-                           json={"entry": {**base, **entry}, "distinct_from": distinct}, headers=H))
+    body = {"entry": {**base, **entry}, "distinct_from": distinct,
+            "shown": read_all() if shown is None else [{"id": kid, "version": v} for kid, v in shown.items()]}
+    return _ok(client.post(f"{API}/attempts/{attempt}/knowledge", json=body, headers=H))
 
 
 def _publish(client, held) -> dict:
@@ -109,6 +120,146 @@ def test_two_products_at_once_never_leave_two_answers_to_one_question(client, pr
     assert entries["K-0001"]["uses"] == 1 and entries["K-0002"]["uses"] == 1
 
 
+def test_a_worker_writes_only_once_it_has_read_what_others_wrote_for_its_family(client, project):
+    pid, ids = _setup(client)
+    _ok(client.post(f"{API}/portfolios/{pid}/classify/decide",
+                    json={"product_ids": ids[-1:], "family": "Soap", "state": "confirmed"}, headers=H))
+    a, b, c = _in_hand(client, pid, ids)
+    # Nothing it has not read: the write goes through as before.
+    k1 = _write(client, a["attempt"], topic="Surfactant proxy for shampoos", shown={},
+                statement="Sodium laureth sulfate as fatty alcohol sulfate.")["entry"]
+    # The other shampoo's worker read the base before K-0001 existed: refused, with the entry in full.
+    unread = _write(client, b["attempt"], topic="Betaine in rinse-off products", shown={},
+                    statement="Cocamidopropyl betaine as a non-ionic surfactant.")
+    assert unread["code"] == "knowledge_unread" and [e["id"] for e in unread["entries"]] == ["K-0001"]
+    assert unread["entries"][0]["statement"] == k1["statement"]
+    assert unread["refused"].startswith("Not saved: K-0001 hold for this scope")
+    assert "within your task" in unread["refused"] and unread["refused"].endswith("send this call again.")
+    # distinct_from names ids and waives nothing: unread is unread.
+    assert _write(client, b["attempt"], topic="Betaine in rinse-off products", shown={}, distinct_from=["K-0001"],
+                  statement="Cocamidopropyl betaine as a non-ionic surfactant.")["code"] == "knowledge_unread"
+    # Read now: the same call goes through. What this attempt wrote itself it has read.
+    assert _write(client, b["attempt"], topic="Betaine in rinse-off products", shown={"K-0001": 1},
+                  statement="Cocamidopropyl betaine as a non-ionic surfactant.")["entry"]["id"] == "K-0002"
+    assert _write(client, b["attempt"], topic="Shampoo bottle mass", statement="40 g.",
+                  shown={"K-0001": 1})["entry"]["id"] == "K-0003"
+    # Another family's entries are not its scope; the soap worker writes without having read them.
+    soap = _write(client, c["attempt"], topic="Soap base dataset", statement="Soap production.", shown={})
+    assert soap["entry"]["scope"]["family"] == "Soap"
+    # A correction since the version read counts as unread; so does an entry of its own another worker corrected.
+    _ok(client.post(f"{API}/attempts/{b['attempt']}/knowledge/K-0001/replace",
+                    json={"version": 1, "entry": {"statement": "SLES as fatty alcohol sulfate, 70 % active."},
+                          "reason": "Active content.", "shown": read_all()}, headers=H))
+    changed = _write(client, a["attempt"], topic="Fragrance proxy", statement="Organic chemical, unspecified.",
+                     shown={"K-0001": 1, "K-0002": 1, "K-0003": 1})
+    assert changed["code"] == "knowledge_unread" and [e["id"] for e in changed["entries"]] == ["K-0001"]
+    # An entry for every family meets every family: the soap entry is named too.
+    general = _write(client, a["attempt"], topic="Base datasets for washing products", scope={"family": "all"},
+                     statement="Soap production for soap bases.", shown={"K-0001": 2, "K-0002": 1, "K-0003": 1})
+    assert general["code"] == "knowledge_unread" and [e["id"] for e in general["entries"]] == ["K-0004"]
+    # A person writes without such a count and is never refused for it; for a worker, a person's entry is one to
+    # read like any other, and a withdrawn one is none.
+    person = _ok(client.post(f"{API}/portfolios/{pid}/knowledge",
+                             json={"entry": {"topic": "Electricity mix", "statement": "Country of sale.",
+                                             "basis": "Profile.", "estimated": False, "scope": {"family": "all"}}},
+                             headers=H))["entry"]
+    assert person["id"] == "K-0005"
+    _ok(client.post(f"{API}/knowledge/K-0004/withdraw", json={"version": 1, "reason": "Wrong dataset."}, headers=H))
+    seen_all = {"K-0001": 2, "K-0002": 1, "K-0003": 1}
+    by_person = _write(client, a["attempt"], topic="Filling energy per kilogram", statement="0.1 kWh/kg.", shown=seen_all)
+    assert by_person["code"] == "knowledge_unread" and [e["id"] for e in by_person["entries"]] == ["K-0005"]
+    # A worker's call without the count is not one the route takes.
+    bare = client.post(f"{API}/attempts/{a['attempt']}/knowledge", headers=H,
+                       json={"entry": {"topic": "Pallet", "statement": "x", "basis": "b", "estimated": True}})
+    assert bare.status_code == 422
+
+
+def test_a_similar_entry_and_an_unread_one_come_in_one_refusal(client, project):
+    pid, ids = _setup(client)
+    a, b = _in_hand(client, pid, ids[:2])
+    _write(client, a["attempt"], topic="Water share of a shampoo", statement="About 80 % water.", shown={})
+    _write(client, a["attempt"], topic="Cap material", statement="PP.", shown={})
+    # b has read K-0001, not K-0002: one refusal names both, the similar one first; distinct_from for the similar
+    # one, and the unread one counts as read once shown, so one more call is enough.
+    out = _write(client, b["attempt"], topic="Water share of a shampoo bottle", statement="None.", shown={"K-0001": 1})
+    assert out["code"] == "knowledge_similar" and [e["id"] for e in out["entries"]] == ["K-0001", "K-0002"]
+    assert "distinct_from: [K-0001]." in out["refused"] and "Read too, below: K-0002" in out["refused"]
+    again = _write(client, b["attempt"], topic="Water share of a shampoo bottle", statement="None.",
+                   shown={"K-0001": 1, "K-0002": 1}, distinct_from=["K-0001"])
+    assert again["entry"]["id"] == "K-0003"
+
+
+def test_a_correction_waits_until_the_worker_has_read_the_entry_and_what_its_new_scope_holds(client, project):
+    pid, ids = _setup(client)
+    _ok(client.post(f"{API}/portfolios/{pid}/classify/decide",
+                    json={"product_ids": ids[-1:], "family": "Soap", "state": "confirmed"}, headers=H))
+    a, b, c = _in_hand(client, pid, ids)
+    _write(client, a["attempt"], topic="Bottle material", statement="HDPE.", shown={})
+    _write(client, c["attempt"], topic="Soap wrapper", statement="Paper.", shown={})
+
+    def replace(attempt, shown, **entry):
+        return _ok(client.post(f"{API}/attempts/{attempt}/knowledge/K-0001/replace", headers=H, json={
+            "version": 1, "entry": entry, "reason": "The label says PET.",
+            "shown": [{"id": k, "version": v} for k, v in shown.items()]}))
+
+    # Naming the version does not show what the entry says: the entry itself comes back to be read.
+    first = replace(b["attempt"], {}, statement="PET.")
+    assert first["code"] == "knowledge_unread" and [e["id"] for e in first["entries"]] == ["K-0001"]
+    # Widened to every family, the correction meets the soap entry, which b has not read.
+    wider = replace(b["attempt"], {"K-0001": 1}, statement="PET.", scope={"family": "all"})
+    assert wider["code"] == "knowledge_unread" and [e["id"] for e in wider["entries"]] == ["K-0002"]
+    assert replace(b["attempt"], {"K-0001": 1}, statement="PET.")["entry"]["version"] == 2
+    # Moved to another family, the entry is still one to read: the soap worker has read its own family only.
+    moved = _ok(client.post(f"{API}/attempts/{c['attempt']}/knowledge/K-0001/replace", headers=H, json={
+        "version": 2, "entry": {"scope": {"family": "Soap"}}, "reason": "Soap bottles.",
+        "shown": [{"id": "K-0002", "version": 1}]}))
+    assert moved["code"] == "knowledge_unread" and [e["id"] for e in moved["entries"]] == ["K-0001"]
+
+
+def test_the_unread_entries_come_closest_first_and_the_rest_at_the_next_call(client, project, monkeypatch):
+    from prism_lca.orchestration import knowledge
+
+    pid, ids = _setup(client, family=None)  # no family: its entries hold for every family, and so does its scope
+    a, b = _in_hand(client, pid, ids[:2])
+    for n, topic in enumerate(("Pallet pattern", "Cap colour", "Label glue", "Bottle mass and material")):
+        _write(client, a["attempt"], topic=topic, statement=f"Entry {n}.")
+    monkeypatch.setattr(knowledge, "UNREAD_NAMED", 3)
+    out = _write(client, b["attempt"], topic="Container weight for 250 ml", statement="Bottle mass 40 g, HDPE material.",
+                 shown={})
+    assert out["code"] == "knowledge_unread" and out["entries"][0]["id"] == "K-0004"  # the closest in words
+    assert len(out["entries"]) == 3 and all("statement" in e for e in out["entries"])
+    assert out["refused"].endswith("1 more are named at your next call.")
+    shown = {e["id"]: e["version"] for e in out["entries"]}
+    rest = _write(client, b["attempt"], topic="Container weight for 250 ml", statement="Bottle mass 40 g, HDPE material.",
+                  shown=shown)
+    assert [e["id"] for e in rest["entries"]] == sorted({"K-0001", "K-0002", "K-0003", "K-0004"} - set(shown))
+    shown.update({e["id"]: e["version"] for e in rest["entries"]})
+    assert _write(client, b["attempt"], topic="Container weight for 250 ml",
+                  statement="Bottle mass 40 g, HDPE material.", shown=shown)["entry"]["id"] == "K-0005"
+
+
+def test_a_refusal_names_no_more_entries_than_fit_one_answer(client, project, monkeypatch):
+    from prism_lca.orchestration import knowledge
+
+    pid, ids = _setup(client)
+    a, b = _in_hand(client, pid, ids[:2])
+    long = "Long statement. " * 120  # about 1 900 characters, near the bound of a statement
+    for topic in ("Pallet pattern", "Cap colour", "Label glue"):
+        _write(client, a["attempt"], topic=topic, statement=long, shown={})
+    # A key is bounded when it is written, so that every entry fits an answer on its own.
+    keyed = _write(client, a["attempt"], topic="Fill level", statement="95 %.", key="x" * 300, value=0.95,
+                   unit="1", shown={})["entry"]
+    assert len(keyed["key"]) == knowledge.MAX_KEY
+    monkeypatch.setattr(knowledge, "UNREAD_CHARS", 2000)  # one long entry fits, never two
+    first = _write(client, b["attempt"], topic="Transport", statement="Lorry.", shown={})
+    assert first["code"] == "knowledge_unread" and len(first["entries"]) == 1
+    assert first["refused"].endswith("3 more are named at your next call.")
+    seen = {e["id"]: e["version"] for e in first["entries"]}
+    while (out := _write(client, b["attempt"], topic="Transport", statement="Lorry.", shown=seen)).get("refused"):
+        seen.update({e["id"]: e["version"] for e in out["entries"]})
+    assert out["entry"]["id"] == "K-0005" and len(seen) == 4
+
+
 @pytest.mark.parametrize(("entry", "code"), [
     ({"topic": "Bottle mass", "statement": "40 g.", "value": 0.04, "unit": "kg"}, "knowledge_invalid"),  # no key
     ({"topic": "Bottle mass", "statement": "40 g.", "estimated": "yes"}, "knowledge_invalid"),
@@ -121,7 +272,7 @@ def test_an_entry_says_what_it_rests_on_and_holds_for_more_than_one_product(clie
     if "estimated" not in entry:
         entry = {**entry, "estimated": True}
     r = _ok(client.post(f"{API}/attempts/{a['attempt']}/knowledge",
-                        json={"entry": {"basis": "A source.", **entry}}, headers=H))
+                        json={"entry": {"basis": "A source.", **entry}, "shown": []}, headers=H))
     assert r["code"] == code
 
 
@@ -134,13 +285,15 @@ def test_a_correction_names_the_models_that_used_the_entry_and_leaves_the_publis
     assert _publish(client, a)["binding_state"] == "needs_review"
     # A correction names the version it read: an older one is refused with the entry as it is now.
     corrected = _ok(client.post(f"{API}/attempts/{c['attempt']}/knowledge/K-0001/replace",
-                                json={"version": 1, "entry": {"statement": "PET."}, "reason": "The label says PET."},
+                                json={"version": 1, "entry": {"statement": "PET."}, "reason": "The label says PET.",
+                                      "shown": read_all()},
                                 headers=H))
     assert corrected["entry"]["version"] == 2 and corrected["entry"]["topic"] == "Bottle material"
     affected = {m["database"]: m["state"] for m in corrected["affected"]}
     assert affected == {"Model 0": "stale", "Model 1": "incomplete"}
     late = _ok(client.post(f"{API}/attempts/{b['attempt']}/knowledge/K-0001/replace",
-                           json={"version": entry["version"], "entry": {"statement": "Glass."}, "reason": "x"},
+                           json={"version": entry["version"], "entry": {"statement": "Glass."}, "reason": "x",
+                                 "shown": read_all()},
                            headers=H))
     assert late["code"] == "knowledge_moved_on" and late["entries"][0]["version"] == 2
     # The model built on v1 while it was corrected is stale the moment it is published, with the reason.
@@ -167,7 +320,8 @@ def test_an_assumption_resting_on_an_entry_uses_it_and_a_correction_names_its_mo
     # Named in an assumption alone, without apply: still a use of the version in force.
     assert assume("K-0001").status_code == 200
     corrected = _ok(client.post(f"{API}/attempts/{a['attempt']}/knowledge/K-0001/replace",
-                                json={"version": 1, "entry": {"statement": "PET."}, "reason": "Label."}, headers=H))
+                                json={"version": 1, "entry": {"statement": "PET."}, "reason": "Label.", "shown": read_all()},
+                                headers=H))
     # The writer's own model used v1 too, and is on v2 now: it is not among the models the correction names.
     assert {m["database"] for m in corrected["affected"]} == {b["database"]}
     # The same call again keeps the version it used then; a version named that has moved on is refused.
@@ -270,8 +424,37 @@ def test_a_worker_reaches_no_other_portfolios_entries(client, project):
     foreign = _ok(client.get(f"{API}/portfolios/{other}/knowledge", headers=H))["entries"][0]
     (a,) = _in_hand(client, pid, ids[:1])
     for path, body in (("apply", {"version": foreign["version"]}),
-                       ("replace", {"version": foreign["version"], "entry": {"statement": "Mine."}, "reason": "r"})):
+                       ("replace", {"version": foreign["version"], "entry": {"statement": "Mine."}, "reason": "r",
+                                    "shown": []})):
         out = _ok(client.post(f"{API}/attempts/{a['attempt']}/knowledge/{foreign['id']}/{path}", json=body,
                               headers=H))
         assert out["code"] == "knowledge_not_found" and out["entries"] == []
     assert _ok(client.get(f"{API}/knowledge/{foreign['id']}", headers=H))["statement"] == "Not yours."
+
+
+def test_similar_entries_over_several_answers_are_written_past_by_following_each_refusal(client, project, monkeypatch):
+    import re
+
+    from prism_lca.orchestration import knowledge
+
+    pid, ids = _setup(client)
+    a, b = _in_hand(client, pid, ids[:2])
+    named: list[str] = []
+    for kind in ("bottles", "sachets", "refills"):
+        named.append(_write(client, a["attempt"], topic=f"Water share shampoo {kind}", statement="About 80 %.",
+                            distinct_from=list(named))["entry"]["id"])
+    monkeypatch.setattr(knowledge, "UNREAD_NAMED", 2)
+    distinct: list[str] = []
+    for _ in range(3):
+        out = _write(client, b["attempt"], topic="Water share shampoo travel sizes", statement="About 85 %.",
+                     distinct_from=distinct)
+        if "entry" in out:
+            break
+        assert out["code"] == "knowledge_similar"
+        # Done as the refusal says, word for word: the ids it asks for keep those named before.
+        distinct = re.search(r"distinct_from: \[([^\]]*)\]", out["refused"]).group(1).split(", ")
+    assert out["entry"]["id"] == "K-0004" and distinct == named
+    # The ids asked for add up over the answers; the route takes more than one answer's worth.
+    many = [f"K-{n:04d}" for n in range(1, 31)]
+    assert "entry" in _write(client, b["attempt"], topic="Pallet pattern", statement="Euro pallet.", distinct_from=many)
+

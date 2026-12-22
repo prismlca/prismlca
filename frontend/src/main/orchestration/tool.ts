@@ -12,6 +12,7 @@ import type { Tool, ToolCtx } from '../ai/tools'
 import { CoreError, type Transport } from './coreCalls'
 import { renderAssumption } from './assumptions'
 import { consistencyAction } from './consistencyActions'
+import { KnowledgeShown } from './knowledgeShown'
 import { attempts, tasks, type Briefing } from './runRecords'
 
 export interface ToolDeps {
@@ -25,6 +26,9 @@ export interface ToolDeps {
   knowledge: boolean
   /** Whether the profile shows a product's model to the worker of another (share_precedents). */
   sharePrecedents: boolean
+  /** The entries the briefing listed: what the worker has read of the knowledge base when it starts
+   *  (knowledgeShown.ts). */
+  briefed?: Briefing['knowledge']
 }
 
 const ACTIONS = [
@@ -67,10 +71,12 @@ Actions:
   (the quantity, e.g. "composition.water_fraction") and unit. estimated: true for an estimate, false
   when a source states it. If the base already answers the question, it refuses and names the
   entry: apply that one, or replace it. If yours is a different matter, write it again with
-  distinct_from: [the ids it named].
+  distinct_from: [the ids it named]. It also refuses while entries of this scope stand that have not
+  been shown to you at their current version, and shows them: read them, then send the write again.
 - knowledge_replace {id, version, reason, ...the fields that change}: correct an entry that is wrong,
   naming the version you read. Every other model that used an older version is named for review; that
-  needs nothing from you.
+  needs nothing from you. Refused like a write while its scope holds entries not shown to you, this one
+  included.
 - claim {topic, scope?}: before you research a question the whole family will need. "yours": research
   it and write the entry. "held": another product is on it — build everything else first, then
   knowledge_search for its answer before you finish. "settled": the entry exists; apply it.
@@ -116,6 +122,7 @@ function rulesText(rules: Briefing['rules']): string {
 }
 
 export function orchestrationTool(deps: ToolDeps): Tool {
+  const shown = new KnowledgeShown(deps.briefed)
   const run = async (
     args: Record<string, unknown>,
     ctx: ToolCtx
@@ -128,8 +135,9 @@ export function orchestrationTool(deps: ToolDeps): Tool {
           return 'The processing profile does not allow the knowledge base as a source: settle it from the allowed sources, the profile and the rules, and record an estimate with assume.'
         if (!query)
           return 'knowledge_search needs a query: the value or choice you are about to settle, in a few words.'
+        shown.dropped(ctx.unreadRounds)
         const entries = await tasks.knowledge(deps.api, deps.taskId, query, text(args.family) || undefined)
-        return asJson(
+        const answer = asJson(
           entries.length
             ? { entries }
             : {
@@ -137,13 +145,20 @@ export function orchestrationTool(deps: ToolDeps): Tool {
                 note: 'No entry applies. Settle it from the data, the profile and the rules; record an estimate with assume.'
               }
         )
+        shown.heard(answer, ctx.round)
+        return answer
       }
       case 'apply':
       case 'knowledge_write':
       case 'knowledge_replace':
       case 'claim':
-      case 'precedents':
-        return (await consistencyAction(action, args, deps)) ?? `action is one of ${ACTIONS.join(', ')}.`
+      case 'precedents': {
+        shown.dropped(ctx.unreadRounds)
+        const answer = await consistencyAction(action, args, deps, shown.read(ctx.round))
+        if (answer === null) return `action is one of ${ACTIONS.join(', ')}.`
+        shown.heard(answer, ctx.round)
+        return answer
+      }
       case 'rules':
         return rulesText(deps.rules)
       case 'assume':

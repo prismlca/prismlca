@@ -1085,6 +1085,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
   }
   try {
     for (let round = 0; round < maxRounds; round++) {
+      session.ctx.round = round // every call of this round's reply runs before the model reads its answers
       if (req.signal.aborted) return await finish('cancelled', true)
       if (costStopped) {
         // A sub-agent tripped the breaker inside the last round: no further model round starts on
@@ -1283,7 +1284,11 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
           let n = compactMessages(messages, 1, dropped)
           // The last round's results are kept by default; when they ARE the bulk (ten large reads in
           // one round on a small window), keeping them makes the rescue impossible.
-          if (!n) n = compactMessages(messages, 0, dropped)
+          if (!n) {
+            n = compactMessages(messages, 0, dropped)
+            // The last round's answers went before the model read them (orchestration/knowledgeShown.ts).
+            session.ctx.unreadRounds = [...(session.ctx.unreadRounds ?? []), round - 1]
+          }
           aiLog(`context overflow — compacted ${n} message(s) and retrying the round`)
           if (!n) throw e // nothing left to shrink: the request is hopeless, surface the error
           measured = null

@@ -39,6 +39,16 @@ MIN_WORD = 4
 SIMILAR = 0.6
 MAX_TEXT = 2000
 MAX_HITS = 12
+#: What one refusal names at most, similar and unread entries together: eight entries, and no more than
+#: UNREAD_CHARS of them as JSON, so that the answer reaches the model whole (a tool answer above 30 000 characters
+#: may be cut, and the worker's tool then counts none of it as read). The rest are named at the next call; one
+#: entry always fits, for every field of an entry is bounded.
+UNREAD_NAMED = 8
+UNREAD_CHARS = 20_000
+MAX_KEY = 120
+#: The ids one write may name in distinct_from. A refusal over several answers asks for the ids named so far plus
+#: its own, so this bounds how many similar entries a write can get past, not how many one answer names.
+MAX_DISTINCT = 200
 #: The topic of a family's playbook, written by a person at the release of its pilots (pilots.py).
 PLAYBOOK_TOPIC = "Playbook"
 
@@ -135,7 +145,10 @@ def entry_of(row: sqlite3.Row, uses: int | None = None) -> dict:
 def _brief(row: sqlite3.Row) -> dict:
     """An entry as a refusal names it: enough to apply it, or to replace it with its version."""
     e = entry_of(row)
-    return {k: e[k] for k in ("id", "version", "topic", "statement", "scope", "key", "value", "unit", "estimated")}
+    out = {k: e[k] for k in ("id", "version", "topic", "statement", "scope", "key", "value", "unit", "low", "high",
+                             "estimated")}
+    out["key"] = out["key"] and out["key"][:MAX_KEY]  # bounded since it is written; an older entry is cut here
+    return out
 
 
 def _next_id(conn: sqlite3.Connection) -> str:
@@ -159,7 +172,7 @@ def _fields(raw: dict, default_family: str | None, base: dict | None = None) -> 
         "topic": _text(pick("topic"), "topic", limit=200),
         "statement": _text(pick("statement"), "statement"),
         "basis": _text(pick("basis"), "basis (why it holds, and where it comes from)"),
-        "key": norm_key(pick("key")) or None,
+        "key": norm_key(pick("key"))[:MAX_KEY] or None,
         "value": _num(pick("value"), "value"),
         "unit": _text(pick("unit"), "unit", required=False, limit=40) or None,
         "low": _num(pick("low"), "low"),
@@ -215,8 +228,10 @@ def _product_specific(fields: dict, product: dict | None) -> bool:
 
 
 def _check_unique(conn: sqlite3.Connection, portfolio_id: str, fields: dict, skip: str | None,
-                  distinct_from: list[str]) -> tuple[str, str | None]:
-    """The entry's signatures, after checking that no other active entry already answers its question."""
+                  distinct_from: list[str]) -> tuple[str, str | None, list[dict]]:
+    """The entry's signatures and the active entries similar to it, after checking that no other active entry
+    already answers its question (that refusal is raised here; a similar entry is the caller's to refuse, with
+    what the writer has not read yet: :func:`_refuse`)."""
     sig = scope_sig(fields["scope"])
     topic_sig = f"{norm(fields['topic'])}@{sig}"
     key_sig = f"{fields['key']}@{sig}" if fields["key"] else None
@@ -243,13 +258,79 @@ def _check_unique(conn: sqlite3.Connection, portfolio_id: str, fields: dict, ski
         same_key = fields["key"] and body.get("key") == fields["key"]
         if (same_key or (mine and theirs and shared >= SIMILAR)) and _overlaps(fields["scope"], body.get("scope") or {}):
             similar.append(_brief(r))
+    return topic_sig, key_sig, similar
+
+
+def _unread(conn: sqlite3.Connection, portfolio_id: str, fields: dict, shown: dict[str, int],
+            attempt_id: str | None, target: str | None = None) -> list[sqlite3.Row]:
+    """The active entries of the write's scope that the worker's attempt has not read at their current version
+    (``shown``: id -> version, as its tool counted what reached the model), closest to the write first.
+
+    The scope is compared by family alone: the writer's family and the entries for every family, and for an entry
+    written for every family, all of them. Material and process are the workers' own words, and two spellings of one
+    material would hide an entry the writer has to see. What this attempt wrote itself it has read. ``distinct_from``
+    waives nothing here: it names ids, and a version written since is unread all the same. ``target``, the entry a
+    correction replaces, is one to read whatever family it has now: a correction may move it to another."""
+    family = norm(fields["scope"]["family"])
+    unread = [r for r in conn.execute("SELECT * FROM knowledge WHERE portfolio_id = ? AND state = 'active'",
+                                      (portfolio_id,))
+              if shown.get(r["id"]) != r["version"]
+              and not (attempt_id and (json.loads(r["body"]).get("author") or {}).get("attempt_id") == attempt_id)
+              and (r["id"] == target or not (family and r["family_key"] and norm(r["family_key"]) != family))]
+    mine = _words(f"{fields['topic']} {fields['statement']}")
+
+    def closeness(r: sqlite3.Row) -> float:
+        body = json.loads(r["body"])
+        theirs = _words(f"{body.get('topic') or ''} {body.get('statement') or ''}")
+        return len(mine & theirs) / max(1.0, (len(mine) * len(theirs)) ** 0.5)
+
+    # Closest first; as close, the most recently written or corrected first, then by id.
+    unread.sort(key=lambda r: r["id"])
+    unread.sort(key=lambda r: r["updated_at"] or r["created_at"], reverse=True)
+    unread.sort(key=closeness, reverse=True)
+    return unread
+
+
+def _page(entries: list[dict]) -> list[dict]:
+    """The first entries that fit one answer: at most :data:`UNREAD_NAMED`, :data:`UNREAD_CHARS` of JSON, one always."""
+    out, size = [], 0
+    for e in entries[:UNREAD_NAMED]:
+        size += len(json.dumps(e, ensure_ascii=False))
+        if out and size > UNREAD_CHARS:
+            break
+        out.append(e)
+    return out
+
+
+def _refuse(similar: list[dict], unread: list[sqlite3.Row], waived: list[str] | None = None) -> None:
+    """One refusal for both: the similar entries, which take ``distinct_from`` to write past, and the unread ones,
+    which only have to be read — as many as fit one answer (:func:`_page`), similar first, the rest at the next call.
+    Sending the call again after reading them is enough for the unread ones; no ``distinct_from`` is asked for them.
+    The ``distinct_from`` it asks for keeps the ids the call named already (``waived``): similar entries can take
+    more than one answer, and a call that named only the last page's would meet the first page's again."""
+    known = {e["id"] for e in similar}
+    rows = [r for r in unread if r["id"] not in known]
+    page = _page(similar + [_brief(r) for r in rows[:UNREAD_NAMED]])
+    more = len(similar) + len(rows) - len(page)
+    similar, named = page[:len(similar)], page[len(similar):]
+    later = f" {more} more are named at your next call." if more else ""
+    unread_ids = ", ".join(e["id"] for e in named)
     if similar:
         ids = ", ".join(e["id"] for e in similar)
+        asked = ", ".join(dict.fromkeys([*(waived or []), *(e["id"] for e in similar)]))
+        also = (f" Read too, below: {unread_ids}, which hold for this scope and have not been shown to you at their "
+                "current version." if named else "")
         raise Refusal(
             f"Similar entries exist for an overlapping scope: {ids}. If one of them settles your question, use "
             "apply with it (or knowledge_replace it with a reason). If yours is a different matter, write it again "
-            f"with distinct_from: [{ids}].", similar, "knowledge_similar")
-    return topic_sig, key_sig
+            f"with distinct_from: [{asked}].{also}{later}", similar + named, "knowledge_similar")
+    if named or more:
+        raise Refusal(
+            f"Not saved: {unread_ids} hold for this scope and have not been shown to you at their current version "
+            "(below, closest first). Check them against your question and the rules. If one settles it, apply it and "
+            "change your model where it has to, within your task (apply itself changes nothing in the model); if one "
+            f"is wrong, knowledge_replace it with the reason. Otherwise send this call again.{later}",
+            named, "knowledge_unread")
 
 
 def _insert_version(conn: sqlite3.Connection, kid: str, version: int, body: dict, reason: str | None) -> None:
@@ -260,15 +341,20 @@ def _insert_version(conn: sqlite3.Connection, kid: str, version: int, body: dict
 
 
 def write(conn: sqlite3.Connection, portfolio_id: str, raw: dict, author: dict, *,
-          default_family: str | None, product: dict | None = None, distinct_from: list[str] | None = None) -> dict:
-    """A new entry, valid at once. Raises :class:`Refusal` with what to do instead."""
+          default_family: str | None, product: dict | None = None, distinct_from: list[str] | None = None,
+          shown: dict[str, int] | None = None) -> dict:
+    """A new entry, valid at once. Raises :class:`Refusal` with what to do instead. ``shown``: what a worker's
+    attempt has read of the base (id -> version); given, the write waits until it has read every entry of its
+    scope at its current version. A person, a decision's answer and the pilots' release write without."""
     fields = _fields(raw, default_family)
     _known_family(conn, portfolio_id, fields, own=default_family)
     if _product_specific(fields, product):
         raise Refusal(
             "That names this product: a fact about one product is an assumption, recorded with assume. The "
             "knowledge base holds what other products will need too.", code="knowledge_product_specific")
-    topic_sig, key_sig = _check_unique(conn, portfolio_id, fields, None, list(distinct_from or []))
+    topic_sig, key_sig, similar = _check_unique(conn, portfolio_id, fields, None, list(distinct_from or []))
+    _refuse(similar, [] if shown is None else _unread(conn, portfolio_id, fields, shown, author.get("attempt_id")),
+            list(distinct_from or []))
     kid, now = _next_id(conn), now_iso()
     body = {**fields, "author": author}
     family = fields["scope"]["family"] or None
@@ -328,9 +414,11 @@ def _make_stale(conn: sqlite3.Connection, models: list[dict], reason: str) -> No
 
 
 def replace(conn: sqlite3.Connection, kid: str, version: Any, raw: dict, reason: Any, author: dict, *,
-            portfolio_id: str | None = None) -> dict:
+            portfolio_id: str | None = None, shown: dict[str, int] | None = None) -> dict:
     """The entry's next version, if ``version`` is the one the writer read. Answers the new entry and the
-    models that used an older version (now stale where they were published)."""
+    models that used an older version (now stale where they were published). ``shown``, for a worker: as for
+    :func:`write`, against the scope the entry will have — the entry itself included, for naming its version
+    does not show what it says."""
     row = _current(conn, kid, portfolio_id)
     if refusal := _moved_on(row, version):
         raise refusal
@@ -339,7 +427,9 @@ def replace(conn: sqlite3.Connection, kid: str, version: Any, raw: dict, reason:
     fields = _fields(raw, old.get("scope", {}).get("family") or None, base=old)
     _known_family(conn, row["portfolio_id"], fields, own=old.get("scope", {}).get("family") or None,
                   before=old.get("scope", {}).get("family"))
-    topic_sig, key_sig = _check_unique(conn, row["portfolio_id"], fields, kid, [kid])
+    topic_sig, key_sig, similar = _check_unique(conn, row["portfolio_id"], fields, kid, [kid])
+    _refuse(similar, [] if shown is None else _unread(conn, row["portfolio_id"], fields, shown,
+                                                       author.get("attempt_id"), target=kid))
     body = {**fields, "author": author}
     new_version = row["version"] + 1
     # The writer of the version in force: a pilot's correction shows at its family's release, a follower's

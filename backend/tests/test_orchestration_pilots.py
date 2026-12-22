@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import pytest
 from test_orchestration_import import API, H, portfolio, products, run_import, xlsx
+from test_orchestration_knowledge import read_all
 
 from prism_lca.engine import reservation
 
@@ -59,7 +60,8 @@ def _build(client, task, *, knowledge=None, assume=None, during=None) -> dict:
                               json={"lease": task["lease"], "turn_id": f"t-{task['id'][:12]}", "chat_id": "c"},
                               headers=H))["id"]
     if knowledge:
-        _ok(client.post(f"{API}/attempts/{attempt}/knowledge", json={"entry": knowledge}, headers=H))
+        _ok(client.post(f"{API}/attempts/{attempt}/knowledge", json={"entry": knowledge, "shown": read_all()},
+                        headers=H))
     if during:
         during(attempt)
     for a in assume or []:
@@ -362,7 +364,7 @@ def test_the_release_shows_a_pilots_correction_and_forecasts_with_the_runs_own_p
                     json={"body": dict(cur["body"], roles={"follower": "a-cheaper-model"})}))
     _build(client, _take(client, run["id"]), during=lambda attempt: _ok(client.post(
         f"{API}/attempts/{attempt}/knowledge/K-0001/replace", headers=H,
-        json={"version": 1, "entry": {"statement": "PET."}, "reason": "The label says PET."})))
+        json={"version": 1, "entry": {"statement": "PET."}, "reason": "The label says PET.", "shown": read_all()})))
     summary = _ok(client.get(f"{API}/runs/{run['id']}/pilots", headers=H))
     (family,) = summary["families"]
     # A person's entry the pilot corrected is new from the pilot: it shows at the release.
@@ -487,8 +489,8 @@ def test_a_followers_briefing_leads_with_the_playbook_however_many_entries_its_f
     def entries(attempt):
         for topic in topics:
             _ok(client.post(f"{API}/attempts/{attempt}/knowledge", json={"entry": {
-                "topic": topic, "statement": "As the pilot found it.", "basis": "Labels.", "estimated": False}},
-                headers=H))
+                "topic": topic, "statement": "As the pilot found it.", "basis": "Labels.", "estimated": False},
+                "shown": read_all()}, headers=H))
 
     _build(client, _take(client, run["id"]), during=entries)
     assert _take(client, run["id"]) is None

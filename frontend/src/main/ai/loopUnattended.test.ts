@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { vi } from 'vitest'
-import { chat } from './test/fakeStream'
+import { chat, FakeOpenRouterError } from './test/fakeStream'
 import type { Tool } from './tools'
 
 /**
@@ -169,6 +169,46 @@ describe('runAgent — unattended', () => {
     expect(finished).toBe(0)
     const result = chat.seen[1].messages.find((m) => m.role === 'tool')
     expect(String(result?.content)).toContain(UNATTENDED_IRREVERSIBLE.slice(0, 40))
+  })
+
+  it('tells a caller’s tool the round of each call, and every round whose answers an overflow rescue dropped', async () => {
+    const seen: Array<{ round?: number; unread?: number[] }> = []
+    const note: Tool = {
+      spec: { ...ending.spec, function: { ...ending.spec.function, name: 'note' } },
+      effectOf: () => 'read',
+      run: async (_args, ctx) => {
+        seen.push({ round: ctx.round, unread: ctx.unreadRounds && [...ctx.unreadRounds] })
+        return 'z'.repeat(6000)
+      }
+    }
+    const overflow = {
+      throws: new FakeOpenRouterError("Request too long for this model's context window.", 'context')
+    }
+    chat.rounds = [
+      {
+        calls: [
+          { id: 'a', name: 'note', arguments: '{"note":"1"}' },
+          { id: 'b', name: 'note', arguments: '{"note":"2"}' }
+        ]
+      },
+      overflow,
+      { calls: [{ id: 'c', name: 'note', arguments: '{"note":"3"}' }] },
+      overflow,
+      { calls: [{ id: 'd', name: 'note', arguments: '{"note":"4"}' }] },
+      { text: 'done' }
+    ]
+    chat.toolless = () => ({ text: '- notes' }) // the summary of the dropped answers, out of band
+    await runAgent(request({ policy: { rules: '- x', tools: { note } } }), deps()).finally(() => {
+      chat.toolless = undefined
+    })
+    // Both calls of one reply share its round. Each rescue dropped the last round's answers before the model read
+    // them, and the list keeps them all: a tool that is called only later still learns of both.
+    expect(seen).toEqual([
+      { round: 0 },
+      { round: 0 },
+      { round: 1, unread: [0] },
+      { round: 2, unread: [0, 1] }
+    ])
   })
 
   it('leaves the chat as it was: no slot tool without the unattended interaction', async () => {

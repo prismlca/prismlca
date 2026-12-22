@@ -182,3 +182,45 @@ describe('the briefing as the chat of its worker shows it', () => {
     expect(parseWorkerBrief(text.replace('</product>', ''))).toBeNull()
   })
 })
+
+describe('the knowledge entries of the family block', () => {
+  it('give each entry all it decides: the quantity with its range, and where it holds when not just this family', () => {
+    const text = briefingText(
+      briefing({
+        family: { key: 'shampoo', path: ['Hair care', 'Shampoo'] },
+        knowledge: [
+          {
+            id: 'K-0001',
+            version: 2,
+            topic: 'Water share',
+            statement: 'Water as balance.',
+            key: 'composition.water_fraction',
+            value: 0.7,
+            unit: 'kg/kg',
+            low: 0.6,
+            high: 0.8,
+            scope: { family: 'shampoo', material: 'O/W emulsion', process: '', region: 'EU', period: '' },
+            estimated: true
+          },
+          {
+            id: 'K-0002',
+            version: 1,
+            topic: 'Electricity',
+            statement: 'Country of sale.',
+            key: null,
+            value: null,
+            scope: { family: '', material: '', process: '', region: '', period: '' },
+            estimated: false
+          },
+          { id: 'K-0003', version: 1, topic: 'Cap', statement: 'PP.', scope: { family: 'shampoo' } }
+        ]
+      }),
+      { model: 'Shampoo', capUsd: 3 }
+    )
+    expect(text).toContain(
+      'K-0001 (v2) Water share: Water as balance. [composition.water_fraction = 0.7 kg/kg (0.6–0.8); an estimate; only for material O/W emulsion, region EU]'
+    )
+    expect(text).toContain('K-0002 (v1) Electricity: Country of sale. [a source states it; every family]')
+    expect(text).toContain('K-0003 (v1) Cap: PP.\n')
+  })
+})

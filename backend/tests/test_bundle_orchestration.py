@@ -15,7 +15,7 @@ import zipfile
 import pytest
 from test_bundle import _b64, _export, _members, _read, fill_source
 from test_orchestration_import import API, ROWS, H
-from test_orchestration_knowledge import _in_hand, _setup, _write
+from test_orchestration_knowledge import _in_hand, _setup, _write, read_all
 
 from prism_lca.engine import bundle, bundle_extra, reservation
 from prism_lca.orchestration import bundle_section, store
@@ -62,7 +62,7 @@ def _bound_model(client) -> dict:
     _ok(client.post(f"{API}/attempts/{b['attempt']}/assumptions/drop", headers=H,
                     json={"marker": gone["id"], "reason": "No fragrance on the label."}))
     _ok(client.post(f"{API}/attempts/{a['attempt']}/knowledge/K-0001/replace", headers=H,
-                    json={"version": 1, "entry": {"statement": "PET."}, "reason": "Label."}))
+                    json={"version": 1, "entry": {"statement": "PET."}, "reason": "Label.", "shown": read_all()}))
     return {**b, "standing": [on_entry["id"], kept["id"], new["id"]], "portfolio": pid, "spare": ids[2]}
 
 
