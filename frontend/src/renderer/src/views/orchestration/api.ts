@@ -80,6 +80,8 @@ export interface ProductDetail extends ProductRow {
       problem?: string
       from?: string
       converted?: string
+      /** The column the value's unit was read from, when it stands in one of its own. */
+      unit_column?: string
       /** For a cell that reads either way ("1.000 g"): the number format it was read with. */
       number_format?: NumberFormat
     }
@@ -106,6 +108,10 @@ export interface ColumnInfo {
   unique: boolean
   gtin: boolean
   kind: string | null
+  /** Whether nearly all cells are numbers without a unit. */
+  bare: boolean
+  /** Whether nearly all cells are units, most of them of a mass, volume, area or length. */
+  units: boolean
   /** Which end of the paths in the cells reads as the top level; null when no cell holds a path. */
   path_order: PathOrder | null
   /** The first cell holding a path, its segments as written; null when none does. */
@@ -144,7 +150,12 @@ export interface Inspection {
   sheet: string | null
   records: number
   columns: ColumnInfo[]
-  suggestion: Mapping & { why: Record<string, string>; number_why: Record<string, NumberWhy> }
+  suggestion: Mapping & {
+    why: Record<string, string>
+    number_why: Record<string, NumberWhy>
+    /** Quantity column → the unit column it had last time, which this file does not have. */
+    lost_units?: Record<string, string>
+  }
 }
 
 export interface ImportStats {

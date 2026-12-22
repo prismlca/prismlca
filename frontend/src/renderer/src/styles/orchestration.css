@@ -403,3 +403,10 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 
 /* A family report: one line per waiting product with its worker's reason (FamilyReport.tsx). */
 .orch-report-reasons { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; }
+
+/* The column mapping: neither a long choice of a field or a unit nor the line below it pushes the unit past the
+   sheet. */
+.orch-mapping .orch-select { max-width: 200px; }
+.orch-unit-pick { max-width: 28ch; white-space: normal; }
+.orch-unit-pick .hint-sm { margin: 0; }
+.orch-mapping .orch-unit-select { max-width: 170px; }

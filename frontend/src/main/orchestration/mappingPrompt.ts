@@ -55,13 +55,19 @@ export const SYSTEM_MAPPING = [
   `- ${EXTRA_FIELD}: a column worth keeping that fits no field (a price group, a season)`,
   `- ${IGNORE_FIELD}: a column the products do not need (an internal flag, an empty column)`,
   '',
+  'Some lists keep the unit in a column of its own: bare numbers in one column (250, 100, 1), the unit of each',
+  'row in another (ml, g, Liter). Then give the number column its field, "content" when the units mix kinds,',
+  `with "unit_column": the header of the column that holds the units, and no "unit"; map that column to ${EXTRA_FIELD}.`,
+  'Several number columns can name the same one (net and gross weight). A column that says how the product is',
+  'sold or packed (Stück, Karton, Palette), or the unit a price is for, holds no units of a content.',
+  '',
   'Map each field to at most one column, except category. When you are not sure what a column holds,',
   `use ${EXTRA_FIELD}: a wrong field is worse than an extra one.`,
   'Also name the key: the field or fields that identify a product across deliveries — the article',
   'number or the GTIN when the list has one, otherwise name, brand and a size field together.',
   '',
   'Reply as JSON only:',
-  '{"columns":{"<header>":{"field":"<field>","unit":"<unit>","level":<n>}},"key":["<field>"]}'
+  '{"columns":{"<header>":{"field":"<field>","unit":"<unit>","unit_column":"<header>","level":<n>}},"key":["<field>"]}'
 ].join('\n')
 
 export function mappingMessage(columns: MappingColumnSample[]): string {
@@ -136,7 +142,8 @@ function unitFor(kind: string, raw: unknown): string | undefined {
 }
 
 /** The reply as a mapping the table can show: unknown headers and fields dropped, a field claimed by a
- *  second column demoted to an extra field, units only where they fit, key parts only if mapped. */
+ *  second column demoted to an extra field, units only where they fit, a unit column only where it is a column of
+ *  the list that feeds no field, key parts only if mapped. */
 export function adviceFrom(reply: string, columns: MappingColumnSample[]): MappingAdvice {
   const parsed = parseJsonReply<{ columns?: Record<string, unknown>; key?: unknown }>(reply)
   if (!parsed || typeof parsed.columns !== 'object' || !parsed.columns) {
@@ -147,7 +154,7 @@ export function adviceFrom(reply: string, columns: MappingColumnSample[]): Mappi
   const taken = new Set<string>()
   for (const [header, raw] of Object.entries(parsed.columns)) {
     if (!headers.has(header) || !raw || typeof raw !== 'object') continue
-    const spec = raw as { field?: unknown; unit?: unknown; level?: unknown }
+    const spec = raw as { field?: unknown; unit?: unknown; unit_column?: unknown; level?: unknown }
     const field = typeof spec.field === 'string' ? spec.field : ''
     if (field === EXTRA_FIELD || field === IGNORE_FIELD) {
       out[header] = { field }
@@ -168,8 +175,19 @@ export function adviceFrom(reply: string, columns: MappingColumnSample[]): Mappi
       continue
     }
     taken.add(field)
+    // The rows' own units win over one for all: where the reply gives both, the one unit is the likelier slip.
+    const source =
+      known.kind in UNITS || known.kind === 'count' || known.kind === 'content' ? spec.unit_column : ''
+    if (typeof source === 'string' && headers.has(source) && source !== header) {
+      out[header] = { field, unit_column: source }
+      continue
+    }
     const unit = unitFor(known.kind, spec.unit)
     out[header] = unit ? { field, unit } : { field }
+  }
+  for (const [header, spec] of Object.entries(out)) {
+    const holds = spec.unit_column ? (out[spec.unit_column]?.field ?? EXTRA_FIELD) : EXTRA_FIELD
+    if (holds !== EXTRA_FIELD && holds !== IGNORE_FIELD) out[header] = { field: spec.field }
   }
   const key = Array.isArray(parsed.key)
     ? parsed.key.filter((k): k is string => typeof k === 'string' && taken.has(k))
