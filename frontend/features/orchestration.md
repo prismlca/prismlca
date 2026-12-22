@@ -148,7 +148,9 @@ page writes a model.
   "Accepting… x of n checked" while it goes); each accepting says how many were accepted and why each other
   one was not (changed since it was published, no longer green). Its groups are regions: "Pilots to release"
   ("Review the pilots" opens the run board), "Decisions" (each a group "Decision D-1" with what waits, the
-  options as buttons, "Answer to D-1", "Save the answer to D-1 as knowledge", "Answer D-1"), "Needs a look"
+  options as buttons, "Answer to D-1", "Save the answer to D-1 as knowledge", "Answer D-1"; a report of
+  products in the wrong family is a group "Family report D-1" instead, with each worker's reason, "Move D-1 to
+  <family>", "Other family for D-1" with "Move D-1 to the other family", and "Keep D-1 in <family>"), "Needs a look"
   (red, and products the checks gave up on — such a row says it cannot be accepted as it stands and how to try
   again; "confident but odd" when the worker trusted it), "Confident but
   odd", "Off their references" (models off their anchor, supplier value or literature range, furthest first),
@@ -359,7 +361,7 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
 - The review's buttons carry counts and product names: `"role=button:/^Accept all green/"`,
   `"role=button:/^Accept selected/"`, `"role=button:/^Why .* has its priority$/"`,
   `"role=button:Send outdated models back to review"`, `"role=button:/^Send .* back to review$/"`; decisions by their id,
-  `"role=group:/^Decision D-/ >> role=button:/^Answer D-/"`.
+  `"role=group:/^Decision D-/ >> role=button:/^Answer D-/"`, `"role=group:/^Family report D-/ >> role=button:/^Keep D-/"`.
 - Work orders are named by their title, targets by their product: `"role=button:/^Open the work order /"`,
   `"role=button:/^Restore the model of /"`, `"role=combobox:/^Candidate for /"`. "Start" runs the order's
   targets as a batch run; one that goes to the AI worker costs money, a plan's steps do not. With such a target

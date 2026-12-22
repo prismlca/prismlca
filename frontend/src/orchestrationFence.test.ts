@@ -66,7 +66,7 @@ const CORE_CALLS: Record<string, string> = {
   'POST /api/v1/databases/foreground/duplicate':
     'a follower’s model starts as a copy of a released model of its family (journaled, with a birth id)',
   'POST /api/v1/databases/foreground/delete':
-    'a copy the run made and found half made is removed and made again',
+    'a copy the run made and found half made is removed and made again; a model whose product a worker reports in the wrong family is removed before it waits for a person (wrongFamily.ts)',
   'GET /api/v1/databases/folders': 'the model list’s folders, to find the portfolio’s among them',
   'POST /api/v1/databases/folders':
     'the portfolio’s folder, made when a run creates the portfolio’s first model',

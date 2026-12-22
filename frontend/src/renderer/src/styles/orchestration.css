@@ -400,3 +400,6 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
    reasons do not widen the column past the sheet. */
 .orch-number-format { flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 6px; max-width: 28ch; white-space: normal; }
 .orch-number-format .hint-sm { margin: 0; }
+
+/* A family report: one line per waiting product with its worker's reason (FamilyReport.tsx). */
+.orch-report-reasons { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; }

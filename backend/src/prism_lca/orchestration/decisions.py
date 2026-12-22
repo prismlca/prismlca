@@ -17,6 +17,9 @@ that asked:
   ``stale``: it was built without the answer;
 - otherwise it waits no more: ``queued`` in a run that works, ``interrupted`` in a paused run, and a run that
   had ended is paused again (rule ``decisions``) — Resume is a click, so nothing goes on the network without one.
+
+**Family reports** (family_report.py) are needs of their own kind: grouped by the family they come from and the one
+they name, never by their words, and answered by moving the products or keeping them, never by a text.
 """
 from __future__ import annotations
 
@@ -36,6 +39,8 @@ SIMILAR = 0.6
 NOT_OVER = ("queued", "interrupted", "provisioning", "running", "gating", "publishing", "waiting_for_decision")
 DECISIONS_NOTE = "Products got the answer to their decision. Resume the run to build them on."
 MAX_ANSWER = 2000
+#: The ``kind`` in the body of a need that reports a product in the wrong family (family_report.py).
+FAMILY_REPORT = "family"
 
 
 def _words(text: str) -> set[str]:
@@ -46,13 +51,17 @@ def _load(text: str | None) -> Any:
     return json.loads(text) if text else None
 
 
+def is_family_report(row: sqlite3.Row | dict) -> bool:
+    return (_load(row["body"]) or {}).get("kind") == FAMILY_REPORT
+
+
 def _context(conn: sqlite3.Connection, attempt_id: str) -> sqlite3.Row:
     return conn.execute(
         "SELECT a.task_id, t.run_id, t.family_key, r.portfolio_id FROM attempt a JOIN task t ON t.id = a.task_id "
         "JOIN run r ON r.id = t.run_id WHERE a.id = ?", (attempt_id,)).fetchone()
 
 
-def _open_of_portfolio(conn: sqlite3.Connection, portfolio_id: str) -> list[sqlite3.Row]:
+def open_needs(conn: sqlite3.Connection, portfolio_id: str) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT d.*, t.family_key, t.product_id, t.run_id FROM decision_need d JOIN task t ON t.id = d.task_id "
         "JOIN run r ON r.id = t.run_id WHERE r.portfolio_id = ? AND d.state = 'open' ORDER BY d.created_at",
@@ -64,7 +73,8 @@ def group_for(conn: sqlite3.Connection, attempt_id: str, question: str, same_as:
     """The group a new need joins (None: it starts its own). Raises a refusal naming the similar open needs
     of the family when the worker has not said whether its question is one of them."""
     ctx = _context(conn, attempt_id)
-    rows = [r for r in _open_of_portfolio(conn, ctx["portfolio_id"]) if r["task_id"] != ctx["task_id"]]
+    rows = [r for r in open_needs(conn, ctx["portfolio_id"])
+            if r["task_id"] != ctx["task_id"] and not is_family_report(r)]
     if same_as:
         want = same_as.strip().upper()
         hit = next((r for r in rows if r["id"].upper() == want), None)
@@ -102,7 +112,7 @@ def group_for(conn: sqlite3.Connection, attempt_id: str, question: str, same_as:
 def open_groups(conn: sqlite3.Connection, portfolio_id: str) -> list[dict]:
     groups: dict[str, dict] = {}
     members: dict[str, list[str]] = {}
-    for r in _open_of_portfolio(conn, portfolio_id):
+    for r in open_needs(conn, portfolio_id):
         gid = r["group_id"] or r["id"]
         body = _load(r["body"]) or {}
         g = groups.get(gid)
@@ -110,7 +120,11 @@ def open_groups(conn: sqlite3.Connection, portfolio_id: str) -> list[dict]:
             g = groups[gid] = {"group_id": gid, "question": r["question"], "family": r["family_key"],
                                "affects": [], "consequences": [], "options": [], "info_needed": [],
                                "products": [], "needs": [], "runs": set()}
+            if body.get("kind") == FAMILY_REPORT:
+                g["report"] = {"from": body.get("from"), "to": body.get("to"), "reasons": []}
             members[gid] = []
+        if "report" in g:
+            g["report"]["reasons"].append({"product_id": r["product_id"], "reason": body.get("reason") or ""})
         g["needs"].append(r["id"])
         g["runs"].add(r["run_id"])
         for field, key in (("affects", "affects"), ("consequences", "consequence"), ("info_needed", "info_needed")):
@@ -152,10 +166,13 @@ def answer(portfolio_id: str, group_id: str, text: Any, by: str, save_as_knowled
         raise PrismError("Write the answer.", code="decision_invalid")
     with store.writing() as conn:
         check_portfolio(conn, portfolio_id)
-        needs = [r for r in _open_of_portfolio(conn, portfolio_id) if (r["group_id"] or r["id"]) == group_id]
+        needs = [r for r in open_needs(conn, portfolio_id) if (r["group_id"] or r["id"]) == group_id]
         if not needs:
             raise PrismError("This decision is no longer open: it was answered or withdrawn meanwhile.",
                              code="decision_answered", status_code=409)
+        if is_family_report(needs[0]):
+            raise PrismError("This report is answered by moving its products to a family or keeping them, not by "
+                             "a text.", code="decision_family_report", status_code=409)
         became = "once"
         entry = None
         if save_as_knowledge:
@@ -176,12 +193,12 @@ def answer(portfolio_id: str, group_id: str, text: Any, by: str, save_as_knowled
         for n in needs:
             conn.execute("UPDATE decision_need SET state = 'answered', answer = ?, answered_at = ?, answered_by = ?, "
                          "became = ? WHERE id = ? AND state = 'open'", (answer_text, now, by or "person", became, n["id"]))
-        moved = [_go_on(conn, task_id, needs[0]["question"], answer_text)
+        moved = [go_on(conn, task_id, needs[0]["question"], answer_text)
                  for task_id in dict.fromkeys(n["task_id"] for n in needs)]
     return {"answered": [n["id"] for n in needs], "became": became, "knowledge": entry, "tasks": moved}
 
 
-def _go_on(conn: sqlite3.Connection, task_id: str, question: str, answer_text: str) -> dict:
+def go_on(conn: sqlite3.Connection, task_id: str, question: str, answer_text: str) -> dict:
     task = conn.execute("SELECT t.*, r.state AS run_state, r.created_at AS run_created FROM task t JOIN run r "
                         "ON r.id = t.run_id WHERE t.id = ?", (task_id,)).fetchone()
     if conn.execute("SELECT 1 FROM decision_need WHERE task_id = ? AND state = 'open'", (task_id,)).fetchone():
@@ -196,7 +213,7 @@ def _go_on(conn: sqlite3.Connection, task_id: str, question: str, answer_text: s
                          (f"Continued by the run “{newer['title']}”; the answer goes to it.", now_iso(), task_id))
             event(conn, task["run_id"], task_id, "cancelled", {"continued_by": newer["id"]})
         if newer["state"] == "waiting_for_decision":
-            return _go_on(conn, newer["id"], question, answer_text) | {"closed": task_id}
+            return go_on(conn, newer["id"], question, answer_text) | {"closed": task_id}
         if newer["state"] == "finished" and newer["binding_id"]:
             reason = f"A decision was answered after it was built: “{question[:120]}” — {answer_text[:200]}"
             conn.execute("UPDATE binding SET state = 'stale', stale_reason = ?, updated_at = ? WHERE id = ? AND state IN "

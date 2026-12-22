@@ -8,6 +8,7 @@
  * Text a model reads, so English, and tested on a model before it changed.
  */
 import { auditOfTurn, graph, parameters, referenceCandidates, type Transport } from './coreCalls'
+import { familyCheckBlock } from './familyCheck'
 import { copyStartBlock, precedentBlock } from './precedentBriefing'
 import { productBlock } from './productBriefing'
 import type { Briefing, PreviousAttempt, Profile } from './runRecords'
@@ -277,6 +278,7 @@ export function briefingText(b: Briefing, x: BriefingExtras): string {
     '',
     familyBlock(b),
     '',
+    ...(b.family_check ? [...familyCheckBlock(b.family_check), ''] : []),
     ...(b.work_order ? workOrderBlocks(b, x) : startBlocks(b, x)),
     '',
     '<done_when>',

@@ -30,6 +30,14 @@ const RULES = `- **Unattended run.** Nobody answers during this run: there is no
   result; a model built on made-up data is not.
 `
 
+// The unattended rule above says never to stop and wait: a worker that has to report its product in the wrong
+// family reads that as "build it anyway" unless it is told the report is this product's result.
+const FAMILY = `- **First: is the product of its family's kind?** The briefing's <family_check> says what to compare it
+  with. A product that plainly belongs to another family of the portfolio, or to none, you report with
+  \`orchestration\` action \`wrong_family\` before you build anything: that is not stopping to ask, it is this
+  product's result in this run, and a person moves it.
+`
+
 const SHARE = `- **Share what the other products will need.** A decision that holds beyond this product (a material, a
   typical share, a transport route, a dataset choice) goes into the knowledge base with
   \`knowledge_write\`, so the next product does not settle it again, or differently. \`apply\` every entry
@@ -49,11 +57,21 @@ const ONLY = (
 }. There is no undo in this run: a step that was wrong is corrected by the next one.
 - **End with \`orchestration\` action \`finish\`**, exactly once: the run ends with that call.`
 
-/** The rules of one attempt: knowledge sharing only where the profile allows the knowledge base, and not in a
- *  knowledge re-check, which only reads it; the released models only where the profile shares them. */
-export function batchRules(deps: Pick<ToolDeps, 'knowledge' | 'sharePrecedents' | 'recheck'>): string {
+/** The rules of one attempt: the family check only where the worker may report the product's family,
+ *  knowledge sharing only where the profile allows the knowledge base, and not in a knowledge re-check, which
+ *  only reads it; the released models only where the profile shares them. */
+export function batchRules(
+  deps: Pick<ToolDeps, 'knowledge' | 'sharePrecedents' | 'recheck' | 'wrongFamily'>
+): string {
+  const [unattended, rest] = splitAfterFirstRule(RULES)
   const knowledge = deps.recheck ? READ_ONLY_RULE : deps.knowledge ? SHARE : ''
-  return RULES + knowledge + ONLY(deps.sharePrecedents)
+  return unattended + (deps.wrongFamily ? FAMILY : '') + rest + knowledge + ONLY(deps.sharePrecedents)
+}
+
+/** The unattended rule, and the rules after it: the family check follows the rule it makes an exception to. */
+function splitAfterFirstRule(rules: string): [string, string] {
+  const next = rules.indexOf('\n- **', 1) + 1
+  return [rules.slice(0, next), rules.slice(next)]
 }
 
 /**

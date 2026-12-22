@@ -61,7 +61,7 @@ def _running_attempt(conn, attempt_id: str):  # noqa: ANN001, ANN202 - sqlite ro
     return row
 
 
-def _fresh_id(conn: sqlite3.Connection, table: str, prefix: str) -> str:
+def fresh_id(conn: sqlite3.Connection, table: str, prefix: str) -> str:
     """A short id the model reads and writes back (``A-1f3c9e``), unused in ``table``: short enough to quote
     in a comment, so a collision is drawn again rather than made impossible."""
     while True:
@@ -172,7 +172,7 @@ def add_assumption(attempt_id: str, target: Any, statement: Any, body: dict) -> 
             # The same assumption with a corrected value or basis: the record follows what goes into the model.
             conn.execute("UPDATE assumption SET body = ?, state = 'pending' WHERE id = ?", (stored, row["id"]))
             return {"id": row["id"], "state": "pending", "created": False, **extra}
-        aid = _fresh_id(conn, "assumption", "A-")
+        aid = fresh_id(conn, "assumption", "A-")
         conn.execute(
             "INSERT INTO assumption (id, key, task_id, attempt_id, target, statement, body, state, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
@@ -253,7 +253,7 @@ def add_decision_need(attempt_id: str, question: Any, body: dict, same_as: str |
         if same is not None:
             return {"id": same["id"], "created": False, "group_id": same["group_id"] or same["id"]}
         group = decisions.group_for(conn, attempt_id, text, same_as, list(distinct_from or []))
-        did = _fresh_id(conn, "decision_need", "D-")
+        did = fresh_id(conn, "decision_need", "D-")
         conn.execute(
             "INSERT INTO decision_need (id, task_id, attempt_id, question, body, state, created_at, group_id) "
             "VALUES (?, ?, ?, ?, ?, 'open', ?, ?)",

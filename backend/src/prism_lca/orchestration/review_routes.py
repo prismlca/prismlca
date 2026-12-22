@@ -16,6 +16,7 @@ from prism_lca.orchestration import (
     bindings,
     briefing,
     decisions,
+    family_report,
     references,
     results,
     results_export,
@@ -53,6 +54,11 @@ class SettleBody(LeaseBody):
 class AnswerBody(BaseModel):
     answer: str = Field(min_length=1, max_length=decisions.MAX_ANSWER)
     save_as_knowledge: bool = False
+
+
+class FamilyAnswerBody(BaseModel):
+    action: Literal["move", "keep"]
+    family: str = Field(default="", max_length=200)            # where "move" takes the products
 
 
 class ThresholdsBody(BaseModel):
@@ -192,6 +198,12 @@ def back_settle(task_id: str, body: SettleBody) -> dict:
              summary="Answer a decision need for every product of its group")
 def answer(portfolio_id: str, group_id: str, body: AnswerBody) -> dict:
     return decisions.answer(portfolio_id, group_id, body.answer, PERSON, body.save_as_knowledge)
+
+
+@router.post("/portfolios/{portfolio_id}/decisions/{group_id}/family",
+             summary="Answer a family report: move its products to a family, or keep them in theirs")
+def answer_family(portfolio_id: str, group_id: str, body: FamilyAnswerBody) -> dict:
+    return family_report.answer(portfolio_id, group_id, body.action, body.family, PERSON)
 
 
 @router.get("/portfolios/{portfolio_id}/results", summary="A page of products × indicators, and the spread per family")

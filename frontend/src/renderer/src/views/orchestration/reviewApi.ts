@@ -133,6 +133,9 @@ export interface DecisionGroup {
   product_count: number
   needs: string[]
   runs: number
+  /** Set when the workers reported their products in the wrong family (backend family_report.py): answered by
+   *  moving or keeping them, never by a text. `to` is the family they named; null when none fits. */
+  report?: { from: string; to: string | null; reasons: Array<{ product_id: string; reason: string }> }
 }
 
 export type QueueGroup = 'back' | 'red' | 'odd' | 'references' | 'sample' | 'yellow' | 'deferred' | 'stale'
@@ -302,6 +305,12 @@ export const reviewApi = {
       'POST',
       `${pf(portfolioId)}/decisions/${encodeURIComponent(groupId)}/answer`,
       { answer, save_as_knowledge: saveAsKnowledge }
+    ),
+  answerFamily: (portfolioId: string, groupId: string, action: 'move' | 'keep', family = '') =>
+    api<{ answered: string[]; family: string; tasks: Array<{ task_id: string; to: string }> }>(
+      'POST',
+      `${pf(portfolioId)}/decisions/${encodeURIComponent(groupId)}/family`,
+      { action, family }
     ),
   setSupplier: (
     productId: string,
