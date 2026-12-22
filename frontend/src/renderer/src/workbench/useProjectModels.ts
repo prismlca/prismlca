@@ -399,7 +399,9 @@ export function useProjectModels(deps: ProjectModelDeps) {
         danger: true,
         onConfirm: () => {
           void run(async () => {
-            await api('POST', '/api/v1/databases/foreground/delete', { database: name })
+            const answer = await api<{ warning?: string }>('POST', '/api/v1/databases/foreground/delete', {
+              database: name
+            })
             // Close it first when it is still the open one, as a workspace switch does: the
             // pages' effects are cleaned up before a late answer for the gone model can write to it.
             // Read through the updater, not the closure — the user may have opened another model
@@ -411,6 +413,8 @@ export function useProjectModels(deps: ProjectModelDeps) {
             const next = dbs.find((d) => d.kind === 'foreground' && !d.read_only)?.name ?? null
             if (activeDb === name) setActiveDb((cur) => (cur === null || cur === name ? next : cur))
             await reloadAudit()
+            // Deleted, but not all of its data: the page's error line says what is left (`run` shows it).
+            if (answer?.warning) throw new Error(answer.warning)
           })
         }
       }),

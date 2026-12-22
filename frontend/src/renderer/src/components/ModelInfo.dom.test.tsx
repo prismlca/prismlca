@@ -86,6 +86,27 @@ describe('ModelInfo → rename', () => {
     )
   })
 
+  it('follows the new name and says what stayed behind when part of the data did not follow', async () => {
+    const user = userEvent.setup()
+    const onRenamed = vi.fn()
+    renderWithPrism(<ModelInfo database="Old model" onClose={() => {}} onRenamed={onRenamed} />, {
+      routes: {
+        ...ROUTES,
+        'POST /api/v1/databases/foreground/rename': {
+          name: 'New model',
+          warning: "Some of its data is still filed under 'Old model': chats (disk full)."
+        }
+      }
+    })
+
+    const field = await startRename(user)
+    await user.clear(field)
+    await user.type(field, 'New model{Enter}')
+
+    expect(await screen.findByText(/still filed under 'Old model'/)).toBeTruthy()
+    expect(onRenamed).toHaveBeenCalledWith('New model') // the model has its new name either way
+  })
+
   it('says why a name was refused and keeps what was typed, so it can be fixed', async () => {
     const user = userEvent.setup()
     const onRenamed = vi.fn()

@@ -309,7 +309,10 @@ class ViewStore(JsonFileStore):
             codes = _codes_of(new)
             entry = models.pop(old, None)
             if entry is not None:
-                models[new] = entry
+                # An entry already under the new name stayed behind in a rename that failed here, and this one
+                # takes it back (engine/model_cascade.py). It is what the user arranged; what moves was filled in
+                # by the window meanwhile, with defaults where it found nothing.
+                models[new] = {**entry, **models.get(new, {})}
                 changed = True
             for view in models.values():
                 if isinstance(view, dict) and rename_in_view(view, old, new, codes):

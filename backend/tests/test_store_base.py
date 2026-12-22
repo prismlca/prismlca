@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ast
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -166,6 +167,17 @@ def _seed_every_store(name: str) -> dict:
     return seeded
 
 
+def _break(monkeypatch: pytest.MonkeyPatch, broken: str, move: str) -> None:
+    """Let one store of the registry fail at ``move`` ("rename" or "remove"); the others stay real."""
+    from prism_lca.engine import _store
+
+    def fail(*_names: str) -> None:
+        raise OSError("disk full")
+
+    stores = [replace(s, **{move: fail}) if s.name == broken else s for s in per_model_stores()]
+    monkeypatch.setattr(_store, "per_model_stores", lambda: stores)
+
+
 class TestPerModelRegistry:
     def test_cascade_covers_every_registered_store(self, project):
         """Seed every registry store, rename through the REAL repository cascade, then delete —
@@ -189,6 +201,126 @@ class TestPerModelRegistry:
         repo.create_foreground_database(new)
         for name, has in seeded.items():
             assert not has(new), f"{name} resurrected on a re-created model of the same name"
+
+    @pytest.mark.parametrize("broken", [s.name for s in per_model_stores()])
+    def test_a_store_that_fails_does_not_keep_the_others_from_following(self, client, token, project, monkeypatch, broken):
+        """The model has its new name before the stores move. A failing one stays behind alone, the answer
+        names it, the route still finishes (search index, audit, undo steps) — and renaming back brings the
+        model's data together again."""
+        from prism_lca.engine import lca
+        from prism_lca.engine.chat_store import ChatStore
+        from prism_lca.engine.view_store import ViewStore
+
+        old, new = f"half {broken}", f"half {broken} renamed"
+        repo = client.app.state.repository
+        repo.create_foreground_database(old)
+        seeded = _seed_every_store(old)
+        cleared: list[object] = []
+        real_clear = lca.invalidate_lca_cache
+        monkeypatch.setattr(lca, "invalidate_lca_cache", lambda *a, **k: (cleared.append(a), real_clear(*a, **k)))
+        forgotten: list[str] = []
+        monkeypatch.setattr(client.app.state.command_bus, "forget_model", forgotten.append)
+
+        def rename(source: str, name: str) -> dict:
+            answer = client.post("/api/v1/databases/foreground/rename", json={"database": source, "name": name},
+                                 headers=token)
+            assert answer.status_code == 200, answer.text
+            return answer.json()
+
+        with monkeypatch.context() as m:
+            _break(m, broken, "rename")
+            answer = rename(old, new)
+        assert answer["name"] == new
+        assert f"{broken.replace('_', ' ')} (disk full)" in answer["warning"]
+        for name, has in seeded.items():
+            assert has(old if name == broken else new), f"{name} is not where it belongs"
+            assert not has(new if name == broken else old), f"{name} is in both places"
+        assert cleared, "the calculation caches were not cleared"
+        assert forgotten == [old]
+
+        # The app itself writes under the new name as soon as the model is on screen.
+        if broken == "views":
+            ViewStore().put(new, {"reference": "x", "layout": {"c1": [9, 9]}})
+        if broken == "chats":
+            ChatStore().create_chat(new, "meanwhile")
+
+        assert "warning" not in rename(new, old)
+        if broken == "views":
+            assert ViewStore().get(old) == {"layout": {"c1": [0, 0]}, "reference": "x"}
+        if broken == "chats":
+            assert [c["title"] for c in ChatStore().list_chats(old)] == ["meanwhile", "hello"]
+        for name, has in seeded.items():
+            assert has(old), f"{name} did not come back together"
+            assert not has(new)
+
+    @pytest.mark.parametrize("broken", [s.name for s in per_model_stores()])
+    def test_a_store_that_fails_does_not_keep_the_others_from_being_deleted(self, project, monkeypatch, broken):
+        """What is left is named, and goes the way the warning says: a model of that name, deleted again."""
+        from prism_lca.engine.brightway_repository import BrightwayRepository
+
+        repo = BrightwayRepository()
+        model = f"half gone {broken}"
+        repo.create_foreground_database(model)
+        seeded = _seed_every_store(model)
+        with monkeypatch.context() as m:
+            _break(m, broken, "remove")
+            answer = repo.delete_foreground_database(model)
+        assert answer["deleted"] == model
+        assert f"{broken.replace('_', ' ')} (disk full)" in answer["warning"]
+
+        # A tag belongs to a model by its process code, so the process is there again before we look.
+        repo.create_foreground_database(model)
+        assert [name for name, has in seeded.items() if has(model)] == [broken]
+        assert repo.delete_foreground_database(model) == {"deleted": model}
+        assert not any(has(model) for has in seeded.values())
+
+    def test_the_way_back_is_open_to_a_name_no_model_is_given_today(self, client, token, project, monkeypatch):
+        """Renaming is how an old name with a slash is repaired; when that fails half-way, it still goes back."""
+        from prism_lca.engine.bootstrap import get_bd
+        from prism_lca.engine.model_cascade import LEFT_UNDER_KEY
+
+        old, new = "PET/bottle", "PET-bottle"
+        client.app.state.repository.create_foreground_database(old)
+        seeded = _seed_every_store(old)
+
+        def rename(source: str, name: str):
+            return client.post("/api/v1/databases/foreground/rename", json={"database": source, "name": name},
+                               headers=token)
+
+        with monkeypatch.context() as m:
+            _break(m, "reports", "rename")
+            assert "warning" in rename(old, new).json()
+        assert rename(new, "PET/other").status_code == 400
+        assert rename(new, old).status_code == 200
+        assert all(has(old) for has in seeded.values())
+        assert LEFT_UNDER_KEY not in get_bd().databases[old]
+        assert rename(old, new).status_code == 200
+        assert rename(new, old).status_code == 400, "whole again, the old name is refused like any other"
+
+    def test_a_chat_file_that_stays_locked_goes_with_the_next_deletion(self, project, monkeypatch):
+        from prism_lca.engine import chat_files
+        from prism_lca.engine.brightway_repository import BrightwayRepository
+        from prism_lca.engine.chat_store import ChatStore
+
+        repo = BrightwayRepository()
+        repo.create_foreground_database("locked chat")
+        free, held = (ChatStore().create_chat("locked chat", t)["id"] for t in ("free", "held"))
+        real = chat_files.delete_chat
+
+        def delete(chat_id: str) -> None:
+            if chat_id == held:
+                raise PermissionError("in use")
+            real(chat_id)
+
+        with monkeypatch.context() as m:
+            m.setattr(chat_files, "delete_chat", delete)
+            assert "chats (in use)" in repo.delete_foreground_database("locked chat")["warning"]
+        assert chat_files.read_chat(free) is None
+        assert [c["id"] for c in ChatStore().list_chats("locked chat")] == [held]
+
+        repo.create_foreground_database("locked chat")
+        assert "warning" not in repo.delete_foreground_database("locked chat")
+        assert chat_files.read_chat(held) is None
 
     @pytest.mark.parametrize("back_as", ["aside-model", "aside-model (2)"])
     def test_every_registered_store_is_set_aside_and_put_back(self, project, back_as):

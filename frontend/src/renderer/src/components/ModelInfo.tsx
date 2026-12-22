@@ -327,7 +327,7 @@ export default function ModelInfo(props: {
     renamingNow.current = new Promise<string>((r) => (landed = r))
     let finalName = props.database
     try {
-      await api('POST', '/api/v1/databases/foreground/rename', {
+      const answer = await api<{ warning?: string }>('POST', '/api/v1/databases/foreground/rename', {
         database: props.database,
         name: next,
         source: 'user'
@@ -339,7 +339,8 @@ export default function ModelInfo(props: {
       // out of the backend's reach — or the folded parameter groups and the chosen result subjects
       // stay behind under a name nothing uses again.
       renameModelKeys(props.database, next)
-      setNameErr(null)
+      // The rename took effect either way; the warning says what stayed under the old name.
+      setNameErr(answer?.warning ?? null)
       setEditingName(false)
       renamedTo.current = next
       finalName = next

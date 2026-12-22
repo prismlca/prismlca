@@ -5,6 +5,7 @@ import { makePrism, type PrismFixture } from '../test/prism'
 import { initAppSettings, setAS } from '../lib/appSettings'
 import { fetchQuery, resetQueryCache } from '../lib/server/useQuery'
 import { invalidateModelCaches } from '../lib/server/modelCaches'
+import { mutationRunner } from '../lib/mutation'
 import { getFolders, reloadFolders } from '../lib/modelFolders'
 
 /**
@@ -614,5 +615,48 @@ describe('dialog submits report when the thing exists', () => {
       name: 'demo',
       error: expect.stringContaining("A workspace named 'demo' already exists.")
     })
+  })
+})
+
+describe('deleting a model', () => {
+  it('takes it off the list and still says what could not be removed', async () => {
+    resetQueryCache()
+    let gone = false
+    const fixture = makePrism({
+      'GET /api/v1/system/info': { current_project: { name: 'demo' } },
+      'GET /api/v1/projects': [{ name: 'demo' }],
+      'GET /api/v1/model/audit': [],
+      'GET /api/v1/databases': () =>
+        gone ? [] : [{ name: 'a', node_count: 1, read_only: false, kind: 'foreground' }],
+      'POST /api/v1/databases/foreground/delete': () => {
+        gone = true
+        return { deleted: 'a', warning: 'Some of its data could not be removed: chats (disk full).' }
+      }
+    })
+    ;(window as unknown as { prism: unknown }).prism = fixture.prism
+    await initAppSettings()
+    const setConfirm = vi.fn()
+    const setError = vi.fn()
+    const run = mutationRunner({ setError })
+    const { result } = renderHook(() =>
+      useProjectModels({
+        run,
+        reloadAudit: async () => {},
+        setConfirm,
+        onProjectSwitched: () => {},
+        renameCanvasRefs: () => false,
+        openModelView: () => {}
+      })
+    )
+    await act(async () => {
+      await result.current.loadProjectsAndDatabases()
+    })
+    act(() => result.current.deleteModel('a'))
+    act(() => setConfirm.mock.calls[0][0].onConfirm())
+    await waitFor(() =>
+      expect(setError).toHaveBeenLastCalledWith(expect.stringMatching(/could not be removed: chats/))
+    )
+    expect(result.current.databases).toEqual([])
+    expect(result.current.activeDb).toBeNull()
   })
 })
