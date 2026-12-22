@@ -235,9 +235,13 @@ def test_a_store_write_waits_while_a_backup_is_copied_over_the_workspace(client,
     threads: list[threading.Thread] = []
 
     def copy_while_a_view_is_saved(*args, **kwargs):
+        if threads:  # `copytree` calls itself for every subfolder, through the name patched here: one save, not one each
+            return copy(*args, **kwargs)
         threads.append(_started(lambda: (ViewStore().put("Bottle", {"zoom": 2}), saved.set())))
         assert not saved.wait(SETTLE_S), "a store wrote into the workspace while the backup was copied over it"
-        return copy(*args, **kwargs)
+        copied = copy(*args, **kwargs)
+        assert not saved.is_set(), "a store wrote into the workspace before the restore had switched back"
+        return copied
 
     monkeypatch.setattr(maintenance.shutil, "copytree", copy_while_a_view_is_saved)
     r = client.post(
