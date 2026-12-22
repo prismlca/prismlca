@@ -359,13 +359,12 @@ def median(values: list[float]) -> float | None:
 
 #: A model's reference unit, as a model or Brightway writes it → factor to the base its results are put per. The
 #: bases are the import's (normalize.py ``BASE``); the names are a model's, not a product list's.
-MASS_UNITS = {"kg": 1.0, "kilogram": 1.0, "g": 0.001, "gram": 0.001, "t": 1000.0, "ton": 1000.0}
-VOLUME_UNITS = {"l": 1.0, "litre": 1.0, "liter": 1.0, "ml": 0.001, "millilitre": 0.001, "milliliter": 0.001,
-                "m3": 1000.0, "cubic meter": 1000.0}
-#: Area and length take every spelling the import reads (normalize.py), and the names a model writes beside them.
+#: Each kind takes every spelling the import reads (normalize.py), and the names a model writes beside them.
+MASS_UNITS = {**IMPORT_UNITS["mass"], "ton": 1000.0}
+VOLUME_UNITS = {**IMPORT_UNITS["volume"], "cubic meter": 1000.0}
 AREA_UNITS = {**IMPORT_UNITS["area"], "square meter": 1.0, "square metre": 1.0, "square centimeter": 1e-4,
               "ha": 1e4, "hectare": 1e4}
-LENGTH_UNITS = {**IMPORT_UNITS["length"], "millimeter": 1e-3, "centimeter": 1e-2, "kilometer": 1e3, "kilometre": 1e3}
+LENGTH_UNITS = IMPORT_UNITS["length"]
 REFERENCE_UNITS = {"kg": MASS_UNITS, "l": VOLUME_UNITS, "m²": AREA_UNITS, "m": LENGTH_UNITS}
 #: The measured bases a result is put per, in this order (normalize.py ``MEASURED_BASES``).
 BASES = tuple(REFERENCE_UNITS)

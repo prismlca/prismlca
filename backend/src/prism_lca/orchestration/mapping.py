@@ -32,6 +32,7 @@ from prism_lca.orchestration import number_format
 from prism_lca.orchestration.connectors.base import SchemaSample, SourceRecord
 from prism_lca.orchestration.normalize import (
     CONTENT,
+    CONTENT_TARGET,
     DECIMAL_POINT,
     EXTRA,
     FIELDS,
@@ -50,6 +51,7 @@ from prism_lca.orchestration.normalize import (
     parse_quantity,
     split_path,
     unit_kind,
+    unit_symbol,
 )
 
 #: Each field's own name(s) in English, as a header would write them.
@@ -80,8 +82,9 @@ _PUNCT = re.compile(r"[\s._\-/#:]+")
 
 
 def header_unit(label: str) -> str | None:
+    """The measured unit a header names, as the mapping offers it: g for "Gewicht (Gramm)"."""
     match = _UNIT_IN_HEADER.search(label)
-    return match.group(1) if match and unit_kind(match.group(1)) else None
+    return unit_symbol(match.group(1)) if match and unit_kind(match.group(1)) else None
 
 
 def _plain_header(label: str) -> str:
@@ -113,8 +116,8 @@ def column_facts(records: list[SourceRecord], label: str) -> dict:
         "unique": len(set(codes)) == len(codes) and len(values) == len(records) and bool(values),
         "gtin": bool(codes) and sum(gtin_valid(c) for c in codes) >= 0.9 * len(codes),
         "kind": _quantity_kind(values, header_unit(label)),
-        # Whether any cell reads as an area or a length by its own unit: a count column must not keep such cells.
-        "area_or_length": any(_cell_kind(v, None)[0] in ("area", "length") for v in values),
+        # Whether any cell reads as a measured kind by its own unit: a count column must not keep such cells.
+        "measured": any(_cell_kind(v, None)[0] in UNITS for v in values),
         "path_order": path_order(values),
         "path_example": next((parts for parts in map(split_path, values) if len(parts) > 1), None),
         "numbers": number_format.column_numbers(values),
@@ -200,9 +203,9 @@ def _read_cells(spec: dict, values: list[Any]) -> set[int]:
 
 def _carried(spec: dict, fact: dict, values: list[Any], taken: set) -> tuple[dict, str | None]:
     """A previous import's column as this one maps it, and the field it moved from, for a count column whose unit or
-    some of whose cells are a length or an area (read as counts before those kinds were known, refused as a count
-    now). A count column the person gave a length or area unit ("m") is that unit's field now: a count in m is no
-    longer a mapping, and the person said metres. A count column whose cells carry their own units moves to
+    some of whose cells are of a measured kind (a length, an area, a "5 Liter": read as counts before those units
+    were known, refused as a count now). A count column the person gave such a unit ("m", "Liter") is that unit's
+    field now: a count in m is no longer a mapping, and the person said metres. A count column whose cells carry their own units moves to
     ``content``, which reads each cell by its unit, the counted ones as counts — but only where that keeps every cell
     the count read and reads more; a column unit for bare numbers ("Wl" for 20) is lost in a content, so such a
     column keeps its mapping, and the preview names the cells it cannot read. Any other column is carried as it
@@ -211,9 +214,11 @@ def _carried(spec: dict, fact: dict, values: list[Any], taken: set) -> tuple[dic
         return spec, None
     kept = {k: v for k, v in spec.items() if k not in ("field", "unit")}
     unit_is = unit_kind(spec.get("unit"))
-    if unit_is in ("area", "length"):
-        return ({"field": unit_is, "unit": spec["unit"]} | kept, "count") if unit_is not in taken else (spec, None)
-    if not fact["area_or_length"] or CONTENT in taken:
+    if unit_is:
+        field = CONTENT_TARGET[unit_is]
+        moved = {"field": field, "unit": unit_symbol(spec["unit"])} | kept
+        return (moved, "count") if field not in taken else (spec, None)
+    if not fact["measured"] or CONTENT in taken:
         return spec, None
     content = {"field": CONTENT} | kept
     before, after = _read_cells(spec, values), _read_cells(content, values)
@@ -228,7 +233,7 @@ def _header_unit_for(field: str, label: str) -> str | None:
 
 def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | None = None) -> dict:
     """A mapping to confirm, with the reason for each column (``why``: previous, kinds — a previous count column that
-    now reads as a length, an area or a content, see :func:`_carried` —, data, header, none) and for the number
+    now reads as a measured kind or a content, see :func:`_carried` —, data, header, none) and for the number
     format of each column of numbers (``number_why``: previous, data, changed — see :func:`number_format.propose`)."""
     prev_columns = (previous or {}).get("columns") or {}
     columns: dict[str, dict] = {}

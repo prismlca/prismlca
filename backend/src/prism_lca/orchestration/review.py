@@ -33,7 +33,13 @@ from prism_lca.engine.review_log import ReviewLogStore, grades_at
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import family_behind, reference_check, scoring, setting_doubts, store
 from prism_lca.orchestration import profile as profiles
-from prism_lca.orchestration.normalize import MEASURED_BASES
+from prism_lca.orchestration.normalize import (
+    CONTENT_TARGET,
+    MEASURED_BASES,
+    UNITS,
+    unit_key,
+    unit_kind,
+)
 from prism_lca.orchestration.portfolios import check_portfolio
 
 #: Share of each family's yellow and green models in the sample, at least one.
@@ -292,7 +298,10 @@ class _Portfolio:
         """The product's net mass (kg), volume (l), area (m²) and length (m), as far as its data gave them, keyed by
         their base unit, its gross mass (``gross_kg``) and its declared count (``count``: value and unit). Results
         are put per the first of the measured ones (normalize.py ``MEASURED_BASES``), else per counted unit, never
-        per gross mass: that holds the packaging too."""
+        per gross mass: that holds the packaging too.
+
+        A count kept in a unit that is a measured one by now ("5 Liter", imported before the word was read) is that
+        quantity here too, so the product compares the same before its next import as after it."""
         data = _load(self._revisions.get(revision_id)) if revision_id else None
         out: dict[str, Any] = {}
         for field, base in (*MEASURED_BASES, ("mass_gross", "kg")):
@@ -302,6 +311,11 @@ class _Portfolio:
         count = (data or {}).get("count")
         if isinstance(count, dict) and _num(count.get("value")) and isinstance(count.get("unit"), str) \
                 and count["unit"]:
+            kind = unit_kind(count["unit"])
+            if kind:
+                base = dict(MEASURED_BASES)[CONTENT_TARGET[kind]]
+                out.setdefault(base, float(count["value"]) * UNITS[kind][unit_key(count["unit"])])
+                return out
             out["count"] = {"value": float(count["value"]), "unit": count["unit"]}
         return out
 

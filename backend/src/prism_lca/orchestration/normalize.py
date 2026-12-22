@@ -80,8 +80,31 @@ ROOT_FIRST, LEAF_FIRST = "root_first", "leaf_first"
 MASS_UNITS = {"mg": 1e-6, "g": 1e-3, "gr": 1e-3, "kg": 1.0, "t": 1000.0, "lb": 0.45359237, "oz": 0.028349523125}
 VOLUME_UNITS = {"ml": 1e-3, "cl": 1e-2, "dl": 0.1, "l": 1.0, "ltr": 1.0, "m3": 1000.0, "m³": 1000.0}
 AREA_UNITS = {"mm²": 1e-6, "mm2": 1e-6, "cm²": 1e-4, "cm2": 1e-4, "m²": 1.0, "m2": 1.0, "qm": 1.0}
-LENGTH_UNITS = {"mm": 1e-3, "cm": 1e-2, "m": 1.0, "km": 1000.0, "meter": 1.0, "meters": 1.0, "metre": 1.0,
-                "metres": 1.0}
+LENGTH_UNITS = {"mm": 1e-3, "cm": 1e-2, "m": 1.0, "km": 1000.0}
+#: The usual German and English words for those units, singular and plural → the symbol each stands for. Left out is
+#: a word that names two amounts or something else: "ton" (metric, short or long; the German for clay), "Pfund"
+#: (500 g, or the English pound). Such a word stays what any unknown unit is, a count's unit.
+SPELLED_UNITS = {
+    "mg": ("milligramm", "milligram", "milligrams"),
+    "g": ("gramm", "gram", "grams", "gramme", "grammes"),
+    "kg": ("kilogramm", "kilogram", "kilograms", "kilogramme", "kilogrammes", "kilo", "kilos"),
+    "t": ("tonne", "tonnen", "tonnes"),
+    "lb": ("pound", "pounds", "lbs"),
+    "oz": ("ounce", "ounces"),
+    "ml": ("milliliter", "milliliters", "millilitre", "millilitres"),
+    "cl": ("zentiliter", "centiliter", "centiliters", "centilitre", "centilitres"),
+    "dl": ("deziliter", "deciliter", "deciliters", "decilitre", "decilitres"),
+    "l": ("liter", "liters", "litre", "litres"),
+    "m3": ("kubikmeter",),
+    "cm²": ("quadratzentimeter",),
+    "m²": ("quadratmeter",),
+    "mm": ("millimeter", "millimeters", "millimetre", "millimetres"),
+    "cm": ("zentimeter", "centimeter", "centimeters", "centimetre", "centimetres"),
+    "m": ("meter", "meters", "metre", "metres"),
+    "km": ("kilometer", "kilometers", "kilometre", "kilometres"),
+}
+for _units in (MASS_UNITS, VOLUME_UNITS, AREA_UNITS, LENGTH_UNITS):
+    _units.update({word: _units[symbol] for symbol, words in SPELLED_UNITS.items() if symbol in _units for word in words})
 #: The measured kinds: their units and base unit. A count is none of them.
 UNITS = {"mass": MASS_UNITS, "volume": VOLUME_UNITS, "area": AREA_UNITS, "length": LENGTH_UNITS}
 BASE = {"mass": "kg", "volume": "l", "area": "m²", "length": "m"}
@@ -124,6 +147,17 @@ def unit_kind(unit: str | None) -> str | None:
     """The measured kind a unit belongs to, or None (a count's unit, or no unit)."""
     u = unit_key(unit or "")
     return next((kind for kind, units in UNITS.items() if u in units), None)
+
+
+#: Every other way to write a unit → the symbol the column mapping offers for it ("Gramm" → g, "m2" → m²).
+_SYMBOL = {word: symbol for symbol, words in SPELLED_UNITS.items() for word in words} | {
+    "gr": "g", "ltr": "l", "m³": "m3", "mm2": "mm²", "cm2": "cm²", "m2": "m²", "qm": "m²"}
+
+
+def unit_symbol(unit: str) -> str:
+    """A measured unit in the one spelling the column mapping offers; any other text as it is."""
+    key = unit_key(unit)
+    return _SYMBOL.get(key, key) if unit_kind(unit) else unit
 
 
 def field_kind(field: str) -> str | None:

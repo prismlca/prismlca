@@ -28,7 +28,7 @@ from typing import Any
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import store
-from prism_lca.orchestration.normalize import BASE, MEASURED_BASES, UNITS, unit_kind
+from prism_lca.orchestration.normalize import BASE, MEASURED_BASES, UNITS, unit_key, unit_kind
 
 PIECE = "piece"
 #: How far from a supplier value a model may be, as a factor either way, when the value names none.
@@ -86,7 +86,7 @@ def anchor_tolerance(settings: dict | None) -> float:
 
 # -- supplier values ---------------------------------------------------------------------------------------
 def _supplier_row(r: sqlite3.Row) -> dict:
-    return {"value": r["value"], "unit": r["unit"], "per": r["per"], "method": _load(r["method"]),
+    return {"value": r["value"], "unit": r["unit"], "per": _base_spelling(r["per"]), "method": _load(r["method"]),
             "method_key": _method_of(r["method"]), "tolerance": r["tolerance"], "source": r["source"],
             "boundary": r["boundary"], "origin": r["origin"], "set_at": r["set_at"], "set_by": r["set_by"]}
 
@@ -99,11 +99,10 @@ def supplier_values(conn: sqlite3.Connection, portfolio_id: str) -> dict[str, di
 
 
 def _base_spelling(per: str) -> str:
-    """A supplier value's ``per`` in the spelling results are put per, where it names an area or length's base unit
-    in another spelling ("m2", "qm", "Meter" → m², m), so that it meets the product's basis; "cm" stays: per cm is
-    not per m."""
+    """A supplier value's ``per`` in the spelling results are put per, where it names a base unit in another spelling
+    ("m2", "qm", "Meter", "Liter" → m², m, l), so that it meets the product's basis; "cm" stays: per cm is not per m."""
     kind = unit_kind(per)
-    return BASE[kind] if kind in ("area", "length") and UNITS[kind][per.lower()] == 1.0 else per
+    return BASE[kind] if kind and UNITS[kind][unit_key(per)] == 1.0 else per
 
 
 def clean_supplier(raw: dict) -> dict:
@@ -115,7 +114,7 @@ def clean_supplier(raw: dict) -> dict:
     if not unit:
         raise _bad("Say the supplier value's unit, as the result's unit is written (kg CO2-Eq).")
     per = " ".join(str(raw.get("per") or PIECE).split())[:40]
-    per = per.lower() if per.lower() in (PIECE, "kg", "l") else _base_spelling(per)
+    per = PIECE if per.lower() == PIECE else _base_spelling(per)
     method = raw.get("method")
     if not isinstance(method, list) or not method or not all(isinstance(p, str) and p for p in method):
         raise _bad("Choose the indicator the supplier value is for.")
