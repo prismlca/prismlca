@@ -46,6 +46,22 @@ def test_classification_proposals_land_only_on_pending_products(client, project)
     assert fams == [{"name": "Shampoo", "products": 2}, {"name": "Liquid soap", "products": 1}]
 
 
+def test_the_run_gets_every_family_with_the_categories_of_its_products(client, project):
+    """A batch is shown the families of its own categories first, and a family left out would be named again."""
+    pid = portfolio(client)
+    n = 320
+    rows = [[f"F-{i}", f"Product {i}", *ROWS[1][2:]] for i in range(n)] + [ROWS[2]]
+    run_import(client, pid, xlsx(rows))
+    items = client.get(f"{API}/portfolios/{pid}/classify/pending", headers=H).json()["items"]
+    decisions = [{"product_id": i["product_id"], "family": f"Family {i['key']}"}
+                 for i in items if i["key"].startswith("F-")]
+    _ok(client.post(f"{API}/portfolios/{pid}/classify/apply", json={"decisions": decisions}, headers=H))
+    pending = client.get(f"{API}/portfolios/{pid}/classify/pending", headers=H).json()
+    assert len(pending["items"]) == 1 and len(pending["families"]) == n
+    category = next(i["category"] for i in items if i["key"] == "F-0")
+    assert category and all(f["categories"] == [category] for f in pending["families"])
+
+
 def test_unclassifiable_and_back_to_pending(client, project):
     pid = portfolio(client)
     run_import(client, pid, xlsx(ROWS))

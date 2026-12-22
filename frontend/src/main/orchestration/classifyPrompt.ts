@@ -11,6 +11,7 @@
  * like an instruction is still a description.
  */
 import { collectText, type CostSample } from '../ai/stream'
+import { FAMILY_LIST_CHARS, NAME_OVERHEAD } from './classifyBatches'
 
 /** One product as the backend hands it over (`/classify/pending`). */
 export interface ClassifyItem {
@@ -162,22 +163,29 @@ export function keyedReason(reason: string, items: ClassifyItem[]): string {
 }
 
 /** Tokens a run over these items would take, low to high. Input is counted from the text that goes
- *  out (about four characters a token); the high end adds the family list, which grows as the run
- *  goes. Output comes from the answer's shape, and its high end allows for a model that thinks before
- *  it answers. */
-export function estimateTokens(items: ClassifyItem[]): {
+ *  out (about four characters a token), the families the list has already included; the high end adds
+ *  the families the run may name as it goes: one for every three products, of which a batch sees half
+ *  on average. Output comes from the answer's shape, and its high end allows for a model that thinks
+ *  before it answers. */
+export function estimateTokens(
+  items: ClassifyItem[],
+  known: { name: string }[] = []
+): {
   input: { low: number; high: number }
   output: { low: number; high: number }
 } {
-  let low = 0
+  let text = 0
   let batches = 0
   for (let start = 0; start < items.length; start += CLASSIFY_BATCH) {
     const batch = items.slice(start, start + CLASSIFY_BATCH)
-    low += Math.ceil((SYSTEM_CLASSIFY.length + classifyMessage(batch, []).length) / 4)
+    text += Math.ceil((SYSTEM_CLASSIFY.length + classifyMessage(batch, []).length) / 4)
     batches += 1
   }
+  const listed = known.reduce((n, f) => n + f.name.length + NAME_OVERHEAD, 0)
+  const named = (items.length / 3 / 2) * (20 + NAME_OVERHEAD)
+  const shown = (chars: number): number => batches * Math.ceil(Math.min(chars, FAMILY_LIST_CHARS) / 4)
   return {
-    input: { low, high: low + batches * 800 },
+    input: { low: text + shown(listed), high: text + shown(listed + named) },
     output: { low: items.length * 30, high: items.length * 150 }
   }
 }

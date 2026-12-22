@@ -23,7 +23,6 @@ from prism_lca.orchestration import store, tree
 from prism_lca.orchestration.portfolios import check_portfolio
 
 MAX_PENDING = 5_000
-MAX_FAMILIES_SHOWN = 300
 MAX_FAMILY_NAME = 60
 STATES = ("pending", "proposed", "confirmed", "unclassifiable")
 
@@ -32,6 +31,10 @@ def _clip(text: str | None, limit: int) -> str | None:
     if not text:
         return None
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _category(levels: list[str] | None) -> str | None:
+    return " > ".join(levels or []) or None
 
 
 def _size(fields: dict) -> str | None:
@@ -52,6 +55,22 @@ def families(conn: sqlite3.Connection, portfolio_id: str) -> list[dict]:
             (portfolio_id,),
         )
     ]
+
+
+def _families_shown(conn: sqlite3.Connection, portfolio_id: str) -> list[dict]:
+    """Every family with the categories its products come from, written as a pending product's category is. None is
+    left out here: the run shows each batch the families of its own categories first (classifyBatches.ts)."""
+    categories: dict[str, set[str]] = {}
+    for r in conn.execute(
+        "SELECT DISTINCT p.family_key, json_extract(r.normalized, '$.category_hints') AS hints "
+        "FROM product p JOIN product_revision r ON r.id = p.current_revision_id "
+        "WHERE p.portfolio_id = ? AND p.family_key IS NOT NULL",
+        (portfolio_id,),
+    ):
+        path = _category(json.loads(r["hints"]) if r["hints"] else None)
+        if path:
+            categories.setdefault(r["family_key"].lower(), set()).add(path)
+    return [{**f, "categories": sorted(categories.get(f["name"].lower(), ()))} for f in families(conn, portfolio_id)]
 
 
 def pending(portfolio_id: str, limit: int = MAX_PENDING) -> dict:
@@ -78,7 +97,7 @@ def pending(portfolio_id: str, limit: int = MAX_PENDING) -> dict:
                 "key": r["external_key"],
                 "name": f.get("name"),
                 "brand": f.get("brand"),
-                "category": " > ".join(f.get("category_hints") or []) or None,
+                "category": _category(f.get("category_hints")),
                 "size": _size(f),
                 "description": _clip(f.get("description"), 400),
                 "ingredients": _clip(f.get("ingredients"), 200),
@@ -90,7 +109,7 @@ def pending(portfolio_id: str, limit: int = MAX_PENDING) -> dict:
         return {
             "total": total,
             "items": items[: max(1, min(limit, MAX_PENDING))],
-            "families": families(conn, portfolio_id)[:MAX_FAMILIES_SHOWN],
+            "families": _families_shown(conn, portfolio_id),
         }
 
 

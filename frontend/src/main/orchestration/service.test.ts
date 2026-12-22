@@ -62,12 +62,13 @@ vi.mock('./classifyPrompt', async (importActual) => {
 const { registerOrchestrationIpc } = await import('./service')
 const { orchestrationSwitched } = await import('./runs')
 
+let category: string | null = null
 const item = (i: number): unknown => ({
   product_id: `p${i}`,
   key: `K${i}`,
   name: `Product ${i}`,
   brand: null,
-  category: null,
+  category,
   size: null,
   description: null,
   ingredients: null,
@@ -98,7 +99,7 @@ describe('the orchestration model calls', () => {
             body: {
               total: pending,
               items: Array.from({ length: pending }, (_, i) => item(i)),
-              families: [{ name: 'Soap', products: 4 }]
+              families: [{ name: 'Soap', products: 4, categories: ['Care'] }]
             }
           }
         }
@@ -127,13 +128,31 @@ describe('the orchestration model calls', () => {
     role = 'profile/model'
     const res = (await handlers.get('orchestration:classify')!({}, 'pf')) as Record<string, unknown>
     expect(res).toEqual({ done: 60, total: 60, proposed: 57, unclassifiable: 3 })
-    expect(batches.map((b) => b.items.length)).toEqual([25, 25, 10])
+    expect(batches.map((b) => b.items.length)).toEqual([25, 10, 25])
     expect(batches.every((b) => b.model === 'profile/model')).toBe(true)
     expect(batches[0].families).toEqual(['Soap'])
     expect(batches[2].families).toEqual(expect.arrayContaining(['Soap', 'Family 1']))
     const applied = calls.filter((c) => c.path.endsWith('/classify/apply'))
     expect(applied).toHaveLength(3)
     expect(applied.every((c) => c.path === '/api/v1/orchestration/portfolios/pf/classify/apply')).toBe(true)
+  })
+
+  it('products of one category are asked one batch after the other', async () => {
+    pending = 60
+    category = 'Care'
+    let running = 0
+    let most = 0
+    onBatch.during = async () => {
+      most = Math.max(most, ++running)
+      await new Promise((resolve) => setTimeout(resolve, 1))
+      running -= 1
+      return true
+    }
+    const res = (await handlers.get('orchestration:classify')!({}, 'pf')) as Record<string, unknown>
+    category = null
+    expect(res).toMatchObject({ done: 60 })
+    expect(most).toBe(1)
+    expect(batches[1].families).toContain('Family 1')
   })
 
   it('without a model in the profile, the import model or the default classifies', async () => {
