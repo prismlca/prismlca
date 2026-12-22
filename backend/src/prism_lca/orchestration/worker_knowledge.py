@@ -96,8 +96,8 @@ def _cites_range(conn: sqlite3.Connection, ctx: dict, raw: dict) -> dict | None:
 #: What a worker of a knowledge re-check is told when it tries to write: the run checks models against the knowledge
 #: base as it stood when the run started, so nothing in it moves while the run is under way.
 READ_ONLY = ("This run checks models against the knowledge base and changes nothing in it. If an entry you were "
-             "handed looks wrong, or contradicts another, answer it as \"unclear\" in finish with the reason: a person "
-             "reads it there.")
+             "handed looks wrong, or contradicts another, answer it as \"unclear\" in finish with the reason, and name "
+             "in conflicts_with what it contradicts: a person reads it there.")
 
 
 def _read_only(conn: sqlite3.Connection, ctx: dict) -> dict | None:

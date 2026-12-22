@@ -116,7 +116,7 @@ def product_fields() -> dict[str, Field]:
         "unchecked_knowledge": Scalar(BOOL, "(CASE WHEN b.id IS NULL OR b.attempt_id IS NULL THEN NULL ELSE EXISTS ("
                                             f"SELECT 1 FROM knowledge k WHERE {knowledge_seen.OPEN}) END)",
                                       "whether a knowledge entry for its family, or for all families, holds in a "
-                                      "version its model has not seen",
+                                      "version its model has not seen, and no contradiction it reported of it is open",
                                       unknown="the model is not published"),
         "uses_knowledge": Function(BOOL, ("entry",), _uses_knowledge,
                                    "whether its model applied that knowledge entry, e.g. uses_knowledge(\"K-0042\")",

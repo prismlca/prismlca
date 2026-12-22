@@ -95,6 +95,8 @@ export interface RecheckAnswer {
   version: number
   result: 'applied' | 'satisfied' | 'not_applicable' | 'unclear'
   reason?: string
+  /** With `unclear`: what the entry contradicts, as the knowledge base marks it. */
+  conflicts_with?: string[]
 }
 
 export interface WorkOrder {

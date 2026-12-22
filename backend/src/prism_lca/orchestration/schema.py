@@ -685,6 +685,29 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX precheck_ledger_order ON precheck_ledger(work_order_id);
     """,
+    # 15 — contradictions in the knowledge base that the workers of a re-check named (knowledge_conflicts.py).
+    """
+    CREATE TABLE knowledge_conflict (        -- a model's worker could not follow an entry, for what it contradicts
+      binding_id TEXT NOT NULL,
+      knowledge_id TEXT NOT NULL,           -- the entry answered "unclear", at this version
+      version INTEGER NOT NULL,
+      other TEXT NOT NULL,                  -- what it contradicts: 'K-0005', 'profile: boundary', 'rule R3'
+      other_version INTEGER,                -- of an entry, then
+      other_value TEXT,                     -- JSON: what the setting or the rule said then
+      reason TEXT,                          -- the worker's one sentence
+      task_id TEXT,
+      attempt_id TEXT,
+      product_revision_id TEXT NOT NULL,    -- the product data and the family it was answered under
+      family_key TEXT,
+      at TEXT NOT NULL,
+      closed_at TEXT,                       -- NULL: open, and the entry stays back from this model
+      closed_by TEXT CHECK (closed_by IN ('changed','person','answered')),
+      note TEXT,                            -- a person's: how the two go together
+      PRIMARY KEY (binding_id, knowledge_id, version, other)
+    );
+    CREATE INDEX knowledge_conflict_entry ON knowledge_conflict(knowledge_id, closed_at);
+    CREATE INDEX knowledge_conflict_other ON knowledge_conflict(other);
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

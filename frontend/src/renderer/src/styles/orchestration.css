@@ -410,3 +410,10 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-unit-pick { max-width: 28ch; white-space: normal; }
 .orch-unit-pick .hint-sm { margin: 0; }
 .orch-mapping .orch-unit-select { max-width: 170px; }
+
+/* Contradictions in the knowledge base, above its entries, until a person has resolved them. */
+.orch-conflicts { margin: 10px 0 14px; }
+.orch-conflicts h5 { margin: 0 0 4px; font-size: var(--fs-sec); font-weight: 600; }
+.orch-conflicts .orch-decision { font-size: var(--fs-sec); }
+.orch-conflicts .orch-decision > .hint-sm { margin: 0; }
+.orch-knowledge-table tbody tr.on { scroll-margin-top: 32px; } /* below the table's fixed head */

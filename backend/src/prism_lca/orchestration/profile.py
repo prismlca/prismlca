@@ -22,7 +22,7 @@ from typing import Any
 from prism_lca.engine._store import now_iso
 from prism_lca.engine.skills_store import SkillStore
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import basis, bindings, store
+from prism_lca.orchestration import basis, bindings, knowledge_conflicts, store
 from prism_lca.orchestration.portfolios import check_portfolio
 from prism_lca.orchestration.profile_format import default_body, filled, validate
 
@@ -93,6 +93,7 @@ def write_profile(portfolio_id: str, body: Any, backgrounds: list[str], author: 
             "INSERT INTO profile_revision (id, portfolio_id, rev, body, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?)",
             (str(uuid.uuid4()), portfolio_id, rev, json.dumps(clean, ensure_ascii=False), now_iso(), author),
         )
+        knowledge_conflicts.settings_moved(conn, portfolio_id)
         changes = basis.profile_changes(json.loads(row["body"]), clean) if row else []
         outdated = bindings.outdate_behind(conn, portfolio_id, f"the {basis.named(changes)}", confirm) \
             if changes else 0
@@ -185,6 +186,7 @@ def write_rules(portfolio_id: str, skill_ids: list[str], rules: list[Any], autho
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (str(uuid.uuid4()), portfolio_id, rev, new["skills"], new["rules"], now_iso(), author),
         )
+        knowledge_conflicts.settings_moved(conn, portfolio_id)
         # The rules bind as a whole: any change leaves the models built on the earlier ones behind (basis.py).
         changes = basis.rule_changes(row, new)
         outdated = bindings.outdate_behind(conn, portfolio_id, f"the fixed rules ({basis.named(changes)})",

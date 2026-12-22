@@ -20,6 +20,7 @@ from prism_lca.errors import PrismError
 from prism_lca.orchestration import (
     basis,
     claims,
+    knowledge_conflicts,
     knowledge_seen,
     ledger,
     pilots,
@@ -625,6 +626,9 @@ def record_finish(attempt_id: str, status: str, payload: dict) -> dict:
             # A knowledge re-check's worker answers every entry it was handed (knowledge_seen.py).
             if why := knowledge_seen.unanswered(conn, row["task_id"], attempt_id, payload.get("knowledge")):
                 raise PrismError(why, code="finish_knowledge_unanswered", status_code=409)
+        # In the form a marking keeps, or refused with what can be named (knowledge_conflicts.py).
+        if why := knowledge_conflicts.clean(conn, row["task_id"], payload.get("knowledge") or []):
+            raise PrismError(why, code="finish_knowledge_unanswered", status_code=409)
         conn.execute("UPDATE attempt SET finish_status = ?, finish = ? WHERE id = ?",
                      (status, _dump(payload), attempt_id))
         event(conn, row["run_id"], row["task_id"], "finish", {"status": status})

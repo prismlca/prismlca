@@ -1,7 +1,8 @@
 /**
  * A knowledge re-check's target: the entries it is checked against — open for its model at the dry run, handed to
- * its worker once started —, what a pre-check said of each, and, after its run, what the worker answered for each, with its reason. An entry
- * without an answer stays open for the model and comes up in the next re-check.
+ * its worker once started —, what a pre-check said of each, and, after its run, what the worker answered for
+ * each, with its reason. An entry without an answer stays open for the model and comes up in the next re-check;
+ * one answered as contradicting something else waits until that is resolved on the Knowledge tab.
  */
 import type { PrecheckVerdict, RecheckAnswer, RecheckEntry } from './workOrderApi'
 
@@ -55,7 +56,10 @@ export function RecheckAnswers({ answers }: { answers: RecheckAnswer[] }): JSX.E
     <ul className="orch-wo-ops" aria-label="What the AI worker answered">
       {answers.map((a) => (
         <li key={`${a.id}@${a.version}`}>
-          {a.id}: {RESULT_LABEL[a.result]}
+          {a.id}:{' '}
+          {a.conflicts_with?.length
+            ? `unclear, contradicts ${a.conflicts_with.join(', ')} (see Contradictions on the Knowledge tab)`
+            : RESULT_LABEL[a.result]}
           {a.reason ? ` — ${a.reason}` : ''}
         </li>
       ))}

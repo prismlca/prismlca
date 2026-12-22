@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from prism_lca.orchestration import (
     copied_texts,
     knowledge,
+    knowledge_conflicts,
     pilots,
     precedents,
     store,
@@ -82,6 +83,12 @@ class ClaimBody(BaseModel):
 
 class SeenBody(BaseModel):
     ids: list[str] | None = Field(default=None, max_length=500)  # none: every entry not seen yet
+
+
+class SettleBody(BaseModel):
+    entry: str = Field(max_length=100)
+    other: str = Field(max_length=100)
+    note: str = Field(max_length=knowledge_conflicts.MAX_NOTE)
 
 
 class PlanBody(BaseModel):
@@ -163,6 +170,16 @@ def withdraw_knowledge(kid: str, body: WithdrawBody) -> dict:
 @router.post("/portfolios/{portfolio_id}/knowledge/seen", summary="Mark workers' entries as read by a person")
 def knowledge_seen(portfolio_id: str, body: SeenBody) -> dict:
     return knowledge.mark_seen(portfolio_id, body.ids)
+
+
+@router.get("/portfolios/{portfolio_id}/knowledge-conflicts", summary="Contradictions the models' re-checks named")
+def list_conflicts(portfolio_id: str) -> dict:
+    return knowledge_conflicts.listing(portfolio_id)
+
+
+@router.post("/portfolios/{portfolio_id}/knowledge-conflicts/settle", summary="Both hold: say how they go together")
+def settle_conflict(portfolio_id: str, body: SettleBody) -> dict:
+    return knowledge_conflicts.settle(portfolio_id, body.entry, body.other, body.note)
 
 
 # -- a worker's knowledge base and claims -----------------------------------------------------------------

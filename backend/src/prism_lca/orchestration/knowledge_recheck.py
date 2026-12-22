@@ -6,7 +6,9 @@ AI worker — with three things of its own:
 
 - **The start freezes the entries.** In the start's own transaction each target gets the entries open for its model
   then (``work_target.entries``), at most :data:`PER_TARGET` of them; its worker is handed exactly those and answers
-  each in its finish (applied, already satisfied, not applicable, unclear). What is written after the start, and
+  each in its finish (applied, already satisfied, not applicable, unclear). An entry a model answered as
+  contradicting something else is not handed to it again until that is resolved (knowledge_conflicts.py), unlike one
+  answered unclear for another reason. What is written after the start, and
   what did not fit, stays open for the next re-check. A target with nothing open any more ends at once as unchanged.
 - **The knowledge base is read only** for its workers (worker_knowledge.py): the run checks against the entries as
   they stood when it started, and none of its workers moves them while it is under way.
@@ -22,7 +24,7 @@ import json
 import sqlite3
 
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import knowledge_seen, store
+from prism_lca.orchestration import knowledge_conflicts, knowledge_seen, store
 
 TITLE = "Newer knowledge"
 SELECTION = "unchecked_knowledge"
@@ -65,10 +67,15 @@ def _handed_before(conn: sqlite3.Connection, product_id: str) -> set[tuple[str, 
 
 def _chosen(conn: sqlite3.Connection, binding_id: str, product_id: str) -> tuple[list[dict], int]:
     """The entries a worker would be handed now, and how many open ones wait for a later check. Those an earlier
-    re-check handed already come last, so that entries answered unclear never keep the others from their turn."""
+    re-check handed already come last, so that entries answered unclear never keep the others from their turn. Each
+    carries what a person said on a contradiction of it (``notes``)."""
     entries = knowledge_seen.open_entries(conn, binding_id)
     handed = _handed_before(conn, product_id)
     entries.sort(key=lambda e: (e.get("id"), e.get("version")) in handed)  # stable: family first, oldest first
+    if entries:
+        portfolio = conn.execute("SELECT portfolio_id FROM product WHERE id = ?", (product_id,)).fetchone()[0]
+        said = knowledge_conflicts.notes(conn, portfolio)
+        entries = [{**e, "notes": said[e["id"]]} if e["id"] in said else e for e in entries]
     return entries[:PER_TARGET], max(0, len(entries) - PER_TARGET)
 
 

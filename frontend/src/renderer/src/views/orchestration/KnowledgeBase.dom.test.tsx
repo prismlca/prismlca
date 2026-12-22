@@ -62,6 +62,7 @@ function mount() {
   const onWorkOrder = vi.fn()
   renderWithPrism(<KnowledgeBase portfolioId="pf" onGoToChat={onGoToChat} onWorkOrder={onWorkOrder} />, {
     routes: {
+      [`GET ${B}/portfolios/pf/knowledge-conflicts`]: { conflicts: [] },
       [`GET ${B}/portfolios/pf/knowledge`]: (_b: unknown, path: string) => ({
         ...page(path.includes('group=followers') ? [fresh] : [entry('K-0001'), fresh]),
         unseen: 1
@@ -147,6 +148,7 @@ describe('the knowledge base', () => {
     const replace = vi.fn((_body: unknown, _path: string) => ({ entry: fresh, affected: [] }))
     renderWithPrism(<KnowledgeBase portfolioId="pf" onGoToChat={() => {}} />, {
       routes: {
+        [`GET ${B}/portfolios/pf/knowledge-conflicts`]: { conflicts: [] },
         [`GET ${B}/portfolios/pf/knowledge`]: { ...page([entry('K-0001'), fresh]), unseen: 1 },
         [`GET ${B}/knowledge/K-0001`]: () => new Promise((r) => (late = r)),
         [`GET ${B}/knowledge/K-0002`]: { ...fresh, version: 3, history: [], models: [] },
