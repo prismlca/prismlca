@@ -74,6 +74,11 @@ def doubts_of(review: str) -> list[dict] | None:
     return out
 
 
+def is_settings_line(finding: str) -> bool:
+    """Whether a finding is the one that collects the doubts about the run's settings."""
+    return bool(_LINE.match(_unbold(finding)))
+
+
 def _unbold(line: str) -> str:
     return re.sub(r"\*\*|__", "", line)
 

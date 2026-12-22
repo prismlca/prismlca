@@ -8,7 +8,9 @@ Monte Carlo or pedigree values:
 
 G  the gates still failed after the last attempt ............ 100 (red, the rest does not matter)
 H  health: 25 per error (at most 50) + 4 per warning (at most 16)
-R  review findings left open ................................ 8 each (at most 24)
+R  findings of the last AI review left open, by the reviewer's grade: 25 per "Blocking" (at most 50)
+   + 2 per "Should fix" (at most 10); "Worth a look", doubts about the run's settings and the finding about the
+   literature range (C counts that) 0; a finding whose grade is not known counts as "Should fix". What was fixed or rejected counts nothing
 A  assumptions by weight: sum over the inputs they touch of min(1, |share|) × 40 × q (at most 40);
    share = the input's part of the lead method's result (1 when it is not known), q = 1 for an estimate,
    0.5 when it rests on a knowledge entry with a source; several assumptions on one input count once
@@ -28,7 +30,7 @@ B  inside its family's literature range while no reference counts against it ...
    (only a range from two studies or more, bounded on both sides)
 
 The light: red when G applies or P before B reaches the red threshold (B never takes a model out of red), yellow from
-the yellow threshold, green below.
+the yellow threshold, green below; B never turns a model with an open blocking finding green either.
 The thresholds are the portfolio's review settings — not part of its profile, so changing how models are shown
 never outdates a model. The worker's own score is kept beside P, never in it.
 
@@ -41,9 +43,10 @@ import math
 from typing import Any
 
 #: The thresholds a portfolio starts with. A model built on estimates whose review left findings open reaches
-#: 64 with nothing odd about it (A at 40, R at 24): that is yellow. Red starts above it, so a failed gate or
-#: something odd on top — a near-duplicate apart, no quantity, an outlier — is what turns a model red. No
-#: component but the gates does so alone: health reaches 66 at most, an outlier or a reference value 50.
+#: 50 with nothing odd about it (A at 40, R at 10): that is yellow. Red starts above it, so it takes something
+#: heavier — a failed gate, a blocking finding or an outlier on top. No component but the gates turns a model red
+#: alone: health reaches 66 at most, the review findings 60, an outlier or a reference value 50. One open blocking
+#: finding alone reaches yellow, so such a model is never among the green ones accepted together.
 DEFAULT_THRESHOLDS = {"red": 75, "yellow": 25}
 #: A family needs this many models with a comparable result before a gross outlier — another sign, a zero, a
 #: factor of ten — means anything. With two the median is their average, which the larger one dominates: the
@@ -101,17 +104,38 @@ def health_points(signals: dict) -> dict | None:
     return _line("health", points, f"Model health: {errors} error(s), {warnings} warning(s).")
 
 
+#: The grades of an open finding, heaviest first, in the reviewer's words; None = the grade is not known.
+GRADES = {"blocking": "Blocking", "should_fix": "Should fix", None: "grade not known",
+          "worth_a_look": "Worth a look", "run_settings": "Run settings", "reference_range": "Reference range"}
+
+
 def review_points(signals: dict) -> dict | None:
     """R: the findings the model's last AI review (review_model) left open — the review its gate checked, not
-    the earlier ones a worker may count in its summary."""
+    the earlier ones a worker may count in its summary — weighed by the grade the reviewer gave them.
+
+    Every model has several findings of the lower grades, so their number says little; a blocking one is rare
+    and weighs as much as a health error. Findings that weigh nothing are still listed, with 0 points."""
     review = signals.get("review") or {}
-    open_ = [f for f in review.get("open") or [] if isinstance(f, dict)]
+    open_ = [(f.get("grade") if f.get("grade") in GRADES else None, f)
+             for f in review.get("open") or [] if isinstance(f, dict)]
     if not open_:
         return None
+    order = list(GRADES)
+    open_.sort(key=lambda pair: order.index(pair[0]))
+    by_grade = {g: sum(1 for grade, _ in open_ if grade == g) for g in order}
+    points = min(50, 25 * by_grade["blocking"]) + min(10, 2 * (by_grade["should_fix"] + by_grade[None]))
     n, total = len(open_), int(review.get("findings") or 0)
     counted = f"{n} of {total} findings" if total >= n else f"{n} finding{'' if n == 1 else 's'}"
-    items = [{"label": str(f.get("id") or "?"), "text": str(f.get("finding") or "")} for f in open_]
-    return _line("review", min(24, 8 * n), f"{counted} of its last AI review left open.", items)
+    grades = ", ".join(f"{by_grade[g]} {GRADES[g]}" for g in order if by_grade[g])
+    items = [{"label": f"{f.get('id') or '?'} · {GRADES[grade]}", "text": str(f.get("finding") or "")}
+             for grade, f in open_]
+    return _line("review", points, f"{counted} of its last AI review left open: {grades}.", items)
+
+
+def blocking_open(signals: dict) -> bool:
+    """Whether the model's last AI review left a blocking finding open."""
+    return any(isinstance(f, dict) and f.get("grade") == "blocking"
+               for f in (signals.get("review") or {}).get("open") or [])
 
 
 def assumption_points(assumptions: list[dict]) -> dict | None:
@@ -281,9 +305,11 @@ def once(outlier: dict | None, reference: dict | None) -> list[dict | None]:
 
 
 # -- the whole -----------------------------------------------------------------------------------------
-def score(lines: list[dict | None], *, gate_failed: bool, limits: dict, bonus: dict | None = None) -> dict:
+def score(lines: list[dict | None], *, gate_failed: bool, limits: dict, bonus: dict | None = None,
+          blocking: bool = False) -> dict:
     """The priority from its components (None = the component does not apply), with the light. ``bonus`` (B, its
-    points negative) lowers the priority but never below 0, and never takes a model out of red."""
+    points negative) lowers the priority but never below 0, and never takes a model out of red — nor, with
+    ``blocking`` (a blocking review finding is open), out of yellow."""
     reasons = [line for line in lines if line]
     if gate_failed:
         reasons.insert(0, _line("gates", 100, "The gates still failed after the last attempt."))
@@ -291,7 +317,8 @@ def score(lines: list[dict | None], *, gate_failed: bool, limits: dict, bonus: d
     priority = max(0, before + (bonus["points"] if bonus else 0))
     if bonus:
         reasons.append(bonus)
-    light = "red" if gate_failed or before >= limits["red"] else "yellow" if priority >= limits["yellow"] else "green"
+    light = "red" if gate_failed or before >= limits["red"] else "yellow" if (
+        before if blocking else priority) >= limits["yellow"] else "green"
     return {"priority": priority, "light": light, "reasons": reasons}
 
 

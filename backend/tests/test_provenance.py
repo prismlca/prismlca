@@ -708,7 +708,7 @@ def test_the_evidence_names_every_finding_still_unresolved(client, token, projec
     assert ev["cuts"] == ["hotspots: cut at 8,000 characters"]
     assert ev["tagged"] is True and ev["no_findings"] is False
     assert ev["findings"][0] == {"id": "F1", "finding": ev["findings"][0]["finding"],
-                                 "resolution": "fixed", "reason": None}
+                                 "grade": "blocking", "resolution": "fixed", "reason": None}
     assert ev["findings"][4]["resolution"] is None
     # Open without a reason and no outcome at all are unresolved; open with its reason is settled.
     assert ev["unresolved"] == ["F2", "F5"]

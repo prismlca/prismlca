@@ -47,6 +47,26 @@ _RESOLUTION_ID = re.compile(r"^\s*\[?\s*F?\s*(\d{1,3})\s*\]?\s*$", re.IGNORECASE
 _LEADING_ID = re.compile(r"^\s*\[?F(\d{1,3})\]?(?=[\s:.)\-\u2013\u2014])", re.IGNORECASE)
 
 
+#: The groups the reviewer sorts its findings into, by the words of their headings (main/ai/critic.ts).
+_GROUPS = {"blocking": "blocking", "should fix": "should_fix", "worth a look": "worth_a_look"}
+#: A group's heading, read without its bold markup: its words behind heading markup, alone on the line, or
+#: before a colon, a dash or a bracket.
+_GROUP_HEADING = re.compile(
+    r"^\s*(?P<hash>#{1,6}\s*)?(?:\d{1,2}[.)]\s*)?(?:[^\w\s\[*+-]+\s*)?"
+    r"(?P<group>blocking|should fix|worth a look)\b(?P<rest>.*)$",
+    re.IGNORECASE,
+)
+_HEADING_END = re.compile(r"^\s*(?:$|[:(\u2013\u2014-])")
+
+
+def _group_of(line: str) -> str | None:
+    """The group a heading line opens, None for any other line — a sentence that only starts with the words."""
+    m = _GROUP_HEADING.match(re.sub(r"\*\*|__", "", line))
+    if not m or not (m.group("hash") or _HEADING_END.match(m.group("rest"))):
+        return None
+    return _GROUPS[m.group("group").lower()]
+
+
 def _plain(line: str) -> str:
     """A line of review Markdown as plain text: no emphasis markers, no leading punctuation."""
     text = re.sub(r"\*\*|__", "", line)
@@ -54,14 +74,17 @@ def _plain(line: str) -> str:
 
 
 def _scan(review: str) -> tuple[list[dict], bool]:
-    """The tagged findings in order, and whether the review carries the ``[F0]`` no-findings line."""
+    """The tagged findings in order, each with the group it stands under (``grade``: blocking, should_fix or
+    worth_a_look; None outside any), and whether the review carries the ``[F0]`` no-findings line."""
     out: list[dict] = []
     seen: set[str] = set()
     marker = False
+    grade: str | None = None
     lines = str(review or "").splitlines()
     for i, line in enumerate(lines):
         m = _FINDING_TAG.match(line)
         if not m:
+            grade = _group_of(line) or grade
             continue
         if int(m.group(1)) == 0:
             marker = True
@@ -72,7 +95,7 @@ def _scan(review: str) -> tuple[list[dict], bool]:
         seen.add(fid)
         # A tag alone on its line (a heading "**[F2]**"): the finding's words are on the next one.
         text = _plain(m.group(2)) or next((_plain(nxt) for nxt in lines[i + 1 : i + 3] if _plain(nxt)), "")
-        out.append({"id": fid, "finding": text[:200]})
+        out.append({"id": fid, "finding": text[:200], "grade": grade})
     return out, marker
 
 
@@ -100,8 +123,13 @@ def review_findings(review: str) -> dict:
 def _findings_of(entry: dict) -> dict:
     """The findings recorded with a review; parsed from its stored text for an entry from before they were."""
     if "tagged" in entry:
+        findings = [dict(f) for f in entry.get("findings") or []]
+        if any("grade" not in f for f in findings):
+            # Recorded before the grades were: the stored text still has the headings.
+            grades = {f["id"]: f["grade"] for f in _scan(entry.get("review") or "")[0]}
+            findings = [{**f, "grade": f.get("grade") or grades.get(f.get("id"))} for f in findings]
         return {
-            "findings": list(entry.get("findings") or []),
+            "findings": findings,
             "tagged": bool(entry.get("tagged")),
             "no_findings": bool(entry.get("no_findings")),
         }
@@ -196,7 +224,7 @@ def _coverage(entry: dict, resolutions: list[dict]) -> dict:
     named = {r["id"] for r in resolutions if r.get("id")}
     out: dict = {
         "findings": len(findings),
-        "no_outcome_yet": [f for f in findings if f["id"] not in named],
+        "no_outcome_yet": [{"id": f["id"], "finding": f["finding"]} for f in findings if f["id"] not in named],
     }
     # Outcomes the ids cannot place: they may answer a finding listed above, or nothing at all.
     without = sum(1 for r in resolutions if not r.get("id"))
@@ -408,6 +436,21 @@ class ReviewLogStore(JsonFileStore):
             self._save(data)
 
 
+def grades_at(reviews: list[dict], model_fingerprint: str, open_findings: list[dict]) -> dict[str, str | None]:
+    """The grade of each of ``open_findings`` (``id`` and ``finding``), by id, from the review that raised them:
+    the latest one that judged exactly the state ``model_fingerprint`` and holds every one of them in the same
+    words. Ids start again at F1 in each review, and a model can be reviewed again unchanged, so the id alone
+    would take another finding's grade. Nothing without such a review."""
+    wanted = {(f.get("id"), f.get("finding")) for f in open_findings}
+    for entry in reversed(reviews):
+        if not model_fingerprint or entry.get("model_fingerprint") != model_fingerprint:
+            continue
+        found = _findings_of(entry)["findings"]
+        if wanted <= {(f["id"], f["finding"]) for f in found}:
+            return {f["id"]: f["grade"] for f in found}
+    return {}
+
+
 def gate_evidence(database: str) -> dict | None:
     """What a gate reads about the model's LATEST review before the model is published; None without one.
 
@@ -430,7 +473,8 @@ def gate_evidence(database: str) -> dict | None:
         outcome = outcomes.get(f["id"]) or {}
         resolution = outcome.get("resolution")
         reason = outcome.get("reason") or None
-        findings.append({"id": f["id"], "finding": f["finding"], "resolution": resolution, "reason": reason})
+        findings.append({"id": f["id"], "finding": f["finding"], "grade": f["grade"], "resolution": resolution,
+                         "reason": reason})
         if resolution not in ("fixed", "rejected") and not (resolution == "open" and reason):
             unresolved.append(f["id"])
     return {

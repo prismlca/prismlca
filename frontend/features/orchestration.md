@@ -144,7 +144,9 @@ page writes a model.
   review" where it needs no run, else "Only a new run brings it back to review: …" — or, while a run that has
   not ended holds it, that it can go back once that run finishes or is cancelled (see the gotchas). A product's row: the priority in its colour, "Why
   <product> has its priority" (opens the reasons, "Why this priority": a reason that counts open findings or
-  assumptions lists them under it, a list named after the reason — "Review findings left open", "Assumptions";
+  assumptions lists them under it, a list named after the reason — "Review findings left open" (each with its
+  grade, "F1 · Blocking", heaviest first; "Worth a look" and "Run settings" are listed but add no points),
+  "Assumptions";
   then the worker's summary, in its own words), the lead result, the worker's own score, "Open the model
   <product>", "Accept <product>", "Select <product> for accepting".
 - Results tab: "Spread per family" (median, lowest and highest of the lead indicator, per piece as built,

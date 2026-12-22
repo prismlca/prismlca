@@ -254,7 +254,14 @@ export interface ReviewEvidence {
   partial: boolean
   tagged: boolean
   no_findings: boolean
-  findings: Array<{ id: string; finding: string; resolution: string | null; reason: string | null }>
+  /** `grade`: the group the reviewer put the finding under (blocking, should_fix, worth_a_look). */
+  findings: Array<{
+    id: string
+    finding: string
+    grade?: string | null
+    resolution: string | null
+    reason: string | null
+  }>
   unresolved: string[]
 }
 
