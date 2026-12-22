@@ -242,6 +242,12 @@ export interface ToolCtx {
   /** An unattended run's second look at a model far off its family's literature range (unattended.ts,
    *  reviewRange.ts). Absent in a chat and in an MCP session. */
   reviewReference?: (database: string) => Promise<RangeCheck | null>
+  /** An unattended run's word to the builder before a review runs (unattended.ts). Absent in a chat and in an MCP
+   *  session. */
+  beforeReview?: (
+    database: string,
+    call: Pick<ToolCtx, 'chatId' | 'round' | 'unreadRounds'>
+  ) => Promise<string | null>
   /** The provider's web lookups inside this chat's replies, oldest first, as far as its carried rounds
    *  hold them (webLookups.ts) — the review dossier lists them. Absent in an MCP session, whose client
    *  runs its own searches. */

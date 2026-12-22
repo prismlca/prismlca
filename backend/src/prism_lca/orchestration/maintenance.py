@@ -36,7 +36,7 @@ from typing import Any
 from prism_lca.engine import model_fingerprint, reservation
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import backups, basis, bindings, knowledge_seen, review, store
+from prism_lca.orchestration import backups, basis, bindings, review, store
 from prism_lca.orchestration.model_index import index
 from prism_lca.orchestration.runs import FINAL, event
 

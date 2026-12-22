@@ -48,6 +48,17 @@ export interface TaskStart {
   precedent?: Precedent
 }
 
+/** Where a copied model still says what its original says (backend copied_texts.py). */
+export interface CopiedText {
+  kind: 'process' | 'exchange' | 'parameter' | 'study'
+  name: string
+  /** The process an exchange stands in. */
+  process?: string
+  code?: string
+  exchange?: string | null
+  sentences: string[]
+}
+
 export const knowledge = {
   /** `shown`: what the model has read of the base (knowledgeShown.ts); the write waits until it has read its
    *  scope, a correction the same. */
@@ -139,6 +150,12 @@ export const precedents = {
       knowledge: number
       already: boolean
     }>(api, 'POST', `${R}/tasks/${enc(taskId)}/discard-copy`, { attempt_id: attemptId, reason, check }),
+  copiedTexts: (api: Transport, taskId: string) =>
+    call<{ original: string | null; texts: CopiedText[] }>(
+      api,
+      'GET',
+      `${R}/tasks/${enc(taskId)}/copied-texts`
+    ),
   list: async (api: Transport, taskId: string, query?: string) =>
     (
       await call<{ precedents: Precedent[] }>(

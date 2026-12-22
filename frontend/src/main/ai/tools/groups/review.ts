@@ -95,6 +95,10 @@ export const reviewTools: Tool[] = [
         }
       }
       if (!ctx.review) return S({ error: 'The reviewer is not available in this context.' })
+      // A batch run may have something for the builder to look through first (unattended.ts); a check that
+      // fails never costs the review.
+      const first = await ctx.beforeReview?.(db, ctx).catch(() => null)
+      if (first) return S({ not_reviewed_yet: first })
 
       // The model state the reviewer is about to judge, hashed by the backend before any part of the
       // dossier is read and stored with the review: what lets a later check tell whether the model is

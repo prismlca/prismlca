@@ -12,7 +12,7 @@
  * the rules that replace the chat's interaction rules in the system prompt, and the tools of its own.
  * This module only knows what "nobody is there" means for the chat's own tools.
  */
-import type { Tool } from './tools'
+import type { Tool, ToolCtx } from './tools'
 import type { RangeCheck } from './tools/groups/reviewRange'
 import { unknownActions, type ToolEffect } from './tools/effects'
 
@@ -41,6 +41,9 @@ export interface UnattendedPolicy {
   /** A second look at a model whose result lies far outside the range published studies give for its kind of
    *  product (tools/groups/reviewRange.ts): null when there is none to take. Absent = never. */
   reviewReference?: (database: string) => Promise<RangeCheck | null>
+  /** Asked before a review runs: what the model's builder has to look through first, or null to review now. The
+   *  text is then the tool's answer, and the reviewer is not called. Absent = never. */
+  beforeReview?: ToolCtx['beforeReview']
 }
 
 /**

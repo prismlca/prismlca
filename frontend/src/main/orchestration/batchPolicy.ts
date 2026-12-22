@@ -9,6 +9,7 @@
  */
 import type { UnattendedPolicy } from '../ai/unattended'
 import { getSettings } from '../settings'
+import { copiedTextsFirst } from './copiedTexts'
 import { reviewFrame } from './reviewFrame'
 import { rangeCheck } from './reviewReference'
 import type { Profile } from './runRecords'
@@ -57,8 +58,9 @@ export function batchRules(deps: Pick<ToolDeps, 'knowledge' | 'sharePrecedents' 
 
 /**
  * The policy of one attempt: the rules, the tool bound to that attempt's records, what its reviews are told
- * the run's profile settled for every product, and their second look at a model far off its family's
- * literature range (reviewReference.ts). A work order hands in no profile: it changes a model that may have
+ * the run's profile settled for every product, their second look at a model far off its family's
+ * literature range (reviewReference.ts), and what a copied model's worker reads through before its first review
+ * (copiedTexts.ts). A work order hands in no profile: it changes a model that may have
  * been built under an earlier one, and is to leave alone what it was not sent for — a reviewer told to hold
  * today's settings against that model would send the worker after the rest.
  */
@@ -66,6 +68,7 @@ export function batchPolicy(deps: ToolDeps, profile: Profile | null): Unattended
   return {
     rules: batchRules(deps),
     tools: { orchestration: orchestrationTool(deps) },
+    beforeReview: copiedTextsFirst(deps.api, deps.taskId),
     ...(profile
       ? {
           reviewFrame: reviewFrame(profile, deps.rules.rules),

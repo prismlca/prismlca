@@ -35,7 +35,7 @@ const CEILINGS: Record<string, number> = {
   // Raised by 5: the model round a tool call belongs to (ToolCtx.round), and the rounds whose answers the overflow
   // rescue dropped unread (ToolCtx.unreadRounds), are set where the rounds are counted and the rescue runs; the
   // orchestration tool reads both so that an answer counts as read only once the model has had it.
-  'main/ai/agent.ts': 1696, // 1665, after the transcript carried between turns moved to transcriptCarry.ts and the chat turn's wiring to chatTurn.ts; +1 where the turn wires its tool context: a batch run's range check reaches the review tool beside the run's review frame
+  'main/ai/agent.ts': 1697, // 1665, after the transcript carried between turns moved to transcriptCarry.ts and the chat turn's wiring to chatTurn.ts; +1 where the turn wires its tool context: a batch run's range check reaches the review tool beside the run's review frame; +1 for its word to the builder before a review, wired in the same place
   // Raised by 2: the bar that says where the open model stands in an orchestration portfolio is mounted where the
   // page's other bars are laid out; the bar and its read live in views/orchestration/ModelStandingBar.tsx.
   'renderer/src/Workbench.tsx': 1741, // 1716, after the workspace switcher (workbench/WorkspacePicker.tsx) moved out

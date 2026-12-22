@@ -240,6 +240,10 @@ export const contribution = <T>(
   cutoff: number
 ): Promise<T> => call(api, 'POST', '/api/v1/calc/contribution', { database: db, code, method, cutoff })
 
+/** The model's review log, oldest first (ai/tools/groups/reviewHistory.ts reads it). */
+export const reviewLog = (api: Transport, db: string): Promise<unknown> =>
+  call(api, 'GET', `/api/v1/provenance/review?database=${enc(db)}`)
+
 /** A one-at-a-time sensitivity run over the named parameters of the model, for the share of the lead result
  *  each standing parameter assumption carries. */
 export const tornado = <T>(
