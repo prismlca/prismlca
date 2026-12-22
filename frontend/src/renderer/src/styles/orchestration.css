@@ -345,6 +345,7 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-mapping-level { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .orch-input.orch-unit-input { width: 120px; }
 .orch-preview > .orch-preview-counted { margin: -4px 0 10px; }
+.orch-preview-kinds { margin: 2px 0; padding-left: 2ch; }
 /* What a review reason counts, one by one under it: the open findings, the assumptions with their share. */
 .orch-reason-items { list-style: none; margin: 2px 0 6px 4ch; padding: 0; color: var(--muted); }
 .orch-reason-items li { margin: 1px 0; }

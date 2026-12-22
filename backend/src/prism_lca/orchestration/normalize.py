@@ -6,8 +6,8 @@ product unchanged, so nothing that is only *spelling* may reach it: surrounding 
 Unicode composition, ``250`` against ``250.0``, the order of the columns or of the rows. What the list
 *says* reaches it: a new value, a value removed, a column mapped differently.
 
-Quantities are normalised into one unit per kind — mass in kg, volume in l — with the conversion kept in
-the provenance. A missing quantity is absent, never zero; one that cannot be read unambiguously (``6 x 250 ml``
+Quantities are normalised into one unit per kind — mass in kg, volume in l, area in m², length in m — with the
+conversion kept in the provenance. A missing quantity is absent, never zero; one that cannot be read unambiguously (``6 x 250 ml``
 is a pack, not a volume) is absent too, with the problem said where the import preview shows it. A number with
 one separator before exactly three digits (``1.000 g`` is a thousand grams in Germany and one gram elsewhere) is
 read by the column's number format (``number_format`` in the mapping, number_format.py); a cell that shows its
@@ -15,9 +15,10 @@ own decimal sign (``0,5``, ``1.000,5``) is read by it whatever the column says.
 
 Some products declare their content as a count, not as a mass or volume: laundry detergent in wash loads,
 toilet paper in rolls, tablets in pieces. Such a content is a ``count`` with its unit as written (``20 Wl``):
-any unit that is neither a mass nor a volume counts, so no list of words decides it, and units are compared
-without regard to case. A column that mixes the kinds, as a label declares them ("300 ml", "100 g", "20 Wl"),
-is mapped to ``content``: each cell then feeds the net mass, the volume or the count by its own unit.
+any unit that is none of the measured kinds' units counts, so no list of words decides it, and units are compared
+without regard to case. Goods sold by the metre or the square metre (foil "30 m", dental floss "50 m", flooring
+"2,5 m²") declare a length or an area. A column that mixes the kinds, as a label declares them ("300 ml", "100 g",
+"20 Wl", "30 m"), is mapped to ``content``: each cell then feeds the field of its own unit's kind.
 """
 from __future__ import annotations
 
@@ -45,12 +46,14 @@ TEXT_FIELDS = (
 )
 MASS_FIELDS = ("mass_net", "mass_gross")
 VOLUME_FIELDS = ("volume",)
+AREA_FIELDS = ("area",)
+LENGTH_FIELDS = ("length",)
 COUNT_FIELDS = ("count",)
-QUANTITY_FIELDS = MASS_FIELDS + VOLUME_FIELDS + COUNT_FIELDS
+QUANTITY_FIELDS = MASS_FIELDS + VOLUME_FIELDS + AREA_FIELDS + LENGTH_FIELDS + COUNT_FIELDS
 #: A mapping target, not a field of the product: the content as declared, of any kind, cell by cell.
 CONTENT = "content"
 #: The field a declared content feeds, by the kind of its unit: a declared mass is the net mass.
-CONTENT_TARGET = {"mass": "mass_net", "volume": "volume", "count": "count"}
+CONTENT_TARGET = {"mass": "mass_net", "volume": "volume", "area": "area", "length": "length", "count": "count"}
 FIELDS = TEXT_FIELDS + QUANTITY_FIELDS + ("category", CONTENT)
 #: What a column may be mapped to besides a field: kept as a free extra field, or left out.
 EXTRA, IGNORE = "extra", "ignore"
@@ -70,10 +73,20 @@ MAX_CATEGORY_LEVELS = 6
 #: is what a mapping means when it says nothing; leaf first ("Shampoo > Hair care") is said in the mapping.
 ROOT_FIRST, LEAF_FIRST = "root_first", "leaf_first"
 
-#: Unit → factor to the kind's base unit.
+#: Unit as a product list writes it → factor to the kind's base unit. Units a model reference or a filter writes
+#: are their own tables (scoring.py, model_index/filter/parser.py), with the same base units.
 MASS_UNITS = {"mg": 1e-6, "g": 1e-3, "gr": 1e-3, "kg": 1.0, "t": 1000.0, "lb": 0.45359237, "oz": 0.028349523125}
 VOLUME_UNITS = {"ml": 1e-3, "cl": 1e-2, "dl": 0.1, "l": 1.0, "ltr": 1.0, "m3": 1000.0, "m³": 1000.0}
-BASE = {"mass": "kg", "volume": "l"}
+AREA_UNITS = {"mm²": 1e-6, "mm2": 1e-6, "cm²": 1e-4, "cm2": 1e-4, "m²": 1.0, "m2": 1.0, "qm": 1.0}
+LENGTH_UNITS = {"mm": 1e-3, "cm": 1e-2, "m": 1.0, "km": 1000.0, "meter": 1.0, "meters": 1.0, "metre": 1.0,
+                "metres": 1.0}
+#: The measured kinds: their units and base unit. A count is none of them.
+UNITS = {"mass": MASS_UNITS, "volume": VOLUME_UNITS, "area": AREA_UNITS, "length": LENGTH_UNITS}
+BASE = {"mass": "kg", "volume": "l", "area": "m²", "length": "m"}
+#: The measured fields a result is put per, in this order, with their base units: a product whose data give
+#: several is compared by the first (scoring.py, review.py, references.py). The gross mass is none: it holds the
+#: packaging too.
+MEASURED_BASES = (("mass_net", "kg"), ("volume", "l"), ("area", "m²"), ("length", "m"))
 #: Longer than this, a count's unit is a description rather than a unit.
 MAX_COUNT_UNIT = 24
 #: Which sign a column's numbers use as the decimal one: what the mapping says (``number_format``) and what a
@@ -83,8 +96,9 @@ NUMBER_FORMATS = (DECIMAL_COMMA, DECIMAL_POINT)
 _DECIMAL_SIGN = {DECIMAL_COMMA: ",", DECIMAL_POINT: "."}
 
 _SPACE = re.compile(r"\s+")
-#: A number and, optionally, a unit of one word in any script ("250 ml", "20 Wl", "3 Stück", "20 Stk.", "2 m3").
-_QUANTITY = re.compile(r"^\s*([0-9][0-9.,'   ]*)\s*([^\W\d_]+3?)?\.?\s*$")
+#: A number and, optionally, a unit of one word in any script ("250 ml", "20 Wl", "3 Stück", "20 Stk.", "2 m3",
+#: "2 m2"). A unit ends in a 2 only as one of the measured kinds' units (:func:`_quantity_match`).
+_QUANTITY = re.compile(r"^\s*([0-9][0-9.,'   ]*)\s*([^\W\d_]+[23]?)?\.?\s*$")
 #: Whole numbers grouped in thousands by one sign: one to three digits, then groups of exactly three.
 _GROUPED = {sign: re.compile(rf"^[1-9]\d{{0,2}}(?:{re.escape(sign)}\d{{3}})+$") for sign in ",."}
 #: Separators of a category path written into one cell ("Personal care > Hair care"). A slash only with
@@ -92,23 +106,40 @@ _GROUPED = {sign: re.compile(rf"^[1-9]\d{{0,2}}(?:{re.escape(sign)}\d{{3}})+$") 
 _PATH_SPLIT = re.compile(r"\s*(?:>|»|\|)\s*|\s+[/\\]\s+")
 
 
+#: Units read and compared without case, except these: a capital M alone is no metre (the symbol is lower case)
+#: and stands as often for months ("12 M" after opening) or a size; it stays what it was before lengths were read,
+#: a count, and a count in M is never put beside a length in m.
+CASED_UNITS = frozenset({"M"})
+
+
+def unit_key(unit: str) -> str:
+    """A unit as the unit tables are looked up: without case, except where case tells units apart."""
+    u = unit.strip()
+    return u if u in CASED_UNITS else u.lower()
+
+
 def unit_kind(unit: str | None) -> str | None:
-    u = (unit or "").strip().lower()
-    if u in MASS_UNITS:
-        return "mass"
-    if u in VOLUME_UNITS:
-        return "volume"
-    return None
+    """The measured kind a unit belongs to, or None (a count's unit, or no unit)."""
+    u = unit_key(unit or "")
+    return next((kind for kind, units in UNITS.items() if u in units), None)
 
 
 def field_kind(field: str) -> str | None:
-    if field in MASS_FIELDS:
-        return "mass"
-    if field in VOLUME_FIELDS:
-        return "volume"
-    if field in COUNT_FIELDS:
-        return "count"
+    for kind, fields in (("mass", MASS_FIELDS), ("volume", VOLUME_FIELDS), ("area", AREA_FIELDS),
+                         ("length", LENGTH_FIELDS), ("count", COUNT_FIELDS)):
+        if field in fields:
+            return kind
     return None
+
+
+def _quantity_match(text: str) -> re.Match | None:
+    """A cell's text as a number and a unit: a unit that ends in a 2 is one of the measured kinds' ("m2", "cm2");
+    "20 Wl2" stays unreadable, as before area units were read."""
+    match = _QUANTITY.match(text)
+    unit = match.group(2) if match else None
+    if unit and unit.endswith("2") and not unit_kind(unit):
+        return None
+    return match
 
 
 def canonical_number(value: float | int) -> int | float:
@@ -209,7 +240,7 @@ def quantity_text(value: Any) -> tuple[str, str | None] | None:
     """The number and the unit as a text cell writes them ("1.000", "g"); None for anything else."""
     if not isinstance(value, str):
         return None
-    match = _QUANTITY.match(value)
+    match = _quantity_match(value)
     return (match.group(1).strip(), match.group(2)) if match else None
 
 
@@ -230,7 +261,7 @@ def _read(value: Any, column_unit: str | None, number_format: str | None = None
     if isinstance(value, int | float):
         return float(value), column_unit, None
     text = str(value).strip()
-    match = _QUANTITY.match(text)
+    match = _quantity_match(text)
     if not match:
         return None, None, f"could not read '{text}' as one quantity"
     number, why = parse_number(match.group(1), number_format)
@@ -254,7 +285,8 @@ def count_unit(unit: str) -> tuple[str | None, str | None]:
 
 
 def parse_quantity(value: Any, kind: str, column_unit: str | None, number_format: str | None = None) -> Quantity:
-    """A mass, volume or count from a cell: a number in the column's unit, or text with its own unit."""
+    """A mass, volume, area, length or count from a cell: a number in the column's unit, or text with its own
+    unit."""
     number, unit, problem = _read(value, column_unit, number_format)
     if number is None:
         return Quantity(None, problem)
@@ -268,24 +300,24 @@ def parse_quantity(value: Any, kind: str, column_unit: str | None, number_format
             return Quantity(None, f"a negative count ({number:g} {name})")
         return Quantity(float(canonical_number(number)), None, None, name)
     base = BASE[kind]
-    units = MASS_UNITS if kind == "mass" else VOLUME_UNITS
-    unit_key = unit.strip().lower()
-    if unit_key not in units:
-        other = unit_kind(unit_key)
+    units = UNITS[kind]
+    key = unit_key(unit)
+    if key not in units:
+        other = unit_kind(key)
         if other and other != kind:
             return Quantity(None, f"'{unit}' is a unit of {other}, not of {kind}")
         return Quantity(None, f"'{unit}' is not a unit PrismLCA knows for {kind}")
     if number < 0:
         return Quantity(None, f"a negative {kind} ({number:g} {unit})")
-    result = canonical_number(number * units[unit_key])
-    note = None if unit_key == base else f"{canonical_number(number)} {unit} → {result} {base}"
+    result = canonical_number(number * units[key])
+    note = None if key == base else f"{canonical_number(number)} {unit} → {result} {base}"
     return Quantity(float(result), None, note, base)
 
 
 def parse_content(value: Any, number_format: str | None = None) -> tuple[str | None, Quantity]:
-    """A content as a label declares it, and the field it feeds: a mass the net mass, a volume the volume,
-    anything else counted (``20 Wl``, ``10 St``) the count. Each cell names its unit; a bare number says
-    nothing about its kind."""
+    """A content as a label declares it, and the field it feeds: a mass the net mass, a volume the volume, an area
+    or a length its own field, anything else counted (``20 Wl``, ``10 St``) the count. Each cell names its unit; a
+    bare number says nothing about its kind."""
     if isinstance(value, int | float) and not isinstance(value, bool):
         return None, Quantity(None, f"'{canonical_number(value)}' has no unit: a content names its unit in each cell")
     number, unit, problem = _read(value, None, number_format)

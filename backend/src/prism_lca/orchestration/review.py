@@ -33,6 +33,7 @@ from prism_lca.engine.review_log import ReviewLogStore, grades_at
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import family_behind, reference_check, scoring, setting_doubts, store
 from prism_lca.orchestration import profile as profiles
+from prism_lca.orchestration.normalize import MEASURED_BASES
 from prism_lca.orchestration.portfolios import check_portfolio
 
 #: Share of each family's yellow and green models in the sample, at least one.
@@ -273,15 +274,16 @@ class _Portfolio:
         return int(rounds), bool(capped)
 
     def quantities(self, revision_id: str | None) -> dict[str, Any]:
-        """The product's net mass (kg) and volume (l), as far as its data gave them, its gross mass
-        (``gross_kg``) and its declared count (``count``: value and unit). Results are put per net mass or
-        volume, else per counted unit, never per gross mass: that holds the packaging too."""
+        """The product's net mass (kg), volume (l), area (m²) and length (m), as far as its data gave them, keyed by
+        their base unit, its gross mass (``gross_kg``) and its declared count (``count``: value and unit). Results
+        are put per the first of the measured ones (normalize.py ``MEASURED_BASES``), else per counted unit, never
+        per gross mass: that holds the packaging too."""
         data = _load(self._revisions.get(revision_id)) if revision_id else None
         out: dict[str, Any] = {}
-        for field in ("mass_net", "volume", "mass_gross"):
+        for field, base in (*MEASURED_BASES, ("mass_gross", "kg")):
             q = (data or {}).get(field)
-            if isinstance(q, dict) and _num(q.get("value")) and q.get("unit") in ("kg", "l"):
-                out["gross_kg" if field == "mass_gross" else q["unit"]] = float(q["value"])
+            if isinstance(q, dict) and _num(q.get("value")) and q.get("unit") == base:
+                out["gross_kg" if field == "mass_gross" else base] = float(q["value"])
         count = (data or {}).get("count")
         if isinstance(count, dict) and _num(count.get("value")) and isinstance(count.get("unit"), str) \
                 and count["unit"]:
@@ -294,12 +296,19 @@ class _Portfolio:
 
 
 def _quantity(quantities: dict[str, Any]) -> dict | None:
-    """The quantity a result is put per: the mass, without one the volume, without either the declared count."""
-    for unit in ("kg", "l"):
+    """The quantity a result is put per: the mass, without one the volume, then the area, then the length, without
+    any of them the declared count."""
+    for _, unit in MEASURED_BASES:
         if unit in quantities:
             return {"value": quantities[unit], "unit": unit}
     count = quantities.get("count")
     return {"value": count["value"], "unit": count["unit"], "kind": "count"} if count else None
+
+
+def _measured_only(quantities: dict[str, Any]) -> dict | None:
+    """The area or length the product data give, for M's reason, when they give neither mass nor volume."""
+    unit = next((u for u in ("m²", "m") if u in quantities), None)
+    return {"value": quantities[unit], "unit": unit} if unit else None
 
 
 def _lead_method(profile_body: dict, entries: list[dict]) -> list[str] | None:
@@ -380,7 +389,7 @@ def _with_statements(conn: sqlite3.Connection, entries: list[dict]) -> None:
 
 
 def _per_quantity_all(entries: list[dict], lead: list[str] | None) -> None:
-    """Each published model's lead result, and that result per kg, l or counted unit."""
+    """Each published model's lead result, and that result per kg, l, m², m or counted unit."""
     lead_key = method_key(lead) if lead else None
     for e in entries:
         if e["kind"] != "published":
@@ -394,7 +403,7 @@ def _per_quantity_all(entries: list[dict], lead: list[str] | None) -> None:
 
 def _score_all(entries: list[dict], refs: dict, limits: dict) -> None:
     published = [e for e in entries if e["kind"] == "published"]
-    # Family medians per basis (kg, l or a counted unit, the latter without case), over the models that have one.
+    # Family medians per basis (kg, l, m², m or a counted unit, the latter without case), over the models that have one.
     family_values: dict[tuple, list[float]] = {}
     for e in published:
         if e["per_quantity"] and e["family"]:
@@ -414,7 +423,7 @@ def _score_all(entries: list[dict], refs: dict, limits: dict) -> None:
             scoring.review_points(s),
             scoring.assumption_points(s.get("assumptions") or []),
             scoring.quantity_points("kg" in quantities or "l" in quantities, bool(quantities.get("gross_kg")),
-                                    quantities.get("count")),
+                                    quantities.get("count"), _measured_only(quantities)),
             scoring.deviation_points(s),
             scoring.run_points(e["gate_rounds"], e["capped"]),
         ]

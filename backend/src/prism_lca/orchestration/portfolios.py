@@ -300,6 +300,8 @@ def _row(r: sqlite3.Row) -> dict:
         "category": fields.get("category_hints") or [],
         "mass_net": fields.get("mass_net"),
         "volume": fields.get("volume"),
+        "area": fields.get("area"),
+        "length": fields.get("length"),
         "count": fields.get("count"),
         "family": r["family_key"],
         # The name and category the family was set on, when a delivery changed one of them since.

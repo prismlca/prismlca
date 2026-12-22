@@ -36,7 +36,16 @@ from prism_lca.orchestration import bindings, family_behind, number_format, refe
 from prism_lca.orchestration import mapping as mapping_mod
 from prism_lca.orchestration.connectors.base import SourceRecord
 from prism_lca.orchestration.connectors.file import FileConnector
-from prism_lca.orchestration.normalize import SUPPLIER, content_hash, diff, external_key, normalize
+from prism_lca.orchestration.normalize import (
+    SUPPLIER,
+    Normalized,
+    content_hash,
+    diff,
+    external_key,
+    field_kind,
+    normalize,
+    quantity_text,
+)
 from prism_lca.orchestration.portfolios import check_portfolio
 
 #: How many entries of each list a preview or a snapshot's stats carry; the counts are always complete.
@@ -143,9 +152,11 @@ class Plan:
     missing: list[tuple[str, str, str | None]] = field(default_factory=list)
     invalid: list[dict] = field(default_factory=list)
     warnings: list[dict] = field(default_factory=list)
-    #: Contents read as counts, by unit without case: (the unit as first written, rows). The preview names
-    #: them, so that a misspelt mass or volume unit read as a count ("300 mll") is seen before the import.
-    counted: dict[str, list] = field(default_factory=dict)
+    #: Contents not read as a mass or volume — counts, areas and lengths — by kind and by unit as the cells write it,
+    #: without case: [kind, the unit as first written, rows, up to three examples (row, cell)]. The preview names
+    #: them, so that a misspelt mass or volume unit read as something else ("300 mll", "75 m" for 75 ml) is seen
+    #: before the import.
+    counted: dict[tuple[str, str], list] = field(default_factory=dict)
     #: The family of every changed product whose name or category changes: the import keeps it (family_behind.py).
     kept_family: dict[str, str] = field(default_factory=dict)
     #: Rows whose supplier columns hold a value.
@@ -201,9 +212,9 @@ def plan(conn: sqlite3.Connection | None, source_id: str | None, connector: File
         by_key.setdefault(key, []).append(row)
         if norm.supplier and norm.supplier.get("value") not in (None, ""):
             out.supplier += 1
-        count = norm.fields.get("count")
-        if count:
-            out.counted.setdefault(count["unit"].casefold(), [count["unit"], 0])[1] += 1
+        for fname in ("area", "length", "count"):
+            if norm.fields.get(fname):
+                _note_other_kind(out.counted, fname, norm, record.position)
         for fname, message in norm.warnings:
             out.warnings.append({"row": record.position, "key": key, "field": fname, "message": message})
 
@@ -272,8 +283,9 @@ def describe(p: Plan, mapping: dict) -> dict:
         "missing": [{"product_id": pid, "key": k, "name": n} for pid, k, n in p.missing[:LIST_LIMIT]],
         "invalid": p.invalid[:LIST_LIMIT],
         "warnings": p.warnings[:LIST_LIMIT],
-        "counted": [{"unit": unit, "rows": rows}
-                    for unit, rows in sorted(p.counted.values(), key=lambda c: (-c[1], c[0].casefold()))],
+        "counted": [{"kind": kind, "unit": unit, "rows": rows, "examples": [{"row": r, "text": t} for r, t in examples]}
+                    for kind, unit, rows, examples in sorted(p.counted.values(),
+                                                             key=lambda c: (-c[2], c[0], c[1].casefold()))],
     }
 
 
@@ -314,6 +326,19 @@ def inspect(portfolio_id: str, upload_id: str, sheet: str | None, source_id: str
         ],
         "suggestion": suggestion,
     }
+
+
+def _note_other_kind(counted: dict, fname: str, norm: Normalized, row: int) -> None:
+    """One row's content read as a count, an area or a length, under its unit as the cell writes it ("75 m", not the
+    base it was put in), for the preview."""
+    entry = norm.provenance.get(fname) or {}
+    written = quantity_text(entry.get("from") or "")
+    unit = (written[1] if written and written[1] else None) or norm.fields[fname]["unit"]
+    kind = field_kind(fname)
+    item = counted.setdefault((kind, unit.casefold()), [kind, unit, 0, []])
+    item[2] += 1
+    if len(item[3]) < 3 and entry.get("from"):
+        item[3].append((row, entry["from"]))
 
 
 def _settled(connector: FileConnector, clean: dict, source: sqlite3.Row | None) -> dict:

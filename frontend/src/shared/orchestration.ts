@@ -325,6 +325,8 @@ export const PRODUCT_FIELDS = [
   { id: 'mass_net', label: 'Net mass', kind: 'mass' },
   { id: 'mass_gross', label: 'Gross mass', kind: 'mass' },
   { id: 'volume', label: 'Volume', kind: 'volume' },
+  { id: 'area', label: 'Area: content in m²', kind: 'area' },
+  { id: 'length', label: 'Length: content in m', kind: 'length' },
   { id: 'count', label: 'Count of pieces, wash loads', kind: 'count' },
   { id: 'content', label: 'Content, mixed units', kind: 'content' },
   { id: 'description', label: 'Description', kind: 'text' },
@@ -345,7 +347,7 @@ export type ProductFieldId = (typeof PRODUCT_FIELDS)[number]['id']
 export const SUPPLIER_FIELDS = [
   { id: 'supplier_value', label: 'Supplier value' },
   { id: 'supplier_unit', label: 'Supplier value: unit' },
-  { id: 'supplier_per', label: 'Supplier value: per piece, kg or l' },
+  { id: 'supplier_per', label: 'Supplier value: per piece, kg, l, m² or m' },
   { id: 'supplier_source', label: 'Supplier value: source' },
   { id: 'supplier_boundary', label: 'Supplier value: boundary' }
 ] as const
@@ -358,6 +360,16 @@ export const IGNORE_FIELD = 'ignore'
 
 export const MASS_UNITS = ['mg', 'g', 'kg', 't', 'lb', 'oz'] as const
 export const VOLUME_UNITS = ['ml', 'cl', 'dl', 'l', 'm3'] as const
+/** The area and length units a column can name; the backend also reads them as m2, qm, meter and the like. */
+export const AREA_UNITS = ['mm²', 'cm²', 'm²'] as const
+export const LENGTH_UNITS = ['mm', 'cm', 'm', 'km'] as const
+
+/** A unit or basis as units are compared: without case, except a capital M alone — months, never a metre. The
+ *  backend compares the same way (orchestration/normalize.py CASED_UNITS). */
+export function unitKey(unit: string): string {
+  const u = unit.trim()
+  return u === 'M' ? u : u.toLowerCase()
+}
 export const MAX_CATEGORY_LEVELS = 6
 
 // -- work orders --------------------------------------------------------------------------------------------

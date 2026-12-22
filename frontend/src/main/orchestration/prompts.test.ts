@@ -146,6 +146,16 @@ describe('mapping answers', () => {
     expect(content.columns).toEqual({ Inhalt: { field: 'content' } })
   })
 
+  it('an area or a length keeps its unit in the spelling the mapping keeps; a capital M is no metre', () => {
+    const spec = (field: string, unit: string): unknown =>
+      adviceFrom(JSON.stringify({ columns: { Inhalt: { field, unit } }, key: [] }), columns).columns.Inhalt
+    expect(spec('area', 'm2')).toEqual({ field: 'area', unit: 'm²' })
+    expect(spec('length', 'Meter')).toEqual({ field: 'length', unit: 'm' })
+    expect(spec('length', 'M')).toEqual({ field: 'length' })
+    expect(spec('count', 'M')).toEqual({ field: 'count', unit: 'M' })
+    expect(spec('count', 'm')).toEqual({ field: 'count' })
+  })
+
   it('no mapping in the reply is said, not guessed', () => {
     expect(adviceFrom('Sorry.', columns).error).toBeTruthy()
   })
@@ -166,6 +176,8 @@ describe('the field list', () => {
       ...tuple('TEXT_FIELDS'),
       ...tuple('MASS_FIELDS'),
       ...tuple('VOLUME_FIELDS'),
+      ...tuple('AREA_FIELDS'),
+      ...tuple('LENGTH_FIELDS'),
       ...tuple('COUNT_FIELDS'),
       'category',
       content

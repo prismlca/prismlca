@@ -248,7 +248,7 @@ def task_reference_range(task_id: str, method: str = Query(..., max_length=2000)
         return {"range": None, "family": family}
     fields = json.loads(revision["normalized"]) if revision else {}
     q = references.quantity_of(fields)
-    quantity = {"value": q[1], "unit": q[0], "kind": None if q[0] in ("kg", "l") else "count"} if q else None
+    quantity = {"value": q[1], "unit": q[0], "kind": None if q[0] in scoring.BASES else "count"} if q else None
     per, basis = scoring.per_quantity(score, quantity, {"amount": amount, "unit": unit}) if score is not None \
         else (None, None)
     rng = next((r for r in row["ranges"] if basis and scoring.basis_key(r["basis"]) == scoring.basis_key(basis)),

@@ -60,11 +60,11 @@ MEANING = {
     "indicator": "The method's name parts joined with ' › '.",
     "value": "The result for the reference amount; empty when there is none (see note), never zero for none.",
     "unit": "The unit of the value.",
-    "value_per_quantity": "The value per kg or l of product, where the product data or the reference give one; per "
-                          "counted unit (a wash load, a roll) where the product data declare the content only as a "
-                          "count.",
-    "quantity_basis": "kg, l, or the counted unit as the product data write it (Wl, St): what value_per_quantity is "
-                      "per.",
+    "value_per_quantity": "The value per kg, l, m² or m of product, where the product data or the reference give "
+                          "one, in that order; per counted unit (a wash load, a roll) where the product data declare "
+                          "the content only as a count.",
+    "quantity_basis": "kg, l, m², m, or the counted unit as the product data write it (Wl, St): what "
+                      "value_per_quantity is per.",
     "value_origin": "accepted: what a person accepted; published: what the model was published with.",
     "accepted_at": "When the values were accepted (UTC, ISO 8601); empty unless accepted.",
     "accepted_by": "Who accepted them.",
@@ -80,7 +80,7 @@ MEANING = {
     "supplier_value": "The value the customer delivered for this product as a reference; empty without one. In the "
                       "long layout only on the row of its indicator.",
     "supplier_unit": "The unit of the supplier value.",
-    "supplier_per": "What the supplier value is per: piece (one product as sold), kg, l or a counted unit.",
+    "supplier_per": "What the supplier value is per: piece (one product as sold), kg, l, m², m or a counted unit.",
     "supplier_indicator_key": "The indicator the supplier value is for, as in indicator_key.",
     "supplier_boundary": "The system boundary the supplier gave for the value; empty when not known.",
     "supplier_tolerance": "How far from the supplier value a result may be without counting in the review priority, as "

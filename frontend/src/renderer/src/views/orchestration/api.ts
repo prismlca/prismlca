@@ -42,6 +42,9 @@ export interface ProductRow {
   category: string[]
   mass_net: Quantity | null
   volume: Quantity | null
+  /** The content declared as an area (in m²) or a length (in m): floor tiles, foil sold by the metre. */
+  area?: Quantity | null
+  length?: Quantity | null
   /** The content declared as a count (20 wash loads), when the data give neither mass nor volume. */
   count?: Quantity | null
   family: string | null
@@ -180,8 +183,14 @@ export interface Preview {
   missing: { product_id: string; key: string; name: string | null }[]
   invalid: { row: number; key: string | null; reasons: string[] }[]
   warnings: { row: number; key: string | null; field: string; message: string }[]
-  /** Contents read as counts, by unit (as first written) with the rows that count in it. */
-  counted?: { unit: string; rows: number }[]
+  /** Contents read as counts, areas or lengths, by kind and unit (as the cells first write it), with the rows
+   *  and up to three of the cells as written. */
+  counted?: {
+    kind?: 'count' | 'area' | 'length'
+    unit: string
+    rows: number
+    examples?: { row: number; text: string }[]
+  }[]
 }
 
 export interface Revision {

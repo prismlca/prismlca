@@ -16,6 +16,7 @@
  * single study that assumed something the others did not would otherwise set an end of the range alone. It stays in
  * the list with that reason, so a person can still open it and decide otherwise.
  */
+import { unitKey } from '../../shared/orchestration'
 import { isProviderLink, urlKey } from '../ai/citationBook'
 
 /** What the agent's citations give the judge: whether a written address is a delivered page, the page a provider's
@@ -196,7 +197,7 @@ function judge(
   if (bound && share !== 1) return refuse('a bound keeps its whole figure, but its boundary share is not 1')
   const steps = Array.isArray(raw.to_basis) ? raw.to_basis.filter(isObj) : []
   for (const basis of bases) {
-    const step = steps.find((t) => text(t.basis).toLowerCase() === basis.toLowerCase())
+    const step = steps.find((t) => unitKey(text(t.basis)) === unitKey(basis))
     const factor = step ? num(step.factor) : null
     if (!step || factor === null || !(factor > 0)) continue
     const a = value * share * factor

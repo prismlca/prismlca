@@ -14,17 +14,18 @@ R  findings of the last AI review left open, by the reviewer's grade: 25 per "Bl
 A  assumptions by weight: sum over the inputs they touch of min(1, |share|) × 40 × q (at most 40);
    share = the input's part of the lead method's result (1 when it is not known), q = 1 for an estimate,
    0.5 when it rests on a knowledge entry with a source; several assumptions on one input count once
-M  the product data gives neither net mass nor volume ....... 15 (a gross weight or a count alone does not count)
+M  the product data gives neither net mass nor volume ....... 15 (a gross weight, an area, a length or a count
+   alone does not count)
 D  a deviation from the profile the worker flagged ......... 5 each (at most 15)
-O  outlier in its family (lead method per kg or l of product, or per counted unit such as a wash load where the
-   data declare only a count): factor 3 from the median → 15 in a family of 6 or more; factor 10 → 40 and
-   other sign than the median or a zero → 50 in a family of 3 or more
+O  outlier in its family (lead method per kg or l of product, else per m² or m, else per counted unit such as a
+   wash load where the data declare only a count): factor 3 from the median → 15 in a family of 6 or more;
+   factor 10 → 40 and other sign than the median or a zero → 50 in a family of 3 or more
 C  off a reference value (reference_check.py): the distance outside it as a factor, in steps, by how far the kind of
    reference can be trusted (:data:`REFERENCE_POINTS`) — the largest of the three kinds; O and C count once together,
    the larger of them, as one result off both its family's median and its anchor is one finding; a literature range
    from a single study counts with fewer points, and one built only from bounds (studies with a wider or narrower
    boundary) is open on the side no study bounds, so it counts only in the direction the studies are sure of
-X  near-duplicate differs from its partner by more than 30 % (per kg, l or counted unit) ... 15
+X  near-duplicate differs from its partner by more than 30 % (per kg, l, m², m or counted unit) ... 15
 L  how the run went: 5 per failed gate round, 10 when the cost cap stopped an attempt
 B  inside its family's literature range while no reference counts against it ........... 5 off
    (only a range from two studies or more, bounded on both sides)
@@ -42,6 +43,9 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from prism_lca.orchestration.normalize import CASED_UNITS, unit_key
+from prism_lca.orchestration.normalize import UNITS as IMPORT_UNITS
+
 #: The thresholds a portfolio starts with. A model built on estimates whose review left findings open reaches
 #: 50 with nothing odd about it (A at 40, R at 10): that is yellow. Red starts above it, so it takes something
 #: heavier — a failed gate, a blocking finding or an outlier on top. No component but the gates turns a model red
@@ -55,7 +59,7 @@ FAMILY_MIN_GROSS = 3
 #: And this many before a factor of three does: products of one family can differ that much by nature (a
 #: concentrate, another formulation), which a few models cannot tell from a mistake.
 FAMILY_MIN_MODERATE = 6
-#: Near-duplicates whose results per kg or l differ by more than this share are worth a look.
+#: Near-duplicates whose results per kg, l, m², m or counted unit differ by more than this share are worth a look.
 NEAR_DUPLICATE_SPREAD = 0.30
 
 
@@ -189,11 +193,19 @@ def _assumption_items(assumptions: list[dict]) -> list[dict]:
     return items
 
 
-def quantity_points(has_quantity: bool, has_gross_mass: bool = False, count: dict | None = None) -> dict | None:
+_KIND_WORD = {"m²": "an area", "m": "a length"}
+
+
+def quantity_points(has_quantity: bool, has_gross_mass: bool = False, count: dict | None = None,
+                    measured: dict | None = None) -> dict | None:
     """M: whether the model's net amount had to be estimated. ``has_quantity``: the data give a net mass or a
-    volume; a declared count (20 wash loads) still leaves the amount to the model."""
+    volume; a declared area or length (``measured``: 30 m of foil) or count (20 wash loads) still leaves the amount
+    to the model."""
     if has_quantity:
         return None
+    if measured:
+        return _line("mass", 15, f"The product data give the content only as {_KIND_WORD[measured['unit']]} "
+                                 f"({measured['value']:g} {measured['unit']}), no mass or volume.")
     if count:
         return _line("mass", 15, f"The product data give the content only as a count ({count['value']:g} "
                                  f"{count['unit']}), no mass or volume: the model's net amount is estimated.")
@@ -330,32 +342,50 @@ def median(values: list[float]) -> float | None:
     return s[mid] if len(s) % 2 else (s[mid - 1] + s[mid]) / 2
 
 
+#: A model's reference unit, as a model or Brightway writes it → factor to the base its results are put per. The
+#: bases are the import's (normalize.py ``BASE``); the names are a model's, not a product list's.
 MASS_UNITS = {"kg": 1.0, "kilogram": 1.0, "g": 0.001, "gram": 0.001, "t": 1000.0, "ton": 1000.0}
 VOLUME_UNITS = {"l": 1.0, "litre": 1.0, "liter": 1.0, "ml": 0.001, "millilitre": 0.001, "milliliter": 0.001,
                 "m3": 1000.0, "cubic meter": 1000.0}
+#: Area and length take every spelling the import reads (normalize.py), and the names a model writes beside them.
+AREA_UNITS = {**IMPORT_UNITS["area"], "square meter": 1.0, "square metre": 1.0, "square centimeter": 1e-4,
+              "ha": 1e4, "hectare": 1e4}
+LENGTH_UNITS = {**IMPORT_UNITS["length"], "millimeter": 1e-3, "centimeter": 1e-2, "kilometer": 1e3, "kilometre": 1e3}
+REFERENCE_UNITS = {"kg": MASS_UNITS, "l": VOLUME_UNITS, "m²": AREA_UNITS, "m": LENGTH_UNITS}
+#: The measured bases a result is put per, in this order (normalize.py ``MEASURED_BASES``).
+BASES = tuple(REFERENCE_UNITS)
+
+
+def reference_basis(unit: str) -> tuple[float, str] | None:
+    """A model reference unit as a measured basis: the factor to the basis and the basis; None for a piece."""
+    u = unit_key(unit)
+    return next(((units[u], basis) for basis, units in REFERENCE_UNITS.items() if u in units), None)
 
 
 def basis_key(basis: str) -> str:
-    """A basis as bases are compared: without case, so "Wl" and "WL" count the same wash loads."""
-    return basis.casefold()
+    """A basis as bases are compared: without case, so "Wl" and "WL" count the same wash loads — but a count in M
+    (months) is no metre (normalize.py ``CASED_UNITS``)."""
+    return basis if basis.strip() in CASED_UNITS else basis.casefold()
 
 
 def per_quantity(score_value: Any, quantity: dict | None, reference: dict | None = None) -> tuple[float | None, str | None]:
-    """A result per kg or l of product, or per counted unit.
+    """A result per kg, l, m² or m of product, or per counted unit.
 
-    A model whose reference is itself a mass or volume (1 kg, 250 ml) is divided by that; a model of a piece
-    as sold is divided by the product data's quantity (net mass in kg, else volume in l, else the declared count
-    in its unit: per Wl, per St). No density: per kg and per l never meet, nor does a count meet either. Missing,
-    zero or negative amounts give nothing."""
+    A model whose reference is itself a mass, volume, area or length (1 kg, 250 ml, 1 square meter) is divided by
+    that; a model of a piece as sold is divided by the product data's quantity (net mass in kg, else volume in l,
+    else area in m², else length in m, else the declared count in its unit: per Wl, per St). No density or
+    thickness: the bases never meet, nor does a count meet any of them. Missing, zero or negative amounts give
+    nothing."""
     if not isinstance(score_value, (int, float)) or isinstance(score_value, bool):
         return None, None
     ref = reference or {}
-    unit = str(ref.get("unit") or "").strip().lower()
+    unit = str(ref.get("unit") or "").strip()  # case kept: a model of 1 M (a month) is no model of a metre
     amount = ref.get("amount")
-    if unit in MASS_UNITS or unit in VOLUME_UNITS:
+    measured = reference_basis(unit)
+    if measured:
         if not isinstance(amount, (int, float)) or amount <= 0:
             return None, None
-        factor, basis = (MASS_UNITS[unit], "kg") if unit in MASS_UNITS else (VOLUME_UNITS[unit], "l")
+        factor, basis = measured
         return float(score_value) / (float(amount) * factor), basis
     if not quantity:
         return None, None
@@ -367,7 +397,7 @@ def per_quantity(score_value: Any, quantity: dict | None, reference: dict | None
         return float(score_value) / float(amount), quantity["unit"]
     amount, unit = quantity.get("value"), quantity.get("unit")
     counted = quantity.get("kind") == "count" and isinstance(unit, str) and unit != ""
-    if not isinstance(amount, (int, float)) or amount <= 0 or (unit not in ("kg", "l") and not counted):
+    if not isinstance(amount, (int, float)) or amount <= 0 or (unit not in BASES and not counted):
         return None, None
     pieces = ref.get("amount") if isinstance(ref.get("amount"), (int, float)) and ref.get("amount") > 0 else 1.0
     return float(score_value) / (float(amount) * float(pieces)), unit

@@ -45,7 +45,8 @@ def _text(path: str) -> str:
 
 
 def _quantity_sql(field: str, unit: str) -> str:
-    """A quantity of the product data in its base unit (normalize.py keeps mass in kg, volume in l)."""
+    """A quantity of the product data in its base unit (normalize.py keeps mass in kg, volume in l, area in m², length
+    in m)."""
     return (f"(CASE WHEN json_extract(pr.normalized, '$.{field}.unit') = '{unit}' "
             f"THEN json_extract(pr.normalized, '$.{field}.value') END)")
 
@@ -95,6 +96,10 @@ def product_fields() -> dict[str, Field]:
                                      unknown="gross mass not delivered"),
         "product.volume": Scalar(quantity("volume"), _quantity_sql("volume", "l"), "volume, e.g. product.volume >= 250 ml",
                                  unknown="volume not delivered"),
+        "product.area": Scalar(quantity("area"), _quantity_sql("area", "m²"), "area, e.g. product.area >= 2 m2",
+                               unknown="area not delivered"),
+        "product.length": Scalar(quantity("length"), _quantity_sql("length", "m"), "length, e.g. product.length > 20 m",
+                                 unknown="length not delivered"),
         "product.field": Function(TEXT, ("field",), _product_field,
                                   "any field of the product data by its name, e.g. product.field(\"gtin\")",
                                   unknown="the field is not in the product data"),

@@ -255,13 +255,21 @@ describe('importing a product list', () => {
 
   it('a column of counts takes the unit named for it, and the preview says what was read as counts', async () => {
     const { prism, onImported } = setup()
-    prism.setRoute(`POST ${P}/preview`, { ...preview, counted: [{ unit: 'Wl', rows: 3 }] })
+    prism.setRoute(`POST ${P}/preview`, {
+      ...preview,
+      counted: [
+        { kind: 'length', unit: 'm', rows: 2, examples: [{ row: 4, text: '30 m' }] },
+        { kind: 'count', unit: 'Wl', rows: 3, examples: [] }
+      ]
+    })
     await chooseFile()
     fireEvent.change(screen.getByLabelText('Field for Bezeichnung'), { target: { value: 'name' } })
     fireEvent.change(screen.getByLabelText('Field for Inhalt'), { target: { value: 'count' } })
     fireEvent.change(screen.getByLabelText('Unit for Inhalt'), { target: { value: 'Wl' } })
     fireEvent.click(screen.getByRole('button', { name: 'Show changes' }))
-    expect((await screen.findByLabelText('Contents read as counts')).textContent).toContain('3 in Wl')
+    const kinds = (await screen.findByLabelText('Contents read as counts, areas or lengths')).textContent
+    expect(kinds).toContain('Length in m: 2 rows, e.g. row 4 “30 m”')
+    expect(kinds).toContain('Counted in Wl: 3 rows')
     fireEvent.click(screen.getByRole('button', { name: 'Import' }))
     await waitFor(() => expect(onImported).toHaveBeenCalled())
     const commit = prism.calls.find((c) => c.path.endsWith('/import'))!

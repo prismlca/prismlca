@@ -1,6 +1,6 @@
 /**
  * A portfolio's results: the spread of the lead indicator within each family (per piece as built, and per
- * kg or l of product), then every product with the result of each indicator and where it stands. An
+ * kg, l, m², m or counted unit of product), then every product with the result of each indicator and where it stands. An
  * accepted model shows what was accepted; one waiting for review what it was published with. A product
  * without a result says why. No ranking across families. The products come a page at a time, searchable and
  * by family, each with its supplier value where the customer delivered one. Below the spread, the families'
@@ -123,7 +123,7 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
               <th>Per piece as built</th>
               <th>Per kg</th>
               <th>Per l</th>
-              <th>Per counted unit</th>
+              <th>Per other unit</th>
             </tr>
           </thead>
           <tbody>
