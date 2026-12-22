@@ -39,19 +39,21 @@ def _setup(client, family: str | None = "Shampoo") -> tuple[str, list[str]]:
 
 
 def _in_hand(client, pid, ids) -> list[dict]:
-    """Each product's task taken, its model created and bound, and an attempt running: ``{task, attempt}``."""
+    """Each product's task taken, its model created and bound, and an attempt running: ``{task, attempt}``,
+    in the order of ``ids`` (a run hands them out in its own order)."""
     run = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": ids}, headers=H))["run"]
-    out = []
-    for n in range(len(ids)):
+    out = {}
+    for _ in ids:
         task = _ok(client.post(f"{API}/runs/{run['id']}/next", headers=H))["task"]
+        n = ids.index(task["product_id"])
         name, birth = f"Model {n}", f"op-k{n}"
         _ok(client.post("/api/v1/databases/foreground", json={"name": name, "birth": birth}, headers=H))
         _ok(client.post(f"{API}/tasks/{task['id']}/bind", json={"lease": task["lease"], "database": name,
                                                                 "birth": birth}, headers=H))
         attempt = _ok(client.post(f"{API}/tasks/{task['id']}/attempts",
                                   json={"lease": task["lease"], "turn_id": f"t-{n}", "chat_id": f"c{n}"}, headers=H))
-        out.append({"task": task, "attempt": attempt["id"], "database": name, "run": run["id"]})
-    return out
+        out[n] = {"task": task, "attempt": attempt["id"], "database": name, "run": run["id"]}
+    return [out[n] for n in range(len(ids))]
 
 
 def read_all() -> list[dict]:
