@@ -1,9 +1,9 @@
 # Checks on every pull request, and on demand (Actions → CI → Run workflow, or `gh workflow run ci.yml --ref
 # main`): the same tests, lint and notices check the release workflow starts with, plus the end-to-end tests
 # and the whole suite on Windows, without building installers — that stays the release's work, on a tag.
-# Not on every push to main: work on main is checked locally before each commit, and this run (an hour, for
-# Windows) is started deliberately — before every release, as the release check recommends. Pull requests
-# from forks run with a read-only token and, by the organisation's setting, only after the maintainer
+# Not on every push to main: work on main is checked locally before each commit, and this run (about half an
+# hour, for Windows) is started deliberately — before every release, as the release check recommends. Pull
+# requests from forks run with a read-only token and, by the organisation's setting, only after the maintainer
 # approves the run.
 name: CI
 
@@ -129,10 +129,10 @@ jobs:
   test-windows:
     name: Tests on Windows
     runs-on: windows-2025
-    # The backend suite alone takes 45 minutes and more here (Linux: 4) — process start-up and SQLite on
-    # NTFS — and the whole job between 52 and 76 minutes, depending on the runner. The limit leaves room for
-    # a slow runner, so that a job is never cancelled with every test still passing.
-    timeout-minutes: 120
+    # About 25 minutes, half of it the backend suite. The limit leaves room for a slow runner, so that a job
+    # is never cancelled with every test still passing. A job that comes near it has most likely gone back to
+    # waiting for the disk (see "Backend tests" below): look there before raising the limit.
+    timeout-minutes: 60
     permissions:
       contents: read
     defaults:
@@ -158,7 +158,7 @@ jobs:
       - name: Frontend dependencies
         working-directory: frontend
         run: npm ci
-      # The short checks first and the backend suite (most of the hour) last, so a finding in the app's
+      # The short checks first and the backend suite (the longest step) last, so a finding in the app's
       # start, window or quit is there in minutes. Each check runs even when the one before it failed, so
       # one run shows everything Windows does differently.
       #
@@ -222,7 +222,15 @@ jobs:
             frontend/test-results/
             frontend/playwright-report/
           retention-days: 14
+      # The suite commits to SQLite hundreds of thousands of times, so the disk under its temporary files
+      # decides how long it takes. Windows keeps those on the runner's system drive, where one commit that
+      # waits for the disk was measured at 20 to 45 ms, against 1 to 3 ms on the work drive. Two things keep it
+      # short: the tests do not wait for the disk (backend/tests/unsynced_sqlite.py; that alone took the suite
+      # from an hour and a half to 15 minutes), and their files lie on the work drive (11 minutes).
       - name: Backend tests
         if: ${{ !cancelled() }}
         working-directory: backend
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: uv run pytest -n auto -q
