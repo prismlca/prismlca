@@ -235,6 +235,16 @@ class _Portfolio:
                                          capped or a["outcome"] == "cost")
         self.chats = dict(self._many(conn, "SELECT id, chat_id FROM task WHERE id IN ({})",
                                      [b["task_id"] for b in published if b["task_id"]]))
+        # From every task of the model, not only the one that published: a later run may have finished it. One
+        # discarded since the model was last accepted counts; the latest wins.
+        self._discarded: dict[str, dict] = {}
+        since = {b["id"]: b["accepted_at"] or "" for b in published}
+        for binding_id, plan in self._many(conn, "SELECT binding_id, plan FROM task WHERE binding_id IN ({})",
+                                           list(since)):
+            d = ((_load(plan) or {}).get("start") or {}).get("discarded")
+            if d and str(d.get("at") or "") > since[binding_id] and str(d.get("at") or "") >= str(
+                    (self._discarded.get(binding_id) or {}).get("at") or ""):
+                self._discarded[binding_id] = d
         self._revisions = dict(self._many(conn, "SELECT id, normalized FROM product_revision WHERE id IN ({})",
                                           [b["product_revision_id"] for b in published]))
         self._results: dict[tuple[str, str], dict[str, dict]] = {}
@@ -272,6 +282,11 @@ class _Portfolio:
         """Failed gate rounds and whether the cost cap stopped an attempt, for the task that published."""
         rounds, capped = self._facts.get(task_id, (0, False)) if task_id else (0, False)
         return int(rounds), bool(capped)
+
+    def discarded(self, binding_id: str) -> dict | None:
+        """The record of the copy the model's worker discarded since it was last accepted, if one did
+        (precedents.py)."""
+        return self._discarded.get(binding_id)
 
     def quantities(self, revision_id: str | None) -> dict[str, Any]:
         """The product's net mass (kg), volume (l), area (m²) and length (m), as far as its data gave them, keyed by
@@ -351,6 +366,7 @@ def evaluate(conn: sqlite3.Connection, portfolio_id: str) -> dict:
             finish = known.finish(binding["attempt_id"])
             rounds, capped = known.attempt_facts(binding["task_id"])
             e.update(kind="published", signals=_load(binding["signals"]) or {}, gate_rounds=rounds, capped=capped,
+                     discarded_copy=known.discarded(binding["id"]),
                      self_score=finish.get("self_score"), self_reason=finish.get("self_reason"),
                      summary=finish.get("summary"), chat_id=known.chats.get(binding["task_id"]),
                      task_id=binding["task_id"], fingerprint=binding["fingerprint"],
@@ -425,7 +441,7 @@ def _score_all(entries: list[dict], refs: dict, limits: dict) -> None:
             scoring.quantity_points("kg" in quantities or "l" in quantities, bool(quantities.get("gross_kg")),
                                     quantities.get("count"), _measured_only(quantities)),
             scoring.deviation_points(s),
-            scoring.run_points(e["gate_rounds"], e["capped"]),
+            scoring.run_points(e["gate_rounds"], e["capped"], e.get("discarded_copy")),
         ]
         pq = e["per_quantity"]
         outlier = None
@@ -444,7 +460,8 @@ def _score_all(entries: list[dict], refs: dict, limits: dict) -> None:
                     lines.append(line)
                     break
         e.update(scoring.score(lines, gate_failed=False, limits=limits, bonus=bonus,
-                               blocking=scoring.blocking_open(s)))
+                               blocking=scoring.blocking_open(s),
+                               at_least_yellow=bool(e.get("discarded_copy"))))
     for e in entries:
         if e["kind"] == "attention":
             scored = scoring.score([], gate_failed=True, limits=limits)

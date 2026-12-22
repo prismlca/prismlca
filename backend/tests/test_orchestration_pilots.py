@@ -553,3 +553,118 @@ def test_a_run_goes_by_proposed_families_as_by_confirmed_ones(client, project):
                          sorted((t["product_name"], t["role"], t["family"]) for t in run["tasks"]))
     assert seen[False] == seen[True]
     assert seen[False][1] == 3 and {f for _, _, f in seen[False][2]} == {"Shampoo", "Hand soap"}
+
+
+def test_a_follower_discards_its_copy_with_the_reason_and_builds_anew(client, project):
+    pid, by_name = _setup(client, pilots_per_family=1)
+    shampoo = [i for n, i in by_name.items() if n.startswith("Shampoo")]
+    run = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": shampoo}, headers=H))["run"]
+    built = _build(client, _take(client, run["id"]), assume=[{"code": "p1", "statement": "The cap weighs 3 g."}],
+                   knowledge={"topic": "Bottle material", "statement": "HDPE.", "basis": "Labels.",
+                              "estimated": False})
+    assert _take(client, run["id"]) is None
+    _ok(client.post(f"{API}/runs/{run['id']}/release", json={"decisions": []}, headers=H))
+    follower = _take(client, run["id"])
+    start = _ok(client.post(f"{API}/tasks/{follower['id']}/start", headers=H))
+    _ok(client.post("/api/v1/databases/foreground/duplicate",
+                    json={"source": built["database"], "name": "Copy", "birth": "op-copy"}, headers=H))
+    _ok(client.post(f"{API}/tasks/{follower['id']}/bind",
+                    json={"lease": follower["lease"], "database": "Copy", "birth": "op-copy"}, headers=H))
+    _ok(client.post(f"{API}/tasks/{follower['id']}/inherit",
+                    json={"lease": follower["lease"], "mapping": {"processes": {"p1": "p1-copy"}}}, headers=H))
+    attempt = _ok(client.post(f"{API}/tasks/{follower['id']}/attempts",
+                              json={"lease": follower["lease"], "turn_id": "t-f", "chat_id": "cf"}, headers=H))["id"]
+    url = f"{API}/tasks/{follower['id']}/discard-copy"
+
+    no_reason = client.post(url, json={"attempt_id": attempt, "reason": "  "}, headers=H)
+    assert no_reason.status_code == 400 and no_reason.json()["error"]["code"] == "discard_invalid"
+    why = "Five of its seven inputs are for a liquid shampoo; this is a solid bar."
+    # The main process asks first — which records nothing yet but marks the model index stale —, then empties the
+    # model, then has the discard recorded, which marks the index again.
+    from prism_lca.orchestration import store
+
+    def fresh_index() -> None:
+        with store.writing() as conn:
+            conn.execute("INSERT OR REPLACE INTO idx_model (model, fingerprint, stale, indexed_at) "
+                         "VALUES ('Copy', 'f', 0, 't')")
+
+    def stale() -> int:
+        with store.reading() as conn:
+            return conn.execute("SELECT stale FROM idx_model WHERE model = 'Copy'").fetchone()["stale"]
+
+    fresh_index()
+    may = _ok(client.post(url, json={"attempt_id": attempt, "reason": why, "check": True}, headers=H))
+    assert (may["database"], may["already"], stale()) == ("Copy", False, 1)
+    (row,) = _ok(client.get(f"{API}/tasks/{follower['id']}/assumptions", headers=H))["assumptions"]
+    assert row["state"] == "pending" and "dropped" not in row["body"]
+    _ok(client.post("/api/v1/model/empty", json={"database": "Copy", "source": "ai"}, headers=H))
+    fresh_index()
+    out = _ok(client.post(url, json={"attempt_id": attempt, "reason": why}, headers=H))
+    assert (out["database"], out["assumptions"], out["knowledge"], out["already"]) == ("Copy", 1, 1, False)
+    assert stale() == 1
+    # The inherited assumption is dropped with the reason and no longer waits to be adapted.
+    (row,) = _ok(client.get(f"{API}/tasks/{follower['id']}/assumptions", headers=H))["assumptions"]
+    assert row["state"] == "rendered" and row["body"]["dropped"] == f"The copy was discarded: {why}"
+    # The knowledge the copy carried is no longer on record as the follower's.
+    detail = _ok(client.get(f"{API}/knowledge/K-0001", headers=H))
+    assert [m["database"] for m in detail["models"]] == [built["database"]]
+    # The start is new from now on, with the same model to read; a later attempt is briefed that way.
+    now = _ok(client.post(f"{API}/tasks/{follower['id']}/start", headers=H))
+    assert now["strategy"] == "new" and now["precedent"] == start["precedent"]
+    assert now["discarded"]["reason"] == why and now["discarded"]["from"] == built["database"]
+    assert _ok(client.get(f"{API}/tasks/{follower['id']}/briefing", headers=H))["start"]["strategy"] == "new"
+    # Asked again (its answer lost, or the emptying failed): the same model, nothing recorded twice.
+    again = _ok(client.post(url, json={"attempt_id": attempt, "reason": why}, headers=H))
+    assert again["already"] is True and again["database"] == "Copy"
+
+    # The review list counts it and shows the reason.
+    _ok(client.post(f"{API}/attempts/{attempt}/finish",
+                    json={"status": "done", "summary": "built", "self_score": 70, "self_reason": "ok"}, headers=H))
+    _ok(client.post(f"{API}/attempts/{attempt}/end", json={"outcome": "answered", "cost_usd": 0.4}, headers=H))
+    _ok(client.post(f"{API}/tasks/{follower['id']}/after-turn",
+                    json={"lease": follower["lease"], "attempt_id": attempt}, headers=H))
+    held = reservation.acquire("Autumn")
+    try:
+        _ok(client.post(f"{API}/tasks/{follower['id']}/publish",
+                        json={"lease": follower["lease"], "attempt_id": attempt, "report": {"passed": True}},
+                        headers={**H, "X-Prism-Reservation": held["token"]}))
+    finally:
+        reservation.release(held["token"])
+    reasons = _ok(client.get(f"{API}/portfolios/{pid}/scores", headers=H))["scores"][follower["product_id"]]["reasons"]
+    (line,) = [r for r in reasons if r["signal"] == "run"]
+    assert line["points"] == 25 and why in line["detail"] and built["database"] in line["detail"]
+    assert _ok(client.get(f"{API}/portfolios/{pid}/scores", headers=H))["scores"][follower["product_id"]]["light"] != "green"
+    # Finished by another task later (a new run continues the model): the discard still counts.
+    with store.writing() as conn:
+        conn.execute("UPDATE binding SET task_id = NULL WHERE database = 'Copy'")
+    reasons = _ok(client.get(f"{API}/portfolios/{pid}/scores", headers=H))["scores"][follower["product_id"]]["reasons"]
+    assert [r["points"] for r in reasons if r["signal"] == "run"] == [25]
+    # Accepted since: a later publication no longer carries it.
+    with store.writing() as conn:
+        conn.execute("UPDATE binding SET accepted_at = '2999-01-01T00:00:00Z' WHERE database = 'Copy'")
+    reasons = _ok(client.get(f"{API}/portfolios/{pid}/scores", headers=H))["scores"][follower["product_id"]]["reasons"]
+    assert [r for r in reasons if r["signal"] == "run"] == []
+
+
+def test_only_a_running_attempt_of_a_copied_model_discards_it(client, project):
+    pid, by_name = _setup(client, pilots_per_family=1)
+    shampoo = [i for n, i in by_name.items() if n.startswith("Shampoo")]
+    run = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": shampoo}, headers=H))["run"]
+    pilot = _take(client, run["id"])
+    built = _build(client, pilot)
+    # A pilot starts new: there is no copy to discard, and its attempt has ended anyway.
+    ended = client.post(f"{API}/tasks/{pilot['id']}/discard-copy",
+                        json={"attempt_id": built["attempt"], "reason": "r"}, headers=H)
+    assert ended.status_code == 409 and ended.json()["error"]["code"] == "attempt_ended"
+    assert _take(client, run["id"]) is None
+    _ok(client.post(f"{API}/runs/{run['id']}/release", json={"decisions": []}, headers=H))
+    follower = _take(client, run["id"])
+    attempt = _ok(client.post(f"{API}/tasks/{follower['id']}/attempts",
+                              json={"lease": follower["lease"], "turn_id": "t-g", "chat_id": "cg"}, headers=H))["id"]
+    # Not bound to a copy yet: nothing to discard.
+    refused = client.post(f"{API}/tasks/{follower['id']}/discard-copy", json={"attempt_id": attempt, "reason": "r"},
+                          headers=H)
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "discard_invalid"
+    other = client.post(f"{API}/tasks/{pilot['id']}/discard-copy", json={"attempt_id": attempt, "reason": "r"},
+                        headers=H)
+    assert other.status_code == 404

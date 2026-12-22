@@ -92,6 +92,22 @@ export const copyModel = (
     { 'X-Prism-Turn': turn }
   )
 
+/** Empty a model in place: its processes, parameters and content go, its name and birth stay (discardCopy.ts).
+ *  `expectModel`: its model hash (`modelState`); emptied only while it still has it, or already empty. */
+export const emptyModel = (
+  api: Transport,
+  database: string,
+  expectModel: string,
+  turn: string
+): Promise<{ changed: boolean }> =>
+  call(
+    api,
+    'POST',
+    '/api/v1/model/empty',
+    { database, source: 'ai', expect_model: expectModel },
+    { 'X-Prism-Turn': turn }
+  )
+
 /** Delete a copy the run made and could not finish (found half made by its birth id). */
 export const deleteModel = (api: Transport, database: string, turn: string): Promise<unknown> =>
   call(

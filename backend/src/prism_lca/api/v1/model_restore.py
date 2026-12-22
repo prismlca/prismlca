@@ -1,4 +1,4 @@
-"""Restore points and restoring a model in place — see `engine/restore_point.py` and `engine/model_restore.py`."""
+"""Restore points, restoring a model in place and emptying it — see `engine/restore_point.py` and `engine/model_restore.py`."""
 from __future__ import annotations
 
 from typing import Any
@@ -49,5 +49,26 @@ def restore(request: Request, body: RestoreRequest) -> dict:
         request.app.state.command_bus.note(
             body.source, "restore_model", f"Restore model '{body.database}' from a backup", database=body.database
         )
+        request.app.state.command_bus.forget_model(body.database)
+    return result
+
+
+class EmptyRequest(BaseModel):
+    database: str
+    source: str = "user"
+    # The model hash it is expected to have (engine/model_fingerprint.py `compute`): emptied only while unchanged.
+    expect_model: str | None = None
+
+
+# Like a restore: a lifecycle operation under the calculation lock, not an undo step.
+@router.post("/empty", summary="Empty a model in place: no processes, parameters or content left")
+def empty(request: Request, body: EmptyRequest) -> dict:
+    with lca._LCA_LOCK, commands.project_guard():
+        commands.assert_expected_project()
+        result = model_restore.empty(body.database, body.expect_model)
+    if result["changed"]:
+        request.app.state.search.invalidate(body.database)
+        request.app.state.command_bus.note(body.source, "empty_model", f"Empty model '{body.database}'",
+                                           database=body.database)
         request.app.state.command_bus.forget_model(body.database)
     return result

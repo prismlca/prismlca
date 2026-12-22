@@ -26,7 +26,9 @@ C  off a reference value (reference_check.py): the distance outside it as a fact
    from a single study counts with fewer points, and one built only from bounds (studies with a wider or narrower
    boundary) is open on the side no study bounds, so it counts only in the direction the studies are sure of
 X  near-duplicate differs from its partner by more than 30 % (per kg, l, m², m or counted unit) ... 15
-L  how the run went: 5 per failed gate round, 10 when the cost cap stopped an attempt
+L  how the run went: 5 per failed gate round, 10 when the cost cap stopped an attempt, 25 when the worker discarded
+   the copy it started as (precedents.py): its reason may say the product is in the wrong family, so the model is
+   yellow on its own and a person reads the reason
 B  inside its family's literature range while no reference counts against it ........... 5 off
    (only a range from two studies or more, bounded on both sides)
 
@@ -222,8 +224,13 @@ def deviation_points(signals: dict) -> dict | None:
     return _line("deviation", min(15, 5 * len(items)), "Deviates from the profile: " + "; ".join(items[:3]) + ".")
 
 
-def run_points(gate_rounds: int, capped: bool) -> dict | None:
-    points = 5 * max(0, int(gate_rounds)) + (10 if capped else 0)
+#: L for a copy the worker discarded: yellow on its own with DEFAULT_THRESHOLDS; :func:`score` keeps it yellow anyway.
+DISCARDED_COPY_POINTS = 25
+
+
+def run_points(gate_rounds: int, capped: bool, discarded: dict | None = None) -> dict | None:
+    """L; ``discarded`` is the start's record of a discarded copy (``from``, ``reason``)."""
+    points = 5 * max(0, int(gate_rounds)) + (10 if capped else 0) + (DISCARDED_COPY_POINTS if discarded else 0)
     if not points:
         return None
     parts = []
@@ -231,7 +238,11 @@ def run_points(gate_rounds: int, capped: bool) -> dict | None:
         parts.append(f"{gate_rounds} gate round(s) failed before it passed")
     if capped:
         parts.append("the cost cap stopped an attempt")
-    return _line("run", points, "; ".join(parts).capitalize() + ".")
+    if discarded:
+        parts.append(f"the worker discarded its copy of “{discarded.get('from') or 'its precedent'}”, built it anew "
+                     f"and said why: {discarded.get('reason') or 'no reason kept'}")
+    text = "; ".join(parts)
+    return _line("run", points, text[:1].upper() + text[1:] + ("" if text.endswith((".", "!", "?")) else "."))
 
 
 # -- the components that compare models -------------------------------------------------------------------
@@ -318,10 +329,12 @@ def once(outlier: dict | None, reference: dict | None) -> list[dict | None]:
 
 # -- the whole -----------------------------------------------------------------------------------------
 def score(lines: list[dict | None], *, gate_failed: bool, limits: dict, bonus: dict | None = None,
-          blocking: bool = False) -> dict:
+          blocking: bool = False, at_least_yellow: bool = False) -> dict:
     """The priority from its components (None = the component does not apply), with the light. ``bonus`` (B, its
     points negative) lowers the priority but never below 0, and never takes a model out of red — nor, with
-    ``blocking`` (a blocking review finding is open), out of yellow."""
+    ``blocking`` (a blocking review finding is open), out of yellow. ``at_least_yellow``: a person has to look at
+    this model whatever the thresholds say — its worker discarded its copy (L), and a green model can be accepted
+    with all the others at once."""
     reasons = [line for line in lines if line]
     if gate_failed:
         reasons.insert(0, _line("gates", 100, "The gates still failed after the last attempt."))
@@ -331,6 +344,8 @@ def score(lines: list[dict | None], *, gate_failed: bool, limits: dict, bonus: d
         reasons.append(bonus)
     light = "red" if gate_failed or before >= limits["red"] else "yellow" if (
         before if blocking else priority) >= limits["yellow"] else "green"
+    if at_least_yellow and light == "green":
+        light = "yellow"
     return {"priority": priority, "light": light, "reasons": reasons}
 
 

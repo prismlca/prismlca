@@ -37,6 +37,12 @@ export function copyStartBlock(model: string, start: TaskStart): string {
     `The model “${model}” is a copy of ${origin(p)}. It holds that model's processes, exchanges, parameters`,
     "and study. Adapt it to THIS product: check every amount, material and dataset against this product's",
     'data and change what differs; keep what holds. Processes and exchanges have new codes in the copy.',
+    'Before you change anything, decide whether the copy is a fitting start. Go through its inputs from the',
+    'background database (ingredients, materials, packaging, energy) and count how many this product needs',
+    'replaced by a dataset for something else (another ingredient, material or packaging), not just given',
+    'another amount. If that is more than half, discarding the copy is a legitimate start: call',
+    'orchestration discard_copy with the reason, then build the model new with the copied model to read.',
+    'The layout alone (reference, manufacturing, packaging, phase tags) does not make a copy fitting.',
     ...(inherited.length
       ? [
           'Assumptions it came with, each to check for this product (assume with adapts: the marker, or adapts',
