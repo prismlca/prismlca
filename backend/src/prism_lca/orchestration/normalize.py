@@ -62,6 +62,8 @@ EXTRA, IGNORE = "extra", "ignore"
 #: and no model goes stale for them. Target → the part of the supplier value it feeds.
 SUPPLIER = {"supplier_value": "value", "supplier_unit": "unit", "supplier_per": "per",
             "supplier_source": "source", "supplier_boundary": "boundary"}
+#: The one of them read as a number.
+SUPPLIER_VALUE = "supplier_value"
 #: Not a mapping target: the text of every delivered cell the import could not read, by field, with the unit the
 #: mapping gives its column. It stands among the fields so that it counts for the hash — a model built while the
 #: cell said "6 x 1,5 l" is out of date when it says "6 x 2 l", though neither was read. Never a value of the field
@@ -164,6 +166,8 @@ def clean_text(value: Any) -> str | None:
     return text or None
 
 
+#: The sign of a negative number, or a plus: it says nothing about the separators ("-2.500" reads two ways like "2.500").
+_SIGN = re.compile(r"^[+-]")
 #: Marks that group thousands and nothing else ("1 000", "1'000"): spaces of three widths and the apostrophe.
 _GROUP_MARKS = re.compile("[\xa0\u202f ']")
 #: A whole part grouped by such marks, then optionally one decimal sign and its digits.
@@ -180,7 +184,8 @@ def _shape(raw: str) -> tuple[str, str | None]:
     (``1.000,5``; ``1.0,5`` is not a number). One sign twice or more, grouped, can only group thousands
     (``1.234.567``). One sign once is a decimal one unless it stands before exactly three digits after one to
     three that do not start with 0: ``0,500`` and ``12,50`` are decimals, ``1.000`` and ``1,012`` read
-    either way."""
+    either way. A sign before the number changes none of this."""
+    raw = _SIGN.sub("", raw)
     if _GROUP_MARKS.search(raw):
         match = _MARK_GROUPED.match(_GROUP_MARKS.sub("_", raw))
         if not match:
@@ -242,6 +247,13 @@ def quantity_text(value: Any) -> tuple[str, str | None] | None:
         return None
     match = _quantity_match(value)
     return (match.group(1).strip(), match.group(2)) if match else None
+
+
+def number_text(value: Any) -> tuple[str, None] | None:
+    """The number a text cell of a supplier value's column writes ("-2.500"), in the form of :func:`quantity_text`:
+    such a cell is one number, its unit stands in a column of its own. None for anything else."""
+    text = clean_text(value) if isinstance(value, str) else None
+    return (text, None) if text and parse_number(text, DECIMAL_COMMA)[0] is not None else None
 
 
 @dataclass(frozen=True)
@@ -387,7 +399,7 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
         if field in SUPPLIER:
             supplier = supplier if supplier is not None else {}
             if label not in unevaluated:
-                supplier[SUPPLIER[field]] = _supplier_cell(field, value)
+                supplier[SUPPLIER[field]] = _supplier_cell(field, value, spec.get("number_format"))
             continue
         if label in unevaluated:
             key = f"extra.{label}" if field == EXTRA else field
@@ -462,9 +474,10 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
     return Normalized(fields, provenance, warnings, content, supplier)
 
 
-def _supplier_cell(field: str, value: Any) -> Any:
-    """A supplier cell as references.py takes it: the value a number (None when the cell holds none), the rest text."""
-    if field != "supplier_value":
+def _supplier_cell(field: str, value: Any, number_format: str | None) -> Any:
+    """A supplier cell as references.py takes it: the value a number (None when the cell is empty, its text when it
+    cannot be read), the rest text."""
+    if field != SUPPLIER_VALUE:
         return clean_text(value)
     if isinstance(value, bool):
         return None
@@ -473,7 +486,7 @@ def _supplier_cell(field: str, value: Any) -> Any:
     text = clean_text(value)
     if text is None:
         return None
-    number, _unit = parse_number(text)
+    number, _why = parse_number(text, number_format)
     return number if number is not None else text
 
 

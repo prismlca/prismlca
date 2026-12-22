@@ -33,6 +33,11 @@ COMMA, POINT = "decimal_comma", "decimal_point"
         ("1 000", None, 1000, 1000, 1000),
         ("1 000,5", COMMA, 1000.5, 1000.5, 1000.5),  # a space groups thousands, so the comma is the decimal
         ("1'000.50", POINT, 1000.5, 1000.5, 1000.5),
+        # A sign before the number says nothing about its separators
+        ("-1,5", COMMA, -1.5, -1.5, -1.5),
+        ("-2.500", "ambiguous", None, -2500, -2.5),
+        ("-1.234.567", COMMA, -1234567, -1234567, -1234567),
+        ("--2", None, None, None, None),
         # Not numbers: a value made up out of badly grouped digits is said, never read
         ("1.0,5", None, None, None, None),
         ("12.34.5", None, None, None, None),
@@ -81,6 +86,15 @@ def test_a_column_shows_what_all_its_cells_show():
         "shows": [], "examples": {COMMA: [], POINT: []}, "ambiguous": 0, "readings": []}
 
 
+def test_a_supplier_values_column_counts_only_cells_that_are_a_number_alone():
+    values = ["-2.500", "1.234 kg", "n. a.", "S. 3", "<0.5", 2.5, None]
+    facts = number_format.column_numbers(values, "supplier_value")
+    assert facts["shows"] == [] and facts["ambiguous"] == 1
+    assert facts["readings"] == [{"text": "-2.500", "unit": None, COMMA: -2500, POINT: -2.5}]
+    # As a quantity the same cells count as before: a unit may stand beside the number, a sign may not
+    assert [r["text"] for r in number_format.column_numbers(values)["readings"]] == ["1.234 kg"]
+
+
 def test_the_proposal_keeps_an_answer_the_cells_do_not_contradict():
     unclear = number_format.column_numbers(["1.000 g", "250 g"])
     shows_comma = number_format.column_numbers(["1.000 g", "0,5 kg"])
@@ -104,6 +118,8 @@ def test_the_number_format_in_the_mapping_is_checked_and_kept_only_for_quantitie
     assert column({"field": "mass_net", "number_format": COMMA, "number_format_upload": upload_id}) == {
         "field": "mass_net", "number_format": COMMA, "number_format_upload": upload_id}
     assert column({"field": "content", "number_format": POINT}) == {"field": "content", "number_format": POINT}
+    assert column({"field": "supplier_value", "number_format": COMMA}) == {"field": "supplier_value", "number_format": COMMA}
+    assert column({"field": "supplier_unit", "number_format": COMMA}) == {"field": "supplier_unit"}
     assert column({"field": "brand", "number_format": COMMA}) == {"field": "brand"}
     assert column({"field": "extra", "number_format": COMMA}) == {"field": "extra"}
     assert column({"field": "volume", "number_format_upload": upload_id}) == {"field": "volume"}

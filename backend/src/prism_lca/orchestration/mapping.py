@@ -14,7 +14,7 @@ kinds are mixed ("300 ml", "100 g", "20 Wl", "30 m"). A column of lengths or are
 width or a sheet size reads the same as the length of a foil roll, so only a person or the model's proposal maps
 it, or a header that names the content. A column whose every value is
 filled and unique can carry the key; a category column whose paths make a tree only when read from the
-right end writes them leaf first; a quantity column whose cells show one decimal sign is read with it
+right end writes them leaf first; a quantity or supplier value column whose cells show one decimal sign is read with it
 (number_format.py). Header words are matched only against the fields' own English names
 ("Brand", "Net weight"), not against a list of synonyms in every language: lists in another language get
 their proposal from a model on request (main/orchestration), and every proposal is confirmed by a person.
@@ -42,6 +42,7 @@ from prism_lca.orchestration.normalize import (
     QUANTITY_FIELDS,
     ROOT_FIRST,
     SUPPLIER,
+    SUPPLIER_VALUE,
     UNITS,
     count_unit,
     field_kind,
@@ -117,6 +118,8 @@ def column_facts(records: list[SourceRecord], label: str) -> dict:
         "path_order": path_order(values),
         "path_example": next((parts for parts in map(split_path, values) if len(parts) > 1), None),
         "numbers": number_format.column_numbers(values),
+        # The same facts for the column as a supplier value, whose cells are read differently.
+        "supplier_numbers": number_format.column_numbers(values, SUPPLIER_VALUE),
     }
 
 
@@ -225,8 +228,8 @@ def _header_unit_for(field: str, label: str) -> str | None:
 
 def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | None = None) -> dict:
     """A mapping to confirm, with the reason for each column (``why``: previous, kinds — a previous count column that
-    now reads as a length, an area or a content, see :func:`_carried` —, data, header, none) and for each quantity
-    column's number format (``number_why``: previous, data, changed — see :func:`number_format.propose`)."""
+    now reads as a length, an area or a content, see :func:`_carried` —, data, header, none) and for the number
+    format of each column of numbers (``number_why``: previous, data, changed — see :func:`number_format.propose`)."""
     prev_columns = (previous or {}).get("columns") or {}
     columns: dict[str, dict] = {}
     why: dict[str, str] = {}
@@ -300,9 +303,10 @@ def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | 
     for label, spec in columns.items():
         last = spec.pop("number_format", None)
         spec.pop(number_format.UPLOAD_KEY, None)
-        if not number_format.is_quantity(spec["field"]):
+        if not number_format.reads_numbers(spec["field"]):
             continue
-        chosen, reason = number_format.propose(facts[label]["numbers"], last if same_sheet else None)
+        numbers = facts[label]["supplier_numbers" if spec["field"] == SUPPLIER_VALUE else "numbers"]
+        chosen, reason = number_format.propose(numbers, last if same_sheet else None)
         if chosen:
             spec["number_format"] = chosen
         if reason:
@@ -371,7 +375,7 @@ def validate(mapping: Any) -> dict:
                 )
             clean["unit"] = unit
         fmt = spec.get("number_format")
-        if fmt and number_format.is_quantity(field):
+        if fmt and number_format.reads_numbers(field):
             if fmt not in NUMBER_FORMATS:
                 raise PrismError(f"'{fmt}' is not a number format (column '{label}').", code="mapping_invalid",
                                  hint="Use decimal_comma (1.000,5) or decimal_point (1,000.5).")

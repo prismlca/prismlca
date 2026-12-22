@@ -39,7 +39,8 @@ const inspection: Inspection = {
       kind: null,
       path_order: null,
       path_example: null,
-      numbers: NO_NUMBERS
+      numbers: NO_NUMBERS,
+      supplier_numbers: NO_NUMBERS
     },
     {
       key: 'Bezeichnung',
@@ -51,7 +52,8 @@ const inspection: Inspection = {
       kind: null,
       path_order: null,
       path_example: null,
-      numbers: NO_NUMBERS
+      numbers: NO_NUMBERS,
+      supplier_numbers: NO_NUMBERS
     },
     {
       key: 'Inhalt',
@@ -63,7 +65,8 @@ const inspection: Inspection = {
       kind: 'volume',
       path_order: null,
       path_example: null,
-      numbers: NO_NUMBERS
+      numbers: NO_NUMBERS,
+      supplier_numbers: NO_NUMBERS
     }
   ],
   suggestion: {
@@ -90,7 +93,8 @@ const pathColumn = (key: string): ColumnInfo => ({
   kind: null,
   path_order: 'leaf_first',
   path_example: ['Shampoo', 'Hair care'],
-  numbers: NO_NUMBERS
+  numbers: NO_NUMBERS,
+  supplier_numbers: NO_NUMBERS
 })
 const leafFirst: Inspection = {
   ...inspection,

@@ -1,5 +1,5 @@
 /**
- * The number format of one quantity column: which sign its values use as the decimal one, so that a value
+ * The number format of one column of numbers: which sign its values use as the decimal one, so that a value
  * like "1.000 g" is read as a thousand grams or as one. Proposed from the column's own values; where they
  * cannot tell, it starts empty and the changes cannot be shown until the person chooses. A choice is made for
  * this upload: only such a choice may go against what the values show.

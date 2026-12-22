@@ -370,6 +370,50 @@ def test_supplier_columns_are_kept_apart_from_the_product_data(client, project):
     assert bad.status_code == 400 and "never identifies" in bad.text
 
 
+def test_a_supplier_value_that_reads_two_ways_is_asked_for_and_read_as_answered(client, project):
+    from test_orchestration_import import mapping_for, portfolio, upload
+
+    pid = portfolio(client)
+    run_import(client, pid, xlsx([["X-0", "Seed", "K", "Hair care", 100, 1, "kg CO2-Eq", "x"]], SUPPLIER_HEADER))
+    _tick(client, pid)
+
+    def send(what, cells, fmt=None, source_id=None):
+        rows = [[f"S-{i}", f"Shampoo {i}", "Kleen", "Hair care", 250, cell, "kg CO2-Eq", "PCF"]
+                for i, cell in enumerate(cells, 1)]
+        uid = upload(client, pid, xlsx(rows, SUPPLIER_HEADER))
+        mapping = mapping_for(client, pid, uid, source_id)
+        mapping["columns"].update({k: dict(mapping["columns"][k], **v) if source_id else v
+                                   for k, v in SUPPLIER_MAP.items()})
+        if fmt:
+            mapping["columns"]["PCF"] = {"field": "supplier_value", "number_format": fmt, "number_format_upload": uid}
+        return client.post(f"{API}/portfolios/{pid}/{what}", headers=H,
+                           json={"upload_id": uid, "source_id": source_id, "mapping": mapping})
+
+    def values():
+        scores = _scores(client, pid)
+        return {p["key"]: (scores[p["id"]]["supplier"] or {}).get("value")
+                for p in products(client, pid) if p["key"].startswith("S-")}
+
+    # No cell shows its decimal sign: refused before anything is written, a negative value too.
+    for cells in (["2.500", "300"], ["-2.500", "300"]):
+        for what in ("preview", "import"):
+            refused = send(what, cells)
+            assert refused.status_code == 400 and "Choose the number format for 'PCF'" in refused.text
+    assert values() == {}
+    done = _ok(send("import", ["2.500", "-1.250"], "decimal_comma"))
+    assert done["supplier"] == {"written": 2, "skipped": 0, "skipped_rows": []}
+    assert values() == {"S-1": 2500, "S-2": -1250}
+    # The next delivery is read as the last one was, and the products themselves are unchanged.
+    done = _ok(send("import", ["3.500", "-1.250"], source_id=done["source_id"]))
+    assert done["stats"]["changed"] == 0 and values() == {"S-1": 3500, "S-2": -1250}
+    # A file that writes the other way is asked for again.
+    changed = send("preview", ["3.500", "0.5"], source_id=done["source_id"])
+    assert changed.status_code == 400 and "was read with a decimal comma last time" in changed.text
+    # A list whose cells show the sign needs no answer.
+    done = _ok(send("import", ["2.500", "0,5"]))
+    assert done["supplier"]["written"] == 2
+
+
 def test_a_portfolio_with_reference_values_is_deleted_whole_and_a_restart_fails_a_running_research(client, project):
     pid, by_name = _setup(client, SHAMPOOS[:2])
     _tick(client, pid)

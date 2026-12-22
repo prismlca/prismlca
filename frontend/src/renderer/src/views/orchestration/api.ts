@@ -111,6 +111,8 @@ export interface ColumnInfo {
   /** The first cell holding a path, its segments as written; null when none does. */
   path_example: string[] | null
   numbers: ColumnNumbers
+  /** The same for the column as a supplier value: only cells that are a number alone, negative ones too. */
+  supplier_numbers: ColumnNumbers
 }
 
 /** What a column's text cells show about their decimal sign, over all of them. */
@@ -124,7 +126,7 @@ export interface ColumnNumbers {
   readings: { text: string; unit: string | null; decimal_comma: number; decimal_point: number }[]
 }
 
-/** Why a quantity column's number format is proposed, or that it was dropped: this file contradicts the
+/** Why the number format of a column of numbers is proposed, or that it was dropped: this file contradicts the
  *  answer the last delivery was read with. */
 export type NumberWhy = 'previous' | 'data' | 'changed'
 

@@ -1,9 +1,9 @@
-"""Which sign is the decimal one in a quantity column: what its cells show, what the mapping proposes, and the
+"""Which sign is the decimal one in a column of numbers (a quantity, or the supplier value): what its cells show, what the mapping proposes, and the
 refusal of a mapping that leaves it open.
 
 ``1.000 g`` is a thousand grams in one list and one gram in another, and nothing about the computer or the
 person importing tells which: the way of writing belongs to the file, often to one column of it (a German
-retailer's list can write its pack volumes with a decimal point). So each quantity column is read from its own
+retailer's list can write its pack volumes with a decimal point). So each such column is read from its own
 cells. A cell that shows its decimal sign (``0,5``, ``1.000,5``, ``1.234.567``) settles the column when no cell
 shows the other one; then ``1.000`` is read accordingly. When the cells cannot tell — none shows a sign, both
 signs appear, or the column contradicts the answer its last delivery was read with — the person answers in the
@@ -23,8 +23,10 @@ from prism_lca.orchestration.normalize import (
     DECIMAL_COMMA,
     DECIMAL_POINT,
     QUANTITY_FIELDS,
+    SUPPLIER_VALUE,
     canonical_number,
     decimal_shown,
+    number_text,
     parse_number,
     quantity_text,
 )
@@ -36,21 +38,25 @@ _WORDS = {DECIMAL_COMMA: "a decimal comma", DECIMAL_POINT: "a decimal point"}
 UPLOAD_KEY = "number_format_upload"
 
 
-def is_quantity(field: str | None) -> bool:
-    """Whether a column mapped to this field is read as a number: the quantities and the declared content."""
-    return field in QUANTITY_FIELDS or field == CONTENT
+def reads_numbers(field: str | None) -> bool:
+    """Whether a column mapped to this field is read as numbers: the quantities, the declared content and the
+    supplier value."""
+    return field in QUANTITY_FIELDS or field in (CONTENT, SUPPLIER_VALUE)
 
 
-def column_numbers(values: Iterable[Any]) -> dict:
+def column_numbers(values: Iterable[Any], field: str | None = None) -> dict:
     """What a column's text cells show about their decimal sign, over all of them: ``shows`` (the signs shown,
     in a fixed order: one settles the column, two contradict each other), ``examples`` (cells as written, per
     sign), ``ambiguous`` (how many cells read either way) and ``readings`` (some of those, with the number each
-    sign makes of them and the cell's unit). A number from a workbook's numeric cell shows nothing."""
+    sign makes of them and the cell's unit). A number from a workbook's numeric cell shows nothing.
+    ``field`` is what the column is mapped to: only cells that field can read count, for the supplier value a number
+    alone (negative ones too), for any other field a number with or without its unit."""
+    read = number_text if field == SUPPLIER_VALUE else quantity_text
     examples: dict[str, list[str]] = {DECIMAL_COMMA: [], DECIMAL_POINT: []}
     readings: list[dict] = []
     ambiguous = 0
     for value in values:
-        written = quantity_text(value)
+        written = read(value)
         if written is None:
             continue
         number, unit = written
@@ -71,7 +77,7 @@ def column_numbers(values: Iterable[Any]) -> dict:
 
 
 def propose(numbers: dict, previous: str | None) -> tuple[str | None, str | None]:
-    """The number format to propose for a quantity column, and why: the previous delivery's answer while the
+    """The number format to propose for a column of numbers, and why: the previous delivery's answer while the
     cells do not contradict it (``previous``); none when they do (``changed``: asked again); the one sign the
     cells show, where some cell reads either way and so needs it (``data``); else none. Other columns are never
     evidence for this one: they often come from other systems."""
@@ -119,14 +125,14 @@ def _why_open(label: str, numbers: dict, last: str | None, answer: str | None) -
 
 
 def settle(records: Iterable[SourceRecord], mapping: dict, previous: dict | None, upload_id: str) -> dict:
-    """The mapping as the importer reads with it: every quantity column that has ambiguous cells gets the number
+    """The mapping as the importer reads with it: every column of numbers that has ambiguous cells gets the number
     format they are read by (:func:`_decide`). ``previous`` is the mapping the source's last delivery was read
     with, counted only for the same sheet; an answer is *fresh* when the mapping says it was given for this upload
     (``number_format_upload``), which only the column mapping in the window does when the person chooses. A
     column left open is refused (``mapping_invalid``), all of them in one message, before anything is written.
     Columns without an ambiguous cell need nothing: none of their cells reads differently."""
     columns = mapping["columns"]
-    labels = [label for label, spec in columns.items() if is_quantity(spec["field"])]
+    labels = [label for label, spec in columns.items() if reads_numbers(spec["field"])]
     if not labels:
         return mapping
     cells: dict[str, list] = {label: [] for label in labels}
@@ -139,7 +145,7 @@ def settle(records: Iterable[SourceRecord], mapping: dict, previous: dict | None
     applied: dict[str, str] = {}
     unclear: dict[str, str] = {}
     for label in labels:
-        numbers = column_numbers(cells[label])
+        numbers = column_numbers(cells[label], columns[label]["field"])
         if not numbers["ambiguous"]:
             continue
         spec = columns[label]
