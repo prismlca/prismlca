@@ -4,6 +4,7 @@ from __future__ import annotations
 import gc
 import importlib.metadata as _md
 import logging
+from functools import partial
 
 from prism_lca import _log
 from prism_lca.engine import workspace_gate
@@ -12,7 +13,13 @@ from prism_lca.engine.guardrails import is_read_only, set_read_only
 from prism_lca.engine.library import is_library
 from prism_lca.engine.locations import safe_location
 from prism_lca.errors import PrismError
-from prism_lca.repository.base import BackendInfo, DatabaseInfo, LcaRepository, ProjectInfo
+from prism_lca.repository.base import (
+    BackendInfo,
+    DatabaseInfo,
+    LcaRepository,
+    ProjectInfo,
+    RenamedDatabase,
+)
 
 BIOSPHERE_DB = "biosphere3"
 #: Database metadata key: the id a creator gave a model at birth (see `create_foreground_database`).
@@ -487,9 +494,9 @@ class BrightwayRepository(LcaRepository):
             bd.databases.flush()
         return DatabaseInfo(name=name, node_count=len(target), read_only=False, kind="foreground")
 
-    def rename_foreground_database(self, source: str, name: str) -> DatabaseInfo:
-        """Rename a foreground model in place (activity codes are preserved). Tags and chat history
-        keyed by the old name are moved to the new name."""
+    def rename_foreground_database(self, source: str, name: str) -> RenamedDatabase:
+        """Rename a foreground model in place (activity codes are preserved). What is keyed by the old name
+        moves to the new one; ``warning`` on the answer names what could not."""
         bd = get_bd()
         name = (name or "").strip()
         if source not in bd.databases:
@@ -501,11 +508,11 @@ class BrightwayRepository(LcaRepository):
         if not name:
             raise PrismError("New model name must not be empty.", code="invalid_name")
         if name == source:
-            return DatabaseInfo(name=source, node_count=len(bd.Database(source)),
-                                read_only=False, kind="foreground")
+            return RenamedDatabase(name=source, node_count=len(bd.Database(source)),
+                                   read_only=False, kind="foreground")
         if name in bd.databases:
             raise _name_taken(name)
-        from prism_lca.engine import model_rename
+        from prism_lca.engine import model_cascade, model_rename
         from prism_lca.engine._store import per_model_stores
         from prism_lca.engine.lca import invalidate_lca_cache
         from prism_lca.engine.step_timing import StepTimer
@@ -524,18 +531,24 @@ class BrightwayRepository(LcaRepository):
         # Model-scoped data must follow the new name, or it strands under the dead old name. One
         # registry instead of a hand-written list per cascade: "forgot to add the new store" has
         # shipped once already (resurrected reports — see report_store.remove_database).
-        for store in per_model_stores():
-            store.rename(source, name)
-            timer.done(f"store {store.name}")
+        # The rename is committed, so a store that fails does not stop the others (engine/model_cascade.py).
+        failed = model_cascade.walk(
+            "model rename",
+            [(store.name, partial(store.rename, source, name)) for store in per_model_stores()],
+            lambda part: timer.done(f"store {part}"),
+        )
+        model_cascade.note_left_under(name, source if failed else None)
         invalidate_lca_cache()
         timer.done("calculation caches cleared")
         count = len(bd.Database(name))
         timer.operation = f"model rename ({count} processes)"
         timer.log(_logger)
-        return DatabaseInfo(name=name, node_count=count, read_only=False, kind="foreground")
+        return RenamedDatabase(name=name, node_count=count, read_only=False, kind="foreground",
+                               warning=model_cascade.rename_warning(source, name, failed))
 
     def delete_foreground_database(self, name: str) -> dict:
-        """Delete a whole foreground model and its processes. Tags + chat history are cleaned up."""
+        """Delete a whole foreground model, its processes and what is keyed by its name. The answer has a
+        ``warning`` when some of that could not be removed."""
         bd = get_bd()
         if name not in bd.databases:
             raise PrismError(f"Database '{name}' does not exist.", code="database_not_found",
@@ -563,19 +576,23 @@ class BrightwayRepository(LcaRepository):
         except Exception as exc:  # noqa: BLE001 - already gone
             _log.swallowed(exc, "delete_foreground_database")
         hygiene.remove_files(stale)  # bw2data's delete() removes rows and index, never the processed zip
+        from prism_lca.engine import model_cascade
         from prism_lca.engine import params as _params
         from prism_lca.engine._store import per_model_stores
+        from prism_lca.engine.attachments import prune_unreferenced
         from prism_lca.engine.lca import invalidate_lca_cache
 
-        # Parameters live in bw2data rows, not JSON — explicit beside the registry (see rename).
-        _params.remove_database(name)
-        # Every JSON-backed per-model store, via the one registry — see per_model_stores().
-        for store in per_model_stores():
-            store.remove(name)
-        # The model's chats went with it; attachments only those chats named are now nobody's.
-        from prism_lca.engine.attachments import prune_unreferenced
-
-        prune_unreferenced()
+        # The model is gone, so a part that fails does not stop the others (engine/model_cascade.py).
+        failed = model_cascade.walk("model deletion", [
+            # Parameters live in bw2data rows, not JSON — explicit beside the registry (see rename).
+            ("parameters", partial(_params.remove_database, name)),
+            # Every JSON-backed per-model store, via the one registry — see per_model_stores().
+            *((store.name, partial(store.remove, name)) for store in per_model_stores()),
+        ])
+        # The model's chats went with it; attachments only those chats named are now nobody's. What this
+        # leaves behind, the sweep at the next start removes.
+        model_cascade.walk("model deletion", [("attachments", prune_unreferenced)])
         # Only this model: no other draws on it (`_refuse_while_used_elsewhere` above).
         invalidate_lca_cache(databases=[name])
-        return {"deleted": name}
+        warning = model_cascade.delete_warning(name, failed)
+        return {"deleted": name, **({"warning": warning} if warning else {})}

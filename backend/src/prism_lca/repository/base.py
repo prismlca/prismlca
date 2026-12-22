@@ -34,6 +34,13 @@ class DatabaseInfo(BaseModel):
     kind: str = "background"
 
 
+class RenamedDatabase(DatabaseInfo):
+    """A model after its rename."""
+
+    #: What did not follow to the new name and how to put it right; None when everything did.
+    warning: str | None = None
+
+
 class LcaRepository(ABC):
     """Contract the API/services depend on. Concrete impls: BrightwayRepository (real),
     StubRepository (fast in-memory fake for API-shape tests)."""

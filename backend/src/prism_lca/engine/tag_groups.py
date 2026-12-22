@@ -359,7 +359,14 @@ class TagGroupStore(JsonFileStore):
         with self._held():
             data = self._load()
             if old in data["models"]:
-                data["models"][new] = data["models"].pop(old)
+                moved = data["models"].pop(old)
+                # Groups already under the new name stayed behind in a rename that failed here, and this one
+                # takes it back. They are the model's own; what moves was only rebuilt from its tags meanwhile.
+                kept = data["models"].get(new, [])
+                names = {g["name"] for g in kept}
+                kept += [g for g in moved if g["name"] not in names]
+                self._absorb(kept, {g["name"]: g["values"] for g in moved})
+                data["models"][new] = kept
                 self._save(data)
 
     def remove_database(self, database: str) -> None:

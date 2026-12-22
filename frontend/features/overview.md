@@ -13,6 +13,9 @@ navigation sits on every page but is described here.
   the next ones appear as its list is scrolled towards the end, and a new search starts again at the top.
 - A model row opens the model; its buttons are Model info, Duplicate model, Export model (a save
   dialog) and Delete model (with a confirmation that says it cannot be undone).
+- When part of a model's data cannot follow a rename or a deletion (a locked file, a full disk), the model is
+  renamed or deleted all the same, and a message says what stayed behind and how to put it right: under the
+  name in Model info after a rename, in the page's error line after a deletion.
 - The export dialog says that a localized dataset travels in full. When the model holds copies recognized by
   name, product and location, a note ("Localized datasets in this export") lists them with the database they
   came from; copies in My processes are listed only while that section is ticked.

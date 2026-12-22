@@ -249,8 +249,11 @@ def _after_commit(old: str, new: str, stale: list[Path], index: str | None) -> N
     from bw2data.signals import on_database_delete, on_database_write
 
     if index is not None:
-        IndexManager(index).delete_database()
-        bd.Database(new).make_searchable(reset=True, signal=False)
+        try:
+            IndexManager(index).delete_database()
+            bd.Database(new).make_searchable(reset=True, signal=False)
+        except Exception:  # noqa: BLE001 - the rename is done, and PrismLCA searches its own index
+            _logger.exception("model rename: bw2data's full-text index could not be moved")
     try:
         make_stored_locations_safe(databases=[new])  # processing evaluates locations with a round bracket
         bd.Database(new).process()

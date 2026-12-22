@@ -602,19 +602,32 @@ class ChatStore(JsonFileStore):
         with self._lock:
             index = self._load()
             if old in index:
-                index[new] = index.pop(old)  # the chat files are keyed by chat id and stay where they are
+                # The chat files are keyed by chat id and stay where they are. Chats already under the new name
+                # stayed behind in a rename that failed here (engine/model_cascade.py); this one takes it back.
+                index[new] = index.pop(old) + index.get(new, [])
                 self._save(index)
 
     def remove_database(self, database: str) -> None:
         with self._lock:
             index = self._load()
             if database in index:
-                gone = [e["id"] for e in index.pop(database) or []]
+                gone = index.pop(database) or []
                 self._save(index)
-                for chat_id in gone:
-                    chat_files.delete_chat(chat_id)
-                # A rename needs nothing (transcripts are keyed by chat id); a removal takes them along.
-                chat_transcripts.delete_many(gone)
+                kept: list[dict] = []
+                refusal: OSError | None = None
+                for entry in gone:
+                    try:
+                        chat_files.delete_chat(entry["id"])
+                        # A rename needs nothing (transcripts are keyed by chat id); a removal takes them along.
+                        chat_transcripts.delete(entry["id"])
+                    except OSError as exc:
+                        kept.append(entry)
+                        refusal = exc
+                if refusal is not None:
+                    # Named again, or nothing would ever find the files that are left.
+                    index[database] = kept
+                    self._save(index)
+                    raise refusal
 
     def snapshot_database(self, database: str) -> SetAsideChats:
         """The model's chats and their transcripts as stored; their attachments stay cited meanwhile."""

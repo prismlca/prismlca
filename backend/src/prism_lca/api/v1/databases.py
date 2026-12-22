@@ -6,8 +6,16 @@ from pydantic import BaseModel, Field
 
 from prism_lca.api import edit_lane
 from prism_lca.api.v1.deps import require_token
-from prism_lca.engine import commands, copy_map, lca, model_folders, model_names, model_scope
-from prism_lca.repository.base import DatabaseInfo
+from prism_lca.engine import (
+    commands,
+    copy_map,
+    lca,
+    model_cascade,
+    model_folders,
+    model_names,
+    model_scope,
+)
+from prism_lca.repository.base import DatabaseInfo, RenamedDatabase
 
 router = APIRouter(prefix="/databases", tags=["databases"], dependencies=[Depends(require_token)])
 
@@ -146,14 +154,19 @@ def duplicate_foreground(request: Request, body: DuplicateForegroundRequest) -> 
 # `def`, not `async def`: a rename rewrites rows in both SQLite files and moves every per-model store,
 # and on the event loop that held up every other request — a health poll, a calculation abort — for its
 # whole duration. In the threadpool it can wait for the calculation lock without stalling anyone else.
-@router.post("/foreground/rename", response_model=DatabaseInfo, summary="Rename a foreground model")
-def rename_foreground(request: Request, body: RenameForegroundRequest) -> DatabaseInfo:
+@router.post(
+    "/foreground/rename",
+    response_model=RenamedDatabase,
+    response_model_exclude_none=True,  # `warning` only when something did not follow
+    summary="Rename a foreground model",
+)
+def rename_foreground(request: Request, body: RenameForegroundRequest) -> RenamedDatabase:
     # The chat may rename its own model; the cascade that follows (other models' comparison lists and
     # views point at the new name) keeps the workspace consistent and writes no content.
     model_scope.assert_model_write(body.database)
     # Only a new name is checked, so an existing name keeps working.
     if body.name.strip() != body.database:
-        model_names.assert_allowed(body.name)
+        model_cascade.assert_new_name(body.database, body.name)
     # Under the lock a scenario window holds while it writes its overrides into the model's parameters and
     # restores them: a rename in between carried the overrides off under the new name, and the restore,
     # looking under the old one, found nothing to put back. The order is the parameter routes': the
