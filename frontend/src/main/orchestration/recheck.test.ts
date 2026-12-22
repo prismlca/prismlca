@@ -173,7 +173,32 @@ describe('a knowledge re-check', () => {
     )
     for (const result of ['"applied"', '"satisfied"', '"not_applicable"', '"unclear"'])
       expect(block).toContain(result)
-    expect(block).toContain('knowledge: [{id, version, result, reason}]')
+    expect(block).toContain('knowledge: [{id, version, result, reason, conflicts_with?}]')
     expect(block).not.toContain('finish with status "deferred"')
+    expect(block).not.toContain("A person's note")
+    const noted = workOrderBlock(
+      { ...w, knowledge: [{ ...cap, notes: [{ other: 'K-0005', note: 'K-0005 for pouches only.' }] }, pump] },
+      'Shampoo Mild'
+    )
+    expect(noted).toContain("  A person's note on K-0012 and K-0005: both hold. K-0005 for pouches only.")
+    expect(noted).toContain('follow it')
+  })
+
+  it('sends what an unclear entry contradicts, one name on its own as a list, and nothing when none is named', async () => {
+    const { tool, seen } = recheckTool({
+      [`POST ${O}/attempts/a-1/finish`]: () => ({ recorded: true, status: 'done' })
+    })
+    const unclear = { version: 1, result: 'unclear', reason: 'Two things.' }
+    const knowledge = [
+      { id: 'K-0012', ...unclear, conflicts_with: 'K-0005' },
+      { id: 'K-0013', ...unclear, conflicts_with: ['profile: system boundary', ' ', 7] },
+      { id: 'K-0014', ...unclear, conflicts_with: [] }
+    ]
+    await tool.run({ ...done, knowledge }, at(3))
+    expect((seen[0].body as { knowledge: unknown }).knowledge).toEqual([
+      { id: 'K-0012', ...unclear, conflicts_with: ['K-0005'] },
+      { id: 'K-0013', ...unclear, conflicts_with: ['profile: system boundary'] },
+      { id: 'K-0014', ...unclear }
+    ])
   })
 })

@@ -138,6 +138,12 @@ function questionLines(q: NonNullable<WorkOrderBrief['question']>): string[] {
 /** The answers a re-check's finish gives, one per entry it was handed (run_routes.py `KnowledgeAnswer`). */
 export const RECHECK_RESULTS = ['applied', 'satisfied', 'not_applicable', 'unclear'] as const
 
+/** What a person said on a contradiction of the entry (knowledge_conflicts.py `notes`), under its line. */
+const noteLines = (k: Record<string, unknown>): string[] =>
+  (Array.isArray(k.notes) ? (k.notes as Array<{ other?: string; note?: string }>) : []).map(
+    (n) => `  A person's note on ${String(k.id)} and ${n.other}: both hold. ${n.note}`
+  )
+
 /** `<work_order origin="knowledge">`: the entries a re-check hands this model, and how each is answered. Every entry
  *  is listed in full, however many: each one needs its answer in the finish. */
 function recheckBlock(w: WorkOrderBrief, model: string): string {
@@ -147,7 +153,7 @@ function recheckBlock(w: WorkOrderBrief, model: string): string {
     'seen yet — written or corrected for its family, or for every family, since it was built — and changes it only',
     'where one of them holds for it. It was backed up before this attempt, so a person can put it back.',
     'The entries to check:',
-    ...(w.knowledge ?? []).map((k) => `- ${entryLine(k)}`),
+    ...(w.knowledge ?? []).flatMap((k) => [`- ${entryLine(k)}`, ...noteLines(k)]),
     'For each entry, read its scope, then compare it with the model and the product data (<product> above):',
     '- It holds for this product and the model does not follow it yet: change the model as far as the entry',
     '  says, apply it (`orchestration` action `apply`), and answer "applied".',
@@ -156,11 +162,20 @@ function recheckBlock(w: WorkOrderBrief, model: string): string {
     '- It does not concern this product (another material, process, kind of product or region): answer',
     '  "not_applicable".',
     '- It looks wrong, contradicts another entry or the product data, or the model cannot follow it without',
-    '  more than the entry says: leave that part of the model as it is and answer "unclear".',
+    '  more than the entry says: leave that part of the model as it is and answer "unclear". When it contradicts',
+    '  another knowledge entry, the profile or a fixed rule, also name that in conflicts_with, for example',
+    '  ["K-0005"], ["profile: system boundary"] or ["rule R3"]: a person resolves it there. Name only what says',
+    '  the opposite. An entry that is unclear for another reason (data are missing, it can be read two ways, it',
+    '  does not fit the product data) contradicts none of these: leave conflicts_with out.',
     'Where the model has a different value already: one the product data or the profile gives stays, and the',
     'entry is "unclear"; any other (an assumption, an earlier choice) gives way to the entry.',
-    'Answer every entry in finish: knowledge: [{id, version, result, reason}], the reason in one sentence. Then',
-    'finish with status "done", whatever the answers are.',
+    ...((w.knowledge ?? []).some((k) => Array.isArray(k.notes) && k.notes.length)
+      ? [
+          "A person's note under an entry says how it goes together with what it seemed to contradict: follow it."
+        ]
+      : []),
+    'Answer every entry in finish: knowledge: [{id, version, result, reason, conflicts_with?}], the reason in one',
+    'sentence. Then finish with status "done", whatever the answers are.',
     'Change only what these entries call for. Everything else in the model stays as it is: no rebuilding, no',
     'tidying, no datasets swapped beyond what an entry needs. The knowledge base is read only in this run.',
     '</work_order>'

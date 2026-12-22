@@ -28,7 +28,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import cited_datasets, store
+from prism_lca.orchestration import cited_datasets, knowledge_conflicts, store
 
 SCOPE_FIELDS = ("family", "material", "process", "region", "period")
 #: Said for a scope part that is empty: the entry holds for any.
@@ -443,6 +443,7 @@ def replace(conn: sqlite3.Connection, kid: str, version: Any, raw: dict, reason:
          author.get("run_id"), kid, row["version"]),
     )
     _insert_version(conn, kid, new_version, body, why)
+    knowledge_conflicts.entry_moved(conn, kid)
     models = affected(conn, kid, new_version)
     _make_stale(conn, models, f"{kid} was corrected to v{new_version}: {why}")
     return {"entry": entry_of(_current(conn, kid)), "affected": models}
@@ -458,6 +459,7 @@ def withdraw(conn: sqlite3.Connection, kid: str, version: Any, reason: Any, auth
                  (_dump(body), now_iso(), kid))
     _insert_version(conn, kid, row["version"] + 1, body, f"withdrawn: {why}")
     conn.execute("UPDATE knowledge SET version = ? WHERE id = ?", (row["version"] + 1, kid))
+    knowledge_conflicts.entry_moved(conn, kid)
     models = affected(conn, kid, None)
     _make_stale(conn, models, f"{kid} was withdrawn: {why}")
     return {"entry": entry_of(_current(conn, kid)), "affected": models}

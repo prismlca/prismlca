@@ -16,6 +16,7 @@ import PortfolioTab from './PortfolioTab'
 import ProfileTab from './ProfileTab'
 import ResultsTab from './ResultsTab'
 import ReviewQueue, { queueCount } from './ReviewQueue'
+import { knowledgeApi } from './knowledgeApi'
 import { reviewApi } from './reviewApi'
 import RulesTab from './RulesTab'
 import RunsTab from './RunsTab'
@@ -47,6 +48,10 @@ export default function Orchestration({
   /** What waits for a person in the open portfolio, for the tab's label. */
   const [waiting, setWaiting] = useState<number | null>(null)
 
+  /** Contradictions in its knowledge base that wait for a person, for that tab's label. */
+  const [conflicts, setConflicts] = useState(0)
+  const [rulesWritten, setRulesWritten] = useState(0)
+
   const reload = useCallback(async (): Promise<void> => {
     try {
       const res = await orch.portfolios()
@@ -69,7 +74,7 @@ export default function Orchestration({
 
   const open = portfolios?.find((p) => p.id === openId) ?? null
 
-  // The review tab says how much waits; read again on every tab change (a run may have published meanwhile).
+  // The review and the knowledge tab say how much waits; read again on every tab change (a run may have published meanwhile).
   useEffect(() => {
     if (!enabled || !openId) return
     let live = true
@@ -77,6 +82,10 @@ export default function Orchestration({
       .queue(openId, { limit: 0 })
       .then((q) => live && setWaiting(queueCount(q)))
       .catch(() => live && setWaiting(null))
+    knowledgeApi
+      .conflicts(openId)
+      .then((k) => live && setConflicts(k.conflicts.length))
+      .catch(() => live && setConflicts(0))
     return () => {
       live = false
     }
@@ -241,7 +250,7 @@ export default function Orchestration({
                 ['review', waiting ? `Review queue (${waiting})` : 'Review queue'],
                 ['results', 'Results'],
                 ['profile', 'Profile'],
-                ['knowledge', 'Knowledge']
+                ['knowledge', conflicts ? `Knowledge (${conflicts})` : 'Knowledge']
               ] as const
             ).map(([key, label]) => (
               <button
@@ -287,10 +296,13 @@ export default function Orchestration({
             <ProfileTab key={open.id} portfolioId={open.id} />
           ) : (
             <div className="orch-knowledge-tab" key={open.id}>
-              <RulesTab portfolioId={open.id} />
+              <RulesTab portfolioId={open.id} onWritten={() => setRulesWritten((n) => n + 1)} />
               <KnowledgeBase
                 portfolioId={open.id}
                 onGoToChat={onGoToChat}
+                onOpenProfile={() => setTab('profile')}
+                onConflicts={setConflicts}
+                rulesWritten={rulesWritten}
                 onWorkOrder={(seed) => {
                   setOrderSeed(seed)
                   setTab('orders')

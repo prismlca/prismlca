@@ -43,7 +43,8 @@ export interface ToolDeps {
 /** What a re-check worker is told when it tries to write; the backend says the same (worker_knowledge.py). */
 export const READ_ONLY =
   'This run checks models against the knowledge base and changes nothing in it. If an entry you were handed ' +
-  'looks wrong, or contradicts another, answer it as "unclear" in finish with the reason: a person reads it there.'
+  'looks wrong, or contradicts another, answer it as "unclear" in finish with the reason, and name in ' +
+  'conflicts_with what it contradicts: a person reads it there.'
 const WRITES: ReadonlySet<string> = new Set(['knowledge_write', 'knowledge_replace', 'claim'])
 
 const ACTIONS = [
@@ -159,6 +160,13 @@ function rulesText(rules: Briefing['rules']): string {
   return [...own, ...skills].join('\n')
 }
 
+/** What an answer says its entry contradicts; the backend checks the names (knowledge_conflicts.py). A model that
+ *  sends one name on its own means a list of one. */
+function named(raw: unknown): { conflicts_with?: string[] } {
+  const names = (Array.isArray(raw) ? raw : [raw]).map((n) => text(n).slice(0, 200)).filter(Boolean)
+  return names.length ? { conflicts_with: names.slice(0, 10) } : {}
+}
+
 /** A re-check's answers as the finish sends them; what is not one is left out, and the backend names what is
  *  missing. */
 function answers(raw: unknown): Array<Record<string, unknown>> {
@@ -169,7 +177,8 @@ function answers(raw: unknown): Array<Record<string, unknown>> {
       id: text(a.id).toUpperCase(),
       version: Number(a.version),
       result: text(a.result),
-      reason: text(a.reason).slice(0, 1000)
+      reason: text(a.reason).slice(0, 1000),
+      ...named(a.conflicts_with)
     }))
     .filter(
       (a) =>
@@ -381,7 +390,14 @@ export function orchestrationTool(deps: ToolDeps): Tool {
                   id: { type: 'string' },
                   version: { type: 'integer', minimum: 1 },
                   result: { type: 'string', enum: [...RECHECK_RESULTS] },
-                  reason: { type: 'string' }
+                  reason: { type: 'string' },
+                  conflicts_with: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    description:
+                      'Only with "unclear", and only when the entry contradicts them: ids of knowledge entries, ' +
+                      '"profile: <setting>", "rule R3".'
+                  }
                 },
                 required: ['id', 'version', 'result', 'reason']
               }

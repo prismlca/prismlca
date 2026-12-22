@@ -84,7 +84,7 @@ page writes a model.
   "Which targets" filters by it ("Pre-check: nothing to change (n)"). It is advice: every target still goes to the AI
   worker. A verdict goes when the model, its product data, its family or the entry changes. Start asks like
   any order whose targets go to the AI worker. After the run each target's result lists "What the AI worker
-  answered" per entry ("applied", "already followed", "does not apply", "unclear, still open", with the reason). A
+  answered" per entry ("applied", "already followed", "does not apply", "unclear, still open", "unclear, contradicts K-…", with the reason). A
   batch run that builds models proposes this draft when it ends and an entry is open for one of its portfolio's
   models; the profile without the knowledge base as a source refuses it.
 - "Build models" first asks: how many products are built at a time, each product's cap (named as the default
@@ -250,6 +250,13 @@ page writes a model.
   and answer with "Models affected" ("Open the model <name>"). "New work order for the models that used K-…"
   opens the Work orders tab with a new draft: the filter `uses_knowledge("K-…")` and the change in words, from
   the entry.
+  Contradictions that a check against newer knowledge named stand above the search until they are resolved, and
+  the tab counts them ("Knowledge (n)"): region "Contradictions", one group each ("Contradiction between K-0009 and
+  K-0005", or "… and profile: system boundary", "… and rule R3") with both sides, the models that could not follow
+  both and their reasons, "Open K-… to resolve it", "Open the profile", and "Both hold: K-… and K-…", which asks for a
+  note ("How K-… and K-… go together", "Save note"). Both entries carry "Contradicts K-…" in the table. A correction
+  or withdrawal of either entry, or a change of that setting or rule, ends it as well; until then the models that
+  named it are not selected by `unchecked_knowledge` for that entry.
 
 ## How to get there
 

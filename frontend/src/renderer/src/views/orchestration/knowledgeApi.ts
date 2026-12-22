@@ -51,6 +51,35 @@ export interface KnowledgeDetail extends KnowledgeEntry {
   models: UsingModel[]
 }
 
+/** One side of a contradiction: a knowledge entry as it reads now, or a profile setting or fixed rule. */
+export interface ConflictSide {
+  name: string
+  label: string
+  version?: number
+  topic?: string
+  statement?: string
+  datasets?: CitedDatasets
+  value?: unknown
+}
+
+/** Two things that models could not follow together (backend knowledge_conflicts.py). */
+export interface KnowledgeConflict {
+  entry: ConflictSide
+  other: ConflictSide
+  /** The models that named it, each for the entry it could not follow; the first ones, `model_count` counts all. */
+  models: Array<{
+    binding_id: string
+    database: string
+    product_name: string | null
+    chat_id: string | null
+    entry: string
+    reason: string | null
+  }>
+  model_count: number
+  /** What a person said when it was settled before, if models named it again since. */
+  note: string | null
+}
+
 export interface Refused {
   refused: string
   code: string
@@ -90,6 +119,14 @@ export const knowledgeApi = {
     api<Changed | Refused>('POST', `${B}/knowledge/${enc(id)}/replace`, { version, entry, reason }),
   withdraw: (id: string, version: number, reason: string) =>
     api<Changed | Refused>('POST', `${B}/knowledge/${enc(id)}/withdraw`, { version, reason }),
+  conflicts: (portfolioId: string) =>
+    api<{ conflicts: KnowledgeConflict[] }>('GET', `${B}/portfolios/${enc(portfolioId)}/knowledge-conflicts`),
+  settle: (portfolioId: string, entry: string, other: string, note: string) =>
+    api<{ models: number }>('POST', `${B}/portfolios/${enc(portfolioId)}/knowledge-conflicts/settle`, {
+      entry,
+      other,
+      note
+    }),
   seen: (portfolioId: string, ids: string[] | null) =>
     api<{ seen: number }>('POST', `${B}/portfolios/${enc(portfolioId)}/knowledge/seen`, { ids })
 }

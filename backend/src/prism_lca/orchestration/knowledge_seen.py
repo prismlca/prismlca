@@ -22,17 +22,19 @@ import sqlite3
 from typing import Any
 
 from prism_lca.engine._store import now_iso
-from prism_lca.orchestration import knowledge
+from prism_lca.orchestration import knowledge, knowledge_conflicts
 
-#: How a model came to have seen an entry; ``unclear`` is a re-check's answer that records nothing.
+#: How a model came to have seen an entry; ``unclear`` is a re-check's answer that closes nothing.
 HOW = ("shown", "applied", "satisfied", "not_applicable")
 ANSWERS = ("applied", "satisfied", "not_applicable", "unclear")
 
-#: The entries open for the model of binding ``b``, product ``p`` (a WHERE clause over ``knowledge k``).
+#: The entries open for the model of binding ``b``, product ``p`` (a WHERE clause over ``knowledge k``): not seen, and
+#: not kept back because the model reported a contradiction of it that is still open (knowledge_conflicts.py).
 OPEN = (
     "k.portfolio_id = p.portfolio_id AND k.state = 'active' AND (k.family_key IS NULL OR k.family_key = p.family_key) "
     "AND NOT EXISTS (SELECT 1 FROM knowledge_seen s WHERE s.binding_id = b.id AND s.knowledge_id = k.id "
-    "AND s.version = k.version AND s.product_revision_id = b.product_revision_id AND s.family_key IS p.family_key)"
+    "AND s.version = k.version AND s.product_revision_id = b.product_revision_id AND s.family_key IS p.family_key) "
+    f"AND NOT EXISTS ({knowledge_conflicts.HELD})"
 )
 
 
@@ -57,7 +59,8 @@ def record(conn: sqlite3.Connection, binding_id: str, task_id: str, attempt_id: 
     """What a published attempt has seen, in the publishing transaction, after the binding took its new product
     revision. ``shown``: id → version as the main process counted it; ``frozen``: the entries a knowledge re-check
     handed this attempt (None for any other attempt), which count only by their ``answers`` (``unclear`` or none
-    leaves one open) — in a re-check nothing counts as shown. The entries this attempt applied are recorded as
+    leaves one open) — in a re-check nothing counts as shown. What an ``unclear`` answer contradicts is marked
+    (knowledge_conflicts.py). The entries this attempt applied are recorded as
     applied. Ids that are no entry of the model's portfolio, or versions it
     never had, are left out: the list comes from the main process."""
     ctx = conn.execute("SELECT b.product_revision_id, p.family_key, p.portfolio_id FROM binding b JOIN product p "
@@ -83,6 +86,11 @@ def record(conn: sqlite3.Connection, binding_id: str, task_id: str, attempt_id: 
         # "applied" stands only with this attempt's apply of that version behind it; the gate asks for one.
         if frozen.get(kid) == version and result in HOW and (result != "applied" or (kid, version) in applied):
             rows[(kid, version)] = (result, str(a.get("reason") or "")[:1000] or None)
+    if recheck:
+        # What it read of the base: the entries it was handed as they were frozen, any other as it was shown.
+        knowledge_conflicts.record(conn, binding_id, task_id, attempt_id, [
+            a for a in answers or [] if frozen.get(str(a.get("id") or "").upper()) == a.get("version")],
+            {**shown, **frozen})
     at = now_iso()
     conn.executemany(
         "INSERT INTO knowledge_seen (binding_id, knowledge_id, version, how, reason, task_id, attempt_id, "

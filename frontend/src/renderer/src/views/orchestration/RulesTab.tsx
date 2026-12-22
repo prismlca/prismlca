@@ -25,7 +25,14 @@ const STATE_NOTE: Record<string, string> = {
   gone: 'deleted in Settings; the frozen text stays'
 }
 
-export default function RulesTab({ portfolioId }: { portfolioId: string }): JSX.Element {
+export default function RulesTab({
+  portfolioId,
+  onWritten
+}: {
+  portfolioId: string
+  /** The rules were changed: a contradiction with one of them may be over. */
+  onWritten?: () => void
+}): JSX.Element {
   const [state, setState] = useState<RulesState | null>(null)
   const [skills, setSkills] = useState<Skill[]>([])
   const [lines, setLines] = useState<{ id?: string; text: string }[]>([])
@@ -65,6 +72,7 @@ export default function RulesTab({ portfolioId }: { portfolioId: string }): JSX.
         confirm
       )
       setError(null)
+      onWritten?.()
       await load()
     } catch (e) {
       // A change that leaves models behind waits for the person's answer; Cancel puts the stored rules back.

@@ -3,12 +3,14 @@
  * workers and by you, valid the moment they are written. Entries the followers added after their family's
  * pilots were released stand in a group of their own until you have read them ("New from followers") —
  * what the pilots wrote you saw at their release. An entry opens under its row with its history and the models
- * that used it; you correct or withdraw it there. A new entry of your own holds for every family unless you name one.
+ * that used it; you correct or withdraw it there. Contradictions that models' re-checks named stand above the
+ * list until they are resolved (KnowledgeConflicts.tsx). A new entry of your own holds for every family unless you name one.
  */
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 
 import { AddIcon } from '../../components/icons'
 import KnowledgeEntryPanel from './KnowledgeEntryPanel'
+import KnowledgeConflicts from './KnowledgeConflicts'
 import Pager from './Pager'
 import {
   isRefused,
@@ -16,6 +18,7 @@ import {
   readableText,
   scopeText,
   valueText,
+  type KnowledgeConflict,
   type KnowledgeEntry
 } from './knowledgeApi'
 import type { WorkOrderSeed } from './workOrderApi'
@@ -25,12 +28,25 @@ interface Props {
   onGoToChat: (database: string, chatId: string) => void
   /** Start a work order over the models that used an entry. */
   onWorkOrder?: (seed: WorkOrderSeed) => void
+  onOpenProfile?: () => void
+  /** Counts the changes of the fixed rules beside it: each may end a contradiction. */
+  rulesWritten?: number
+  /** How many contradictions wait for a person, for the tab's label. */
+  onConflicts?: (count: number) => void
 }
 
 const EMPTY = { topic: '', statement: '', basis: '', family: '', estimated: true }
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
-export default function KnowledgeBase({ portfolioId, onGoToChat, onWorkOrder }: Props): JSX.Element {
+export default function KnowledgeBase({
+  portfolioId,
+  onGoToChat,
+  onWorkOrder,
+  onOpenProfile,
+  rulesWritten,
+  onConflicts
+}: Props): JSX.Element {
+  const [conflicts, setConflicts] = useState<KnowledgeConflict[]>([])
   const [entries, setEntries] = useState<KnowledgeEntry[] | null>(null)
   const [unseen, setUnseen] = useState(0)
   const [group, setGroup] = useState<'followers' | null>(null)
@@ -54,6 +70,34 @@ export default function KnowledgeBase({ portfolioId, onGoToChat, onWorkOrder }: 
       setError(message(e))
     }
   }
+
+  const loadConflicts = async (): Promise<void> => {
+    try {
+      const found = (await knowledgeApi.conflicts(portfolioId)).conflicts
+      setConflicts(found)
+      onConflicts?.(found.length)
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
+  useEffect(() => {
+    void loadConflicts()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [portfolioId, rulesWritten])
+
+  // An entry opened from a contradiction stands far below it: brought into view.
+  const base = useRef<HTMLElement>(null)
+  const [shown, setShown] = useState<{ id: string } | null>(null)
+  useEffect(() => {
+    if (shown) base.current?.querySelector('tr.on, .orch-knowledge-off')?.scrollIntoView?.({ block: 'start' })
+  }, [shown])
+
+  const contradicted = (id: string): string =>
+    conflicts
+      .filter((c) => c.entry.name === id || c.other.name === id)
+      .map((c) => (c.entry.name === id ? c.other.label : c.entry.label))
+      .join(', ')
 
   // A search waits for a pause in typing; a new search or group starts at the first page.
   useEffect(() => {
@@ -95,7 +139,10 @@ export default function KnowledgeBase({ portfolioId, onGoToChat, onWorkOrder }: 
   const panel = (id: string): JSX.Element => (
     <KnowledgeEntryPanel
       id={id}
-      onChanged={() => void load()}
+      onChanged={() => {
+        void load()
+        void loadConflicts()
+      }}
       onClose={() => setOpen(null)}
       onGoToChat={onGoToChat}
       onWorkOrder={onWorkOrder}
@@ -103,12 +150,23 @@ export default function KnowledgeBase({ portfolioId, onGoToChat, onWorkOrder }: 
   )
 
   return (
-    <section className="orch-knowledge" role="region" aria-label="Knowledge base">
+    <section ref={base} className="orch-knowledge" role="region" aria-label="Knowledge base">
       <h4>Knowledge base</h4>
       <p className="hint-sm">
         Decisions that hold for many products — a material, a typical share, a route, a dataset choice. The
         batch&apos;s workers write and apply them; a correction names every model built on the old version.
       </p>
+      <KnowledgeConflicts
+        portfolioId={portfolioId}
+        conflicts={conflicts}
+        onOpen={(id) => {
+          setOpen(id)
+          setShown({ id })
+        }}
+        onOpenProfile={onOpenProfile}
+        onGoToChat={onGoToChat}
+        onSettled={() => void loadConflicts()}
+      />
       <div className="orch-knowledge-bar">
         <input
           className="orch-input"
@@ -186,7 +244,9 @@ export default function KnowledgeBase({ portfolioId, onGoToChat, onWorkOrder }: 
           </div>
         </div>
       ) : null}
-      {open && !entries?.some((e) => e.id === open) ? panel(open) : null}
+      {open && !entries?.some((e) => e.id === open) ? (
+        <div className="orch-knowledge-off">{panel(open)}</div>
+      ) : null}
       {entries === null ? (
         <p className="empty">Loading…</p>
       ) : !entries.length ? (
@@ -228,6 +288,9 @@ export default function KnowledgeBase({ portfolioId, onGoToChat, onWorkOrder }: 
                   <td className="orch-knowledge-text">
                     <b>{e.topic}</b>
                     {e.estimated ? <span className="orch-chip">Estimate</span> : null}
+                    {contradicted(e.id) ? (
+                      <span className="orch-chip warn">Contradicts {contradicted(e.id)}</span>
+                    ) : null}
                     {/* Cut to three lines: the whole text is in the entry, which opens under the row. */}
                     <div className="orch-clamp cut" style={{ WebkitLineClamp: 3 }}>
                       {readableText(e.statement, e.datasets)}

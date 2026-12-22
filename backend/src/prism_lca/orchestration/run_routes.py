@@ -18,6 +18,7 @@ from prism_lca.orchestration import (
     bindings,
     briefing,
     family_report,
+    knowledge_conflicts,
     ledger,
     maintenance,
     run_health,
@@ -94,6 +95,9 @@ class KnowledgeAnswer(BaseModel):
     version: int
     result: Literal["applied", "satisfied", "not_applicable", "unclear"]
     reason: str = Field(default="", max_length=1000)
+    #: With ``unclear``: what the entry contradicts — other entries, profile settings, fixed rules
+    #: (knowledge_conflicts.py). Left out when it contradicts nothing.
+    conflicts_with: list[str] = Field(default_factory=list, max_length=knowledge_conflicts.MAX_NAMED)
 
 
 class FinishBody(BaseModel):
