@@ -76,15 +76,30 @@ def test_missing_quantity_deviations_and_how_the_run_went():
 
 
 @pytest.mark.parametrize(("value", "median", "expected"), [
-    (1.0, 1.0, 0), (2.9, 1.0, 0), (3.5, 1.0, 15), (0.3, 1.0, 15), (11.0, 1.0, 30), (0.05, 1.0, 30),
-    (-1.0, 1.0, 30), (0.0, 1.0, 30),
+    (1.0, 1.0, 0), (2.9, 1.0, 0), (3.0, 1.0, 0), (3.1, 1.0, 15), (3.5, 1.0, 15), (0.34, 1.0, 0), (0.32, 1.0, 15),
+    (0.3, 1.0, 15), (-3.1, -1.0, 15), (11.0, 1.0, 40), (0.05, 1.0, 40),
+    (-1.0, 1.0, 50), (0.0, 1.0, 50), (1.0, 0.0, 50), (-2.0, -1.0, 0), (-20.0, -1.0, 40),
 ])
 def test_outliers_by_factor_from_the_family_median(value, median, expected):
-    assert points(scoring.outlier_points(value, median, 8, "kg")) == expected
+    assert points(scoring.outlier_points(value, median, 6, "kg")) == expected
 
 
-def test_a_small_family_has_no_outliers():
-    assert scoring.outlier_points(100.0, 1.0, 7, "kg") is None
+def test_the_strongest_outlier_alone_stays_below_red():
+    # Another sign or a zero weighs most, yet only a failed gate turns a model red on its own.
+    line = scoring.outlier_points(-1.0, 1.0, 6, "kg")
+    assert scoring.score([line], gate_failed=False, limits=scoring.DEFAULT_THRESHOLDS)["light"] == "yellow"
+
+
+def test_a_gross_outlier_counts_from_three_models_a_factor_of_three_from_six():
+    # Two models are no family: their median is their average, and the smaller one would always look off.
+    assert scoring.outlier_points(100.0, 1.0, 2, "kg") is None
+    assert scoring.outlier_points(0.0, 1.0, 2, "kg") is None
+    assert points(scoring.outlier_points(100.0, 1.0, 3, "kg")) == 40
+    assert points(scoring.outlier_points(0.0, 1.0, 3, "kg")) == 50
+    assert points(scoring.outlier_points(-1.0, 1.0, 3, "kg")) == 50
+    # A factor of three can be natural in a family; it takes six models to count.
+    assert scoring.outlier_points(3.5, 1.0, 5, "kg") is None
+    assert points(scoring.outlier_points(3.5, 1.0, 6, "kg")) == 15
 
 
 def test_near_duplicates_apart_by_more_than_thirty_percent():
