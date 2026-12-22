@@ -13,7 +13,14 @@ from typing import Any
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
-from prism_lca.orchestration import knowledge, pilots, precedents, store, worker_knowledge
+from prism_lca.orchestration import (
+    copied_texts,
+    knowledge,
+    pilots,
+    precedents,
+    store,
+    worker_knowledge,
+)
 from prism_lca.orchestration.deps import DEPENDENCIES
 from prism_lca.orchestration.portfolios import check_portfolio
 
@@ -215,6 +222,11 @@ def task_inherit(task_id: str, body: InheritBody) -> dict:
 @router.post("/tasks/{task_id}/discard-copy", summary="Record that the task's copied model is discarded, to build anew")
 def task_discard_copy(task_id: str, body: DiscardCopyBody) -> dict:
     return precedents.discard_copy(task_id, body.attempt_id, body.reason, body.check)
+
+
+@router.get("/tasks/{task_id}/copied-texts", summary="What a copied model still says word for word as its original")
+def task_copied_texts(task_id: str) -> dict:
+    return copied_texts.of_task(task_id)
 
 
 @router.get("/tasks/{task_id}/precedents", summary="Released models of the product's family, with their records")

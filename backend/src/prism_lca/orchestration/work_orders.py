@@ -20,7 +20,14 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import dry_run, family_behind, knowledge_recheck, selection, storage, store
+from prism_lca.orchestration import (
+    dry_run,
+    family_behind,
+    knowledge_recheck,
+    selection,
+    storage,
+    store,
+)
 from prism_lca.orchestration import work_plan as wp
 from prism_lca.orchestration.model_index import index
 from prism_lca.orchestration.portfolios import check_portfolio

@@ -43,6 +43,12 @@ export function copyStartBlock(model: string, start: TaskStart): string {
     'another amount. If that is more than half, discarding the copy is a legitimate start: call',
     'orchestration discard_copy with the reason, then build the model new with the copied model to read.',
     'The layout alone (reference, manufacturing, packaging, phase tags) does not make a copy fitting.',
+    // Without this a worker updates the texts of what it edits, and leaves those of values that follow by formula.
+    "Its texts are the copied model's too: process and exchange comments, parameter notes, goal, scope and",
+    'limitations. From now on they speak about THIS product. Before the first review, read them all and rewrite',
+    'what is not true of it: a size or amount, an ingredient, the packaging, a result or a range. The note of a',
+    'parameter with a formula does not follow when its value changes. Leave a text that is true of both products',
+    'as it is.',
     ...(inherited.length
       ? [
           'Assumptions it came with, each to check for this product (assume with adapts: the marker, or adapts',

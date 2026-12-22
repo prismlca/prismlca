@@ -227,3 +227,28 @@ describe('the knowledge entries of the family block', () => {
     expect(text).toContain('K-0003 (v1) Cap: PP.\n')
   })
 })
+
+describe('the texts of a copied model', () => {
+  const start = (strategy: 'copy' | 'new'): Briefing['start'] =>
+    ({
+      strategy,
+      precedent: { database: 'Shampoo 500 ml', product: 'Shampoo 500 ml', state: 'released' }
+    }) as Briefing['start']
+  const text = (strategy: 'copy' | 'new'): string =>
+    briefingText(briefing({ role: 'follower', previous_attempt: null, start: start(strategy) }), {
+      model: 'Shampoo 250 ml',
+      capUsd: 2,
+      precedentBrief: '# Shampoo 500 ml\nFilling: 0.5 l'
+    })
+
+  it('are rewritten where they still speak about the model it was copied from', () => {
+    const copy = text('copy')
+    expect(copy).toContain('<start kind="copy">')
+    expect(copy).toContain('rewrite\nwhat is not true of it')
+    expect(copy).toContain('Leave a text that is true of both products')
+  })
+
+  it('are no subject for a model built new, which holds no text of another', () => {
+    expect(text('new')).not.toContain('rewrite')
+  })
+})
