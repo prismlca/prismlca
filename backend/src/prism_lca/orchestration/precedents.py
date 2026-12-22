@@ -14,6 +14,16 @@ default) switches both off: then no other product's model goes to the provider w
 knowledge entries. :func:`inherit` records them for the follower: each assumption as the follower's own,
 marked inherited and still to adapt, its target moved to the copy's codes (the copy map of the core's
 duplicate), and each use as the copy's, inherited.
+
+**Discarding the copy** (:func:`discard_copy`): a follower whose copy is no fitting start for its product may
+discard it, with the reason. The main process asks first whether it may (``check``, which marks the model index
+stale already), empties the model in place (core ``model/empty``, only while it is still the copy it was asked to
+discard), and only then has it recorded: every assumption on the model dropped with the reason, the
+knowledge uses its content carried removed, ``cloned_from`` cleared, the model index told the model changed, and
+the start kept as *new* with the same precedent to read, so that a later attempt is briefed that way. A failure on
+the way leaves the records as they were — a model still holding its copy is never recorded as discarded; at worst an
+emptied model still lists what it inherited, which the assumption gate holds up until the worker asks again.
+Recorded once, it answers ``already``. The reason counts on the review list (scoring.py, review.py).
 """
 from __future__ import annotations
 
@@ -29,6 +39,7 @@ from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import store
 from prism_lca.orchestration.knowledge import norm
+from prism_lca.orchestration.model_index import index
 from prism_lca.orchestration.pilots import size_of
 from prism_lca.orchestration.runs import event
 
@@ -211,6 +222,67 @@ def inherit(task_id: str, lease: int, mapping: dict, markers: list[str] | None =
         event(conn, t["run_id"], task_id, "inherited", {"assumptions": taken, "knowledge": uses,
                                                         "from": precedent.get("database")})
     return {"assumptions": taken, "knowledge": uses}
+
+
+#: The longest reason a discard keeps (a person reads it on the review list).
+MAX_REASON = 1000
+
+
+def discard_copy(task_id: str, attempt_id: str, reason: Any, check: bool = False) -> dict:
+    """Record that the task's copied model is discarded, once the main process has emptied it (see the module
+    docstring); with ``check``, only say whether it may, writing nothing but the model index's mark. Returns the model, the precedent it stays
+    to read, how many assumptions were dropped and uses removed, and ``already`` when it was recorded before."""
+    why = " ".join(str(reason or "").split())[:MAX_REASON]
+    if not why:
+        raise PrismError("discard_copy needs the reason: what about the copy does not fit this product.",
+                         code="discard_invalid", status_code=400)
+    with store.writing() as conn:
+        attempt = conn.execute("SELECT task_id, state FROM attempt WHERE id = ?", (attempt_id,)).fetchone()
+        if attempt is None or attempt["task_id"] != task_id:
+            raise PrismError("No such attempt of this task.", code="orchestration_not_found", status_code=404)
+        if attempt["state"] != "running":
+            raise PrismError("This attempt has already ended.", code="attempt_ended", status_code=409)
+        t = _task(conn, task_id)
+        plan = _load(t["plan"]) or {}
+        start = plan.get("start") or {}
+        binding = conn.execute("SELECT id, database FROM binding WHERE id = ?", (t["binding_id"],)).fetchone() \
+            if t["binding_id"] else None
+        if start.get("discarded") and binding is not None:
+            return {"database": binding["database"], "precedent": start.get("precedent"), "assumptions": 0,
+                    "knowledge": 0, "already": True}
+        if start.get("strategy") != "copy" or binding is None:
+            raise PrismError("This task's model did not start as a copy: there is no copy to discard.",
+                             code="discard_invalid", status_code=409)
+        precedent = start.get("precedent") or {}
+        if check:
+            # Before the model is emptied, so that a record that fails afterwards leaves it stale, not fresh.
+            index.mark_stale(conn, binding["database"])
+            return {"database": binding["database"], "precedent": precedent, "assumptions": 0, "knowledge": 0,
+                    "already": False}
+        dropped = 0
+        for a in conn.execute("SELECT a.id, a.state, a.body, a.inherited_from FROM assumption a JOIN task t ON "
+                              "t.id = a.task_id WHERE t.binding_id = ?", (binding["id"],)).fetchall():
+            body = _load(a["body"]) or {}
+            if body.get("dropped") or body.get("adapted_as"):
+                continue
+            # Settled like a drop (worker_notes.py): an inherited one is no longer pending, an own one no longer stands.
+            conn.execute("UPDATE assumption SET state = ?, body = ? WHERE id = ?",
+                         ("rendered" if a["inherited_from"] else a["state"],
+                          json.dumps({**body, "dropped": f"The copy was discarded: {why}"}, ensure_ascii=False), a["id"]))
+            dropped += 1
+        # Every use the model's content carried, inherited or applied since: the content is gone.
+        removed = conn.execute("DELETE FROM knowledge_use WHERE binding_id = ?", (binding["id"],)).rowcount
+        conn.execute("UPDATE binding SET cloned_from = NULL WHERE id = ?", (binding["id"],))
+        index.mark_stale(conn, binding["database"])  # emptied before this call: filters read it again
+        now = now_iso()
+        start = {"strategy": "new", "precedent": precedent,
+                 "reason": f"Built new: its copy of “{precedent.get('database')}” was discarded.",
+                 "discarded": {"reason": why, "at": now, "attempt_id": attempt_id, "from": precedent.get("database")}}
+        conn.execute("UPDATE task SET plan = ? WHERE id = ?", (json.dumps({**plan, "start": start}), task_id))
+        event(conn, t["run_id"], task_id, "copy_discarded", {"from": precedent.get("database"), "reason": why,
+                                                             "assumptions": dropped, "knowledge": removed})
+    return {"database": binding["database"], "precedent": precedent, "assumptions": dropped, "knowledge": removed,
+            "already": False}
 
 
 def _fresh(conn: sqlite3.Connection) -> str:

@@ -127,6 +127,16 @@ export const precedents = {
       mapping,
       markers
     }),
+  /** The copied model is discarded, to be built anew (backend precedents.discard_copy): with `check`, only whether
+   * it may, before the model is emptied; without, the record after. Recorded once, it answers `already`. */
+  discard: (api: Transport, taskId: string, attemptId: string, reason: string, check = false) =>
+    call<{
+      database: string
+      precedent?: Precedent
+      assumptions: number
+      knowledge: number
+      already: boolean
+    }>(api, 'POST', `${R}/tasks/${enc(taskId)}/discard-copy`, { attempt_id: attemptId, reason, check }),
   list: async (api: Transport, taskId: string, query?: string) =>
     (
       await call<{ precedents: Precedent[] }>(

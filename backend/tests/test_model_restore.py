@@ -1,6 +1,7 @@
 """Restoring a model in place (engine/restore_point.py, engine/model_restore.py, POST /api/v1/model/restore-point
 and /restore): the content digest comes back exactly, identity and history stay, the formulas stay live, and
-every precondition refuses before anything is written."""
+every precondition refuses before anything is written. Emptying it (POST /api/v1/model/empty) is the same
+replacement with nothing."""
 from __future__ import annotations
 
 import datetime
@@ -195,3 +196,75 @@ def test_the_lossless_encoding_round_trips():
     back = restore_point.decode(json.loads(json.dumps(restore_point.encode(value))))
     assert back == value
     assert isinstance(back["t"][1], tuple)
+
+
+def _empty(client, token, **body):
+    return client.post("/api/v1/model/empty", json={"database": DB, **body}, headers=token)
+
+
+def test_emptying_leaves_the_model_with_its_name_and_birth_and_nothing_else(client, token, project):
+    build(client, token)
+    _change_everything(client, token)
+    before = model_fingerprint.content_digest(DB)
+    r = _empty(client, token, source="ai")
+    assert r.status_code == 200, r.text
+    assert r.json()["changed"] is True and r.json()["before"] == before
+    bd = get_bd()
+    assert DB in bd.databases and bd.databases[DB]["prism_birth"] == f"birth-{DB}"
+    assert len(bd.Database(DB)) == 0
+    point = restore_point.read(restore_point.capture(DB))
+    assert not point["exchanges"] and not any(point["parameters"].values()) and not any(point["stores"].values())
+    audit = client.get(f"/api/v1/model/audit?database={DB}", headers=token).json()
+    assert any(e["action"] == "empty_model" and e["source"] == "ai" for e in audit)
+    # Asked again, it finds the work done.
+    again = _empty(client, token)
+    assert again.status_code == 200 and again.json()["changed"] is False
+
+
+def test_emptying_refuses_while_another_model_draws_on_it(client, token, project):
+    build(client, token)
+    bd = get_bd()
+    bd.Database("other").write({("other", "x"): {"name": "x", "unit": "unit", "exchanges": [
+        {"input": ("other", "x"), "amount": 1, "type": "production"},
+        {"input": (DB, "fill"), "amount": 1, "type": "technosphere"}]}})
+    before = model_fingerprint.content_digest(DB)
+    r = _empty(client, token)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "empty_breaks_links"
+    assert model_fingerprint.content_digest(DB) == before
+
+
+def test_a_failed_emptying_puts_the_model_back_as_it_was(client, token, project, monkeypatch):
+    from prism_lca.engine import model_restore
+
+    build(client, token)
+    _change_everything(client, token)
+    before = restore_point.read(restore_point.capture(DB))
+    real, calls = model_restore._after, {"n": 0}
+
+    def flaky(database):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("disk full")
+        real(database)
+
+    monkeypatch.setattr(model_restore, "_after", flaky)
+    r = _empty(client, token)
+    assert r.status_code == 500 and r.json()["error"]["code"] == "restore_failed"
+    assert r.json()["error"]["message"].startswith(f"Emptying '{DB}' failed: disk full")
+    after = restore_point.read(restore_point.capture(DB))
+    assert after["content"] == before["content"] and after["stores"] == before["stores"]
+
+
+def test_emptying_with_the_model_hash_it_was_asked_for_spares_what_was_built_since(client, token, project):
+    build(client, token)
+    asked = model_fingerprint.compute(DB)["model"]
+    post(client, token, "/api/v1/model/exchanges/amount",
+         {"activity_database": DB, "activity_code": "fill", "uid": "fill-1", "amount": 0.9})
+    before = model_fingerprint.content_digest(DB)
+    r = _empty(client, token, expect_model=asked)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "empty_precondition"
+    assert model_fingerprint.content_digest(DB) == before
+    # Unchanged since, it is emptied; asked again once empty, it changes nothing whatever hash it names.
+    now = model_fingerprint.compute(DB)["model"]
+    assert _empty(client, token, expect_model=now).json()["changed"] is True
+    assert _empty(client, token, expect_model=asked).json()["changed"] is False

@@ -29,6 +29,8 @@ export interface ToolDeps {
   /** The entries the briefing listed: what the worker has read of the knowledge base when it starts
    *  (knowledgeShown.ts). */
   briefed?: Briefing['knowledge']
+  /** discard_copy, offered while the model is a copy of a released model (discardCopy.ts); absent otherwise. */
+  discardCopy?: (reason: string) => Promise<string>
 }
 
 const ACTIONS = [
@@ -41,6 +43,7 @@ const ACTIONS = [
   'rules',
   'assume',
   'need_decision',
+  'discard_copy',
   'finish'
 ] as const
 const READS: ReadonlySet<string> = new Set(['knowledge_search', 'rules', 'precedents'])
@@ -102,6 +105,11 @@ Actions:
   similar decision, the call is refused with it: same_as: "<its id>" joins it (one answer settles both),
   distinct_from: ["<its id>"] asks yours as a different choice. A decision need is answered only after
   this run: go on with everything that does not depend on it, then finish with status "waiting".
+- discard_copy {reason}: only when your model started as a copy (<start kind="copy"> in the briefing)
+  and more than half of its background inputs would have to be replaced by datasets for something else
+  for THIS product, not just given other amounts. The copy is emptied, its inherited assumptions are
+  dropped with your reason, and you build the model new with the copied model to read. reason: which
+  inputs would have to be replaced and why; a person reads it.
 - finish {status, summary, self_score, self_reason, open_points?}: exactly once, at the end; the run ends
   with this call. status: "done" (model complete), "deferred" (it cannot be modelled responsibly yet — say
   why), or "waiting" (a decision need is open). self_score: 0–100, how far you would trust this model
@@ -190,6 +198,12 @@ export function orchestrationTool(deps: ToolDeps): Tool {
           `Recorded as ${need.id}${joined}. Go on with everything that does not depend on it, then finish with ` +
           'status "waiting".'
         )
+      }
+      case 'discard_copy': {
+        if (!deps.discardCopy) return 'Your model did not start as a copy: there is no copy to discard.'
+        const reason = text(args.reason)
+        if (!reason) return 'discard_copy needs the reason: which inputs would have to be replaced and why.'
+        return deps.discardCopy(reason)
       }
       case 'finish': {
         const status = text(args.status)
@@ -289,8 +303,10 @@ export function orchestrationTool(deps: ToolDeps): Tool {
         }
       }
     },
-    // Reads change nothing; assume writes a comment into the model (undoable on the bus); the rest are the
-    // run's own records — a knowledge entry is valid at once, but versioned, and corrected by the next. Nothing here is irreversible, so none of it is refused in an unattended run.
+    // Reads change nothing; assume writes a comment into the model (undoable on the bus); discard_copy empties the
+    // worker's own copy, whose original stays a released model; the rest are the run's own records — a knowledge
+    // entry is valid at once, but versioned, and corrected by the next. Nothing here is irreversible, so none of it
+    // is refused in an unattended run.
     effectOf: (args) => (READS.has(String(args?.action)) ? 'read' : 'write'),
     run
   }

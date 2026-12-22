@@ -31,6 +31,7 @@ import { precedents } from './consistencyRecords'
 import { allowedSources, auditLines, briefingText, readModelNow } from './briefing'
 import { chatMessages, createChat, modelBrief, ownChat, type Transport } from './coreCalls'
 import { DEFAULT_CAP_USD, MIN_ATTEMPT_USD, usd, type Admission } from './costs'
+import { discarder } from './discardCopy'
 import { runGates } from './gates'
 import { maintenance } from './maintenanceRecords'
 import { collectSignals, type Measured } from './reviewSignals'
@@ -240,7 +241,20 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
           family: b.family.key,
           knowledge: allowedSources(profile).includes('knowledge base'),
           sharePrecedents: profile.share_precedents !== false,
-          briefed: b.knowledge
+          briefed: b.knowledge,
+          ...(b.start?.strategy === 'copy' && b.start.precedent && !b.work_order && !b.outdated
+            ? {
+                discardCopy: discarder({
+                  api,
+                  taskId: task.id,
+                  attemptId: attempt.id,
+                  turn,
+                  profile,
+                  start: b.start!,
+                  onEmptied: (database) => env.emit({ chatId, type: 'refresh', database, graph: true })
+                })
+              }
+            : {})
         },
         b.work_order ? null : profile
       ),

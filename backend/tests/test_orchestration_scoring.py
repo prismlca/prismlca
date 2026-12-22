@@ -93,6 +93,17 @@ def test_missing_quantity_deviations_and_how_the_run_went():
     assert points(scoring.deviation_points({"deviations": ["a", "b", "c", "d"]})) == 15
     assert points(scoring.run_points(2, True)) == 20
     assert scoring.run_points(0, False) is None
+    # A discarded copy is yellow on its own, and the line carries the worker's reason for a person to read.
+    line = scoring.run_points(0, False, {"from": "Shampoo Mild model", "reason": "Six of eight inputs differ."})
+    assert points(line) == scoring.DISCARDED_COPY_POINTS >= scoring.DEFAULT_THRESHOLDS["yellow"]
+    assert line["detail"] == ("The worker discarded its copy of “Shampoo Mild model”, built it anew and said why: "
+                              "Six of eight inputs differ.")
+    assert points(scoring.run_points(1, False, {"from": "X", "reason": "r"})) == 30
+    # However low the rest takes it, a discarded copy is never green: green models can be accepted all at once.
+    limits = scoring.DEFAULT_THRESHOLDS
+    bonus = {"signal": "within_literature", "points": -scoring.WITHIN_LITERATURE_BONUS, "detail": "b"}
+    assert scoring.score([line], gate_failed=False, limits=limits, bonus=bonus)["light"] == "green"
+    assert scoring.score([line], gate_failed=False, limits=limits, bonus=bonus, at_least_yellow=True)["light"] == "yellow"
 
 
 @pytest.mark.parametrize(("value", "median", "expected"), [

@@ -91,6 +91,13 @@ class ReleaseBody(BaseModel):
     decisions: list[ReleaseDecision] = Field(default_factory=list, max_length=500)
 
 
+class DiscardCopyBody(BaseModel):
+    attempt_id: str
+    reason: str = Field(max_length=4000)
+    # Only whether it may: the main process asks before it empties the model, and records after.
+    check: bool = False
+
+
 class InheritBody(BaseModel):
     lease: int
     # The copy map of the core's duplicate: original code -> the copy's, for processes and exchanges.
@@ -203,6 +210,11 @@ def task_start(request: Request, task_id: str) -> dict:
 @router.post("/tasks/{task_id}/inherit", summary="Record what the task's copied model came with")
 def task_inherit(task_id: str, body: InheritBody) -> dict:
     return precedents.inherit(task_id, body.lease, body.mapping, body.markers)
+
+
+@router.post("/tasks/{task_id}/discard-copy", summary="Record that the task's copied model is discarded, to build anew")
+def task_discard_copy(task_id: str, body: DiscardCopyBody) -> dict:
+    return precedents.discard_copy(task_id, body.attempt_id, body.reason, body.check)
 
 
 @router.get("/tasks/{task_id}/precedents", summary="Released models of the product's family, with their records")

@@ -25,6 +25,12 @@ new exchange rows); amounts come back as stored, so nothing is recalculated. The
 digest is compared with the point's; any failure on the way puts the state from before back the same way and
 reports the first error.
 
+**Emptying** (:func:`empty`) is the same replacement with nothing: the processes, exchanges and parameters go and the
+model's share of every content store is removed, while name, birth and everything keyed by them stay — a batch's copy
+that is discarded to be built anew keeps its binding. Only the last precondition applies: nothing outside may draw on
+the model; and with ``expect_model`` (the model hash of engine/model_fingerprint.py) it is emptied only while it is
+still that state — a retry whose answer was lost never empties what was built since.
+
 **Not an undo step.** A restore is a model's lifecycle operation, like a rename or a deletion: the route records
 it in the audit and drops the model's undo steps, which describe a state that is gone.
 
@@ -39,7 +45,7 @@ from typing import Any
 from peewee import chunked
 
 from prism_lca import _log
-from prism_lca.engine import lca, restore_point
+from prism_lca.engine import lca, model_fingerprint, restore_point
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.model_fingerprint import content_digest
 from prism_lca.errors import PrismError
@@ -187,6 +193,61 @@ def _put(database: str, point: dict) -> None:
     _after(database)
 
 
+def _put_or_back(database: str, put: Any, before: dict, expected: str | None, doing: str = "Restoring",
+                 again_hint: str = "Restore it again from the same backup; the backup is unchanged.") -> str:
+    """``put()`` the model's new state and return its digest — ``expected`` when given; on any failure the state
+    ``before`` is put back and the first error reported (``doing`` names the operation in it)."""
+    try:
+        put()
+        now = content_digest(database)
+        if expected is not None and now != expected:
+            raise RuntimeError("the model read back does not match the backup")
+        return now
+    except Exception as exc:
+        try:
+            _put(database, before)
+        except Exception as again:  # noqa: BLE001 - the first failure is the one reported
+            _log.swallowed(again, "model_restore: putting the state before back")
+            raise PrismError(
+                f"{doing} '{database}' failed, and so did putting it back as it was: {exc}",
+                code="restore_broken", status_code=500, hint=again_hint,
+            ) from exc
+        raise PrismError(f"{doing} '{database}' failed: {exc}. The model is as it was.", code="restore_failed",
+                         status_code=500) from exc
+
+
+def empty(database: str, expect_model: str | None = None) -> dict:
+    """Empty model ``database`` in place (module docstring, Emptying). Returns ``{"model", "content", "before",
+    "changed"}``; a model that holds nothing any more is left as it is."""
+    from bw2data.backends import ExchangeDataset as ED
+
+    from prism_lca.engine._store import per_model_stores
+
+    before = restore_point.read(restore_point.capture(database))
+    drawn = ED.select().where((ED.input_database == database) & (ED.output_database != database)).count()
+    if drawn:
+        raise _conflict(f"Other databases draw on processes of '{database}': emptying it would break {drawn} link(s).",
+                        "empty_breaks_links", "Remove those links in the other models first.")
+    if not (before["activities"] or before["exchanges"] or any(before["parameters"].values())
+            or any(before["stores"].values())):
+        return {"model": database, "content": before["content"], "before": before["content"], "changed": False}
+    if expect_model is not None and model_fingerprint.compute(database)["model"] != expect_model:
+        raise _conflict(f"'{database}' changed since it was asked to be emptied.", "empty_precondition",
+                        "Nothing was emptied: build on the model as it is.")
+    nothing = {**before, "activities": [], "exchanges": [], "parameters": {k: [] for k in before["parameters"]}}
+
+    def put() -> None:
+        ids = _replace_inventory(database, nothing)
+        _replace_parameters(database, nothing, ids)
+        for s in per_model_stores():
+            if s.name in restore_point.CONTENT_STORES:
+                s.remove(database)
+        _after(database)
+
+    now = _put_or_back(database, put, before, None, "Emptying", "Empty it again.")
+    return {"model": database, "content": now, "before": before["content"], "changed": True}
+
+
 def restore(database: str, data: Any, *, expect_content: str | None, force: bool = False) -> dict:
     """Put model ``database`` back to the restore point ``data`` (as :func:`restore_point.capture` wrote it).
 
@@ -198,21 +259,5 @@ def restore(database: str, data: Any, *, expect_content: str | None, force: bool
     # empty parameter group), which the digest leaves out.
     if before["content"] == point["content"] and before["stores"] == point["stores"]:
         return {"model": database, "content": point["content"], "before": before["content"], "changed": False}
-    try:
-        _put(database, point)
-        now = content_digest(database)
-        if now != point["content"]:
-            raise RuntimeError("the model read back does not match the backup")
-    except Exception as exc:
-        try:
-            _put(database, before)
-        except Exception as again:  # noqa: BLE001 - the first failure is the one reported
-            _log.swallowed(again, "model_restore.restore: putting the state before back")
-            raise PrismError(
-                f"Restoring '{database}' failed, and so did putting it back as it was: {exc}",
-                code="restore_broken", status_code=500,
-                hint="Restore it again from the same backup; the backup is unchanged.",
-            ) from exc
-        raise PrismError(f"Restoring '{database}' failed: {exc}. The model is as it was.", code="restore_failed",
-                         status_code=500) from exc
+    now = _put_or_back(database, lambda: _put(database, point), before, point["content"])
     return {"model": database, "content": now, "before": before["content"], "changed": True}

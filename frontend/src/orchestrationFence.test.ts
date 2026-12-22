@@ -101,6 +101,8 @@ const CORE_CALLS: Record<string, string> = {
   'POST /api/v1/params/exchange-formula':
     'a work order’s step that sets an amount’s formula (journaled, on the bus)',
   'POST /api/v1/model/tags': 'a work order’s step that adds a tag (journaled, on the bus)',
+  'POST /api/v1/model/empty':
+    'a follower’s copy that does not fit its product is emptied in place, to be built anew (discardCopy.ts)',
   'POST /api/v1/model/restore':
     'a person puts a model back from the backup a work order took (in place, refused when the model moved on)'
 }
