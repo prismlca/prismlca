@@ -194,8 +194,8 @@ page writes a model.
   column without its values —, "Unit for
   <column>" — a choice for a mass, volume, area or length, typed for "Count of pieces, wash loads"; "Content,
   mixed units" takes none, each value keeps its own unit —, "Category level for <column>"; the reason of each
-  proposal next to the column name (a column mapped as a count last time whose values now read as lengths or
-  areas is proposed as a content or a length, "was a count last time", the longer reason on hover); an area or a length is never proposed
+  proposal next to the column name (a column mapped as a count last time whose values now read as a mass, volume,
+  length or area is proposed as a content or as that field, "was a count last time", the longer reason on hover); an area or a length is never proposed
   from the values alone, a width reads the same; for the one
   category column whose cells hold paths "Path order for <column>", "Top level first" or "Top level last",
   proposed from the values, with "Tree: <top> › <below>" for one of them as it will be read and "The values

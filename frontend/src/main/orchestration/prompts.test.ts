@@ -7,7 +7,7 @@ vi.mock('../ai/stream', () => ({ collectText: async () => '' }))
 const { classifyMessage, decisionsFrom, estimateTokens, keyedReason, CLASSIFY_BATCH } = await import(
   './classifyPrompt'
 )
-const { adviceFrom } = await import('./mappingPrompt')
+const { adviceFrom, SPELLING } = await import('./mappingPrompt')
 const { PRODUCT_FIELDS, SUPPLIER_FIELDS } = await import('../../shared/orchestration')
 
 /**
@@ -161,6 +161,9 @@ describe('mapping answers', () => {
       adviceFrom(JSON.stringify({ columns: { Inhalt: { field, unit } }, key: [] }), columns).columns.Inhalt
     expect(spec('area', 'm2')).toEqual({ field: 'area', unit: 'm²' })
     expect(spec('length', 'Meter')).toEqual({ field: 'length', unit: 'm' })
+    expect(spec('volume', 'Liter')).toEqual({ field: 'volume', unit: 'l' })
+    expect(spec('mass_net', 'Gramm')).toEqual({ field: 'mass_net', unit: 'g' })
+    expect(spec('count', 'Liter')).toEqual({ field: 'count' })
     expect(spec('length', 'M')).toEqual({ field: 'length' })
     expect(spec('count', 'M')).toEqual({ field: 'count', unit: 'M' })
     expect(spec('count', 'm')).toEqual({ field: 'count' })
@@ -168,6 +171,24 @@ describe('mapping answers', () => {
 
   it('no mapping in the reply is said, not guessed', () => {
     expect(adviceFrom('Sorry.', columns).error).toBeTruthy()
+  })
+})
+
+describe('the unit spellings', () => {
+  it('match the backend', () => {
+    const py = readFileSync(
+      join(__dirname, '../../../../backend/src/prism_lca/orchestration/normalize.py'),
+      'utf8'
+    )
+    const spelled = py.match(/^SPELLED_UNITS = \{([\s\S]*?)^\}/m)?.[1] ?? ''
+    const other = py.match(/^_SYMBOL = [\s\S]*?\| \{([\s\S]*?)\}/m)?.[1] ?? ''
+    const backend: Record<string, string> = Object.fromEntries(
+      [...other.matchAll(/"([^"]+)": "([^"]+)"/g)].map((m) => [m[1], m[2]])
+    )
+    for (const [, unit, words] of spelled.matchAll(/"([^"]+)": \(([^)]*)\)/g))
+      for (const [, word] of words.matchAll(/"([^"]+)"/g)) backend[word] = unit
+    expect(Object.keys(backend).length).toBeGreaterThan(50)
+    expect(SPELLING).toEqual(backend)
   })
 })
 

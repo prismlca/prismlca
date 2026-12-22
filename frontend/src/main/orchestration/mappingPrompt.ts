@@ -79,16 +79,38 @@ const UNITS: Record<string, readonly string[]> = {
   area: AREA_UNITS,
   length: LENGTH_UNITS
 }
-/** Area and length units as a reply may type them, in the spelling the mapping keeps. */
-const SPELLING: Record<string, string> = {
+/** The words for each unit, as the backend reads them (orchestration/normalize.py SPELLED_UNITS). */
+const SPELLED_UNITS: Record<string, string[]> = {
+  mg: ['milligramm', 'milligram', 'milligrams'],
+  g: ['gramm', 'gram', 'grams', 'gramme', 'grammes'],
+  kg: ['kilogramm', 'kilogram', 'kilograms', 'kilogramme', 'kilogrammes', 'kilo', 'kilos'],
+  t: ['tonne', 'tonnen', 'tonnes'],
+  lb: ['pound', 'pounds', 'lbs'],
+  oz: ['ounce', 'ounces'],
+  ml: ['milliliter', 'milliliters', 'millilitre', 'millilitres'],
+  cl: ['zentiliter', 'centiliter', 'centiliters', 'centilitre', 'centilitres'],
+  dl: ['deziliter', 'deciliter', 'deciliters', 'decilitre', 'decilitres'],
+  l: ['liter', 'liters', 'litre', 'litres'],
+  m3: ['kubikmeter'],
+  'cm²': ['quadratzentimeter'],
+  'm²': ['quadratmeter'],
+  mm: ['millimeter', 'millimeters', 'millimetre', 'millimetres'],
+  cm: ['zentimeter', 'centimeter', 'centimeters', 'centimetre', 'centimetres'],
+  m: ['meter', 'meters', 'metre', 'metres'],
+  km: ['kilometer', 'kilometers', 'kilometre', 'kilometres']
+}
+/** Every other way a reply may write a unit → the spelling the mapping keeps. */
+export const SPELLING: Record<string, string> = {
+  ...Object.fromEntries(
+    Object.entries(SPELLED_UNITS).flatMap(([unit, words]) => words.map((w) => [w, unit]))
+  ),
+  gr: 'g',
+  ltr: 'l',
+  'm³': 'm3',
   mm2: 'mm²',
   cm2: 'cm²',
   m2: 'm²',
-  qm: 'm²',
-  meter: 'm',
-  metre: 'm',
-  meters: 'm',
-  metres: 'm'
+  qm: 'm²'
 }
 /** Every spelling of a mass, volume, area or length the backend reads, which a count's unit therefore cannot be. */
 const MEASURED = new Set<string>([
@@ -96,10 +118,7 @@ const MEASURED = new Set<string>([
   ...VOLUME_UNITS,
   ...AREA_UNITS,
   ...LENGTH_UNITS,
-  ...Object.keys(SPELLING),
-  'gr',
-  'ltr',
-  'm³'
+  ...Object.keys(SPELLING)
 ])
 const MAX_COUNT_UNIT = 24
 

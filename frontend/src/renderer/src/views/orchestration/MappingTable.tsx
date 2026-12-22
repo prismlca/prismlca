@@ -37,7 +37,7 @@ const MEASURED_UNITS: Record<string, readonly string[]> = {
 /** The longer reason, on hover, where the short one leaves something out. */
 const WHY_MORE: Record<string, string> = {
   kinds:
-    'Mapped as a count last time. Its values or its unit are lengths or areas, which are now read as such and compared per m or m².'
+    'Mapped as a count last time. Its values or its unit are a mass, volume, area or length, which are now read as such and compared per kg, l, m² or m.'
 }
 
 const WHY: Record<string, string> = {

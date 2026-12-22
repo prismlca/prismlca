@@ -20,11 +20,14 @@ from prism_lca.orchestration import (
     pilots,
     reference_check,
     references,
+    review,
     scoring,
 )
 from prism_lca.orchestration.connectors.base import Column, SchemaSample, SourceRecord
 from prism_lca.orchestration.model_index.filter import parser as p
 from prism_lca.orchestration.normalize import (
+    SPELLED_UNITS,
+    UNITS,
     content_hash,
     external_key,
     normalize,
@@ -32,6 +35,7 @@ from prism_lca.orchestration.normalize import (
     parse_quantity,
     quantity_text,
     unit_kind,
+    unit_symbol,
 )
 
 
@@ -56,6 +60,61 @@ def test_a_digit_after_a_unit_belongs_to_it_only_for_a_measured_unit():
     assert quantity_text("20 Wl2") is None
     # A volume in cubic metres reads as before.
     assert parse_quantity("2 m3", "volume", None).value == 2000
+
+
+def test_the_usual_german_and_english_words_for_a_unit_are_that_unit():
+    for text, field, value, unit in (
+        ("5 Liter", "volume", 5, "l"), ("1,5 litres", "volume", 1.5, "l"), ("750 Milliliter", "volume", 0.75, "l"),
+        ("250 Gramm", "mass_net", 0.25, "kg"), ("2 KILOGRAMM", "mass_net", 2, "kg"), ("500 grams", "mass_net", 0.5, "kg"),
+        ("30 Zentimeter", "length", 0.3, "m"), ("12 Quadratmeter", "area", 12, "m²"),
+    ):
+        target, quantity = parse_content(text)
+        assert (target, quantity.value, quantity.unit) == (field, value, unit), text
+    # Every word is in the table of its symbol's kind, with the symbol's own factor.
+    for symbol, words in SPELLED_UNITS.items():
+        kind = unit_kind(symbol)
+        for word in words:
+            assert unit_kind(word) == kind and UNITS[kind][word] == UNITS[kind][symbol] and unit_symbol(word) == symbol
+    # Words that name two amounts, or something else, stay counts.
+    assert parse_content("2 Pfund")[0] == parse_content("2 Ton")[0] == "count"
+
+
+def test_a_spelled_out_unit_gives_the_same_product_as_its_symbol():
+    columns = {"Name": {"field": "name"}, "Content": {"field": "content"}}
+    a, b = (normalize({"Name": "Soap", "Content": c}, frozenset(), columns) for c in ("5 Liter", "5 l"))
+    assert content_hash(a.fields) == content_hash(b.fields)
+
+
+def test_a_header_with_a_spelled_out_unit_proposes_the_unit_the_mapping_offers():
+    sample, records = _sample({"SKU": ["1", "2"], "Name": ["a", "b"], "Net weight (Gramm)": [250, 500]})
+    assert mapping.suggest(sample, records)["columns"]["Net weight (Gramm)"] == {"field": "mass_net", "unit": "g"}
+
+
+def test_a_previous_count_in_litres_becomes_a_volume():
+    def carried(cells, spec):
+        sample, records = _sample({"Name": [f"P{i}" for i in range(len(cells))], "Size": cells})
+        out = mapping.suggest(sample, records, {"columns": {"Name": {"field": "name"}, "Size": spec}, "key": ["name", "count"]})
+        mapping.validate({"columns": out["columns"], "key": out["key"]})
+        return out["columns"]["Size"], out["key"]
+
+    assert carried([5, 10], {"field": "count", "unit": "Liter"}) == ({"field": "volume", "unit": "l"}, ["name", "volume"])
+    assert carried(["5 Liter", "20 Wl"], {"field": "count"}) == ({"field": "content"}, ["name", "content"])
+
+
+def test_a_model_or_a_supplier_value_per_a_spelled_out_unit_meets_the_product():
+    assert references._base_spelling("Liter") == "l" and references._base_spelling("KG") == "kg"
+    assert references._base_spelling("Zentimeter") == "Zentimeter"  # per cm is not per m
+    assert scoring.per_quantity(1.0, None, {"amount": 250, "unit": "Gramm"}) == (4.0, "kg")
+
+
+def test_a_count_kept_before_its_unit_was_read_compares_as_the_quantity_it_is():
+    known = object.__new__(review._Portfolio)
+    known._revisions = {"old": '{"count": {"value": 5, "unit": "Liter"}}',
+                        "both": '{"volume": {"value": 2, "unit": "l"}, "count": {"value": 5, "unit": "Liter"}}',
+                        "loads": '{"count": {"value": 20, "unit": "Wl"}}'}
+    assert known.quantities("old") == {"l": 5}
+    assert known.quantities("both") == {"l": 2}
+    assert known.quantities("loads") == {"count": {"value": 20, "unit": "Wl"}}
 
 
 def test_an_area_or_length_is_no_count_and_a_count_column_says_so():
