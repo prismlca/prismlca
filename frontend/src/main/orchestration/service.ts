@@ -29,12 +29,13 @@ import {
   type ClassifyDecision,
   type ClassifyItem
 } from './classifyPrompt'
+import { BatchQueue, FamilyMemory, type KnownFamily } from './classifyBatches'
 import { adviseMapping } from './mappingPrompt'
 import { costOf, modelLabel, priceOf } from './pricing'
 import { OFF, track } from './runs'
 
 /** Batches in flight at once. Two, not the import matcher's four: a batch learns the families the
- *  ones before it named, and the fewer run side by side, the fewer near-synonyms a run invents. */
+ *  ones before it named, and two are easily kept to unrelated products (classifyBatches.ts). */
 const CONCURRENCY = 2
 
 let activeRun: AbortController | null = null
@@ -55,8 +56,7 @@ const detail = (body: unknown): string => {
 interface Pending {
   total: number
   items: ClassifyItem[]
-  /** Names only; the backend sends each family with its product count. */
-  families: string[]
+  families: KnownFamily[]
 }
 
 /** The model a portfolio classifies with: its profile's choice, else the import matcher's, else the
@@ -76,10 +76,12 @@ async function loadPending(deps: AiIpcDeps, portfolioId: string): Promise<Pendin
   const { status, body } = await deps.apiRequest('GET', `${base(portfolioId)}/classify/pending`)
   if (status >= 400)
     return `Could not load the products waiting for a family (HTTP ${status}${detail(body)}).`
-  const b = body as { total?: number; items?: ClassifyItem[]; families?: Array<{ name?: unknown }> } | null
-  const families = (b?.families ?? [])
-    .map((f) => f?.name)
-    .filter((name): name is string => typeof name === 'string' && name !== '')
+  const b = body as { total?: number; items?: ClassifyItem[]; families?: Partial<KnownFamily>[] } | null
+  const families = (b?.families ?? []).flatMap((f) =>
+    typeof f?.name === 'string' && f.name
+      ? [{ name: f.name, products: Number(f.products) || 0, categories: f.categories ?? [] }]
+      : []
+  )
   return { total: b?.total ?? 0, items: b?.items ?? [], families }
 }
 
@@ -98,7 +100,7 @@ export function registerOrchestrationIpc(deps: AiIpcDeps): void {
       if (typeof pending === 'string') return { ...empty, error: pending }
       const model = await classifyModel(deps, portfolioId)
       const price = pending.items.length ? await priceOf(model) : null
-      const usd = price ? costOf(estimateTokens(pending.items), price) : null
+      const usd = price ? costOf(estimateTokens(pending.items, pending.families), price) : null
       return { products: pending.items.length, model, modelLabel: modelLabel(model), usd }
     }
   )
@@ -120,14 +122,8 @@ export function registerOrchestrationIpc(deps: AiIpcDeps): void {
     if (!pending.items.length) return progress
     const model = await classifyModel(deps, portfolioId)
 
-    const queue: ClassifyItem[][] = []
-    for (let start = 0; start < pending.items.length; start += CLASSIFY_BATCH) {
-      queue.push(pending.items.slice(start, start + CLASSIFY_BATCH))
-    }
-    // Families the run has named so far, shared by the workers: a later batch reuses the spelling an
-    // earlier one chose (the backend still matches case-insensitively when it stores them).
-    const families = [...pending.families]
-    const known = new Set(families.map((f) => f.toLowerCase()))
+    const queue = new BatchQueue(pending.items, CLASSIFY_BATCH)
+    const families = new FamilyMemory(pending.families)
     const limit = Number(settings.maxCostUsd) || 0
     let spent = 0
 
@@ -146,60 +142,66 @@ export function registerOrchestrationIpc(deps: AiIpcDeps): void {
       `Stopped at the cost limit of $${limit.toFixed(2)} for one run (Settings → AI → Limits). ` +
       `${progress.done} of ${progress.total} products were asked; the rest stay pending.`
 
+    /** One batch asked, handed over and learned from. False: the worker that asked it stops. */
+    const ask = async (items: ClassifyItem[]): Promise<boolean> => {
+      // Switched off mid-run: no further request goes out; what was answered stays.
+      if (!getSettings().orchestrationEnabled) {
+        halt(OFF)
+        return false
+      }
+      let decisions: ClassifyDecision[]
+      try {
+        const answer = await classifyBatch(items, families.shownTo(items), {
+          model,
+          signal: controller.signal,
+          maxTokens: settings.maxTokens,
+          budget: budget.signal,
+          onCost: (id, sample) => {
+            spent += Number(sample.cost) || 0
+            recordUsage(id, sample, 'import')
+            if (limit > 0 && spent >= limit) budget.abort()
+          }
+        })
+        // A batch cut off mid-answer is dropped whole: its products stay pending.
+        if (!answer.complete) return false
+        decisions = answer.decisions
+      } catch (e) {
+        if (!controller.signal.aborted && !budget.signal.aborted)
+          halt(e instanceof Error ? e.message : String(e))
+        return false
+      }
+      let applied: { status: number; body: unknown }
+      try {
+        applied = await deps.apiRequest('POST', `${base(portfolioId)}/classify/apply`, { decisions })
+      } catch (e) {
+        halt(e instanceof Error ? e.message : String(e))
+        return false
+      }
+      if (applied.status >= 400) {
+        halt(`The backend refused a batch of answers (HTTP ${applied.status}${detail(applied.body)}).`)
+        return false
+      }
+      const category = new Map(items.map((it) => [it.product_id, it.category]))
+      for (const d of decisions) if (d.family) families.learn(d.family, category.get(d.product_id) ?? null)
+      progress.done += items.length
+      progress.proposed += decisions.filter((d) => d.family).length
+      progress.unclassifiable += decisions.filter((d) => !d.family).length
+      deps.getWindow()?.webContents.send('orchestration:classify-progress', { ...progress })
+      if (budget.signal.aborted) {
+        halt(limitReached())
+        return false
+      }
+      return true
+    }
+
     const worker = async (): Promise<void> => {
       for (;;) {
-        const slice = queue.shift()
-        if (!slice || controller.signal.aborted) return
-        // Switched off mid-run: no further request goes out; what was answered stays.
-        if (!getSettings().orchestrationEnabled) {
-          halt(OFF)
-          return
-        }
-        let decisions: ClassifyDecision[]
+        const batch = await queue.next()
+        if (!batch) return
         try {
-          const answer = await classifyBatch(slice, families.slice(0, 300), {
-            model,
-            signal: controller.signal,
-            maxTokens: settings.maxTokens,
-            budget: budget.signal,
-            onCost: (id, sample) => {
-              spent += Number(sample.cost) || 0
-              recordUsage(id, sample, 'import')
-              if (limit > 0 && spent >= limit) budget.abort()
-            }
-          })
-          // A batch cut off mid-answer is dropped whole: its products stay pending.
-          if (!answer.complete) return
-          decisions = answer.decisions
-        } catch (e) {
-          if (!controller.signal.aborted && !budget.signal.aborted)
-            halt(e instanceof Error ? e.message : String(e))
-          return
-        }
-        let applied: { status: number; body: unknown }
-        try {
-          applied = await deps.apiRequest('POST', `${base(portfolioId)}/classify/apply`, { decisions })
-        } catch (e) {
-          halt(e instanceof Error ? e.message : String(e))
-          return
-        }
-        if (applied.status >= 400) {
-          halt(`The backend refused a batch of answers (HTTP ${applied.status}${detail(applied.body)}).`)
-          return
-        }
-        for (const d of decisions) {
-          if (d.family && !known.has(d.family.toLowerCase())) {
-            known.add(d.family.toLowerCase())
-            families.push(d.family)
-          }
-        }
-        progress.done += slice.length
-        progress.proposed += decisions.filter((d) => d.family).length
-        progress.unclassifiable += decisions.filter((d) => !d.family).length
-        deps.getWindow()?.webContents.send('orchestration:classify-progress', { ...progress })
-        if (budget.signal.aborted) {
-          halt(limitReached())
-          return
+          if (controller.signal.aborted || !(await ask(batch.items))) return
+        } finally {
+          queue.done(batch)
         }
       }
     }

@@ -92,6 +92,16 @@ describe('classification answers', () => {
     expect(many.input.low).toBeGreaterThan(few.input.low)
     expect(few.output.high).toBeGreaterThan(few.output.low)
   })
+
+  it('counts the families the list already has, once per batch', () => {
+    const known = Array.from({ length: 900 }, (_, i) => ({ name: `Product family ${i}` }))
+    const more = estimateTokens(items, known).input.low - estimateTokens(items).input.low
+    const sent = classifyMessage(
+      items,
+      known.map((f) => f.name)
+    ).length
+    expect(more).toBeCloseTo((sent - classifyMessage(items, []).length) / 4, -1)
+  })
 })
 
 describe('mapping answers', () => {
