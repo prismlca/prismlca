@@ -28,6 +28,11 @@ if "PRISM_TEST_RUN_DIR" not in os.environ:
         lambda: __import__("shutil").rmtree(os.environ["PRISM_TEST_RUN_DIR"], ignore_errors=True)
     )
 
+# Before anything imports Brightway: its connections are the ones that matter (see the module).
+import unsynced_sqlite  # noqa: E402
+
+unsynced_sqlite.install()
+
 import uuid  # noqa: E402
 from collections.abc import Iterator  # noqa: E402
 
