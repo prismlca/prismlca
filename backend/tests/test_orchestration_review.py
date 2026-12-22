@@ -141,7 +141,7 @@ def test_published_models_keep_their_results_and_the_queue_scores_them(client, p
 
     scores = _ok(client.get(f"{API}/portfolios/{pid}/scores", headers=H))["scores"]
     outlier = scores[by_name["Shampoo 9"]]
-    assert outlier["light"] == "yellow" and outlier["priority"] == 30
+    assert outlier["light"] == "yellow" and outlier["priority"] == 40
     assert "family's median" in outlier["reasons"][0]["detail"]
     assert scores[by_name["Shampoo 8"]]["priority"] == 25 + 16 and scores[by_name["Shampoo 8"]]["light"] == "yellow"
     # No volume in the product data: the amount is estimated, and nothing to compare per litre.
@@ -152,7 +152,7 @@ def test_published_models_keep_their_results_and_the_queue_scores_them(client, p
     q = _queue(client, pid)
     assert q["thresholds"] == {"red": 75, "yellow": 25} and q["lead"] == GWP
     assert q["groups"]["red"] == []
-    # Confident but odd needs a priority of 50 too: Shampoo 9 (30) and Shampoo 8 (41) stay out, though sure of
+    # Confident but odd needs a priority of 50 too: Shampoo 9 (40) and Shampoo 8 (41) stay out, though sure of
     # themselves.
     assert q["groups"]["odd"] == []
     sample = q["groups"]["sample"]

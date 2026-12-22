@@ -15,8 +15,8 @@ A  assumptions by weight: sum over the inputs they touch of min(1, |share|) × 4
 M  the product data gives neither net mass nor volume ....... 15 (a gross weight or a count alone does not count)
 D  a deviation from the profile the worker flagged ......... 5 each (at most 15)
 O  outlier in its family (lead method per kg or l of product, or per counted unit such as a wash load where the
-   data declare only a count; family of 8 or more):
-   factor 3 from the median → 15, factor 10 → 30, other sign than the median or a zero → 30
+   data declare only a count): factor 3 from the median → 15 in a family of 6 or more; factor 10 → 40 and
+   other sign than the median or a zero → 50 in a family of 3 or more
 C  off a reference value (reference_check.py): the distance outside it as a factor, in steps, by how far the kind of
    reference can be trusted (:data:`REFERENCE_POINTS`) — the largest of the three kinds; O and C count once together,
    the larger of them, as one result off both its family's median and its anchor is one finding; a literature range
@@ -42,10 +42,16 @@ from typing import Any
 
 #: The thresholds a portfolio starts with. A model built on estimates whose review left findings open reaches
 #: 64 with nothing odd about it (A at 40, R at 24): that is yellow. Red starts above it, so a failed gate or
-#: something odd on top — a near-duplicate apart, no quantity, an outlier — is what turns a model red.
+#: something odd on top — a near-duplicate apart, no quantity, an outlier — is what turns a model red. No
+#: component but the gates does so alone: health reaches 66 at most, an outlier or a reference value 50.
 DEFAULT_THRESHOLDS = {"red": 75, "yellow": 25}
-#: A family needs this many models with a comparable result before an outlier means anything.
-FAMILY_MIN = 8
+#: A family needs this many models with a comparable result before a gross outlier — another sign, a zero, a
+#: factor of ten — means anything. With two the median is their average, which the larger one dominates: the
+#: smaller would be flagged whichever of them is wrong. From three on the middle models set it, not an extreme one.
+FAMILY_MIN_GROSS = 3
+#: And this many before a factor of three does: products of one family can differ that much by nature (a
+#: concentrate, another formulation), which a few models cannot tell from a mistake.
+FAMILY_MIN_MODERATE = 6
 #: Near-duplicates whose results per kg or l differ by more than this share are worth a look.
 NEAR_DUPLICATE_SPREAD = 0.30
 
@@ -194,15 +200,19 @@ def run_points(gate_rounds: int, capped: bool) -> dict | None:
 
 # -- the components that compare models -------------------------------------------------------------------
 def outlier_points(value: float | None, median: float | None, members: int, basis: str) -> dict | None:
-    if value is None or median is None or members < FAMILY_MIN:
+    """O: how far the model's result lies from its family's median. Another sign or a zero is almost always a
+    mistake (a missing link, a flipped sign), a factor of ten mostly a unit or amount (g for kg, per piece for
+    per kg) — the errors that move a result most. They weigh most and count from a family of three: followers copy
+    their pilot, so a larger family is hardly more independent, its median is the template's value either way."""
+    if value is None or median is None or members < FAMILY_MIN_GROSS:
         return None
     if value == 0 or median == 0 or (value > 0) != (median > 0):
-        return _line("outlier", 30, f"Lead result per {basis} has another sign than the family's median, or is "
+        return _line("outlier", 50, f"Lead result per {basis} has another sign than the family's median, or is "
                                     f"zero ({_num(value)} against {_num(median)}, {members} models).")
     ratio = abs(math.log10(value / median))
     if ratio > 1:
-        points = 30
-    elif ratio > 0.5:
+        points = 40
+    elif ratio > math.log10(3) and members >= FAMILY_MIN_MODERATE:
         points = 15
     else:
         return None
