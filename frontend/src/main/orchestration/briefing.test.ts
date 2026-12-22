@@ -210,7 +210,8 @@ describe('the knowledge entries of the family block', () => {
             key: null,
             value: null,
             scope: { family: '', material: '', process: '', region: '', period: '' },
-            estimated: false
+            estimated: false,
+            used_by: '3 of 400 products'
           },
           { id: 'K-0003', version: 1, topic: 'Cap', statement: 'PP.', scope: { family: 'shampoo' } }
         ]
@@ -220,7 +221,9 @@ describe('the knowledge entries of the family block', () => {
     expect(text).toContain(
       'K-0001 (v2) Water share: Water as balance. [composition.water_fraction = 0.7 kg/kg (0.6–0.8); an estimate; only for material O/W emulsion, region EU]'
     )
-    expect(text).toContain('K-0002 (v1) Electricity: Country of sale. [a source states it; every family]')
+    expect(text).toContain(
+      'K-0002 (v1) Electricity: Country of sale. [a source states it; every family; used by 3 of 400 products]'
+    )
     expect(text).toContain('K-0003 (v1) Cap: PP.\n')
   })
 })

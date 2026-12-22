@@ -13,6 +13,7 @@ from typing import Any
 
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import claims, knowledge, range_sources, store
+from prism_lca.orchestration.knowledge_reach import with_reach
 from prism_lca.orchestration.runs import event
 
 #: An entry's id, and the version read where it is named ("K-0003 v2", "K-0003@2").
@@ -44,8 +45,19 @@ def _author(ctx: dict) -> dict:
             "task_id": ctx["task_id"], "attempt_id": ctx["attempt_id"], "run_id": ctx["run_id"]}
 
 
-def _refused(r: knowledge.Refusal) -> dict:
-    return {"refused": r.message, "code": r.code, "entries": r.entries}
+def _reach(conn: sqlite3.Connection, ctx: dict, entries: list[dict]) -> list[dict]:
+    return with_reach(conn, ctx["portfolio_id"], entries, ctx["product_id"])
+
+
+#: Added for a worker where a refusal offers to correct the entry it names: the case that is no correction. A person,
+#: who gets the same refusals, writes for no one product.
+NOT_WRONG = ("An entry that only does not fit this product is not wrong: leave it, and record what holds here with assume "
+             "(or, when other products need it too, write it with a narrower scope and distinct_from).")
+
+
+def _refused(conn: sqlite3.Connection, ctx: dict, r: knowledge.Refusal) -> dict:
+    said = f"{r.message} {NOT_WRONG}" if r.code in ("knowledge_exists", "knowledge_similar") else r.message
+    return {"refused": said, "code": r.code, "entries": _reach(conn, ctx, r.entries)}
 
 
 def _use(conn: sqlite3.Connection, ctx: dict, kid: str, version: int, how: str) -> None:
@@ -92,12 +104,12 @@ def write(attempt_id: str, raw: dict, distinct_from: list[str], shown: dict[str,
             entry = knowledge.write(conn, ctx["portfolio_id"], raw, _author(ctx), default_family=ctx["family"],
                                     product=ctx["product"], distinct_from=distinct_from, shown=shown)
         except knowledge.Refusal as r:
-            return _refused(r)
+            return _refused(conn, ctx, r)
         row = conn.execute("SELECT topic_sig FROM knowledge WHERE id = ?", (entry["id"],)).fetchone()
         claims.resolve(conn, ctx["portfolio_id"], row["topic_sig"], entry["id"])
         _use(conn, ctx, entry["id"], entry["version"], "written by this model's worker")
         event(conn, ctx["run_id"], ctx["task_id"], "knowledge", {"id": entry["id"], "version": 1})
-    return {"entry": entry}
+        return {"entry": _reach(conn, ctx, [entry])[0]}
 
 
 def replace(attempt_id: str, kid: str, version: Any, raw: dict, reason: Any, shown: dict[str, int]) -> dict:
@@ -109,13 +121,14 @@ def replace(attempt_id: str, kid: str, version: Any, raw: dict, reason: Any, sho
             out = knowledge.replace(conn, kid, version, raw, reason, _author(ctx), portfolio_id=ctx["portfolio_id"],
                                     shown=shown)
         except knowledge.Refusal as r:
-            return _refused(r)
+            return _refused(conn, ctx, r)
         _use(conn, ctx, kid, out["entry"]["version"], "replaced by this model's worker")
         # The writer's own model uses the new version from the line above: listed among the models on an older
         # one, it read as a model the worker had to see to. Its binding is being built, so nothing made it stale.
         out["affected"] = [m for m in out["affected"] if m["binding_id"] != ctx["binding_id"]]
         event(conn, ctx["run_id"], ctx["task_id"], "knowledge_replaced",
               {"id": kid, "version": out["entry"]["version"], "affected": len(out["affected"])})
+        out["entry"] = _reach(conn, ctx, [out["entry"]])[0]
     return out
 
 
@@ -128,11 +141,14 @@ def apply(attempt_id: str, kid: str, version: Any, how: str) -> dict:
             knowledge.apply(conn, kid, version, ctx["binding_id"], ctx["task_id"], attempt_id, how,
                             portfolio_id=ctx["portfolio_id"])
         except knowledge.Refusal as r:
-            return _refused(r)
+            return _refused(conn, ctx, r)
     return {"applied": {"id": kid, "version": version}}
 
 
 def claim(attempt_id: str, topic: str, scope: object) -> dict:
     with store.writing() as conn:
         ctx = _context(conn, attempt_id)
-        return claims.claim(conn, ctx, topic, scope)
+        out = claims.claim(conn, ctx, topic, scope)
+        if "entry" in out:
+            out["entry"] = _reach(conn, ctx, [out["entry"]])[0]
+        return out

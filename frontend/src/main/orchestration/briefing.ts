@@ -113,6 +113,8 @@ function entryDetails(k: Record<string, unknown>): string {
   if (scope.family === '') parts.push('every family')
   const narrow = ['material', 'process', 'region', 'period'].filter((p) => has(scope[p]))
   if (narrow.length) parts.push(`only for ${narrow.map((p) => `${p} ${String(scope[p])}`).join(', ')}`)
+  // How far a correction would reach (knowledge_reach.py); the tool's description says what it counts.
+  if (has(k.used_by)) parts.push(`used by ${String(k.used_by)}`)
   return parts.length ? ` [${parts.join('; ')}]` : ''
 }
 

@@ -23,6 +23,8 @@ export interface KnowledgeEntry {
   unit?: string | null
   estimated?: boolean
   basis?: string
+  /** Other products whose model uses it, of those it is for: "3 of 400 products" (knowledge_reach.py). */
+  used_by?: string
 }
 
 export type Refused = { refused: string; code: string; entries: KnowledgeEntry[] }
