@@ -113,7 +113,7 @@ def pending(portfolio_id: str, limit: int = MAX_PENDING) -> dict:
         }
 
 
-def _family_name(conn: sqlite3.Connection, portfolio_id: str, proposed: str) -> str:
+def family_name(conn: sqlite3.Connection, portfolio_id: str, proposed: str) -> str:
     """The spelling a family already has in this portfolio, or the proposal cleaned up."""
     text = " ".join(str(proposed).split())[:MAX_FAMILY_NAME]
     if not text:
@@ -162,7 +162,7 @@ def apply(portfolio_id: str, decisions: list[dict]) -> dict:
             ).fetchone()):
                 duplicate = None
             if family:
-                family = _family_name(conn, portfolio_id, family)
+                family = family_name(conn, portfolio_id, family)
                 conn.execute(
                     "UPDATE product SET family_key = ?, classification = 'proposed', classification_note = ?, "
                     "near_duplicate_of = ?, family_revision_id = COALESCE((SELECT x.id FROM product_revision x "
@@ -208,28 +208,35 @@ def confirm(portfolio_id: str, product_ids: list[str] | None) -> dict:
 def decide(portfolio_id: str, product_ids: list[str], family: str | None, state: str) -> dict:
     """A person's own decision on products: a family (confirmed), "the data does not say"
     (unclassifiable), or back to pending for the next run."""
+    with store.writing() as conn:
+        check_portfolio(conn, portfolio_id)
+        return {"changed": set_family(conn, portfolio_id, product_ids, family, state)}
+
+
+def set_family(conn: sqlite3.Connection, portfolio_id: str, product_ids: list[str], family: str | None,
+               state: str) -> int:
+    """:func:`decide` inside a transaction of the caller's (a person's answer to a family report sets it too);
+    returns how many products changed."""
     if state not in ("confirmed", "unclassifiable", "pending"):
         raise PrismError(f"'{state}' is not a classification a person sets.", code="classification_invalid")
     if state == "confirmed" and not family:
         raise PrismError("Name the family to confirm.", code="family_empty")
     changed = 0
-    with store.writing() as conn:
-        check_portfolio(conn, portfolio_id)
-        name = _family_name(conn, portfolio_id, family) if state == "confirmed" else None
-        note = "set by hand" if state != "pending" else None
-        for product_id in product_ids:
-            n = conn.execute(
-                "UPDATE product SET family_key = ?, classification = ?, classification_note = ?, "
-                "family_revision_id = CASE WHEN ? = 'confirmed' THEN current_revision_id END, "
-                "near_duplicate_of = CASE WHEN ? = 'pending' THEN NULL ELSE near_duplicate_of END "
-                "WHERE id = ? AND portfolio_id = ?",
-                (name, state, note, state, state, product_id, portfolio_id),
-            ).rowcount
-            if n:
-                changed += 1
-                _place(conn, portfolio_id, product_id, name)
-        tree.prune_empty(conn, portfolio_id)
-    return {"changed": changed}
+    name = family_name(conn, portfolio_id, family) if state == "confirmed" else None
+    note = "set by hand" if state != "pending" else None
+    for product_id in product_ids:
+        n = conn.execute(
+            "UPDATE product SET family_key = ?, classification = ?, classification_note = ?, "
+            "family_revision_id = CASE WHEN ? = 'confirmed' THEN current_revision_id END, "
+            "near_duplicate_of = CASE WHEN ? = 'pending' THEN NULL ELSE near_duplicate_of END "
+            "WHERE id = ? AND portfolio_id = ?",
+            (name, state, note, state, state, product_id, portfolio_id),
+        ).rowcount
+        if n:
+            changed += 1
+            _place(conn, portfolio_id, product_id, name)
+    tree.prune_empty(conn, portfolio_id)
+    return changed
 
 
 def family_list(portfolio_id: str) -> dict:

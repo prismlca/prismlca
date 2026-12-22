@@ -148,8 +148,9 @@ export async function provision(
         conflict: `The model this product was built in (“${bound.database}”) is gone; whether to build it anew is a person's call.`
       }
     await tasks.bind(api, task, now, bound.birth)
-    // Bound, but stopped before what the copy came with was recorded: before the first attempt, again.
-    if (copyOf && !task.attempts) await inherit(api, task, now)
+    // Bound, but stopped before what the copy came with was recorded (that record names the copy's original):
+    // again — also for a fresh copy after an earlier attempt's model was deleted.
+    if (copyOf && !bound.cloned_from) await inherit(api, task, now)
     return { database: now }
   }
   const product =

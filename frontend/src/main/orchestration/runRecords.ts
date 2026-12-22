@@ -6,6 +6,7 @@
  */
 import type { TaskStart } from './consistencyRecords'
 import { call, type Transport } from './coreCalls'
+import type { FamilyCheck } from './familyCheck'
 import type { ShownEntry } from './knowledgeShown'
 import type { ReviewSignals } from './reviewSignals'
 import type { WorkOrderBrief } from './workOrderBriefing'
@@ -144,6 +145,9 @@ export interface Briefing {
   work_order?: WorkOrderBrief | null
   /** Why the model this task takes up is outdated, when it is (briefing.py `_outdated`). */
   outdated?: string | null
+  /** When its worker may say the product belongs to another family: what it compares the product with (backend
+   *  family_report.py `check_of`); null when it may not. */
+  family_check?: FamilyCheck | null
 }
 
 /** The processing profile as the backend validates it (orchestration/profile_format.py). */
@@ -316,11 +320,9 @@ export const tasks = {
     }),
   binding: async (api: Transport, taskId: string) =>
     (
-      await call<{ binding: { database: string; birth: string; state: string } | null }>(
-        api,
-        'GET',
-        `${R}/tasks/${enc(taskId)}/binding`
-      )
+      await call<{
+        binding: { database: string; birth: string; state: string; cloned_from?: string | null } | null
+      }>(api, 'GET', `${R}/tasks/${enc(taskId)}/binding`)
     ).binding,
   assumptions: async (api: Transport, taskId: string) =>
     (await call<{ assumptions: Assumption[] }>(api, 'GET', `${R}/tasks/${enc(taskId)}/assumptions`))
@@ -361,6 +363,19 @@ export const attempts = {
       api,
       'POST',
       `${R}/attempts/${enc(attemptId)}/decisions`,
+      body
+    ),
+  /** The product belongs to another family (backend family_report.report): with `check`, only whether it may,
+   *  and the model to delete first; without, recorded once that model is gone, and the attempt ends waiting. */
+  wrongFamily: (
+    api: Transport,
+    taskId: string,
+    body: { attempt_id: string; family: string; reason: string; check?: boolean }
+  ) =>
+    call<{ database: string | null; family: string | null; already: boolean; id?: string }>(
+      api,
+      'POST',
+      `${R}/tasks/${enc(taskId)}/wrong-family`,
       body
     )
 }

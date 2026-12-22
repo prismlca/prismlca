@@ -562,6 +562,43 @@ describe('providing the model', () => {
     expect(seen.find((s) => s.path.endsWith('/op-1/close'))?.body).toMatchObject({ state: 'done' })
   })
 
+  it('a bound copy records what it came with until that record stands, after earlier attempts too', async () => {
+    const copyStart = briefing({
+      start: {
+        strategy: 'copy',
+        reason: 'released pilot',
+        precedent: {
+          binding_id: 'b-0',
+          database: 'Pilot',
+          product: 'Pilot',
+          family: 'shampoo',
+          state: 'released',
+          near_duplicate: false
+        }
+      }
+    })
+    const backend = (clonedFrom: string | null) =>
+      fakeBackend({
+        'GET /api/v1/orchestration/tasks/t-1/binding': () => ({
+          binding: { database: 'Copy 2', birth: 'orc-new', state: 'incomplete', cloned_from: clonedFrom }
+        }),
+        'GET /api/v1/databases/born/orc-new': () => ({ database: 'Copy 2' }),
+        'POST /api/v1/orchestration/tasks/t-1/bind': () => ({ id: 'b-2', created: false }),
+        'GET /api/v1/databases/copy-map': () => ({ processes: {}, exchanges: {} }),
+        'GET /api/v1/model/graph/': () => ({ nodes: [], edges: [] }),
+        'GET /api/v1/params': () => [],
+        'POST /api/v1/orchestration/tasks/t-1/inherit': () => ({ assumptions: 1, knowledge: 0 })
+      })
+    // Its first copy was deleted after an attempt; the fresh one was bound when the app closed.
+    const later = { ...task, attempts: 1 }
+    const fresh = backend(null)
+    expect(await provision(fresh.api, later, copyStart)).toEqual({ database: 'Copy 2' })
+    expect(fresh.seen.some((s) => s.path.endsWith('/inherit'))).toBe(true)
+    const recorded = backend('{"database": "Pilot"}')
+    expect(await provision(recorded.api, { ...task, attempts: 0 }, copyStart)).toEqual({ database: 'Copy 2' })
+    expect(recorded.seen.some((s) => s.path.endsWith('/inherit'))).toBe(false)
+  })
+
   it('a bound model that is gone is a conflict, not a new model', async () => {
     const { api, seen } = fakeBackend({
       'GET /api/v1/orchestration/tasks/t-1/binding': () => ({

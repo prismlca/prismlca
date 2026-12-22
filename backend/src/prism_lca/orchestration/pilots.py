@@ -203,7 +203,7 @@ def preview(portfolio_id: str, product_ids: list[str], profile: dict | None) -> 
             row = conn.execute("SELECT body FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
                                (portfolio_id,)).fetchone()
             profile = json.loads(row["body"]) if row else default_body([])
-        rows = _products(conn, portfolio_id, product_ids)
+        rows = products_of(conn, portfolio_id, product_ids)
         roles = plan_roles(conn, portfolio_id, rows, profile)
     pilots = [{"product_id": r["id"], "product": r["fields"].get("name"), "family": r["family"],
                "reason": roles[r["id"]]["reason"]} for r in rows if roles[r["id"]]["role"] == "pilot"]
@@ -211,7 +211,7 @@ def preview(portfolio_id: str, product_ids: list[str], profile: dict | None) -> 
     return {"pilots": pilots, "followers": followers, "pilots_per_family": pilots_per_family(profile)}
 
 
-def _products(conn: sqlite3.Connection, portfolio_id: str, ids: list[str]) -> list[dict]:
+def products_of(conn: sqlite3.Connection, portfolio_id: str, ids: list[str]) -> list[dict]:
     out = []
     for pid in dict.fromkeys(ids):
         row = conn.execute(
@@ -226,7 +226,7 @@ def _products(conn: sqlite3.Connection, portfolio_id: str, ids: list[str]) -> li
 def assign(conn: sqlite3.Connection, run_id: str, portfolio_id: str, profile: dict) -> str:
     """Give the run's tasks their roles; answers the phase the run starts in."""
     tasks = conn.execute("SELECT id, product_id FROM task WHERE run_id = ? ORDER BY sort", (run_id,)).fetchall()
-    rows = _products(conn, portfolio_id, [t["product_id"] for t in tasks])
+    rows = products_of(conn, portfolio_id, [t["product_id"] for t in tasks])
     roles = plan_roles(conn, portfolio_id, rows, profile)
     family = {r["id"]: r["family"] for r in rows}
     ranks: dict[str, list[tuple[int, str]]] = {}

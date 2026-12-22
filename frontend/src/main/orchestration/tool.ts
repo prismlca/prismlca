@@ -15,6 +15,7 @@ import { consistencyAction } from './consistencyActions'
 import { KnowledgeShown, type ShownEntry } from './knowledgeShown'
 import { attempts, tasks, type Briefing } from './runRecords'
 import { RECHECK_RESULTS } from './workOrderBriefing'
+import type { WrongFamilyAnswer } from './wrongFamily'
 
 export interface ToolDeps {
   /** The run's own records, with the reservation token (workerHost.ts). */
@@ -35,6 +36,8 @@ export interface ToolDeps {
   /** A knowledge re-check (work order of origin "knowledge"): the entries its start handed this attempt. The
    *  knowledge base is read only for it, and its finish answers each entry. */
   recheck?: ShownEntry[] | null
+  /** wrong_family, offered while the worker may report its product's family (wrongFamily.ts); absent otherwise. */
+  wrongFamily?: (family: string, reason: string) => Promise<WrongFamilyAnswer>
 }
 
 /** What a re-check worker is told when it tries to write; the backend says the same (worker_knowledge.py). */
@@ -54,6 +57,7 @@ const ACTIONS = [
   'assume',
   'need_decision',
   'discard_copy',
+  'wrong_family',
   'finish'
 ] as const
 const READS: ReadonlySet<string> = new Set(['knowledge_search', 'rules', 'precedents'])
@@ -128,7 +132,13 @@ Actions:
   and more than half of its background inputs would have to be replaced by datasets for something else
   for THIS product, not just given other amounts. The copy is emptied, its inherited assumptions are
   dropped with your reason, and you build the model new with the copied model to read. reason: which
-  inputs would have to be replaced and why; a person reads it.
+  inputs would have to be replaced and why; a person reads it. If the product is not of its family's kind
+  at all, call wrong_family instead.
+- wrong_family {family, reason}: when the product plainly is not of its family's kind (<family_check> in
+  the briefing): another family of this portfolio fits it, or none does. Call it before you build
+  anything. family: the family it belongs to, or "none". The run deletes this model and ends this
+  attempt; a person decides where the product belongs, and it is built there. reason: what the product
+  is and why it does not belong; a person reads it.
 - finish {status, summary, self_score, self_reason, open_points?, knowledge?}: exactly once, at the end; the
   run ends with this call. status: "done" (model complete), "deferred" (it cannot be modelled responsibly
   yet — say why), or "waiting" (a decision need is open). self_score: 0–100, how far you would trust this
@@ -248,6 +258,13 @@ export function orchestrationTool(deps: ToolDeps): Tool {
         if (!reason) return 'discard_copy needs the reason: which inputs would have to be replaced and why.'
         return deps.discardCopy(reason)
       }
+      case 'wrong_family': {
+        if (!deps.wrongFamily)
+          return 'wrong_family is not offered for this task: build the product in the family it has.'
+        const reason = text(args.reason)
+        if (!reason) return 'wrong_family needs the reason: what the product is, and why it does not belong.'
+        return deps.wrongFamily(text(args.family), reason)
+      }
       case 'finish': {
         const status = text(args.status)
         if (!(STATUSES as readonly string[]).includes(status))
@@ -293,7 +310,11 @@ export function orchestrationTool(deps: ToolDeps): Tool {
           properties: {
             action: { type: 'string', enum: [...ACTIONS] },
             query: { type: 'string' },
-            family: { type: 'string' },
+            family: {
+              type: 'string',
+              description:
+                'knowledge_search: another family to search. wrong_family: the family the product belongs to, or "none".'
+            },
             id: { type: 'string', description: 'A knowledge entry, e.g. K-0003.' },
             version: { type: 'integer', minimum: 1 },
             how: { type: 'string' },

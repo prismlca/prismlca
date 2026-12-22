@@ -66,10 +66,13 @@ def create_run(portfolio_id: str, product_ids: list[str], title: str, settings: 
     """A run over the chosen products, under the portfolio's current profile and rules.
 
     A product whose model is already waiting for review or accepted is left out (said in ``skipped``), and
-    so is one that a run not ended yet still holds; one with an incomplete model is taken, and its next
+    so is one that a run not ended yet still holds, or that waits for a person to move it to another family
+    (family_report.py); one with an incomplete model is taken, and its next
     attempt continues that model. Without a title the
     run is named after its portfolio, which is the name a refused edit elsewhere reads.
     """
+    from prism_lca.orchestration.family_report import waits_for_move  # it imports this module
+
     if not product_ids:
         raise PrismError("Choose the products to build models for.", code="run_invalid")
     with store.writing() as conn:
@@ -100,6 +103,9 @@ def create_run(portfolio_id: str, product_ids: list[str], title: str, settings: 
             ).fetchone()
             if product is None or product["current_revision_id"] is None:
                 skipped.append({"product_id": pid, "reason": "not in this portfolio"})
+                continue
+            if waits_for_move(conn, pid):
+                skipped.append({"product_id": pid, "reason": "it waits for a person to move it to another family"})
                 continue
             live = conn.execute(
                 "SELECT id, state FROM binding WHERE product_id = ? AND state != 'deleted'", (pid,)
@@ -390,6 +396,13 @@ def take_next(run_id: str) -> dict | None:
             raise _not_found("run")
         if run["state"] != "running":
             return None
+        # A product reported to belong to another family waits for a person to move it, whatever sent its task
+        # back to the queue (a restart, a Stop in the reporting turn): nothing is provisioned for it before that.
+        from prism_lca.orchestration.decisions import FAMILY_REPORT  # it imports this module
+
+        conn.execute("UPDATE task SET state = 'waiting_for_decision', updated_at = ? WHERE run_id = ? AND state = "
+                     "'queued' AND id IN (SELECT task_id FROM decision_need WHERE state = 'open' AND "
+                     "json_extract(body, '$.kind') = ?)", (now_iso(), run_id, FAMILY_REPORT))
         # In the pilot wave the pilots are taken first, a family's one after another, and followers only of
         # families that wait for no release; the others wait for it. Otherwise the workers spread over the
         # families (task_order.py).

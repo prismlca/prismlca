@@ -13,8 +13,8 @@ import { useCallback, useEffect, useState } from 'react'
 import ConfirmDialog, { type ConfirmSpec } from '../ConfirmDialog'
 import { acceptText } from './acceptText'
 import { backActions } from './backToReview'
-import DecisionGroup from './DecisionGroup'
 import Pager from './Pager'
+import QueueDecisions from './QueueDecisions'
 import ReviewItem from './ReviewItem'
 import {
   GROUP_PAGE,
@@ -115,12 +115,10 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
   const run = (fn: () => Promise<void>): void => {
     setBusy(true)
     setError(null)
+    // Busy until the queue is read again, so an answered card cannot be answered a second time meanwhile.
     void fn()
       .catch(fail)
-      .finally(() => {
-        setBusy(false)
-        void load()
-      })
+      .finally(() => void load().finally(() => setBusy(false)))
   }
 
   const accept = (ids: string[], onlyGreen = false): void =>
@@ -228,30 +226,13 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
       ) : null}
 
       {q.decisions.length ? (
-        <section className="orch-board-section" aria-label="Decisions">
-          <h4>Decisions ({q.decisions.length})</h4>
-          <p className="hint-sm">
-            One answer settles every product that waits for it; their run goes on when you resume it.
-          </p>
-          <ul className="orch-decisions">
-            {q.decisions.map((g) => (
-              <DecisionGroup
-                key={g.group_id}
-                group={g}
-                busy={busy}
-                onAnswer={(id, text, save) =>
-                  run(async () => {
-                    const res = await reviewApi.answer(portfolioId, id, text, save)
-                    setOutcome([
-                      `${id} answered for ${res.answered.length} product${res.answered.length === 1 ? '' : 's'}` +
-                        (res.knowledge ? `, saved as ${res.knowledge.id}.` : '.')
-                    ])
-                  })
-                }
-              />
-            ))}
-          </ul>
-        </section>
+        <QueueDecisions
+          decisions={q.decisions}
+          portfolioId={portfolioId}
+          busy={busy}
+          run={run}
+          say={setOutcome}
+        />
       ) : null}
 
       {GROUPS.filter((g) => q.counts[g.key]).map((g) => (

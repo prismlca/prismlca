@@ -23,7 +23,7 @@ from typing import Any
 from prism_lca import _log
 from prism_lca.engine import model_fingerprint, reservation
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import backups, knowledge, returning, review, store
+from prism_lca.orchestration import backups, family_report, knowledge, returning, review, store
 from prism_lca.orchestration.knowledge_reach import with_reach
 from prism_lca.orchestration.precedents import package_records
 from prism_lca.orchestration.profile import indicators
@@ -95,6 +95,9 @@ def for_task(task_id: str) -> dict:
             # its worker is told why the model is outdated, so it brings it up to date instead of rebuilding it.
             # A work order says it its own way (work_order_of).
             "outdated": None if task["strategy"] else _outdated(conn, task["binding_id"]),
+            # When its worker may say the product belongs to another family: what it compares the product with
+            # (family_report.py); None when it may not.
+            "family_check": family_report.check_of(conn, task),
         }
     out["previous_attempt"] = previous_attempt(task_id)
     out["work_order"] = work_order_of(task_id)

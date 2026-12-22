@@ -194,7 +194,8 @@ def inherit(task_id: str, lease: int, mapping: dict, markers: list[str] | None =
             marker = a["marker"] or a["id"]
             if markers is not None and marker not in markers:
                 continue
-            key = hashlib.sha256(json.dumps(["inherit", task_id, marker]).encode()).hexdigest()
+            # Per model: a fresh copy, after the task's earlier one was deleted, inherits afresh.
+            key = hashlib.sha256(json.dumps(["inherit", task_id, t["binding_id"], marker]).encode()).hexdigest()
             if conn.execute("SELECT 1 FROM assumption WHERE key = ?", (key,)).fetchone():
                 continue
             aid = _fresh(conn)
@@ -259,17 +260,7 @@ def discard_copy(task_id: str, attempt_id: str, reason: Any, check: bool = False
             index.mark_stale(conn, binding["database"])
             return {"database": binding["database"], "precedent": precedent, "assumptions": 0, "knowledge": 0,
                     "already": False}
-        dropped = 0
-        for a in conn.execute("SELECT a.id, a.state, a.body, a.inherited_from FROM assumption a JOIN task t ON "
-                              "t.id = a.task_id WHERE t.binding_id = ?", (binding["id"],)).fetchall():
-            body = _load(a["body"]) or {}
-            if body.get("dropped") or body.get("adapted_as"):
-                continue
-            # Settled like a drop (worker_notes.py): an inherited one is no longer pending, an own one no longer stands.
-            conn.execute("UPDATE assumption SET state = ?, body = ? WHERE id = ?",
-                         ("rendered" if a["inherited_from"] else a["state"],
-                          json.dumps({**body, "dropped": f"The copy was discarded: {why}"}, ensure_ascii=False), a["id"]))
-            dropped += 1
+        dropped = drop_on_model(conn, binding["id"], f"The copy was discarded: {why}")
         # Every use the model's content carried, inherited or applied since: the content is gone.
         removed = conn.execute("DELETE FROM knowledge_use WHERE binding_id = ?", (binding["id"],)).rowcount
         conn.execute("UPDATE binding SET cloned_from = NULL WHERE id = ?", (binding["id"],))
@@ -283,6 +274,22 @@ def discard_copy(task_id: str, attempt_id: str, reason: Any, check: bool = False
                                                              "assumptions": dropped, "knowledge": removed})
     return {"database": binding["database"], "precedent": precedent, "assumptions": dropped, "knowledge": removed,
             "already": False}
+
+
+def drop_on_model(conn: sqlite3.Connection, binding_id: str, why: str) -> int:
+    """Settle every assumption recorded on the model like a drop (worker_notes.py), for a model whose content is gone
+    (a discarded copy, a deleted model): an inherited one is no longer pending, an own one no longer stands."""
+    dropped = 0
+    for a in conn.execute("SELECT a.id, a.state, a.body, a.inherited_from FROM assumption a JOIN task t ON "
+                          "t.id = a.task_id WHERE t.binding_id = ?", (binding_id,)).fetchall():
+        body = _load(a["body"]) or {}
+        if body.get("dropped") or body.get("adapted_as"):
+            continue
+        conn.execute("UPDATE assumption SET state = ?, body = ? WHERE id = ?",
+                     ("rendered" if a["inherited_from"] else a["state"],
+                      json.dumps({**body, "dropped": why}, ensure_ascii=False), a["id"]))
+        dropped += 1
+    return dropped
 
 
 def _fresh(conn: sqlite3.Connection) -> str:

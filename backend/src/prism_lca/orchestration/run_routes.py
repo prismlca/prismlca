@@ -17,6 +17,7 @@ from prism_lca.engine import model_fingerprint, reservation
 from prism_lca.orchestration import (
     bindings,
     briefing,
+    family_report,
     ledger,
     maintenance,
     run_health,
@@ -142,6 +143,13 @@ class DecisionBody(BaseModel):
     info_needed: str = Field(default="", max_length=2000)
     same_as: str | None = Field(default=None, max_length=40)       # an open need of the family: the same choice
     distinct_from: list[str] = Field(default_factory=list, max_length=10)
+
+
+class WrongFamilyBody(BaseModel):
+    attempt_id: str = Field(min_length=1, max_length=80)
+    family: str = Field(default="", max_length=200)            # the family it belongs to; "none" or empty: none fits
+    reason: str = Field(min_length=1, max_length=4000)
+    check: bool = False                                        # only whether it may: before the model is deleted
 
 
 # -- runs ----------------------------------------------------------------------------------------------
@@ -337,3 +345,8 @@ def need_decision(attempt_id: str, body: DecisionBody) -> dict:
     return worker_notes.add_decision_need(
         attempt_id, body.question, body.model_dump(exclude={"question", "same_as", "distinct_from"}),
         same_as=body.same_as, distinct_from=body.distinct_from)
+
+
+@router.post("/tasks/{task_id}/wrong-family", summary="The product belongs to another family: the task waits for a person")
+def wrong_family(task_id: str, body: WrongFamilyBody) -> dict:
+    return family_report.report(task_id, body.attempt_id, body.family, body.reason, body.check)

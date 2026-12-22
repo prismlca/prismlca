@@ -32,6 +32,7 @@ import { allowedSources, auditLines, briefingText, readModelNow } from './briefi
 import { chatMessages, createChat, modelBrief, ownChat, type Transport } from './coreCalls'
 import { DEFAULT_CAP_USD, MIN_ATTEMPT_USD, usd, type Admission } from './costs'
 import { discarder } from './discardCopy'
+import { reportWrongFamily } from './wrongFamily'
 import { runGates } from './gates'
 import { maintenance } from './maintenanceRecords'
 import { KnowledgeShown, type ShownEntry } from './knowledgeShown'
@@ -264,6 +265,12 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
                   start: b.start!,
                   onEmptied: (database) => env.emit({ chatId, type: 'refresh', database, graph: true })
                 })
+              }
+            : {}),
+          ...(b.family_check
+            ? {
+                wrongFamily: (family: string, reason: string) =>
+                  reportWrongFamily({ api, taskId: task.id, attemptId: attempt.id, turn }, family, reason)
               }
             : {})
         },
