@@ -30,6 +30,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
+from prism_lca.engine import held_files
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.workspace_gate import StoreLock
 
@@ -57,8 +58,12 @@ def now_z() -> str:
 #: - ``"empty"`` — any error yields the default. For caches of things that can be rebuilt or
 #:   re-recorded (chats, logs, skills), where refusing to start over a half-written file from a
 #:   hard kill would be worse than losing it.
-#: - ``"empty_io"`` — like ``"empty"`` but only for OSError/JSONDecodeError, the two a hard kill or
-#:   a locked file actually produces; a programming error still bubbles.
+#: - ``"empty_io"`` — like ``"empty"`` but only for OSError/JSONDecodeError, the two a hard kill
+#:   or a failing disk actually produces; a programming error still bubbles.
+#:
+#: A file the system refuses to open (``PermissionError``: on Windows, someone is just saving it) is not
+#: one of these cases. Its content is intact, so the read is tried again (``held_files``) and then raises under
+#: every policy: "empty" would export a model without its view, or let the next save replace the file.
 LoadPolicy = Literal["propagate", "empty", "empty_io"]
 
 
@@ -68,10 +73,12 @@ def prism_meta_dir() -> Path:
 
 
 def read_json(path: Path, *, default: Any, on_error: LoadPolicy = "propagate") -> Any:
-    if not path.exists():
-        return default
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(held_files.read_text(path))
+    except (FileNotFoundError, NotADirectoryError):
+        return default
+    except PermissionError:
+        raise
     except (OSError, json.JSONDecodeError):
         if on_error in ("empty", "empty_io"):
             return default
@@ -84,11 +91,12 @@ def read_json(path: Path, *, default: Any, on_error: LoadPolicy = "propagate") -
 
 def write_json_atomic(path: Path, data: Any, *, sort_keys: bool = False) -> None:
     """Atomic replace: readers may hit these files concurrently from the threadpool, and a plain
-    write_text (truncate-then-write) could expose a half-written file to a reader."""
+    write_text (truncate-then-write) could expose a half-written file to a reader. Where a
+    reader's open file keeps the replace from happening (Windows), it is tried again (``held_files``)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=sort_keys), encoding="utf-8")
-    tmp.replace(path)
+    held_files.replace(tmp, path)
 
 
 class JsonFileStore:

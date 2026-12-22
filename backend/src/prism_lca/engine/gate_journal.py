@@ -30,6 +30,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from prism_lca.engine import held_files
 from prism_lca.engine.bootstrap import get_bd
 
 #: Rotate above this. Two megabytes is a few thousand judgements — several weeks of modelling sessions —
@@ -63,7 +64,7 @@ def _trim(path: Path) -> None:
         out.append(line)
     tmp = path.with_suffix(".jsonl.tmp")
     tmp.write_text("".join(reversed(out)), encoding="utf-8")
-    tmp.replace(path)
+    held_files.replace(tmp, path)
 
 
 def _slim(finding: Any) -> dict[str, Any]:

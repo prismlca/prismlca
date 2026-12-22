@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from prism_lca import _log
+from prism_lca.engine import held_files
 
 _LOCK = threading.Lock()
 
@@ -33,8 +34,10 @@ def _file() -> Path:
 
 def _load() -> dict[str, Any]:
     try:
-        data = json.loads(_file().read_text(encoding="utf-8"))
+        data = json.loads(held_files.read_text(_file()))
         return data if isinstance(data, dict) else {}
+    except PermissionError:  # held open, not unreadable: starting fresh would replace the whole ledger
+        raise
     except Exception as exc:  # noqa: BLE001 — no file yet / unreadable → start fresh
         _log.swallowed(exc, "_load")
         return {}
@@ -56,7 +59,7 @@ def record(model: str, prompt_tokens: int, cost: float = 0.0) -> None:
             target = _file()
             tmp = target.with_suffix(".json.tmp")
             tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
-            tmp.replace(target)
+            held_files.replace(tmp, target)
     except Exception as exc:  # noqa: BLE001
         _log.swallowed(exc, "record")
 
@@ -64,4 +67,8 @@ def record(model: str, prompt_tokens: int, cost: float = 0.0) -> None:
 def snapshot() -> dict[str, Any]:
     """The whole ledger, for the system endpoint the frontend merges from."""
     with _LOCK:
-        return _load()
+        try:
+            return _load()
+        except PermissionError as exc:
+            _log.swallowed(exc, "snapshot")
+            return {}

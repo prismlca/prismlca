@@ -54,6 +54,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from prism_lca import _log
+from prism_lca.engine import held_files
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.errors import PrismError
 
@@ -110,7 +111,7 @@ def _write_frames(frames: list[dict]) -> None:
         json.dump(payload, fh, ensure_ascii=False, indent=1)
         fh.flush()
         os.fsync(fh.fileno())
-    tmp.replace(p)
+    held_files.replace(tmp, p)
     # The rename itself is only durable once the directory entry is — and a directory cannot be
     # opened for fsync on every platform, so this half is best effort.
     try:
@@ -339,7 +340,7 @@ def close_window(frame: dict, *, restored: bool) -> None:
             if _frames:
                 _write_frames(_frames)
             else:
-                path().unlink(missing_ok=True)
+                held_files.unlink(path())
         except OSError as exc:
             # The model is fine — the baseline is back. Only the note about it is stuck, and the next
             # start will read it, find nothing to restore and clear it.
@@ -434,7 +435,11 @@ def read() -> dict | None:
     if not p.exists():
         return None
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
+        data = json.loads(held_files.read_text(p))
+    except PermissionError as exc:
+        # Held open by something else, not damaged: `recover` must leave it where it is.
+        logger.warning("The parameter-window marker at %s is held open: %s", p, exc)
+        return {"unreadable": True, "held": True}
     except (OSError, json.JSONDecodeError) as exc:
         logger.warning("The parameter-window marker at %s could not be read: %s", p, exc)
         return {"unreadable": True}
@@ -739,6 +744,9 @@ def recover(bus=None) -> dict | None:
     data = read()
     if data is None:
         return None
+    if data.get("held"):
+        # The baseline is in there. The marker stays for the next start, and `unresolved` reports it until then.
+        return None
     if data.get("unreadable"):
         _set_aside("unreadable")
         summary = {"unreadable": True, "restored": {}, "unresolved": []}
@@ -814,7 +822,7 @@ def recover(bus=None) -> dict | None:
     else:
         with _LOCK:
             try:
-                path().unlink(missing_ok=True)
+                held_files.unlink(path())
             except OSError as exc:  # pragma: no cover - defensive
                 logger.warning("Could not clear the parameter-window marker: %s", exc)
 
@@ -838,6 +846,6 @@ def reset_for_tests() -> None:
     with _LOCK:
         _frames.clear()
         try:
-            path().unlink(missing_ok=True)
+            held_files.unlink(path())
         except OSError:
             pass
