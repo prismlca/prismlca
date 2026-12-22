@@ -47,10 +47,11 @@ def _setup(client, rows) -> tuple[str, dict[str, str]]:
     return pid, by_name
 
 
-def _signals(score, *, errors=0, open_findings=0, assumptions=None, unit="unit", amount=1):
+def _signals(score, *, errors=0, open_findings=0, grade="should_fix", assumptions=None, unit="unit", amount=1):
     return {
         "health": {"errors": errors, "warnings": 0},
-        "review": {"findings": open_findings, "open": [{"id": f"F{i}", "finding": "x"} for i in range(open_findings)]},
+        "review": {"findings": open_findings,
+                   "open": [{"id": f"F{i}", "finding": "x", "grade": grade} for i in range(open_findings)]},
         "reference": {"code": "ref", "amount": amount, "unit": unit, "name": "product"},
         "results": [{"method": GWP, "score": score, "unit": "kg CO2-Eq"},
                     {"method": WATER, "score": score * 10, "unit": "m3"}],
@@ -124,7 +125,7 @@ def test_published_models_keep_their_results_and_the_queue_scores_them(client, p
         if name == "Shampoo 9":
             return _signals(3.0)          # 12 per litre against 1.0: an outlier by more than a factor of ten
         if name == "Shampoo 8":
-            return _signals(0.25, errors=1, open_findings=2)
+            return _signals(0.25, errors=1, open_findings=5)
         return _signals(0.25)
 
     # The sample draws a model of the family by a hash of its product id, and the ids are new on every run: the
@@ -143,7 +144,7 @@ def test_published_models_keep_their_results_and_the_queue_scores_them(client, p
     outlier = scores[by_name["Shampoo 9"]]
     assert outlier["light"] == "yellow" and outlier["priority"] == 40
     assert "family's median" in outlier["reasons"][0]["detail"]
-    assert scores[by_name["Shampoo 8"]]["priority"] == 25 + 16 and scores[by_name["Shampoo 8"]]["light"] == "yellow"
+    assert scores[by_name["Shampoo 8"]]["priority"] == 25 + 10 and scores[by_name["Shampoo 8"]]["light"] == "yellow"
     # No volume in the product data: the amount is estimated, and nothing to compare per litre.
     travel = scores[by_name["Shampoo Travel"]]
     assert travel["priority"] == 15 and travel["reasons"][0]["signal"] == "mass" and travel["per_quantity"] is None
@@ -152,7 +153,7 @@ def test_published_models_keep_their_results_and_the_queue_scores_them(client, p
     q = _queue(client, pid)
     assert q["thresholds"] == {"red": 75, "yellow": 25} and q["lead"] == GWP
     assert q["groups"]["red"] == []
-    # Confident but odd needs a priority of 50 too: Shampoo 9 (40) and Shampoo 8 (41) stay out, though sure of
+    # Confident but odd needs a priority of 50 too: Shampoo 9 (40) and Shampoo 8 (35) stay out, though sure of
     # themselves.
     assert q["groups"]["odd"] == []
     sample = q["groups"]["sample"]
@@ -162,15 +163,15 @@ def test_published_models_keep_their_results_and_the_queue_scores_them(client, p
     assert [s["name"] for s in drawn] == [first] and _queue(client, pid)["groups"]["sample"] == sample  # stable on a second read
     # Every other yellow model waiting is listed too, weightiest first, so none is out of sight.
     shown = {s["name"] for s in sample}
-    assert [y["name"] for y in q["groups"]["yellow"]] == [n for n in ("Shampoo 8", "Shampoo 9") if n not in shown]
+    assert [y["name"] for y in q["groups"]["yellow"]] == [n for n in ("Shampoo 9", "Shampoo 8") if n not in shown]
 
 
 def test_confident_but_odd_and_red_models_head_the_queue(client, project):
     pid, by_name = _setup(client, SHAMPOOS[:3])
 
     def signals(name):
-        return {"Shampoo 1": _signals(0.25, errors=2, open_findings=1),   # 50 + 8 = 58: yellow, but odd
-                "Shampoo 2": {**_signals(0.25, errors=2, open_findings=3),          # 50 + 24 + 5 = 79: red
+        return {"Shampoo 1": _signals(0.25, errors=2, open_findings=1),   # 50 + 2 = 52: yellow, but odd
+                "Shampoo 2": {**_signals(0.25, errors=2, open_findings=1, grade="blocking"),  # 50 + 25 + 5 = 80: red
                               "deviations": ["Secondary packaging left out"]}}.get(name, _signals(0.25))
 
     _build_all(client, pid, list(by_name.values()), signals, self_of=lambda n: 85)
@@ -183,7 +184,7 @@ def test_the_thresholds_change_the_light_and_outdate_no_model(client, project):
     pid, by_name = _setup(client, SHAMPOOS[:1])
     built = _build_all(client, pid, list(by_name.values()), lambda n: _signals(0.25, open_findings=3))
     assert _ok(client.get(f"{API}/portfolios/{pid}/scores", headers=H))["scores"][by_name["Shampoo 1"]]["light"] == "green"
-    _ok(client.put(f"{API}/portfolios/{pid}/review-settings", json={"red": 40, "yellow": 20}, headers=H))
+    _ok(client.put(f"{API}/portfolios/{pid}/review-settings", json={"red": 40, "yellow": 5}, headers=H))
     assert _ok(client.get(f"{API}/portfolios/{pid}/scores", headers=H))["scores"][by_name["Shampoo 1"]]["light"] == "yellow"
     assert _binding(client, built["Shampoo 1"]["task"]["id"])["state"] == "needs_review"
     assert client.put(f"{API}/portfolios/{pid}/review-settings", json={"red": 20, "yellow": 30},

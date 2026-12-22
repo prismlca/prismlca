@@ -29,9 +29,10 @@ import sqlite3
 from typing import Any
 
 from prism_lca.engine._store import now_iso
+from prism_lca.engine.review_log import ReviewLogStore, grades_at
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import profile as profiles
-from prism_lca.orchestration import reference_check, scoring, store
+from prism_lca.orchestration import reference_check, scoring, setting_doubts, store
 from prism_lca.orchestration.portfolios import check_portfolio
 
 #: Share of each family's yellow and green models in the sample, at least one.
@@ -74,8 +75,7 @@ def clean_signals(conn: sqlite3.Connection, raw: Any, binding_id: str | None = N
     r = raw.get("review") if isinstance(raw.get("review"), dict) else {}
     out["review"] = {
         "findings": int(_num(r.get("findings")) or 0),
-        "open": [{"id": str(f.get("id") or "")[:40], "finding": str(f.get("finding") or "")[:MAX_TEXT]}
-                 for f in (r.get("open") or [])[:MAX_ITEMS] if isinstance(f, dict)],
+        "open": [_open_finding(f, f.get("grade")) for f in (r.get("open") or [])[:MAX_ITEMS] if isinstance(f, dict)],
     }
     ref = raw.get("reference") if isinstance(raw.get("reference"), dict) else {}
     out["reference"] = {"code": str(ref.get("code") or "")[:200], "amount": _num(ref.get("amount")),
@@ -105,6 +105,34 @@ def clean_signals(conn: sqlite3.Connection, raw: Any, binding_id: str | None = N
         })
     out["assumptions"] = assumptions
     return out
+
+
+def _open_finding(f: dict, grade: Any) -> dict:
+    """An open finding as it is kept, with its grade (scoring.py ``GRADES``); the line that collects the doubts
+    about the run's settings is a grade of its own, whatever group the reviewer put it in, and so is the finding
+    the program appends about the literature range (main/ai/tools/groups/reviewRange.ts), which no group holds."""
+    text = str(f.get("finding") or "")[:MAX_TEXT]
+    if setting_doubts.is_settings_line(text):
+        grade = "run_settings"
+    elif text.startswith("Reference range:"):
+        grade = "reference_range"
+    return {"id": str(f.get("id") or "")[:40], "finding": text,
+            "grade": grade if isinstance(grade, str) and grade in scoring.GRADES else None}
+
+
+def _with_grades(entries: list[dict], hashes: dict[tuple[str, str], str]) -> None:
+    """Open findings recorded without a grade get it from the review log, so models published earlier are scored
+    like the others — only from the review that judged the published state and raised these findings."""
+    old = [e for e in entries if any(isinstance(f, dict) and "grade" not in f
+                                     for f in (e["signals"].get("review") or {}).get("open") or [])]
+    if not old:
+        return
+    logs = ReviewLogStore().lists([e["model"] for e in old])
+    for e in old:
+        review = e["signals"]["review"]
+        found = [f for f in review["open"] if isinstance(f, dict)]
+        grades = grades_at(logs[e["model"]], hashes.get((e["model"], e["fingerprint"])) or "", found)
+        review["open"] = [_open_finding(f, grades.get(f.get("id"))) for f in found]
 
 
 def _sourced(conn: sqlite3.Connection, ref: Any, binding_id: str | None) -> bool:
@@ -209,10 +237,14 @@ class _Portfolio:
         self._revisions = dict(self._many(conn, "SELECT id, normalized FROM product_revision WHERE id IN ({})",
                                           [b["product_revision_id"] for b in published]))
         self._results: dict[tuple[str, str], dict[str, dict]] = {}
-        for r in self._many(conn, "SELECT model, fingerprint, method, score, unit, demand FROM idx_result "
+        #: The model hash each publication stored beside its results, by model and fingerprint.
+        self.model_hashes: dict[tuple[str, str], str] = {}
+        for r in self._many(conn, "SELECT model, fingerprint, method, score, unit, demand, model_hash FROM idx_result "
                                   "WHERE scenario = '' AND model IN ({})", [b["database"] for b in published]):
             self._results.setdefault((r["model"], r["fingerprint"]), {})[r["method"]] = {
                 "score": r["score"], "unit": r["unit"], "demand": _load(r["demand"])}
+            if r["model_hash"]:
+                self.model_hashes[(r["model"], r["fingerprint"])] = r["model_hash"]
         deferred = [t["id"] for t in self.latest_tasks.values()
                     if t["state"] == "finished" and t["result"] == "deferred"]
         self._last_finishes = {r["task_id"]: r["finish"] for r in self._many(
@@ -311,7 +343,7 @@ def evaluate(conn: sqlite3.Connection, portfolio_id: str) -> dict:
             e.update(kind="published", signals=_load(binding["signals"]) or {}, gate_rounds=rounds, capped=capped,
                      self_score=finish.get("self_score"), self_reason=finish.get("self_reason"),
                      summary=finish.get("summary"), chat_id=known.chats.get(binding["task_id"]),
-                     task_id=binding["task_id"],
+                     task_id=binding["task_id"], fingerprint=binding["fingerprint"],
                      quantities=known.quantities(binding["product_revision_id"]),
                      results=known.results(binding["database"], binding["fingerprint"]))
         elif task is not None and task["state"] in ("needs_attention", "failed"):
@@ -326,6 +358,7 @@ def evaluate(conn: sqlite3.Connection, portfolio_id: str) -> dict:
         if "quantities" in e:
             e["quantity"] = _quantity(e["quantities"])
     _with_statements(conn, [e for e in entries if e["kind"] == "published"])
+    _with_grades([e for e in entries if e["kind"] == "published"], known.model_hashes)
     lead = _lead_method(body, [e for e in entries if e["kind"] == "published"])
     _per_quantity_all(entries, lead)
     refs = reference_check.gather(conn, portfolio_id, body, entries, method_key(lead) if lead else None, settings)
@@ -400,7 +433,8 @@ def _score_all(entries: list[dict], refs: dict, limits: dict) -> None:
                 if line:
                     lines.append(line)
                     break
-        e.update(scoring.score(lines, gate_failed=False, limits=limits, bonus=bonus))
+        e.update(scoring.score(lines, gate_failed=False, limits=limits, bonus=bonus,
+                               blocking=scoring.blocking_open(s)))
     for e in entries:
         if e["kind"] == "attention":
             scored = scoring.score([], gate_failed=True, limits=limits)

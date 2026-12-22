@@ -205,7 +205,8 @@ def test_a_literature_range_is_researched_booked_and_scored(client, project):
 
     scores = _scores(client, pid)
     inside = scores[by_name["Kleen Shampoo 1"]]
-    assert _signal_points(inside, "reference_bonus") == -5 and inside["priority"] == 8 - 5
+    # Its one open finding, of no known grade, gives 2: the bonus takes the priority to 0, not below.
+    assert _signal_points(inside, "reference_bonus") == -5 and inside["priority"] == 0
     assert _signal_points(scores[by_name["Kleen Shampoo 2"]], "reference") == 0
     assert _signal_points(scores[by_name["Kleen Shampoo 3"]], "reference") == 15
     # For the reviewer: the range of the profile the run was planned with, the model's result put per litre.

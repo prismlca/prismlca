@@ -19,17 +19,37 @@ def test_health_counts_errors_and_warnings_up_to_their_caps():
     assert points(scoring.health_points({"health": {"errors": 5, "warnings": 9}})) == 50 + 16
 
 
-def test_open_review_findings_count_eight_each_at_most_24():
-    found = [{"id": f"F{i}", "finding": f"Finding {i}"} for i in range(5)]
-    assert points(scoring.review_points({"review": {"open": found[:2]}})) == 16
-    line = scoring.review_points({"review": {"findings": 11, "open": found}})
-    assert line["points"] == 24
-    # Counted against the last review's own findings, and each open one listed with what it says: a worker's
-    # summary may count the findings of every review it ran, and the two numbers have to be told apart.
-    assert line["detail"] == "5 of 11 findings of its last AI review left open."
-    assert line["items"][0] == {"label": "F0", "text": "Finding 0"} and len(line["items"]) == 5
-    one = scoring.review_points({"review": {"open": found[:1]}})
-    assert one["detail"] == "1 finding of its last AI review left open."
+def test_open_review_findings_count_by_the_reviewers_grade():
+    def found(*grades):
+        return [{"id": f"F{i}", "finding": f"Finding {i}", "grade": g} for i, g in enumerate(grades, 1)]
+
+    def r(*grades):
+        return points(scoring.review_points({"review": {"open": found(*grades)}}))
+
+    # A blocking finding alone reaches yellow, so its model is never among the green ones accepted together.
+    assert r("blocking") == 25 == scoring.DEFAULT_THRESHOLDS["yellow"]
+    assert r("blocking", "blocking", "blocking") == 50
+    assert r("should_fix", "should_fix") == 4 and r(*["should_fix"] * 8) == 10
+    assert r("blocking", "should_fix") == 27
+    # What every model has weighs nothing, and neither does what the run settled for all of them.
+    assert r("worth_a_look", "worth_a_look", "run_settings") == 0
+    # A grade nobody could read is not taken for a light one, nor for a blocking one.
+    assert r(None) == 2 and r("grave") == 2
+    assert scoring.review_points({"review": {"findings": 9, "open": []}}) is None
+
+
+def test_the_review_reason_lists_the_open_findings_heaviest_first():
+    # Counted against the last review's own findings: a worker's summary may count the findings of every review
+    # it ran, and the two numbers have to be told apart.
+    line = scoring.review_points({"review": {"findings": 11, "open": [
+        {"id": "F7", "finding": "Look", "grade": "worth_a_look"}, {"id": "F2", "finding": "Fix", "grade": "should_fix"},
+        {"id": "F1", "finding": "Block", "grade": "blocking"}]}})
+    assert line["detail"] == "3 of 11 findings of its last AI review left open: 1 Blocking, 1 Should fix, 1 Worth a look."
+    assert [i["label"] for i in line["items"]] == ["F1 · Blocking", "F2 · Should fix", "F7 · Worth a look"]
+    # Findings that weigh nothing are still there to read.
+    light = scoring.review_points({"review": {"open": [{"id": "F7", "finding": "Look", "grade": "worth_a_look"}]}})
+    assert light["points"] == 0 and light["items"][0]["text"] == "Look"
+    assert light["detail"] == "1 finding of its last AI review left open: 1 Worth a look."
 
 
 def test_the_assumption_reason_lists_each_with_its_share_weightiest_first():
@@ -263,3 +283,13 @@ def test_a_supplier_value_per_wash_load_takes_the_count_beside_the_mass():
              "quantities": {"kg": 1.2, "count": {"value": 20, "unit": "Wl"}}, "quantity": {"value": 1.2, "unit": "kg"}}
     value = {"method_key": "m", "unit": "kg CO2-Eq", "per": "Wl", "tolerance": 2.0, "value": 0.2, "boundary": ""}
     assert reference_check._supplier(entry, value, "")["built"] == pytest.approx(0.2)
+
+
+def test_the_literature_bonus_never_turns_an_open_blocking_finding_green():
+    bonus = {"signal": "reference_bonus", "points": -scoring.WITHIN_LITERATURE_BONUS, "detail": "x"}
+    signals = {"review": {"open": [{"id": "F1", "finding": "Zinc is missing.", "grade": "blocking"}]}}
+    line = scoring.review_points(signals)
+    held = scoring.score([line], gate_failed=False, limits=scoring.DEFAULT_THRESHOLDS, bonus=bonus,
+                         blocking=scoring.blocking_open(signals))
+    assert held["priority"] == 20 and held["light"] == "yellow"
+    assert not scoring.blocking_open({"review": {"open": [{"id": "F1", "finding": "x", "grade": "should_fix"}]}})

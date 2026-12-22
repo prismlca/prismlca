@@ -40,7 +40,7 @@ export interface Measured {
 
 export interface ReviewSignals {
   health: { errors: number; warnings: number }
-  review: { findings: number; open: Array<{ id: string; finding: string }> }
+  review: { findings: number; open: Array<{ id: string; finding: string; grade: string | null }> }
   reference: { code: string; amount: number; unit: string; name: string }
   results: Array<{ method: string[]; score: number | null; unit: string }>
   lead: string[] | null
@@ -194,7 +194,9 @@ export async function collectSignals(
     health: measured.health ?? { errors: 0, warnings: 0 },
     review: {
       findings: findings.length,
-      open: findings.filter((f) => f.resolution === 'open').map((f) => ({ id: f.id, finding: f.finding }))
+      open: findings
+        .filter((f) => f.resolution === 'open')
+        .map((f) => ({ id: f.id, finding: f.finding, grade: f.grade ?? null }))
     },
     reference: { code: ref?.code ?? '', amount: 1, unit: ref?.unit ?? '', name: ref?.name ?? '' },
     results: (measured.results ?? []).map((r) => ({ method: r.method, score: r.score, unit: r.unit ?? '' })),

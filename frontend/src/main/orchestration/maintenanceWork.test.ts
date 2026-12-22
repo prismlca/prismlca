@@ -172,7 +172,10 @@ describe('a plan carried out step by step', () => {
     expect(signals.assumptions).toEqual([
       { id: 'A-0000a1', share: expect.closeTo(1), share_basis: 'sensitivity' }
     ])
-    expect(signals.review).toEqual({ findings: 2, open: [{ id: 'F1', finding: 'water share unsourced' }] })
+    expect(signals.review).toEqual({
+      findings: 2,
+      open: [{ id: 'F1', finding: 'water share unsourced', grade: null }]
+    })
   })
 
   it('stops at a conflict: nothing after it is looked at, and the target ends without gates', async () => {

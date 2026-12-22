@@ -142,7 +142,9 @@ describe('the signals of a published model', () => {
           no_findings: false,
           findings: [
             { id: 'F1', finding: 'a', resolution: 'fixed', reason: null },
-            { id: 'F2', finding: 'b', resolution: 'open', reason: 'no data' }
+            { id: 'F2', finding: 'b', grade: 'blocking', resolution: 'open', reason: 'no data' },
+            { id: 'F3', finding: 'c', resolution: 'open', reason: 'no data' },
+            { id: 'F4', finding: 'd', grade: 'blocking', resolution: 'rejected', reason: 'wrong' }
           ],
           unresolved: []
         }
@@ -154,7 +156,13 @@ describe('the signals of a published model', () => {
       ]
     )
     expect(signals.assumptions).toEqual([{ id: 'A-0000a1', share: expect.closeTo(0.6), share_basis: 'tree' }])
-    expect(signals.review).toEqual({ findings: 2, open: [{ id: 'F2', finding: 'b' }] })
+    expect(signals.review).toEqual({
+      findings: 4,
+      open: [
+        { id: 'F2', finding: 'b', grade: 'blocking' },
+        { id: 'F3', finding: 'c', grade: null }
+      ]
+    })
     expect(signals.health).toEqual({ errors: 0, warnings: 3 })
     expect(signals.reference).toEqual({ code: 'sold', amount: 1, unit: 'unit', name: 'Shampoo, sold' })
     expect(seen.find((s) => s.path === '/api/v1/calc/contribution')?.body).toMatchObject({
