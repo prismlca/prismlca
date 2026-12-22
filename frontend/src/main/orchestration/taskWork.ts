@@ -34,6 +34,7 @@ import { DEFAULT_CAP_USD, MIN_ATTEMPT_USD, usd, type Admission } from './costs'
 import { discarder } from './discardCopy'
 import { runGates } from './gates'
 import { maintenance } from './maintenanceRecords'
+import { KnowledgeShown, type ShownEntry } from './knowledgeShown'
 import { collectSignals, type Measured } from './reviewSignals'
 import { provision } from './provision'
 import { providerFault } from './providerFault'
@@ -112,12 +113,15 @@ async function settlePrevious(env: TaskEnv, task: TaskRecord, b: Briefing, db: s
   return false
 }
 
+/** `shown`: what the attempt read of the knowledge base, recorded with the model; none for an attempt a restart
+ *  left finished, whose reading is gone with the process (knowledgeShown.ts). */
 async function gateAndPublish(
   env: TaskEnv,
   task: TaskRecord,
   db: string,
   profile: Profile,
-  attemptId: string
+  attemptId: string,
+  shown: ShownEntry[] = []
 ): Promise<void> {
   const current = (await tasks.binding(env.api, task.id))?.database ?? db
   const assumptions = await tasks.assumptions(env.api, task.id)
@@ -140,7 +144,7 @@ async function gateAndPublish(
     env.step('publishing')
     const lead = measured.results?.[0]?.method ?? profile.methods?.[0] ?? null
     const signals = await collectSignals(env.api, current, measured, lead, assumptions)
-    await tasks.publish(env.api, task, attemptId, report, signals)
+    await tasks.publish(env.api, task, attemptId, report, signals, shown)
   } else await tasks.gateFailed(env.api, task, attemptId, report)
 }
 
@@ -224,6 +228,12 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
     }
     const turn = turnId()
     const attempt = await tasks.startAttempt(api, task, turn, chatId)
+    // The briefing shows the family's entries only where the profile lets workers use the knowledge base.
+    const knowledgeOn = allowedSources(profile).includes('knowledge base')
+    const shown = new KnowledgeShown(knowledgeOn ? b.knowledge : [])
+    // A knowledge re-check hands its entries in the briefing: they are read, and each is answered in the finish.
+    const recheck = b.work_order?.origin === 'knowledge' ? (b.work_order.knowledge ?? []) : null
+    if (recheck) shown.briefed(recheck)
     const usage = attemptUsage({ api, attemptId: attempt.id, monthly: env.monthly, onBooked: env.booked })
     const ctx = headlessContext({
       // The turn's tools write through this one: a rewritten comment keeps its assumption blocks.
@@ -239,9 +249,10 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
           attemptId: attempt.id,
           rules: b.rules,
           family: b.family.key,
-          knowledge: allowedSources(profile).includes('knowledge base'),
+          knowledge: knowledgeOn,
           sharePrecedents: profile.share_precedents !== false,
-          briefed: b.knowledge,
+          shown,
+          recheck: recheck?.map((k) => ({ id: String(k.id), version: Number(k.version) })),
           ...(b.start?.strategy === 'copy' && b.start.precedent && !b.work_order && !b.outdated
             ? {
                 discardCopy: discarder({
@@ -318,7 +329,7 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
     const after = await tasks.afterTurn(api, task, attempt.id)
     if (after.state === 'gating') {
       env.step('checking')
-      await gateAndPublish(env, task, db, profile, attempt.id)
+      await gateAndPublish(env, task, db, profile, attempt.id, shown.atFinish())
     }
     if (fault && !ended.finish_status)
       return {

@@ -142,7 +142,7 @@ def entry_of(row: sqlite3.Row, uses: int | None = None) -> dict:
     return out
 
 
-def _brief(row: sqlite3.Row) -> dict:
+def brief(row: sqlite3.Row) -> dict:
     """An entry as a refusal names it: enough to apply it, or to replace it with its version."""
     e = entry_of(row)
     out = {k: e[k] for k in ("id", "version", "topic", "statement", "scope", "key", "value", "unit", "low", "high",
@@ -242,11 +242,11 @@ def _check_unique(conn: sqlite3.Connection, portfolio_id: str, fields: dict, ski
         if key_sig and r["key_sig"] == key_sig:
             raise Refusal(
                 f"{r['id']} (v{r['version']}) already gives {fields['key']} for this scope. Use apply with it, "
-                "or knowledge_replace naming its version and the reason it is wrong.", [_brief(r)], "knowledge_exists")
+                "or knowledge_replace naming its version and the reason it is wrong.", [brief(r)], "knowledge_exists")
         if r["topic_sig"] == topic_sig:
             raise Refusal(
                 f"{r['id']} (v{r['version']}) already settles this topic for this scope. Use apply with it, "
-                "or knowledge_replace naming its version and the reason it is wrong.", [_brief(r)], "knowledge_exists")
+                "or knowledge_replace naming its version and the reason it is wrong.", [brief(r)], "knowledge_exists")
     mine = _words(fields["topic"])
     similar = []
     for r in others:
@@ -257,7 +257,7 @@ def _check_unique(conn: sqlite3.Connection, portfolio_id: str, fields: dict, ski
         shared = len(mine & theirs) / max(1, min(len(mine), len(theirs)))
         same_key = fields["key"] and body.get("key") == fields["key"]
         if (same_key or (mine and theirs and shared >= SIMILAR)) and _overlaps(fields["scope"], body.get("scope") or {}):
-            similar.append(_brief(r))
+            similar.append(brief(r))
     return topic_sig, key_sig, similar
 
 
@@ -310,7 +310,7 @@ def _refuse(similar: list[dict], unread: list[sqlite3.Row], waived: list[str] | 
     more than one answer, and a call that named only the last page's would meet the first page's again."""
     known = {e["id"] for e in similar}
     rows = [r for r in unread if r["id"] not in known]
-    page = _page(similar + [_brief(r) for r in rows[:UNREAD_NAMED]])
+    page = _page(similar + [brief(r) for r in rows[:UNREAD_NAMED]])
     more = len(similar) + len(rows) - len(page)
     similar, named = page[:len(similar)], page[len(similar):]
     later = f" {more} more are named at your next call." if more else ""
@@ -382,12 +382,12 @@ def _current(conn: sqlite3.Connection, kid: str, portfolio_id: str | None = None
 def _moved_on(row: sqlite3.Row, version: Any) -> Refusal | None:
     if row["state"] != "active":
         why = (json.loads(row["body"]).get("withdrawn") or {}).get("reason") or "no reason given"
-        return Refusal(f"{row['id']} was withdrawn ({why}): it holds for no product any more.", [_brief(row)],
+        return Refusal(f"{row['id']} was withdrawn ({why}): it holds for no product any more.", [brief(row)],
                        "knowledge_withdrawn")
     if version != row["version"]:
         return Refusal(
             f"{row['id']} is at v{row['version']} now, not v{version}: read it below. Name v{row['version']} if it "
-            "still has to change.", [_brief(row)], "knowledge_moved_on")
+            "still has to change.", [brief(row)], "knowledge_moved_on")
     return None
 
 

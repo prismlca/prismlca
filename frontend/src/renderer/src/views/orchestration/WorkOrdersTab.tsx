@@ -4,6 +4,9 @@
  * from what to what, and writes nothing; Start runs exactly those targets. Afterwards each target says what
  * it came to, and a changed model can be put back from its backup.
  *
+ * "Check against newer knowledge" opens the work order that checks published models against the knowledge entries
+ * they have not seen (the waiting draft, or a new one) and runs its dry run: every target with its open entries.
+ *
  * Edits apply as they are made; the draft is saved a moment after the last keystroke (useWorkOrderDraft).
  * Before targets go to an AI worker, Start says how many, with which model, and what the run may spend, as
  * Build models does; the buttons that ask a model for a filter or a plan say the model and about what it costs.
@@ -21,12 +24,12 @@ import WorkTargets from './WorkTargets'
 import { useProposalEstimate } from './useProposalEstimate'
 import { useWorkOrderDraft } from './useWorkOrderDraft'
 import { workOrderApi, type WorkOrder, type WorkOrderRow, type WorkOrderSeed } from './workOrderApi'
-import { OUTCOME_LABEL, VERDICT_LABEL } from './workOrderText'
+import { OUTCOME_LABEL, verdictLabels } from './workOrderText'
 
 const ORIGIN_LABEL: Record<WorkOrder['origin'], string> = {
   user: '',
   resync: 'product data updated',
-  knowledge: 'knowledge corrected'
+  knowledge: 'newer knowledge'
 }
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -119,6 +122,13 @@ export default function WorkOrdersTab({
       list()
     })
 
+  const recheck = (): void =>
+    act('recheck', async () => {
+      const o = await workOrderApi.knowledgeDraft(portfolioId)
+      show(o.state === 'draft' ? await workOrderApi.dryRun(o.id) : o)
+      list()
+    })
+
   const dryRun = (): void =>
     act('dry', async () => {
       const saved = await flush()
@@ -181,6 +191,14 @@ export default function WorkOrdersTab({
         <button className="btn sm ico-label" disabled={busy !== null} onClick={create}>
           <AddIcon /> New work order
         </button>
+        <button
+          className="btn sm"
+          disabled={busy !== null}
+          onClick={recheck}
+          title="Check published models against the knowledge entries they have not seen yet"
+        >
+          {busy === 'recheck' ? 'Checking…' : 'Check against newer knowledge'}
+        </button>
         {rows.map((r) => (
           <button
             key={r.id}
@@ -240,23 +258,36 @@ export default function WorkOrdersTab({
               disabled={!draftState}
               onChange={(text) => edit({ selection: text })}
             />
-            <PlanEditor
-              portfolioId={portfolioId}
-              estimate={proposal?.plan}
-              intent={draft.intent ?? ''}
-              plan={draft.plan ?? null}
-              ambiguous={draft.ambiguous ?? 'decide'}
-              disabled={!draftState}
-              onIntent={(text) => edit({ intent: text })}
-              onPlan={(plan) => edit(plan ? { plan } : { plan: null, clear_plan: true }, true)}
-              onAmbiguous={(mode) => edit({ ambiguous: mode }, true)}
-            />
+            {order.origin === 'knowledge' ? (
+              <section className="orch-wo-section" aria-label="What the AI worker does">
+                <h4>Change</h4>
+                <p className="hint-sm">
+                  Each target is a published model with knowledge entries it has not seen yet: written or
+                  corrected for its family, or for every family, after it was built. The AI worker checks the
+                  model against each of them, changes it where an entry holds for it, and answers every entry.
+                  The knowledge base stays as it is during the run; an entry written after the start waits for
+                  the next check.
+                </p>
+              </section>
+            ) : (
+              <PlanEditor
+                portfolioId={portfolioId}
+                estimate={proposal?.plan}
+                intent={draft.intent ?? ''}
+                plan={draft.plan ?? null}
+                ambiguous={draft.ambiguous ?? 'decide'}
+                disabled={!draftState}
+                onIntent={(text) => edit({ intent: text })}
+                onPlan={(plan) => edit(plan ? { plan } : { plan: null, clear_plan: true }, true)}
+                onAmbiguous={(mode) => edit({ ambiguous: mode }, true)}
+              />
+            )}
             <section className="orch-wo-section" aria-label="Dry run">
               <div className="orch-wo-row">
                 <h4>Dry run</h4>
                 <span className="hint-sm">
                   {order.dry_run.at
-                    ? `${counts(order.counts.verdict, VERDICT_LABEL)}${order.dry_run.unknown ? ` · ${order.dry_run.unknown} cannot be decided (left out)` : ''}`
+                    ? `${counts(order.counts.verdict, verdictLabels(order))}${order.dry_run.unknown ? ` · ${order.dry_run.unknown} cannot be decided (left out)` : ''}`
                     : 'Shows what every target would get; writes nothing.'}
                   {order.dry_run.at && !order.dry_run_current && draftState
                     ? ' — out of date: the filter or the plan changed since.'

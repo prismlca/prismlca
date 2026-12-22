@@ -20,6 +20,7 @@ from prism_lca.errors import PrismError
 from prism_lca.orchestration import (
     basis,
     claims,
+    knowledge_seen,
     ledger,
     pilots,
     references,
@@ -384,7 +385,7 @@ def take_next(run_id: str) -> dict | None:
     """The next queued task of a running run, now the caller's: provisioning, lease raised. None: nothing
     is queued (the run is then done if nothing else is under way)."""
     with store.writing() as conn:
-        run = conn.execute("SELECT state, phase FROM run WHERE id = ?", (run_id,)).fetchone()
+        run = conn.execute("SELECT state, phase, kind, portfolio_id FROM run WHERE id = ?", (run_id,)).fetchone()
         if run is None:
             raise _not_found("run")
         if run["state"] != "running":
@@ -432,6 +433,10 @@ def take_next(run_id: str) -> dict | None:
             else:
                 conn.execute("UPDATE run SET state = 'done', updated_at = ? WHERE id = ?", (now_iso(), run_id))
                 event(conn, run_id, None, "done")
+                if run["kind"] is None:  # what a run that builds models learned may be news to those built before
+                    from prism_lca.orchestration import knowledge_recheck
+
+                    knowledge_recheck.propose(conn, run["portfolio_id"])
             return None
         conn.execute(
             "UPDATE task SET state = 'provisioning', lease = lease + 1, updated_at = ? WHERE id = ? AND state = 'queued'",
@@ -604,6 +609,9 @@ def record_finish(attempt_id: str, status: str, payload: dict) -> dict:
                     code="finish_open_decision",
                     status_code=409,
                 )
+            # A knowledge re-check's worker answers every entry it was handed (knowledge_seen.py).
+            if why := knowledge_seen.unanswered(conn, row["task_id"], attempt_id, payload.get("knowledge")):
+                raise PrismError(why, code="finish_knowledge_unanswered", status_code=409)
         conn.execute("UPDATE attempt SET finish_status = ?, finish = ? WHERE id = ?",
                      (status, _dump(payload), attempt_id))
         event(conn, row["run_id"], row["task_id"], "finish", {"status": status})

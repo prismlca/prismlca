@@ -24,6 +24,7 @@ from prism_lca.orchestration import (
     worker_notes,
 )
 from prism_lca.orchestration.deps import DEPENDENCIES
+from prism_lca.orchestration.knowledge_routes import Shown, ShownEntry
 
 router = APIRouter(prefix="/orchestration", tags=["orchestration"], dependencies=DEPENDENCIES)
 
@@ -75,9 +76,23 @@ class GateBody(AttemptRefBody):
     signals: dict[str, Any] | None = None   # what the gates measured, for the review priority (review.py)
 
 
+class PublishBody(GateBody, Shown):
+    #: The knowledge entries the attempt read, as its tool counted what reached the model (knowledge_seen.py);
+    #: what is not listed stays open for the model.
+    shown: list[ShownEntry] = Field(default_factory=list, max_length=5000)
+
+
 class EndBody(BaseModel):
     outcome: str = Field(max_length=40)
     cost_usd: float = 0.0
+
+
+class KnowledgeAnswer(BaseModel):
+    """A knowledge re-check worker's answer for one entry it was handed (knowledge_seen.py)."""
+    id: str = Field(max_length=40)
+    version: int
+    result: Literal["applied", "satisfied", "not_applicable", "unclear"]
+    reason: str = Field(default="", max_length=1000)
 
 
 class FinishBody(BaseModel):
@@ -86,6 +101,7 @@ class FinishBody(BaseModel):
     self_score: int | None = Field(default=None, ge=0, le=100)
     self_reason: str = Field(default="", max_length=1000)
     open_points: list[str] = Field(default_factory=list, max_length=30)
+    knowledge: list[KnowledgeAnswer] = Field(default_factory=list, max_length=500)
 
 
 class OperationBody(BaseModel):
@@ -230,7 +246,7 @@ def gate_failed(task_id: str, body: GateBody) -> dict:
 
 
 @router.post("/tasks/{task_id}/publish", summary="Publish the task's model for review, if it still holds")
-def publish(task_id: str, body: GateBody) -> dict:
+def publish(task_id: str, body: PublishBody) -> dict:
     """Inside the run's commit boundary: the fingerprint is computed and the binding written with nothing
     able to change the workspace in between."""
     methods = briefing.methods_of_task(task_id) or None
@@ -240,12 +256,14 @@ def publish(task_id: str, body: GateBody) -> dict:
     with reservation.boundary():
         fingerprint = model_fingerprint.compute(binding["database"], methods)
         out = {
-            **bindings.publish(task_id, body.lease, body.attempt_id, fingerprint, body.report, body.signals),
+            **bindings.publish(task_id, body.lease, body.attempt_id, fingerprint, body.report, body.signals,
+                               body.read()),
             "fingerprint": fingerprint.get("fingerprint"),
         }
         # An AI worker maintaining a model for a work order: changed or not, by its content against the backup.
-        if runs.get_task(task_id).get("strategy") == "agent":
-            maintenance.after_agent_publish(task_id, model_fingerprint.content_digest(binding["database"]))
+        if runs.get_task(task_id).get("strategy") == "agent" and (kept := maintenance.after_agent_publish(
+                task_id, model_fingerprint.content_digest(binding["database"]))):
+            out["binding_state"] = kept
         return out
 
 

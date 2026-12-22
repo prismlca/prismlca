@@ -11,7 +11,7 @@ import pytest
 from maintenance_model import DB, build, post
 
 from prism_lca.engine import fingerprint_witness, model_fingerprint, reservation
-from prism_lca.orchestration import store
+from prism_lca.orchestration import schema, store
 from prism_lca.orchestration.model_index import index
 from prism_lca.orchestration.model_index.fields import model_context
 from prism_lca.orchestration.model_index.filter import compile as fc
@@ -161,12 +161,11 @@ def test_rows_an_older_reference_rule_left_are_read_again_once(client, token, pr
     assert index.refresh([DB])["fresh"] == 1  # the hash holds, so the rows stay as they are
     assert _rows("idx_model")[0]["reference_code"] == "bottle"
 
+    # The migration that came with the new rule, run on the file. Only that one: later migrations add columns,
+    # which cannot be added twice, so the file is not set back to the version before it as a whole.
     conn = sqlite3.connect(store.data_dir() / store.DB_NAME)
-    conn.execute("ALTER TABLE product DROP COLUMN family_revision_id")  # what a later step adds, it adds again
-    conn.execute("PRAGMA user_version = 9")  # a file from the build before the reference rule changed
+    conn.executescript(schema.MIGRATIONS[9])
     conn.close()
-    with store.reading():
-        pass  # opening brings the file up to date
     (row,) = _rows("idx_model")
     assert (row["fingerprint"], row["stamp"], row["stale"]) == ("", None, 1)
     assert index.refresh([DB]) == {"fresh": 0, "reindexed": 1, "unchecked": 0, "failed": []}

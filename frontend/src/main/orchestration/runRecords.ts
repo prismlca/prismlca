@@ -6,6 +6,7 @@
  */
 import type { TaskStart } from './consistencyRecords'
 import { call, type Transport } from './coreCalls'
+import type { ShownEntry } from './knowledgeShown'
 import type { ReviewSignals } from './reviewSignals'
 import type { WorkOrderBrief } from './workOrderBriefing'
 
@@ -289,13 +290,14 @@ export const tasks = {
     task: Pick<TaskRecord, 'id' | 'lease'>,
     attemptId: string,
     report: GateReport,
-    signals?: ReviewSignals
+    signals?: ReviewSignals,
+    shown: ShownEntry[] = []
   ) =>
     call<{ binding_state: string; changed: string[]; fingerprint?: string }>(
       api,
       'POST',
       `${R}/tasks/${enc(task.id)}/publish`,
-      { lease: task.lease, attempt_id: attemptId, report, signals }
+      { lease: task.lease, attempt_id: attemptId, report, signals, shown }
     ),
   planOperation: (api: Transport, taskId: string, target: Record<string, unknown>) =>
     call<{ id: string; target: Record<string, unknown>; state: string; resumed: boolean }>(

@@ -28,7 +28,7 @@ from prism_lca import _log
 from prism_lca.engine import model_fingerprint
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import basis, knowledge, review, store
+from prism_lca.orchestration import basis, knowledge, knowledge_seen, review, store
 from prism_lca.orchestration.model_index import index as model_index
 from prism_lca.orchestration.runs import event
 
@@ -170,7 +170,7 @@ def _built_against(conn: sqlite3.Connection, task: sqlite3.Row, fingerprint: dic
 
 
 def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_report: dict,
-            signals: dict | None = None) -> dict:
+            signals: dict | None = None, shown: dict[str, int] | None = None) -> dict:
     """Publish the task's model for review, if everything it was built against still holds.
 
     The caller holds the workspace (engine/reservation.py ``boundary``): the fingerprint it passes was
@@ -180,6 +180,8 @@ def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_r
 
     ``signals`` are what the gates measured on the model as published (review.py ``clean_signals``): its
     results go to ``idx_result`` under the fingerprint, the rest is what its review priority is scored from.
+    ``shown``: the knowledge entries the attempt read, as the main process counted them; recorded with the
+    model (knowledge_seen.py), together with a knowledge re-check's answers from the attempt's finish.
     """
     with store.writing() as conn:
         task = conn.execute(
@@ -209,7 +211,7 @@ def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_r
         # A model rebuilt for changed product data is now built from that revision, not the first one. A model a
         # run built is no longer one given back to review without a run (returning.py); one a work order maintained
         # still is.
-        conn.execute(
+        updated = conn.execute(
             "UPDATE binding SET state = ?, stale_reason = ?, attempt_id = ?, fingerprint = ?, fp_schema = ?, "
             "dependency = ?, gate_report = ?, signals = ?, product_revision_id = ?, updated_at = ?, "
             "after_build = CASE WHEN ? THEN NULL ELSE after_build END WHERE id = ? AND state IN ('incomplete','stale')",
@@ -218,6 +220,16 @@ def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_r
              _dump(kept), dependency["product_revision"], now_iso(), task["kind"] != "maintenance",
              task["binding_id"]),
         )
+        if updated.rowcount:
+            finish = json.loads(attempt["finish"]) if attempt["finish"] else {}
+            entries = knowledge_seen.target_entries(conn, task_id)
+            profile = conn.execute("SELECT body FROM profile_revision WHERE id = ?",
+                                   (task["profile_revision_id"],)).fetchone()
+            # The run's profile kept the knowledge base from its workers: nothing of it was shown to them.
+            if profile is None or not knowledge_seen.source_allowed(json.loads(profile["body"] or "{}")):
+                shown = {}
+            knowledge_seen.record(conn, task["binding_id"], task_id, attempt_id, shown or {}, finish.get("knowledge"),
+                                  None if entries is None else knowledge_seen.frozen_of(entries))
         database = conn.execute("SELECT database FROM binding WHERE id = ?", (task["binding_id"],)).fetchone()
         review.store_results(conn, database["database"], kept, fingerprint.get("fingerprint"), fingerprint.get("model"))
         conn.execute("UPDATE attempt SET gate_report = ? WHERE id = ?", (_dump(gate_report), attempt_id))

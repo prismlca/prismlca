@@ -12,8 +12,9 @@ import type { Tool, ToolCtx } from '../ai/tools'
 import { CoreError, type Transport } from './coreCalls'
 import { renderAssumption } from './assumptions'
 import { consistencyAction } from './consistencyActions'
-import { KnowledgeShown } from './knowledgeShown'
+import { KnowledgeShown, type ShownEntry } from './knowledgeShown'
 import { attempts, tasks, type Briefing } from './runRecords'
+import { RECHECK_RESULTS } from './workOrderBriefing'
 
 export interface ToolDeps {
   /** The run's own records, with the reservation token (workerHost.ts). */
@@ -26,12 +27,21 @@ export interface ToolDeps {
   knowledge: boolean
   /** Whether the profile shows a product's model to the worker of another (share_precedents). */
   sharePrecedents: boolean
-  /** The entries the briefing listed: what the worker has read of the knowledge base when it starts
-   *  (knowledgeShown.ts). */
-  briefed?: Briefing['knowledge']
   /** discard_copy, offered while the model is a copy of a released model (discardCopy.ts); absent otherwise. */
   discardCopy?: (reason: string) => Promise<string>
+  /** What the attempt has read of the knowledge base, its briefing included (knowledgeShown.ts): what a write
+   *  sends, and what the publish records. Without one, the tool starts from nothing read. */
+  shown?: KnowledgeShown
+  /** A knowledge re-check (work order of origin "knowledge"): the entries its start handed this attempt. The
+   *  knowledge base is read only for it, and its finish answers each entry. */
+  recheck?: ShownEntry[] | null
 }
+
+/** What a re-check worker is told when it tries to write; the backend says the same (worker_knowledge.py). */
+export const READ_ONLY =
+  'This run checks models against the knowledge base and changes nothing in it. If an entry you were handed ' +
+  'looks wrong, or contradicts another, answer it as "unclear" in finish with the reason: a person reads it there.'
+const WRITES: ReadonlySet<string> = new Set(['knowledge_write', 'knowledge_replace', 'claim'])
 
 const ACTIONS = [
   'knowledge_search',
@@ -119,10 +129,11 @@ Actions:
   for THIS product, not just given other amounts. The copy is emptied, its inherited assumptions are
   dropped with your reason, and you build the model new with the copied model to read. reason: which
   inputs would have to be replaced and why; a person reads it.
-- finish {status, summary, self_score, self_reason, open_points?}: exactly once, at the end; the run ends
-  with this call. status: "done" (model complete), "deferred" (it cannot be modelled responsibly yet — say
-  why), or "waiting" (a decision need is open). self_score: 0–100, how far you would trust this model
-  in a customer report, with one sentence why.`
+- finish {status, summary, self_score, self_reason, open_points?, knowledge?}: exactly once, at the end; the
+  run ends with this call. status: "done" (model complete), "deferred" (it cannot be modelled responsibly
+  yet — say why), or "waiting" (a decision need is open). self_score: 0–100, how far you would trust this
+  model in a customer report, with one sentence why. knowledge: only when a work order hands you entries
+  to check — one answer for each.`
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 const asJson = (v: unknown): string => JSON.stringify(v)
@@ -138,8 +149,30 @@ function rulesText(rules: Briefing['rules']): string {
   return [...own, ...skills].join('\n')
 }
 
+/** A re-check's answers as the finish sends them; what is not one is left out, and the backend names what is
+ *  missing. */
+function answers(raw: unknown): Array<Record<string, unknown>> {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((a): a is Record<string, unknown> => !!a && typeof a === 'object')
+    .map((a) => ({
+      id: text(a.id).toUpperCase(),
+      version: Number(a.version),
+      result: text(a.result),
+      reason: text(a.reason).slice(0, 1000)
+    }))
+    .filter(
+      (a) =>
+        a.id &&
+        Number.isInteger(a.version) &&
+        a.version >= 1 &&
+        (RECHECK_RESULTS as readonly string[]).includes(a.result)
+    )
+    .slice(0, 500)
+}
+
 export function orchestrationTool(deps: ToolDeps): Tool {
-  const shown = new KnowledgeShown(deps.briefed)
+  const shown = deps.shown ?? new KnowledgeShown()
   const run = async (
     args: Record<string, unknown>,
     ctx: ToolCtx
@@ -170,6 +203,7 @@ export function orchestrationTool(deps: ToolDeps): Tool {
       case 'knowledge_replace':
       case 'claim':
       case 'precedents': {
+        if (deps.recheck && WRITES.has(action)) return READ_ONLY
         shown.dropped(ctx.unreadRounds)
         const answer = await consistencyAction(action, args, deps, shown.read(ctx.round))
         if (answer === null) return `action is one of ${ACTIONS.join(', ')}.`
@@ -224,13 +258,23 @@ export function orchestrationTool(deps: ToolDeps): Tool {
         if (!Number.isInteger(score) || score < 0 || score > 100)
           return 'finish needs self_score, a whole number from 0 to 100, and self_reason in one sentence.'
         const openPoints = Array.isArray(args.open_points) ? args.open_points.map(String).slice(0, 30) : []
-        const out = await attempts.finish(deps.api, deps.attemptId, {
-          status,
-          summary,
-          self_score: score,
-          self_reason: text(args.self_reason),
-          open_points: openPoints
-        })
+        let out: { recorded: boolean; status: string; repeat?: boolean }
+        try {
+          out = await attempts.finish(deps.api, deps.attemptId, {
+            status,
+            summary,
+            self_score: score,
+            self_reason: text(args.self_reason),
+            open_points: openPoints,
+            ...(deps.recheck ? { knowledge: answers(args.knowledge) } : {})
+          })
+        } catch (e) {
+          // A re-check's entry without its answer: the backend's sentence names it, and the attempt goes on.
+          if (e instanceof CoreError && e.code === 'finish_knowledge_unanswered') return e.message
+          throw e
+        }
+        shown.dropped(ctx.unreadRounds)
+        shown.finished(ctx.round)
         const said = out.repeat ? `Already finished with status "${out.status}"; that stands.` : 'Recorded.'
         return { result: `${said} The run checks the model now; this attempt ends here.`, terminal: true }
       }
@@ -306,7 +350,21 @@ export function orchestrationTool(deps: ToolDeps): Tool {
             summary: { type: 'string' },
             self_score: { type: 'integer', minimum: 0, maximum: 100 },
             self_reason: { type: 'string' },
-            open_points: { type: 'array', items: { type: 'string' } }
+            open_points: { type: 'array', items: { type: 'string' } },
+            knowledge: {
+              type: 'array',
+              description: 'finish, when a work order hands you entries to check: one answer for each.',
+              items: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string' },
+                  version: { type: 'integer', minimum: 1 },
+                  result: { type: 'string', enum: [...RECHECK_RESULTS] },
+                  reason: { type: 'string' }
+                },
+                required: ['id', 'version', 'result', 'reason']
+              }
+            }
           },
           required: ['action']
         }

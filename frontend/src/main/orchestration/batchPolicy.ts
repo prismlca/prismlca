@@ -37,6 +37,10 @@ const SHARE = `- **Share what the other products will need.** A decision that ho
   Correct an entry (\`knowledge_replace\`) when it is wrong for the products it is for.
 `
 
+const READ_ONLY_RULE = `- **The knowledge base is read only in this run.** Search it and \`apply\` entries as usual, but write,
+  correct and claim nothing: an entry that looks wrong is answered "unclear" in finish, with the reason.
+`
+
 const ONLY = (
   read: boolean
 ): string => `- **This model only, and forward only.** You cannot create, copy or change other models${
@@ -44,10 +48,11 @@ const ONLY = (
 }. There is no undo in this run: a step that was wrong is corrected by the next one.
 - **End with \`orchestration\` action \`finish\`**, exactly once: the run ends with that call.`
 
-/** The rules of one attempt: knowledge sharing only where the profile allows the knowledge base, and the
- *  released models only where it shares them. */
-export function batchRules(deps: Pick<ToolDeps, 'knowledge' | 'sharePrecedents'>): string {
-  return RULES + (deps.knowledge ? SHARE : '') + ONLY(deps.sharePrecedents)
+/** The rules of one attempt: knowledge sharing only where the profile allows the knowledge base, and not in a
+ *  knowledge re-check, which only reads it; the released models only where the profile shares them. */
+export function batchRules(deps: Pick<ToolDeps, 'knowledge' | 'sharePrecedents' | 'recheck'>): string {
+  const knowledge = deps.recheck ? READ_ONLY_RULE : deps.knowledge ? SHARE : ''
+  return RULES + knowledge + ONLY(deps.sharePrecedents)
 }
 
 /**

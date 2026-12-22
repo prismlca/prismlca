@@ -620,6 +620,42 @@ MIGRATIONS: list[str] = [
     ALTER TABLE product ADD COLUMN family_revision_id TEXT;
     UPDATE product SET family_revision_id = current_revision_id WHERE family_key IS NOT NULL;
     """,
+    # 13 — what each model has seen of the knowledge base (knowledge_seen.py), and the entries a re-check target
+    # holds. Models published before get their rows once, from the start of the attempt that published them.
+    """
+    CREATE TABLE knowledge_seen (            -- an entry, at a version, shown to or judged by a model's worker
+      binding_id TEXT NOT NULL,
+      knowledge_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      how TEXT NOT NULL CHECK (how IN ('shown','applied','satisfied','not_applicable')),
+      reason TEXT,                          -- a re-check worker's one sentence
+      task_id TEXT,                         -- the task that recorded it
+      attempt_id TEXT,
+      product_revision_id TEXT NOT NULL,    -- the product data it was seen under; new data opens it again
+      family_key TEXT,                      -- the family it was seen under
+      at TEXT NOT NULL,
+      PRIMARY KEY (binding_id, knowledge_id, version)
+    );
+    ALTER TABLE work_target ADD COLUMN entries TEXT;   -- JSON: a knowledge re-check's open entries (id, version, …)
+    ALTER TABLE backup ADD COLUMN seen TEXT;           -- JSON: the binding's knowledge_seen rows then; NULL: older
+
+    -- Models published before this record: every entry whose current version is older than the start of the
+    -- attempt that published them counts as seen, and what that attempt applied itself (not what came with a
+    -- copied model, nor what a later attempt that failed applied) at its current version as applied.
+    INSERT OR IGNORE INTO knowledge_seen (binding_id, knowledge_id, version, how, product_revision_id, family_key, at)
+      SELECT b.id, k.id, k.version, 'shown', b.product_revision_id, p.family_key, a.started_at
+      FROM binding b JOIN product p ON p.id = b.product_id JOIN attempt a ON a.id = b.attempt_id
+      JOIN knowledge k ON k.portfolio_id = p.portfolio_id AND k.state = 'active'
+        AND (k.family_key IS NULL OR k.family_key = p.family_key)
+      JOIN knowledge_version v ON v.knowledge_id = k.id AND v.version = k.version
+      WHERE b.state != 'deleted' AND v.created_at <= a.started_at;
+    INSERT OR REPLACE INTO knowledge_seen (binding_id, knowledge_id, version, how, product_revision_id, family_key, at)
+      SELECT b.id, k.id, k.version, 'applied', b.product_revision_id, p.family_key, COALESCE(u.at, a.started_at)
+      FROM knowledge_use u JOIN binding b ON b.id = u.binding_id JOIN product p ON p.id = b.product_id
+      JOIN attempt a ON a.id = b.attempt_id
+      JOIN knowledge k ON k.id = u.knowledge_id AND k.version = u.version AND k.state = 'active'
+      WHERE b.state != 'deleted' AND u.inherited = 0 AND u.attempt_id = b.attempt_id;
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

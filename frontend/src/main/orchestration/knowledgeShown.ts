@@ -17,7 +17,8 @@
  * Kept here, not in the backend: only the main process sees what stood in the model's text, a search is a read
  * that records nothing, and the briefing is read before its attempt exists. The model cannot set the list; it is
  * not part of the tool's schema. One list per attempt: the tool is built for one, and a retry starts again from
- * its own briefing.
+ * its own briefing. Its publish records the list with the model (orchestration/knowledge_seen.py), as it stood when
+ * the attempt finished; an attempt published after a restart has lost it, and what it read stays open for its model.
  */
 import { RESULT_BASE_CHARS } from '../ai/resultBudget'
 
@@ -31,10 +32,17 @@ export class KnowledgeShown {
   private readonly heardAt = new Map<string, Array<{ version: number; round: number }>>()
   /** Rounds whose answers never reached the model. */
   private readonly lost = new Set<number>()
+  /** The round of the attempt's finish: what came in that round's answers the model never read. */
+  private finishRound: number | undefined
 
   /** `briefed`: the entries the briefing listed, read before the first round. */
   constructor(briefed: ReadonlyArray<unknown> = []) {
-    this.note(briefed, -Infinity)
+    this.briefed(briefed)
+  }
+
+  /** More entries the briefing listed, read before the first round. */
+  briefed(entries: ReadonlyArray<unknown>): void {
+    this.note(entries, -Infinity)
   }
 
   /** The rounds whose answers the loop dropped before the model read them (`ToolCtx.unreadRounds`, the run's
@@ -69,6 +77,16 @@ export class KnowledgeShown {
       if (versions.length) out.push({ id, version: Math.max(...versions) })
     }
     return out
+  }
+
+  /** The attempt finished in `round`. */
+  finished(round: number | undefined): void {
+    this.finishRound = round
+  }
+
+  /** What the attempt had read when it finished: what its publish records. */
+  atFinish(): ShownEntry[] {
+    return this.read(this.finishRound)
   }
 
   private note(entries: ReadonlyArray<unknown>, round: number): void {

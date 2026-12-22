@@ -20,7 +20,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import dry_run, family_behind, selection, storage, store
+from prism_lca.orchestration import dry_run, family_behind, knowledge_recheck, selection, storage, store
 from prism_lca.orchestration import work_plan as wp
 from prism_lca.orchestration.model_index import index
 from prism_lca.orchestration.portfolios import check_portfolio
@@ -58,13 +58,13 @@ def create(portfolio_id: str, title: str, *, selection_text: str = "", intent: s
     if plan is not None:
         wp.parse(plan)
     with store.writing() as conn:
-        order_id = _insert(conn, portfolio_id, title, selection_text=selection_text, intent=intent, plan=plan,
+        order_id = insert(conn, portfolio_id, title, selection_text=selection_text, intent=intent, plan=plan,
                            origin=origin, detail=detail)
     return get(order_id)
 
 
-def _insert(conn: sqlite3.Connection, portfolio_id: str, title: str, *, selection_text: str, intent: str,
-            plan: Any, origin: str, detail: dict | None, ambiguous: str = "decide") -> str:
+def insert(conn: sqlite3.Connection, portfolio_id: str, title: str, *, selection_text: str, intent: str,
+           plan: Any, origin: str, detail: dict | None, ambiguous: str = "decide") -> str:
     """A new draft, written in the caller's transaction; its id."""
     if origin not in ORIGINS:
         raise ValueError(origin)
@@ -89,6 +89,9 @@ def update(order_id: str, *, title: str | None = None, selection_text: str | Non
         row = _order(conn, order_id)
         _draft(row)
         fields: dict[str, Any] = {}
+        if row["origin"] == "knowledge" and (plan is not None or clear_plan or ambiguous not in (None, "agent")):
+            raise PrismError("A knowledge re-check has no plan: every target goes to the AI worker, which checks the "
+                             "model against its open entries.", code="invalid_value", status_code=409)
         if title is not None:
             fields["title"] = title.strip()[:200] or row["title"]
         if selection_text is not None:
@@ -122,7 +125,9 @@ _TARGETS = """
     SELECT wt.*, COALESCE(json_extract(pr.normalized, '$.name'), p.external_key) AS product_name,
            t.id AS task_id, t.state AS task_state, t.outcome AS task_outcome, t.strategy AS task_strategy,
            t.result AS task_result, t.note AS task_note, t.report AS task_report,
-           bk.id AS backup_id, bk.restored_at AS restored_at, bk.freed_at AS backup_freed_at
+           bk.id AS backup_id, bk.restored_at AS restored_at, bk.freed_at AS backup_freed_at,
+           CASE WHEN wt.entries IS NOT NULL THEN (SELECT a.finish FROM attempt a WHERE a.task_id = t.id
+             AND a.finish_status IS NOT NULL ORDER BY a.n DESC LIMIT 1) END AS task_finish
     FROM work_target wt JOIN product p ON p.id = wt.product_id
     LEFT JOIN product_revision pr ON pr.id = p.current_revision_id
     LEFT JOIN task t ON t.run_id = wt.run_id AND t.product_id = wt.product_id
@@ -140,6 +145,9 @@ def _target(r: sqlite3.Row) -> dict:
         "product_id": r["product_id"], "product_name": r["product_name"], "binding_id": r["binding_id"],
         "model": r["model"], "verdict": r["verdict"], "ops": _load(r["ops"]) or [], "detail": _load(r["detail"]),
         "question": _load(r["question"]), "choice": _load(r["choice"]), "run_id": r["run_id"], "task": task,
+        "entries": _load(r["entries"]),
+        # A knowledge re-check: the worker's answer per entry, from its last finish.
+        "answers": (_load(r["task_finish"]) or {}).get("knowledge") if r["task_finish"] else None,
         "backup": {"id": r["backup_id"], "restored_at": r["restored_at"], "freed_at": r["backup_freed_at"]}
         if r["backup_id"] else None,
     }
@@ -226,7 +234,8 @@ def _plan_text(row: sqlite3.Row) -> str | None:
     """The plan as one text; "" for an order without one whose targets all go to the AI worker — an update of
     product data, or a change described in words and handed to the worker."""
     if not row["plan"]:
-        return "" if row["origin"] == "resync" or (row["intent"].strip() and row["ambiguous"] == "agent") else None
+        return "" if row["origin"] in ("resync", "knowledge") or (row["intent"].strip() and row["ambiguous"] == "agent") \
+            else None
     try:
         return wp.canonical(wp.parse(_load(row["plan"])))
     except PrismError:
@@ -285,6 +294,8 @@ def _dry_target(conn: sqlite3.Connection, row: sqlite3.Row, plan: wp.Plan | None
     if plan is None:
         im = conn.execute("SELECT fingerprint FROM idx_model WHERE model = ? AND stale = 0",
                           (b["database"],)).fetchone()
+        if row["origin"] == "knowledge":
+            return knowledge_recheck.dry(conn, b, im["fingerprint"] if im else None)
         why = RESYNC_QUESTION if row["origin"] == "resync" else WORDS_QUESTION
         return (im["fingerprint"] if im else None,
                 {"verdict": "ambiguous" if im else "not_ready", "ops": [], "detail": [],
@@ -322,7 +333,8 @@ def run_dry(order_id: str) -> dict:
                 counts[out["verdict"]] = counts.get(out["verdict"], 0) + 1
                 rows.append((order_id, pid, b["id"] if b else None, b["database"] if b else None, fingerprint,
                              out["verdict"], _dump(out["ops"]), _dump(out["detail"]),
-                             _dump(out["question"]) if out["question"] else None, sort))
+                             _dump(out["question"]) if out["question"] else None,
+                             _dump(out["entries"]) if out.get("entries") is not None else None, sort))
     with store.writing() as conn:
         now = _order(conn, order_id)
         _draft(now)
@@ -333,7 +345,7 @@ def run_dry(order_id: str) -> dict:
         conn.execute("DELETE FROM work_target WHERE work_order_id = ? AND run_id IS NULL", (order_id,))
         conn.executemany(
             "INSERT INTO work_target (work_order_id, product_id, binding_id, model, fingerprint, verdict, ops, "
-            "detail, question, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+            "detail, question, entries, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
         dry = {"at": now_iso(), "selection": row["selection"], "plan": wp.canonical(plan) if plan else "",
                "counts": counts,
                "unknown": len(picked["unknown"]), "no": picked["counts"]["no"]}
@@ -428,11 +440,15 @@ def _create_run(conn: sqlite3.Connection, order: sqlite3.Row, targets: list[sqli
          order["id"], now, now),
     )
     queued = agents = 0
+    # A knowledge re-check hands each worker the entries open for its model now; what is written later stays open.
+    frozen = knowledge_recheck.freeze(conn, order, targets) if order["origin"] == "knowledge" else None
     for t in targets:
         product = conn.execute("SELECT current_revision_id FROM product WHERE id = ?", (t["product_id"],)).fetchone()
         strategy, outcome, note = _plan_task(t, order["ambiguous"])
         if strategy and _held(conn, t["product_id"], run_id):
             strategy, outcome, note = None, "skipped", "Another run that has not ended holds this product."
+        if frozen is not None and (outcome == "unchanged" or (strategy and not frozen.get(t["product_id"]))):
+            strategy, outcome, note = None, "unchanged", "No knowledge entry is open for this model."
         state = "queued" if strategy else "finished"
         conn.execute(
             "INSERT INTO task (id, run_id, product_id, product_revision_id, sort, state, binding_id, strategy, outcome, "
@@ -561,6 +577,6 @@ def propose_resync(conn: sqlite3.Connection, portfolio_id: str) -> str | None:
                            "state = 'draft'", (portfolio_id,)).fetchone()
     if not changed or waiting:
         return None
-    return _insert(conn, portfolio_id, "Product data updated", selection_text="source_changed",
+    return insert(conn, portfolio_id, "Product data updated", selection_text="source_changed",
                    intent="Update each model to its product's changed data.", plan=None, origin="resync",
                    detail=None, ambiguous="agent")
