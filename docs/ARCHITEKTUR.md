@@ -194,7 +194,7 @@ at render time (ADR-016).
   its tools and the MCP server: ADR-011.
 - **The study report and its writer** (chapters, placeholders and pins, the second reader, staleness):
   ADR-016.
-- **The `.prism` model bundle** (sections, compatibility, licensed data, import): ADR-017.
+- **The `.prism` model bundle** (sections, compatibility, background data, import): ADR-017.
 - **The library "My processes"** (the user's own and imported datasets): ADR-018.
 - **Scores on a background factorised once** (the split path of a calculation, and when it steps aside): ADR-019.
 
@@ -742,13 +742,13 @@ Format of each ADR: **Context · Decision · Alternatives · Consequences**.
   reader call; evaluations that spend provider money are opt-in. Reports travel in bundles with their
   chapters (ADR-017).
 
-## ADR-017 — The `.prism` model bundle: an additive, deterministic format without licensed data
+## ADR-017 — The `.prism` model bundle: an additive, deterministic format that references its backgrounds
 - **Context**: A model has to travel — to a colleague, to another computer, into an archive — together
   with everything that makes it a study: parameters, scenarios, tags, study metadata, canvas, reports,
-  the research and review records. Three constraints shape the file: it must never carry licensed
-  background data (EULA, ADR-008); it must keep importing for as long as PrismLCA exists, so every
-  release has to read every older file; and it must survive a round trip through an *older* PrismLCA
-  without losing what a newer one wrote.
+  the research and review records. Three constraints shape the file: it must refer to the
+  background database rather than contain it (EULA, ADR-008); it must keep importing for as long as
+  PrismLCA exists, so every release has to read every older file; and it must survive a round trip
+  through an *older* PrismLCA without losing what a newer one wrote.
 - **Decision**: A `.prism` file is a ZIP of `manifest.json` plus one `<section>.json` per section
   (`engine/bundle.py`). The container has a format number (`FORMAT = 1`) that changes only if the
   manifest or the member layout changes; each section carries its own `schema` number and a SHA-256
@@ -783,11 +783,18 @@ Format of each ADR: **Context · Decision · Alternatives · Consequences**.
   - **Deterministic.** Two exports of the same model are byte-identical: canonical JSON with sorted
     keys, `written_at` always null, a fixed ZIP date for every member, members in registry order and
     rows sorted. A test holds it.
-  - **No licensed data.** Every dataset outside the model is a reference — database, code and a
+  - **Backgrounds are referenced.** Every dataset outside the model is a reference — database, code and a
     fingerprint (name, reference product, location, unit) plus the background's version — never its
     content. `requires.backgrounds` lists the databases, versions and providers a model needs.
     Exporting a read-only (background) database is refused. The library section is the user's own
     data and travels; it never follows a link into a background.
+  - **Localized datasets travel in full.** A dataset copied into the model with Localise (ADR-012) is a
+    process of the model, edited or about to be, and the bundle carries it with its whole inventory —
+    as does the spreadsheet. The recipient needs the same background for the model's references
+    anyway. The export dialog says so and names the copies (`engine/localized_copies.py`). A copy
+    carries no mark of its origin, so they are recognised by name, reference product and location
+    against the installed backgrounds; a renamed copy is not. Leaving such models out or refusing the
+    export was rejected: it would keep a user from handing on their own study.
   - **Presets.** `model` (the default) carries every section except `chats` and `audit`; `full`
     adds them; `graph` carries the graph alone. Chats and the audit trail stay out by default because
     they hold costs and conversation the recipient has no use for. A chat travels with its messages and

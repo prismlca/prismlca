@@ -1,7 +1,7 @@
 """A backup of the whole project — for yourself, and not to be sent to anybody.
 
 The third of the three things people mean by "export", and the one most easily confused with the
-other two. A `.prism` bundle is a **model** and carries no licensed data. The Excel sheets are an
+other two. A `.prism` bundle is a **model** and refers to its background data. The Excel sheets are an
 **interchange** for Brightway. This is a **backup**: the entire project directory, which includes your
 ecoinvent copy, and is therefore gigabytes and must not leave your machine.
 
@@ -26,7 +26,8 @@ from prism_lca.errors import PrismError
 WARNING = (
     "This archive contains the whole workspace — including your copy of the background database "
     "(ecoinvent). It is licensed data: keep the file for yourself, and do not pass it on. To share a "
-    "model, export it as a .prism bundle instead, which carries references rather than data."
+    "model, export it as a .prism bundle instead, which refers to the background database rather than "
+    "containing it."
 )
 
 
