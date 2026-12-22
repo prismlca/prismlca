@@ -18,6 +18,8 @@ right end writes them leaf first; a quantity or supplier value column whose cell
 (number_format.py). Header words are matched only against the fields' own English names
 ("Brand", "Net weight"), not against a list of synonyms in every language: lists in another language get
 their proposal from a model on request (main/orchestration), and every proposal is confirmed by a person.
+A list that keeps the unit in a column of its own gets that column named at the quantity (``"unit_column": "Einheit"``
+instead of ``unit``) where the file leaves no choice (unit_column.py).
 A previous import's mapping is kept for every column whose label is still there.
 """
 from __future__ import annotations
@@ -28,7 +30,7 @@ from itertools import pairwise
 from typing import Any
 
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import number_format
+from prism_lca.orchestration import number_format, unit_column
 from prism_lca.orchestration.connectors.base import SchemaSample, SourceRecord
 from prism_lca.orchestration.normalize import (
     CONTENT,
@@ -50,6 +52,7 @@ from prism_lca.orchestration.normalize import (
     parse_content,
     parse_quantity,
     split_path,
+    unit_columns,
     unit_kind,
     unit_symbol,
 )
@@ -118,6 +121,9 @@ def column_facts(records: list[SourceRecord], label: str) -> dict:
         "kind": _quantity_kind(values, header_unit(label)),
         # Whether any cell reads as a measured kind by its own unit: a count column must not keep such cells.
         "measured": any(_cell_kind(v, None)[0] in UNITS for v in values),
+        # Numbers without a unit, and a column of units: what a pair of the two is proposed from.
+        "bare": unit_column.bare_numbers(values),
+        "units": unit_column.holds_units(values),
         "path_order": path_order(values),
         "path_example": next((parts for parts in map(split_path, values) if len(parts) > 1), None),
         "numbers": number_format.column_numbers(values),
@@ -210,7 +216,7 @@ def _carried(spec: dict, fact: dict, values: list[Any], taken: set) -> tuple[dic
     the count read and reads more; a column unit for bare numbers ("Wl" for 20) is lost in a content, so such a
     column keeps its mapping, and the preview names the cells it cannot read. Any other column is carried as it
     was."""
-    if spec.get("field") != "count":
+    if spec.get("field") != "count" or spec.get("unit_column"):
         return spec, None
     kept = {k: v for k, v in spec.items() if k not in ("field", "unit")}
     unit_is = unit_kind(spec.get("unit"))
@@ -231,10 +237,33 @@ def _header_unit_for(field: str, label: str) -> str | None:
     return unit if unit and field in QUANTITY_FIELDS and unit_kind(unit) == field_kind(field) else None
 
 
+def _field_named(label: str, taken: set[str]) -> str | None:
+    """The free field whose English name the header is."""
+    plain = _plain_header(label)
+    return next((f for f, names in LABELS.items() if plain in names and f not in taken), None)
+
+
+def _carry_unit_columns(columns: dict[str, dict], labels: list[str], records: list[SourceRecord],
+                        facts: dict[str, dict]) -> dict[str, str]:
+    """Carried columns whose unit column this file does not have: each takes the one column that holds units now, where
+    it fits, else none. Returns the unit column each of them had, for the mapping table to say."""
+    lost = {label: spec["unit_column"] for label, spec in columns.items()
+            if spec.get("unit_column") and spec["unit_column"] not in facts}
+    holding = [label for label in labels if facts[label]["units"]
+               and (columns.get(label) or {"field": EXTRA})["field"] in (EXTRA, IGNORE)]
+    for label in lost:
+        source = unit_column.replacement(records, label, columns[label]["field"],
+                                         holding[0] if len(holding) == 1 else None)
+        spec = {k: v for k, v in columns[label].items() if k != "unit_column"}
+        columns[label] = spec | ({"unit_column": source} if source else {})
+    return lost
+
+
 def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | None = None) -> dict:
     """A mapping to confirm, with the reason for each column (``why``: previous, kinds — a previous count column that
     now reads as a measured kind or a content, see :func:`_carried` —, data, header, none) and for the number
-    format of each column of numbers (``number_why``: previous, data, changed — see :func:`number_format.propose`)."""
+    format of each column of numbers (``number_why``: previous, data, changed — see :func:`number_format.propose`);
+    ``lost_units`` names the unit column a carried quantity had and this file does not."""
     prev_columns = (previous or {}).get("columns") or {}
     columns: dict[str, dict] = {}
     why: dict[str, str] = {}
@@ -257,6 +286,13 @@ def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | 
             if before:
                 renamed[before] = spec["field"]
             take(column.key, spec, "kinds" if before else "previous")
+    labels = [c.key for c in sample.columns]
+    lost_units = _carry_unit_columns(columns, labels, records, facts)
+    named = {label: _field_named(label, taken) for label in labels
+             if label not in columns and not facts[label]["gtin"] and not header_unit(label)}
+    sources = {label for label in labels
+               if (columns[label]["field"] in (EXTRA, IGNORE) if label in columns else named.get(label, "") is None)}
+    source, paired = unit_column.propose(records, labels, facts, named, sources, _fits)
     level = 1 + sum(1 for s in columns.values() if s["field"] == "category")
     for column in sample.columns:
         label = column.key
@@ -266,9 +302,9 @@ def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | 
         if fact["gtin"] and "gtin" not in taken:
             take(label, {"field": "gtin"}, "data")
             continue
-        plain = _plain_header(label)
-        by_header = next((f for f, names in LABELS.items() if plain in names and f not in taken), None)
-        kind = fact["kind"]
+        by_header = _field_named(label, taken)
+        kind = paired.get(label) or fact["kind"]
+        beside = {"unit_column": source} if label in paired else {}
         unit = header_unit(label)
         if by_header == CONTENT and kind in ("area", "length") and kind not in taken and unit_kind(unit) == kind:
             # "Content (m)" over 30, 50: the header names the unit the numbers are in; a content takes none.
@@ -283,7 +319,7 @@ def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | 
                 continue
             by_header = None
         if by_header:
-            spec: dict[str, Any] = {"field": by_header}
+            spec: dict[str, Any] = {"field": by_header} | beside
             if _header_unit_for(by_header, label):
                 spec["unit"] = _header_unit_for(by_header, label)
             take(label, spec, "header")
@@ -291,7 +327,7 @@ def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | 
         if kind:
             target = {"mass": "mass_net", "volume": "volume", CONTENT: CONTENT}.get(kind)
             if target and target not in taken:
-                spec = {"field": target}
+                spec = {"field": target} | beside
                 if _header_unit_for(target, label):
                     spec["unit"] = _header_unit_for(target, label)
                 take(label, spec, "data")
@@ -320,13 +356,14 @@ def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | 
     key = [renamed.get(k, k) for k in (previous or {}).get("key") or []]
     if not key or not all(_key_part_mapped(k, columns) for k in key):
         key = _suggest_key(columns, facts)
-    return {"sheet": sample.sheet, "columns": columns, "key": key, "why": why, "number_why": number_why}
+    return {"sheet": sample.sheet, "columns": columns, "key": key, "why": why, "number_why": number_why,
+            "lost_units": lost_units}
 
 
 def _key_part_mapped(part: str, columns: dict[str, dict]) -> bool:
     if part.startswith("extra."):
         spec = columns.get(part[6:])
-        return spec is not None and spec.get("field") == EXTRA
+        return spec is not None and spec.get("field") == EXTRA and part[6:] not in unit_columns(columns)
     return any(spec.get("field") == part for spec in columns.values())
 
 
@@ -335,8 +372,9 @@ def _suggest_key(columns: dict[str, dict], facts: dict[str, dict]) -> list[str]:
     for field in ("article_no", "gtin"):
         if field in by_field and facts.get(by_field[field], {}).get("unique"):
             return [field]
+    holds_units = unit_columns(columns)
     for label, spec in columns.items():
-        if spec["field"] == EXTRA and facts.get(label, {}).get("unique"):
+        if spec["field"] == EXTRA and label not in holds_units and facts.get(label, {}).get("unique"):
             return [f"extra.{label}"]
     for field in ("article_no", "gtin"):
         if field in by_field:
@@ -344,6 +382,26 @@ def _suggest_key(columns: dict[str, dict], facts: dict[str, dict]) -> list[str]:
     composite = [f for f in ("name", "brand") if f in by_field]
     size = next((f for f in ("volume", "mass_net", "area", "length", CONTENT, "count") if f in by_field), None)
     return composite + ([size] if size and composite else [])
+
+
+def _validate_key(key: Any, columns: dict[str, dict]) -> list[str]:
+    """The fields that identify a product, each one the mapping fills, or a PrismError that says what to fix."""
+    if not isinstance(key, list) or not key or not all(isinstance(k, str) for k in key):
+        raise PrismError(
+            "Choose the field or fields that identify a product.",
+            code="mapping_invalid",
+            hint="An article number or GTIN is best; without one, name, brand and size together.",
+        )
+    for part in key:
+        if part in SUPPLIER:
+            raise PrismError("A supplier column never identifies a product.", code="mapping_invalid",
+                             hint="An article number or GTIN is best; without one, name, brand and size together.")
+        if part.startswith("extra.") and part[6:] in unit_columns(columns):
+            raise PrismError(f"'{part[6:]}' holds the units of another column and cannot identify a product.",
+                             code="mapping_invalid", hint="Take it out of the key.")
+        if not _key_part_mapped(part, columns):
+            raise PrismError(f"The key field '{part}' is not mapped to a column.", code="mapping_invalid")
+    return key
 
 
 def validate(mapping: Any) -> dict:
@@ -379,6 +437,9 @@ def validate(mapping: Any) -> dict:
                          "m²; length in mm, cm, m or km.",
                 )
             clean["unit"] = unit
+        source = unit_column.validate(mapping["columns"], label, spec) if unit_column.takes_units(field) else None
+        if source:
+            clean["unit_column"] = source
         fmt = spec.get("number_format")
         if fmt and number_format.reads_numbers(field):
             if fmt not in NUMBER_FORMATS:
@@ -418,18 +479,6 @@ def validate(mapping: Any) -> dict:
             code="mapping_invalid",
             hint="Every product needs a name: choose the column that holds it.",
         )
-    key = mapping.get("key")
-    if not isinstance(key, list) or not key or not all(isinstance(k, str) for k in key):
-        raise PrismError(
-            "Choose the field or fields that identify a product.",
-            code="mapping_invalid",
-            hint="An article number or GTIN is best; without one, name, brand and size together.",
-        )
-    for part in key:
-        if part in SUPPLIER:
-            raise PrismError("A supplier column never identifies a product.", code="mapping_invalid",
-                             hint="An article number or GTIN is best; without one, name, brand and size together.")
-        if not _key_part_mapped(part, columns):
-            raise PrismError(f"The key field '{part}' is not mapped to a column.", code="mapping_invalid")
+    key = _validate_key(mapping.get("key"), columns)
     sheet = mapping.get("sheet")
     return {"sheet": sheet if isinstance(sheet, str) else None, "columns": columns, "key": key}

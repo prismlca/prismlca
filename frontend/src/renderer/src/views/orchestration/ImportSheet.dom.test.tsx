@@ -37,6 +37,8 @@ const inspection: Inspection = {
       unique: true,
       gtin: false,
       kind: null,
+      bare: false,
+      units: false,
       path_order: null,
       path_example: null,
       numbers: NO_NUMBERS,
@@ -50,6 +52,8 @@ const inspection: Inspection = {
       unique: true,
       gtin: false,
       kind: null,
+      bare: false,
+      units: false,
       path_order: null,
       path_example: null,
       numbers: NO_NUMBERS,
@@ -63,6 +67,8 @@ const inspection: Inspection = {
       unique: false,
       gtin: false,
       kind: 'volume',
+      bare: false,
+      units: false,
       path_order: null,
       path_example: null,
       numbers: NO_NUMBERS,
@@ -91,6 +97,8 @@ const pathColumn = (key: string): ColumnInfo => ({
   unique: false,
   gtin: false,
   kind: null,
+  bare: false,
+  units: false,
   path_order: 'leaf_first',
   path_example: ['Shampoo', 'Hair care'],
   numbers: NO_NUMBERS,
@@ -283,6 +291,34 @@ describe('importing a product list', () => {
         unit: 'Wl'
       }
     )
+  })
+
+  it('a model that names no unit leaves the unit column, one that maps that column takes it', async () => {
+    const suggestMapping = vi
+      .fn()
+      .mockResolvedValueOnce({ columns: { Inhalt: { field: 'content' } }, key: ['article_no'] })
+      .mockResolvedValueOnce({ columns: { Bezeichnung: { field: 'name' } }, key: [] })
+    const paired: Inspection = {
+      ...inspection,
+      suggestion: {
+        ...inspection.suggestion,
+        columns: {
+          ...inspection.suggestion.columns,
+          Inhalt: { field: 'volume', unit_column: 'Bezeichnung' }
+        }
+      }
+    }
+    setup(null, paired, { suggestMapping })
+    await chooseFile()
+    fireEvent.click(screen.getByRole('button', { name: /Suggest with AI/ }))
+    const unit = (): string => (screen.getByLabelText('Unit for Inhalt') as HTMLSelectElement).value
+    await waitFor(() =>
+      expect((screen.getByLabelText('Field for Inhalt') as HTMLSelectElement).value).toBe('content')
+    )
+    expect(unit()).toBe('column:Bezeichnung')
+    fireEvent.click(screen.getByRole('button', { name: /Suggest with AI/ }))
+    await screen.findByLabelText('Field for Bezeichnung')
+    expect(unit()).toBe('')
   })
 
   it('switching a column to a field another column holds is not offered', async () => {

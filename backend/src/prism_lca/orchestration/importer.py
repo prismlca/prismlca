@@ -32,7 +32,15 @@ from pathlib import Path
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import bindings, family_behind, number_format, references, store, tree
+from prism_lca.orchestration import (
+    bindings,
+    family_behind,
+    number_format,
+    references,
+    store,
+    tree,
+    unit_column,
+)
 from prism_lca.orchestration import mapping as mapping_mod
 from prism_lca.orchestration.connectors.base import SourceRecord
 from prism_lca.orchestration.connectors.file import FileConnector
@@ -342,7 +350,9 @@ def _note_other_kind(counted: dict, fname: str, norm: Normalized, row: int) -> N
 
 
 def _settled(connector: FileConnector, clean: dict, source: sqlite3.Row | None) -> dict:
-    """The mapping with every unclear number format answered, or the refusal that names the columns."""
+    """The mapping with every unclear number format answered, or the refusal that names the columns: those, or a unit
+    column this file does not have."""
+    unit_column.check((c.key for c in connector.detect_schema().columns), clean["columns"])
     previous = json.loads(source["mapping"]) if source is not None else None
     return number_format.settle(_records(connector), clean, previous, connector.sha256)
 

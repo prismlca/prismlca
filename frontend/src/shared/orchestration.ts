@@ -318,7 +318,10 @@ export type NumberFormat = 'decimal_comma' | 'decimal_point'
 
 export interface MappingColumnSpec {
   field: string
+  /** One unit for all rows; for bare numbers. */
   unit?: string
+  /** The column that holds each row's unit, instead of `unit`. It feeds no field of its own. */
+  unit_column?: string
   level?: number
   /** Said only when the paths are written leaf first ("Shampoo > Hair care"); absent is root first. */
   path_order?: PathOrder

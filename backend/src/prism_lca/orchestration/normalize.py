@@ -19,6 +19,11 @@ any unit that is none of the measured kinds' units counts, so no list of words d
 without regard to case. Goods sold by the metre or the square metre (foil "30 m", dental floss "50 m", flooring
 "2,5 m²") declare a length or an area. A column that mixes the kinds, as a label declares them ("300 ml", "100 g",
 "20 Wl", "30 m"), is mapped to ``content``: each cell then feeds the field of its own unit's kind.
+
+A list may keep the unit in a column of its own ("Inhalt" 250, "Einheit" ml). The quantity's column then names it
+(``unit_column`` in the mapping) and every row is read with the unit of that row: 250 beside ``ml`` is the same
+content, with the same hash, as ``250 ml`` in one cell. The unit's column is no field and no extra field while a
+quantity is read with it, so its spelling (``ML``, ``MLT``) never reaches the hash.
 """
 from __future__ import annotations
 
@@ -112,6 +117,11 @@ BASE = {"mass": "kg", "volume": "l", "area": "m²", "length": "m"}
 #: several is compared by the first (scoring.py, review.py, references.py). The gross mass is none: it holds the
 #: packaging too.
 MEASURED_BASES = (("mass_net", "kg"), ("volume", "l"), ("area", "m²"), ("length", "m"))
+#: The trade's codes for those units (UN/ECE Recommendation 20), upper case → the symbol each stands for. Read only in
+#: a column that holds units: in a cell with its number they stay what any unknown unit is, a count's.
+TRADE_CODES = {"MGM": "mg", "GRM": "g", "KGM": "kg", "TNE": "t", "LBR": "lb", "ONZ": "oz",
+               "MLT": "ml", "CLT": "cl", "DLT": "dl", "LTR": "l", "MTQ": "m3",
+               "MMK": "mm²", "CMK": "cm²", "MTK": "m²", "MMT": "mm", "CMT": "cm", "MTR": "m", "KMT": "km"}
 #: Longer than this, a count's unit is a description rather than a unit.
 MAX_COUNT_UNIT = 24
 #: Which sign a column's numbers use as the decimal one: what the mapping says (``number_format``) and what a
@@ -124,6 +134,8 @@ _SPACE = re.compile(r"\s+")
 #: A number and, optionally, a unit of one word in any script ("250 ml", "20 Wl", "3 Stück", "20 Stk.", "2 m3",
 #: "2 m2"). A unit ends in a 2 only as one of the measured kinds' units (:func:`_quantity_match`).
 _QUANTITY = re.compile(r"^\s*([0-9][0-9.,'   ]*)\s*([^\W\d_]+[23]?)?\.?\s*$")
+#: A cell that holds a unit alone, in the same form.
+_UNIT = re.compile(r"^([^\W\d_]+[23]?)\.?$")
 #: Whole numbers grouped in thousands by one sign: one to three digits, then groups of exactly three.
 _GROUPED = {sign: re.compile(rf"^[1-9]\d{{0,2}}(?:{re.escape(sign)}\d{{3}})+$") for sign in ",."}
 #: Separators of a category path written into one cell ("Personal care > Hair care"). A slash only with
@@ -360,19 +372,68 @@ def parse_quantity(value: Any, kind: str, column_unit: str | None, number_format
     return Quantity(float(result), None, note, base)
 
 
-def parse_content(value: Any, number_format: str | None = None) -> tuple[str | None, Quantity]:
+def parse_content(value: Any, number_format: str | None = None, row_unit: str | None = None
+                  ) -> tuple[str | None, Quantity]:
     """A content as a label declares it, and the field it feeds: a mass the net mass, a volume the volume, an area
-    or a length its own field, anything else counted (``20 Wl``, ``10 St``) the count. Each cell names its unit; a
-    bare number says nothing about its kind."""
-    if isinstance(value, int | float) and not isinstance(value, bool):
+    or a length its own field, anything else counted (``20 Wl``, ``10 St``) the count. Each cell names its unit, or
+    its row does in a column of its own (``row_unit``); a bare number alone says nothing about its kind."""
+    if not row_unit and isinstance(value, int | float) and not isinstance(value, bool):
         return None, Quantity(None, f"'{canonical_number(value)}' has no unit: a content names its unit in each cell")
-    number, unit, problem = _read(value, None, number_format)
+    number, unit, problem = _read(value, row_unit, number_format)
     if number is None:
         return None, Quantity(None, problem)
     if not unit:
         return None, Quantity(None, "no unit: a content names its unit in each cell")
     kind = unit_kind(unit) or "count"
-    return CONTENT_TARGET[kind], parse_quantity(value, kind, None, number_format)
+    return CONTENT_TARGET[kind], parse_quantity(value, kind, row_unit, number_format)
+
+
+@dataclass(frozen=True)
+class UnitCell:
+    """One row's cell in a column that holds the units."""
+    #: The unit it names, a measured one in the spelling the mapping offers; None when it names none.
+    unit: str | None
+    #: The cell's text; None when it is empty.
+    text: str | None = None
+    #: Why it names no unit.
+    problem: str | None = None
+
+
+def unit_cell(value: Any, label: str, unevaluated: bool = False) -> UnitCell:
+    """A cell of the unit column ``label``: one word, as after a number in one cell, or a trade code."""
+    if unevaluated:
+        return UnitCell(None, None, f"the unit in '{label}' is a formula without a stored result")
+    text = clean_text(value)
+    if text is None:
+        return UnitCell(None, None, f"no unit in '{label}'")
+    match = _UNIT.match(text)
+    word = match.group(1) if match else None
+    if word is None or (word.endswith("2") and not unit_kind(word)):
+        return UnitCell(None, text, f"'{text}' in '{label}' is not a unit")
+    return UnitCell(TRADE_CODES.get(word.upper()) or unit_symbol(word), text)
+
+
+def _same_unit(a: str, b: str) -> bool:
+    return unit_kind(a) == unit_kind(b) and unit_symbol(a).casefold() == unit_symbol(b).casefold()
+
+
+def _unit_problem(value: Any, cell: UnitCell) -> str | None:
+    """Why a quantity cell cannot be read beside its row's unit cell: a bare number without a unit there, or a cell
+    whose own unit is another one — which of the two is right is not ours to guess. A cell with its own unit needs
+    none beside it."""
+    written = quantity_text(value)
+    own = written[1] if written else None
+    if own:
+        if cell.text is None or (cell.unit and _same_unit(own, cell.unit)):
+            return None
+        return f"'{clean_text(value)}' names another unit than its unit column, '{cell.text}'"
+    bare = written is not None or (isinstance(value, int | float) and not isinstance(value, bool))
+    return cell.problem if bare else None
+
+
+def unit_columns(columns: dict[str, dict]) -> set[str]:
+    """The columns of a mapping that hold the units of a quantity column, and so are no field themselves."""
+    return {spec["unit_column"] for spec in columns.values() if spec.get("unit_column")}
 
 
 def split_path(value: Any) -> list[str]:
@@ -409,8 +470,8 @@ class Normalized:
 
 
 def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict[str, dict]) -> Normalized:
-    """One record through the mapping. ``columns`` is the mapping's column part: label → {field, unit?,
-    level?, path_order?, number_format?}; a column the mapping does not name is kept as an extra field.
+    """One record through the mapping. ``columns`` is the mapping's column part: label → {field, unit? or
+    unit_column?, level?, path_order?, number_format?}; a column the mapping does not name is kept as an extra field.
 
     A ``content`` cell fills the field of its kind only where no column mapped to that field gave a value:
     a column that names the net mass says more than one that mixes kinds. A cell that delivered text the import
@@ -423,13 +484,16 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
     extra: dict[str, Any] = {}
     declared: dict[str, tuple[dict, dict]] = {}
     supplier: dict[str, Any] | None = None
+    holds_units = unit_columns(columns)
 
-    for label in sorted(set(values) | set(unevaluated) | set(columns)):
+    for label in sorted((set(values) | set(unevaluated) | set(columns)) - holds_units):
         spec = columns.get(label) or {"field": EXTRA}
         field = spec.get("field", EXTRA)
         if field == IGNORE:
             continue
         value = values.get(label)
+        source = spec.get("unit_column")
+        beside = unit_cell(values.get(source), source, source in unevaluated) if source else None
         if field in SUPPLIER:
             supplier = supplier if supplier is not None else {}
             if label not in unevaluated:
@@ -456,24 +520,24 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
                 categories.append((int(spec.get("level") or 1), value, spec.get("path_order") == LEAF_FIRST))
             continue
         if field == CONTENT:
-            _declared_content(label, value, spec.get("number_format"), declared, provenance, warnings)
+            _declared_content(label, value, spec.get("number_format"), beside, source, declared, provenance,
+                              warnings)
             continue
         if value is None:
             provenance[field] = {"column": label, "missing": True}
             continue
         kind = field_kind(field)
         if kind:
-            quantity = parse_quantity(value, kind, spec.get("unit"), spec.get("number_format"))
-            entry: dict[str, Any] = {"column": label, "from": clean_text(value)} | _read_with(value, spec.get("number_format"))
+            problem = _unit_problem(value, beside) if beside else None
+            unit = beside.unit if beside else spec.get("unit")
+            quantity = Quantity(None, problem) if problem else parse_quantity(value, kind, unit, spec.get("number_format"))
+            entry = _cell_entry(label, value, spec.get("number_format"), quantity, beside, source)
             if quantity.value is None:
-                entry.update(missing=True, problem=quantity.problem)
                 if spec.get("unit"):  # what a bare number in the cell would have meant
                     entry["unit"] = spec["unit"]
                 warnings.append((field, f"{label}: {quantity.problem}"))
             else:
                 fields[field] = {"value": quantity.value, "unit": quantity.unit}
-                if quantity.converted:
-                    entry["converted"] = quantity.converted
             provenance[field] = entry
             continue
         text = clean_text(value)
@@ -526,7 +590,7 @@ def _supplier_cell(field: str, value: Any, number_format: str | None) -> Any:
 
 def _unread(provenance: dict) -> dict[str, str]:
     """The text of each delivered cell the import could not read, by field, with the unit the mapping gives its
-    column: a new unit makes the same text mean something else."""
+    column or its row's unit cell names: a new unit makes the same text mean something else."""
     out = {}
     for key, entry in provenance.items():
         if entry.get("missing") and entry.get("from"):
@@ -535,20 +599,38 @@ def _unread(provenance: dict) -> dict[str, str]:
     return out
 
 
-def _declared_content(label: str, value: Any, number_format: str | None, declared: dict, provenance: dict,
-                      warnings: list) -> None:
+def _cell_entry(label: str, value: Any, number_format: str | None, quantity: Quantity, beside: UnitCell | None,
+                source: str | None) -> dict[str, Any]:
+    """The provenance of one quantity cell. A number read with the unit beside it is quoted with that unit
+    ("250 ml"), and its unit column is named; one that could not be read keeps both cells apart."""
+    entry: dict[str, Any] = {"column": label, "from": clean_text(value)} | _read_with(value, number_format)
+    if quantity.value is None:
+        entry.update(missing=True, problem=quantity.problem)
+        if beside and beside.text:
+            entry["unit"] = beside.unit or beside.text
+        return entry
+    written = quantity_text(value)
+    if beside and beside.unit and not (written and written[1]):
+        entry.update({"from": f"{entry['from']} {beside.unit}", "unit_column": source})
+    if quantity.converted:
+        entry["converted"] = quantity.converted
+    return entry
+
+
+def _declared_content(label: str, value: Any, number_format: str | None, beside: UnitCell | None, source: str | None,
+                      declared: dict, provenance: dict, warnings: list) -> None:
     """One cell of a ``content`` column: the quantity it declares, kept for the field of its kind."""
     if value is None:
         provenance[CONTENT] = {"column": label, "missing": True}
         return
-    target, quantity = parse_content(value, number_format)
-    entry: dict[str, Any] = {"column": label, "from": clean_text(value)} | _read_with(value, number_format)
+    problem = _unit_problem(value, beside) if beside else None
+    target, quantity = (None, Quantity(None, problem)) if problem else \
+        parse_content(value, number_format, beside.unit if beside else None)
+    entry = _cell_entry(label, value, number_format, quantity, beside, source)
     if target is None or quantity.value is None:
-        provenance[CONTENT] = entry | {"missing": True, "problem": quantity.problem}
+        provenance[CONTENT] = entry
         warnings.append((CONTENT, f"{label}: {quantity.problem}"))
         return
-    if quantity.converted:
-        entry["converted"] = quantity.converted
     declared[target] = ({"value": quantity.value, "unit": quantity.unit}, entry)
 
 

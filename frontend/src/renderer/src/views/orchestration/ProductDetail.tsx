@@ -129,7 +129,12 @@ export default function ProductDetail(props: Props): JSX.Element {
                 <td>
                   {show(v)}
                   {prov?.converted ? <span className="orch-from">{prov.converted}</span> : null}
-                  {from ? <span className="orch-from">column {from}</span> : null}
+                  {from ? (
+                    <span className="orch-from">
+                      column {from}
+                      {prov?.unit_column ? `, unit from ${prov.unit_column}` : ''}
+                    </span>
+                  ) : null}
                   {prov?.number_format ? (
                     <span className="orch-from">{readWith(prov.number_format)}</span>
                   ) : null}

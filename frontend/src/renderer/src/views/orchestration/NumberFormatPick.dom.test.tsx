@@ -32,6 +32,8 @@ const column = (key: string, kind: string | null, n: ColumnNumbers, supplier = n
   unique: key === 'SKU',
   gtin: false,
   kind,
+  bare: false,
+  units: false,
   path_order: null,
   path_example: null,
   numbers: n,

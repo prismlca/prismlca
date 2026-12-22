@@ -1,20 +1,17 @@
 /**
- * The column mapping to confirm: for each column of the list, the product field it feeds (with its unit
+ * The column mapping to confirm: for each column of the list, the product field it feeds (with its unit, or
+ * the column that holds each row's unit and then feeds no field itself,
  * or category level, for the one category column whose cells hold paths which end is the top level, and
  * for a quantity or a supplier value whose values read two ways its number format), and below the table the fields that
  * identify a product from one delivery to the next. A column can also carry a part of the product's supplier
  * value: kept apart for the scoring, never a field, never a key.
  */
 import {
-  AREA_UNITS,
   EXTRA_FIELD,
   IGNORE_FIELD,
-  LENGTH_UNITS,
-  MASS_UNITS,
   MAX_CATEGORY_LEVELS,
   PRODUCT_FIELDS,
   SUPPLIER_FIELDS,
-  VOLUME_UNITS,
   isSupplierField,
   type MappingColumnSpec
 } from '../../../../shared/orchestration'
@@ -22,17 +19,11 @@ import type { ColumnInfo, Mapping, NumberWhy } from './api'
 import { categorySpec } from './categorySpec'
 import { numberSpec, showsNumberPick } from './numberFormat'
 import NumberFormatPick from './NumberFormatPick'
+import { keptUnitColumn, unitOf, unitSources } from './unitColumn'
+import UnitPick, { hasUnit } from './UnitPick'
 
 const KIND = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.kind]))
 const LABEL = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.label]))
-
-/** The units a measured field's column can name, by the field's kind. */
-const MEASURED_UNITS: Record<string, readonly string[]> = {
-  mass: MASS_UNITS,
-  volume: VOLUME_UNITS,
-  area: AREA_UNITS,
-  length: LENGTH_UNITS
-}
 
 /** The longer reason, on hover, where the short one leaves something out. */
 const WHY_MORE: Record<string, string> = {
@@ -48,10 +39,12 @@ const WHY: Record<string, string> = {
   model: 'proposed by the model'
 }
 
-/** The key parts a mapping can offer: every mapped single field, and every column kept as extra. */
+/** The key parts a mapping can offer: every mapped single field, and every column kept as extra that holds no
+ *  other column's units. */
 export function keyOptions(mapping: Mapping): { id: string; label: string }[] {
   const out: { id: string; label: string }[] = []
   for (const [label, spec] of Object.entries(mapping.columns)) {
+    if (unitOf(mapping.columns, label).length) continue
     if (spec.field === EXTRA_FIELD) out.push({ id: `extra.${label}`, label: `${label} (extra)` })
     else if (spec.field !== IGNORE_FIELD && spec.field !== 'category' && !isSupplierField(spec.field))
       out.push({ id: spec.field, label: LABEL.get(spec.field) ?? spec.field })
@@ -64,6 +57,8 @@ interface Props {
   mapping: Mapping
   why: Record<string, string>
   numberWhy: Record<string, NumberWhy>
+  /** The unit column a quantity had in the last delivery and this file does not have. */
+  lostUnits: Record<string, string>
   /** The upload the mapping is for: a number format the person chooses is chosen for it. */
   uploadId: string
   onChange: (m: Mapping) => void
@@ -74,6 +69,7 @@ export default function MappingTable({
   mapping,
   why,
   numberWhy,
+  lostUnits,
   uploadId,
   onChange
 }: Props): JSX.Element {
@@ -106,6 +102,7 @@ export default function MappingTable({
             {columns.map((c) => {
               const spec = mapping.columns[c.key] ?? { field: EXTRA_FIELD }
               const kind = KIND.get(spec.field)
+              const unitFor = unitOf(mapping.columns, c.key)
               return (
                 <tr key={c.key}>
                   <td className="orch-name">
@@ -120,76 +117,61 @@ export default function MappingTable({
                     {c.examples.slice(0, 3).join(' · ') || <i>empty</i>}
                   </td>
                   <td>
-                    <select
-                      className="orch-select"
-                      aria-label={`Field for ${c.key}`}
-                      value={spec.field}
-                      onChange={(e) => {
-                        const field = e.target.value
-                        // A number format chosen stays with the column; a column of numbers without one
-                        // takes the one its values show.
-                        const numbers = numberSpec(c, field, spec, numberWhy[c.key])
-                        setColumn(
-                          c.key,
-                          field === 'category' ? { ...categorySpec(c, 1), ...numbers } : { field, ...numbers }
-                        )
-                      }}
-                    >
-                      {PRODUCT_FIELDS.map((f) => (
-                        <option
-                          key={f.id}
-                          value={f.id}
-                          disabled={f.kind !== 'category' && taken.has(f.id) && taken.get(f.id) !== c.key}
-                        >
-                          {f.label}
-                        </option>
-                      ))}
-                      <optgroup label="Supplier value (scoring only)">
-                        {SUPPLIER_FIELDS.map((f) => (
+                    {unitFor.length ? (
+                      <span className="hint-sm">Unit of {unitFor.join(', ')}</span>
+                    ) : (
+                      <select
+                        className="orch-select"
+                        aria-label={`Field for ${c.key}`}
+                        value={spec.field}
+                        onChange={(e) => {
+                          const field = e.target.value
+                          // The column its units come from stays with a quantity; a number format chosen stays with the column; a column of numbers without one
+                          // takes the one its values show.
+                          const numbers = numberSpec(c, field, spec, numberWhy[c.key])
+                          setColumn(
+                            c.key,
+                            field === 'category'
+                              ? { ...categorySpec(c, 1), ...numbers }
+                              : { field, ...keptUnitColumn(field, spec), ...numbers }
+                          )
+                        }}
+                      >
+                        {PRODUCT_FIELDS.map((f) => (
                           <option
                             key={f.id}
                             value={f.id}
-                            disabled={taken.has(f.id) && taken.get(f.id) !== c.key}
+                            disabled={f.kind !== 'category' && taken.has(f.id) && taken.get(f.id) !== c.key}
                           >
                             {f.label}
                           </option>
                         ))}
-                      </optgroup>
-                      <option value={EXTRA_FIELD}>Keep as extra field</option>
-                      <option value={IGNORE_FIELD}>Leave out</option>
-                    </select>
+                        <optgroup label="Supplier value (scoring only)">
+                          {SUPPLIER_FIELDS.map((f) => (
+                            <option
+                              key={f.id}
+                              value={f.id}
+                              disabled={taken.has(f.id) && taken.get(f.id) !== c.key}
+                            >
+                              {f.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                        <option value={EXTRA_FIELD}>Keep as extra field</option>
+                        <option value={IGNORE_FIELD}>Leave out</option>
+                      </select>
+                    )}
                   </td>
                   <td>
-                    {kind && MEASURED_UNITS[kind] ? (
-                      <select
-                        className="orch-select"
-                        aria-label={`Unit for ${c.key}`}
-                        value={spec.unit ?? ''}
-                        onChange={(e) => setColumn(c.key, { ...spec, unit: e.target.value || undefined })}
-                      >
-                        <option value="">from the values</option>
-                        {MEASURED_UNITS[kind].map((u) => (
-                          <option key={u} value={u}>
-                            {u}
-                          </option>
-                        ))}
-                      </select>
-                    ) : kind === 'count' ? (
-                      <input
-                        className="orch-input orch-unit-input"
-                        aria-label={`Unit for ${c.key}`}
-                        placeholder="from the values"
-                        title="What is counted, for values without a unit: Wl, St, rolls"
-                        value={spec.unit ?? ''}
-                        onChange={(e) =>
-                          setColumn(c.key, {
-                            ...spec,
-                            unit: e.target.value.trim() ? e.target.value : undefined
-                          })
-                        }
+                    {hasUnit(kind) ? (
+                      <UnitPick
+                        column={c}
+                        spec={spec}
+                        kind={kind}
+                        sources={unitSources(columns, mapping.columns, c.key)}
+                        lost={lostUnits[c.key]}
+                        onChange={(next) => setColumn(c.key, next)}
                       />
-                    ) : kind === 'content' ? (
-                      <span className="hint-sm">Each value keeps its own unit</span>
                     ) : kind === 'category' ? (
                       <div className="orch-mapping-level">
                         <select

@@ -169,6 +169,27 @@ describe('mapping answers', () => {
     expect(spec('count', 'm')).toEqual({ field: 'count' })
   })
 
+  it('a unit column is kept where it is another column of the list that feeds no field', () => {
+    const inhalt = (spec: object, other: object = {}): unknown =>
+      adviceFrom(
+        JSON.stringify({ columns: { Inhalt: { field: 'content', ...spec }, ...other }, key: [] }),
+        columns
+      ).columns.Inhalt
+    const kept = { field: 'content', unit_column: 'Untergruppe' }
+    expect(inhalt({ unit_column: 'Untergruppe' }, { Untergruppe: { field: 'extra' } })).toEqual(kept)
+    expect(inhalt({ unit_column: 'Untergruppe' })).toEqual(kept)
+    expect(inhalt({ field: 'volume', unit: 'ml', unit_column: 'Untergruppe' })).toEqual({
+      ...kept,
+      field: 'volume'
+    })
+    expect(inhalt({ unit_column: 'Untergruppe' }, { Untergruppe: { field: 'brand' } })).toEqual({
+      field: 'content'
+    })
+    expect(inhalt({ unit_column: 'Elsewhere' })).toEqual({ field: 'content' })
+    expect(inhalt({ unit_column: 'Inhalt' })).toEqual({ field: 'content' })
+    expect(inhalt({ field: 'name', unit_column: 'Untergruppe' })).toEqual({ field: 'name' })
+  })
+
   it('no mapping in the reply is said, not guessed', () => {
     expect(adviceFrom('Sorry.', columns).error).toBeTruthy()
   })

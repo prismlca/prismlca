@@ -201,7 +201,12 @@ page writes a model.
   part of the product's supplier value: never a product field, never a key, and "Suggest with AI" sends their
   column without its values —, "Unit for
   <column>" — a choice for a mass, volume, area or length, typed for "Count of pieces, wash loads"; "Content,
-  mixed units" takes none, each value keeps its own unit —, "Category level for <column>"; the reason of each
+  mixed units" takes no single unit, each value keeps its own; every one of them can take each row's unit from another
+  column that feeds no field, "from column: <name>" (for a count under "Unit column for <column>"), and that column
+  then shows "Unit of <column>" instead of a field and is no key; proposed where exactly one column holds units and the
+  bare numbers belonging to it are clear, otherwise a line under the unit says which column holds units; "Last time ‘<name>’ held
+  the units" when the file no longer has the last delivery's; a value whose own unit contradicts the column's is not
+  read —, "Category level for <column>"; the reason of each
   proposal next to the column name (a column mapped as a count last time whose values now read as a mass, volume,
   length or area is proposed as a content or as that field, "was a count last time", the longer reason on hover); an area or a length is never proposed
   from the values alone, a width reads the same; for the one

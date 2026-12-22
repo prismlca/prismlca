@@ -21,8 +21,9 @@ import {
 import { categorySpec } from './categorySpec'
 import ImportPreview from './ImportPreview'
 import ImportRefusals from './ImportRefusals'
-import MappingTable from './MappingTable'
+import MappingTable, { keyOptions } from './MappingTable'
 import { numberOpen, numberSpec } from './numberFormat'
+import { keptUnitColumn, settledUnitColumns } from './unitColumn'
 
 interface Props {
   portfolioId: string
@@ -103,7 +104,8 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
     }
     // The model sees five values of a column and says nothing about its path order or number format: a
     // column that is a category already keeps the order it has, a new one takes the order read from all its
-    // values; a number format chosen stays, else a quantity takes the one its values show.
+    // values; a number format chosen stays, else a quantity takes the one its values show. A unit column stays where
+    // the model names no unit, and goes where its column feeds a field now.
     setMapping((cur) => {
       if (!cur) return cur
       // A column a person gave a part of the supplier value keeps it: the model never saw its values.
@@ -113,7 +115,14 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
           const had = cur.columns[label]
           const column = inspection.columns.find((c) => c.key === label)
           if (spec.field !== 'category')
-            return [label, { ...spec, ...numberSpec(column, spec.field, had, numberWhy[label]) }]
+            return [
+              label,
+              {
+                ...(spec.unit || spec.unit_column ? {} : keptUnitColumn(spec.field, had)),
+                ...spec,
+                ...numberSpec(column, spec.field, had, numberWhy[label])
+              }
+            ]
           const level = spec.level ?? 1
           return [
             label,
@@ -122,11 +131,12 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
               : { ...categorySpec(column, level), ...numberSpec(column, 'category', had, numberWhy[label]) }
           ]
         })
-      return {
+      const next = {
         ...cur,
-        columns: { ...cur.columns, ...Object.fromEntries(advised) },
-        key: advice.key.length ? advice.key : cur.key
+        columns: settledUnitColumns({ ...cur.columns, ...Object.fromEntries(advised) })
       }
+      const valid = new Set(keyOptions(next).map((k) => k.id))
+      return { ...next, key: (advice.key.length ? advice.key : cur.key).filter((k) => valid.has(k)) }
     })
     setWhy((cur) => ({
       ...cur,
@@ -259,6 +269,7 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
               mapping={mapping}
               why={why}
               numberWhy={numberWhy}
+              lostUnits={inspection.suggestion.lost_units ?? {}}
               uploadId={inspection.upload_id}
               onChange={setMapping}
             />
