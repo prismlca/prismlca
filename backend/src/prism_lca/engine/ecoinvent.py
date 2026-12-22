@@ -76,6 +76,8 @@ class ImportStatus:
     cancellable: bool = False
     #: Wall-clock start (epoch seconds), so a client can show the elapsed time.
     started_at: float | None = None
+    #: The workspace a copy takes the background data from (engine/background_copy.py); None for an import.
+    copied_from: str | None = None
 
 
 _status = ImportStatus()
@@ -153,6 +155,17 @@ def _enter(project: str) -> None:
         from prism_lca.engine import workspace_gate
 
         workspace_gate.set_current(project)
+
+
+def _drop_orphaned_methods() -> None:
+    """Impact methods in a workspace without any database belong to elementary flows that are not there (a copy
+    of background data that the engine did not survive, engine/background_copy.py). The flows an import creates
+    get ids of their own, and a method left from before would characterise none of them without a word."""
+    bd = get_bd()
+    if not len(bd.databases) and len(bd.methods):
+        with registry_writes.held():
+            bd.methods.data = {}
+            bd.methods.flush(signal=False)
 
 
 def _before_a_failed_end(project: str) -> None:
@@ -505,6 +518,7 @@ def _run_import(
     try:
         bd = get_bd()
         _enter(project)
+        _drop_orphaned_methods()
 
         # One database per provider: a second ecoinvent under another name is not
         # a second background, it is a mistake waiting to double-count.
@@ -672,6 +686,7 @@ def _run_bafu_import(
 
     try:
         _enter(project)
+        _drop_orphaned_methods()
         result = bafu.run_import(
             ecospold1_dir,
             database,
@@ -737,6 +752,7 @@ def start_bafu_import(
         progress=0.0,
         cancellable=False,
         started_at=time.time(),
+        copied_from=None,
     )
     args = (path, project, database, on_done)
     if run_in_thread:
@@ -838,6 +854,7 @@ def start_import(
         progress=0.0,
         cancellable=True,
         started_at=time.time(),
+        copied_from=None,
     )
     args = (path, project, database, workbook, use_mp, on_done)
     if run_in_thread:
@@ -873,6 +890,7 @@ def start_lcia_import(
         progress=None,
         cancellable=False,
         started_at=time.time(),
+        copied_from=None,
     )
     if run_in_thread:
         threading.Thread(

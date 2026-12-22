@@ -95,10 +95,22 @@ def infer_from_name(name: str) -> BackgroundInfo | None:
 def is_background(name: str) -> bool:
     """A read-only inventory the user draws on: complete import, or explicitly read-only."""
     bd = get_bd()
-    if name in (BIOSPHERE_DB,) or is_library(name) or name not in bd.databases:
+    return name in bd.databases and is_background_entry(name, bd.databases[name])
+
+
+def is_background_entry(name: str, meta: dict) -> bool:
+    """The same, from a database's metadata — also that of a workspace which is not the active one."""
+    if name == BIOSPHERE_DB or is_library(name):
         return False
-    meta = bd.databases[name]
     return bool(meta.get(COMPLETE_KEY)) or meta.get("prism_read_only") is True
+
+
+def recorded_info(raw: dict) -> BackgroundInfo:
+    """A registry entry as it is stored in the metadata."""
+    return BackgroundInfo(
+        **{k: raw.get(k, "") for k in BackgroundInfo.__dataclass_fields__ if k != "flow_mapping"},
+        flow_mapping=raw.get("flow_mapping") or {},
+    )
 
 
 def registry(name: str) -> BackgroundInfo | None:
@@ -109,14 +121,7 @@ def registry(name: str) -> BackgroundInfo | None:
     meta = bd.databases[name]
     raw = meta.get(REGISTRY_KEY)
     if raw:
-        return BackgroundInfo(
-            **{
-                k: raw.get(k, "")
-                for k in BackgroundInfo.__dataclass_fields__
-                if k != "flow_mapping"
-            },
-            flow_mapping=raw.get("flow_mapping") or {},
-        )
+        return recorded_info(raw)
     inferred = infer_from_name(name)
     if inferred is None:
         return None

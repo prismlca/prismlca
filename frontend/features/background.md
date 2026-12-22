@@ -8,6 +8,13 @@ library of your own datasets, starting over).
 
 - Setup screen "Bring your background data": shown while a workspace holds nothing; "Import ecoinvent"
   and "Import BAFU" open the wizard, the workspace switcher sits below them.
+- Copying from another workspace: where another workspace holds background databases, the New workspace
+  dialog has a "Background data" list ("Start empty, import it afterwards" or "Copy from “…”") with a
+  checkbox per database, and the setup screen of an empty workspace (not Brightway's "default") offers the
+  same under "Already in another workspace". Elementary flows, impact methods and search indexes come along;
+  models, My processes and the user's own impact methods do not. The setup screen shows the progress with
+  "Cancel copy", then the workspace opens on its Overview. A copy that failed or was cancelled leaves the
+  workspace empty, says why, and offers every way in again.
 - Import wizard ("Import ecoinvent" / "Import BAFU:20XY"): the workspace name (only in Brightway's empty
   "default"), the release or download folder, for ecoinvent the LCIA workbook and the release it read
   from the files, then "Start import". A progress bar with the time running, "Cancel import" while the
@@ -37,6 +44,20 @@ node scripts/control-prism.mjs wait visible "role=dialog:Background data >> role
 node scripts/control-prism.mjs wait disabled "role=dialog:Background data >> role=button:/^Import ecoinvent/"
 ```
 
+A new workspace with one of the background databases of "Main" (from `launch --seed` or `--copy`):
+
+```sh
+node scripts/control-prism.mjs click "New workspace"
+node scripts/control-prism.mjs type "label=Workspace name (e.g. ecoinvent-3.11 for a second release)" portfolio
+node scripts/control-prism.mjs select "role=combobox:Background data" "Copy from “Main”"
+node scripts/control-prism.mjs wait visible "role=group:Databases to copy >> role=checkbox:/^BAFU/"
+node scripts/control-prism.mjs click "css=.modal-backdrop >> role=button:Create"
+node scripts/control-prism.mjs wait value "role=combobox:/^Switch workspace/" portfolio --timeout 120000
+```
+
+(The switcher is gone while the copy runs; waiting for something the old workspace shows too would match before
+the new one opens.)
+
 An engine that stops under the import: end the backend process `doctor` names while the import reads.
 
 ```sh
@@ -57,6 +78,8 @@ node scripts/control-prism.mjs wait text "role=dialog:Background data >> role=al
 
 - **An ecoinvent import is heavy:** several GB of memory and about five minutes for a full release. Agree
   a slot with the other sessions before starting one, and stop it (or the instance) when the proof is done.
+- **A copy is a job like an import:** no second import, workspace switch, backup or deletion while it runs.
+  A small one (the seed) is over before its progress can be looked at; a full ecoinvent takes some 20 s.
 - **Only one import runs at a time**, in one workspace: the offers, "Remove…", "Start over…" and the
   wizard's Start stay disabled while one runs, and the backend refuses a second one.
 - **A stopped engine stays stopped:** the shell does not start it again. After a proof that ends the

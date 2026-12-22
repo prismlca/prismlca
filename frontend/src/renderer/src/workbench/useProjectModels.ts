@@ -21,6 +21,8 @@ import { assignFolder, reloadFolders, resetFolders } from '../lib/modelFolders'
 import { forgetView } from '../lib/modelView'
 import { rememberRecentModel, renameRecentModel } from '../lib/recentModels'
 import { errMsg } from '../lib/errors'
+import { type BackgroundChoice, startBackgroundCopy } from '../lib/backgroundSources'
+import type { ImportStatus } from '../components/ImportProgress'
 import type { ConfirmSpec } from '../views/ConfirmDialog'
 
 export interface ProjectModelDeps {
@@ -57,6 +59,8 @@ export function useProjectModels(deps: ProjectModelDeps) {
   // "Database … not found". Until the list is in, no model is active; refreshDatabases keeps or replaces it.
   const [listed, setListed] = useState(false)
   const [startupDone, setStartupDone] = useState(false)
+  /** The copy of background data the New workspace dialog started last; the setup gate follows it. */
+  const [copyStarted, setCopyStarted] = useState<ImportStatus | null>(null)
   const activeDb = listed ? storedDb : null
   // Every path that brings a fresh list (start-up, a refresh, a workspace switch, a new model) goes
   // through here, so none of them can leave the stored name unconfirmed.
@@ -540,14 +544,16 @@ export function useProjectModels(deps: ProjectModelDeps) {
     [onProjectSwitched, setActiveDb, leaveModel, setDatabases]
   )
 
-  /** The "New workspace" dialog's submit. The workspace has no databases yet, so the setup gate
-   *  opens the import wizard — that's the "new workspace + import" path. */
+  /** The "New workspace" dialog's submit. The workspace has no databases yet, so the setup gate stands in
+   *  front of it: with the ways to import, or with the progress of the copy asked for here. */
   const submitNewProject = useCallback(
-    async (values: Record<string, string>, created?: () => void): Promise<void> => {
-      const name = (values.name || '').trim()
+    async (entered: string, copy: BackgroundChoice | null, created?: () => void): Promise<void> => {
+      const name = entered.trim()
       if (!name) return
+      setCopyStarted(null)
       await createWorkspace(name, created)
       setShowSetup(false)
+      if (copy) setCopyStarted(await startBackgroundCopy(copy))
     },
     [createWorkspace]
   )
@@ -593,6 +599,7 @@ export function useProjectModels(deps: ProjectModelDeps) {
     renamedModel,
     submitNewModel,
     submitNewProject,
+    copyStarted,
     restoreBackup,
     createWorkspace,
     submitDuplicateModel

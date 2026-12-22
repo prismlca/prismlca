@@ -281,3 +281,11 @@
    fail, the whole message once the engine has stopped (then in the error box's colour). */
 .setup-status-note { margin: 6px 0 0; font-size: var(--fs-sec); line-height: 1.45; }
 .setup-status.running .setup-status-note { color: var(--wait); }
+/* The third way into an empty workspace, across both columns: copying what another one holds. */
+.gate-copy { margin-top: 12px; text-align: left; grid-template-rows: none; }
+.gate-copy .mfield { margin-bottom: 8px; }
+/* The databases of the chosen workspace, a row each. */
+.copy-choice { display: grid; gap: 6px; margin-bottom: 12px; font-size: var(--fs-body); }
+.copy-choice label { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.copy-choice input { flex: none; }
+.copy-choice .modal-note { margin-top: 4px; }

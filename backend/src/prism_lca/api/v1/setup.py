@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from prism_lca.api import edit_lane
 from prism_lca.api.v1.deps import require_token
-from prism_lca.engine import background_reset, commands, ecoinvent
+from prism_lca.engine import background_copy, background_reset, commands, ecoinvent
 from prism_lca.errors import PrismError
 
 logger = logging.getLogger(__name__)
@@ -48,6 +48,8 @@ class ImportStatusResponse(BaseModel):
     cancellable: bool = False
     #: Epoch seconds the job started at.
     started_at: float | None = None
+    #: The workspace a copy takes the background data from; null for an import.
+    copied_from: str | None = None
 
 
 def _to_response(st: ecoinvent.ImportStatus) -> ImportStatusResponse:
@@ -60,6 +62,7 @@ def _to_response(st: ecoinvent.ImportStatus) -> ImportStatusResponse:
         progress=st.progress,
         cancellable=st.cancellable,
         started_at=st.started_at,
+        copied_from=st.copied_from,
     )
 
 
@@ -155,6 +158,54 @@ def start_background_import(
             version=body.version,
         )
     return _to_response(st)
+
+
+class BackgroundCopyRequest(BaseModel):
+    #: The workspace to copy from.
+    workspace: str
+    databases: list[str]
+
+
+@router.get("/background/sources", summary="Workspaces whose background data can be copied")
+def background_sources() -> list[dict]:
+    """Every workspace with complete background databases, and the disk space a copy takes at most."""
+    return background_copy.sources()
+
+
+@router.post("/background/copy", response_model=ImportStatusResponse, summary="Copy background data")
+@edit_lane.route
+def copy_background(request: Request, body: BackgroundCopyRequest) -> ImportStatusResponse:
+    """Fill the active, still empty workspace with background databases of another one: their search indexes,
+    the elementary flows and the impact methods come along. Runs as the import job; follow ``/setup/status``."""
+    return _to_response(
+        background_copy.start_copy(
+            body.workspace, body.databases, on_done=_indexes_after_copy(request.app.state.search)
+        )
+    )
+
+
+def _indexes_after_copy(search):
+    """Build what the source had no search index for (or an outdated one), and load the copied ones."""
+
+    def queue(names: list[str]) -> None:
+        try:
+            behind = []
+            for name in names:
+                info = search.index_info(name)
+                if not info["indexed"] or info["stale"]:
+                    behind.append((name, info["indexed"]))
+            databases = [name for name, _indexed in behind if name != ecoinvent.BIOSPHERE_DB]
+            for name in databases:
+                search.builds.build_when_free(name)
+            for name, indexed in behind:
+                # Flows without any index are built along with a database's (search/builds.py).
+                if name == ecoinvent.BIOSPHERE_DB and (indexed or not databases):
+                    search.builds.build_when_free(name)
+        except Exception as exc:  # noqa: BLE001 - the copy succeeded; the index can be built by hand
+            logger.warning("search indexes not lined up after the copy: %s", exc)
+        search.warm_indexes()
+
+    return queue
 
 
 @router.get("/ecoinvent-release", summary="Which ecoinvent release a folder holds")

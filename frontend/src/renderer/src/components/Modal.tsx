@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import UnitCombo from './UnitCombo'
 import EscapeCloser from './EscapeCloser'
 import DialogBox from './DialogBox'
@@ -40,6 +40,10 @@ export default function Modal(props: {
   note?: string
   /** A refusal to show from the start, for a dialog that is reopened with the reason it came back for. */
   error?: string
+  /** Under the fields: what a list of fields cannot express. The caller holds its state… */
+  children?: ReactNode
+  /** …and says here while something in it is still missing: the submit button stays disabled. */
+  incomplete?: boolean
   onSubmit: (values: Record<string, string>) => void | Promise<unknown>
   onClose: () => void
 }): JSX.Element {
@@ -50,7 +54,8 @@ export default function Modal(props: {
   const sent = useDialogSubmit()
   const [initialError, setInitialError] = useState(props.error ?? null)
   const refusal = sent.error ?? initialError
-  const missing = props.fields.some((f) => f.required && !(vals[f.key] ?? '').trim())
+  const missing =
+    props.incomplete === true || props.fields.some((f) => f.required && !(vals[f.key] ?? '').trim())
   // While the write is out, the dialog neither submits again nor closes: a refusal must find it open.
   const close = (): void => {
     if (!sent.busy) props.onClose()
@@ -170,6 +175,7 @@ export default function Modal(props: {
             {errors[f.key] ? <span className="mfield-err">{errors[f.key]}</span> : null}
           </label>
         ))}
+        {props.children}
         {props.note ? <p className="modal-note">{props.note}</p> : null}
         {refusal ? (
           <p className="modal-err" role="alert">

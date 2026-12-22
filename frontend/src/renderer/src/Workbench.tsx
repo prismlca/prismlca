@@ -62,12 +62,14 @@ import Report from './views/Report'
 import Orchestration from './views/orchestration/Orchestration'
 import ModelStandingBar from './views/orchestration/ModelStandingBar'
 import { mutationRunner, writeFromDialog } from './lib/mutation'
+import type { BackgroundChoice } from './lib/backgroundSources'
 import Overlay from './components/Overlay'
 import AppSidebar, { WORKSPACE_VIEWS, type ViewKey } from './workbench/AppSidebar'
 import ModelToolbar from './workbench/ModelToolbar'
 import { ExportBundleSheet } from './views/BundleDialogs'
 import SetupGate, { type BackgroundSource } from './workbench/SetupGate'
 import WorkbenchModals, { type ModalState } from './workbench/WorkbenchModals'
+import { WorkspaceActions, WorkspaceSelect } from './workbench/WorkspacePicker'
 import { exchangeFacts } from './workbench/exchangeFacts'
 import { useProjectModels } from './workbench/useProjectModels'
 import { useAiCanvasTools } from './workbench/useAiCanvasTools'
@@ -90,7 +92,7 @@ import { useHistorySteps } from './workbench/useHistorySteps'
 import { useExternalAgents } from './workbench/useExternalAgents'
 import { useMcpUiTools } from './workbench/useMcpUiTools'
 import ExternalAgentsPanel from './workbench/ExternalAgentsPanel'
-import { HighlightIcon, ImportIcon, PanIcon, PointerIcon, SaveIcon, TrashIcon } from './components/icons'
+import { HighlightIcon, PanIcon, PointerIcon } from './components/icons'
 import { useBusy } from './lib/busy'
 
 /**
@@ -284,6 +286,7 @@ export default function Workbench(): JSX.Element {
     renamedModel,
     submitNewModel,
     submitNewProject,
+    copyStarted,
     restoreBackup,
     createWorkspace,
     submitDuplicateModel
@@ -563,69 +566,20 @@ export default function Workbench(): JSX.Element {
 
   const newProject = (): void => setModal({ kind: 'newProject' })
 
-  // Switch / create / delete projects. Split so the sidebar can right-align the actions in the
-  // title row (the dropdown row is too narrow), while the wider setup gate keeps them inline.
-  // Shared with the gate so an empty project (which hides the sidebar) is still deletable.
-  const projectSelect = (
-    <select
-      className="proj-sel"
-      value={project}
-      onChange={(e) => activateProject(e.target.value)}
-      title="Switch workspace — one background database and the models built on it (a Brightway project on disk)"
-    >
-      {(projects.length ? projects : [project || 'default']).map((p) => (
-        <option key={p} value={p}>
-          {p}
-        </option>
-      ))}
-    </select>
-  )
   // A restore whose name is taken asks for another, keeping the typed name and the reason.
   const askRestoreName = (path: string, refused?: { name: string; error: string }): void =>
     setModal({ kind: 'restoreAs', path, ...refused })
   const closeModal = (): void => setModal(null)
 
-  const projectActions = (
-    <div className="scen-card-actions">
-      <button
-        className="act-icon"
-        onClick={newProject}
-        aria-label="New workspace"
-        title="Create a new (empty) workspace — then import ecoinvent into it"
-        style={{ fontSize: 14, lineHeight: 1 }}
-      >
-        ＋
-      </button>
-      {/* A backup is the third thing people mean by "export" and the one that must not be sent to
-          anyone: it holds the ecoinvent copy. So it asks first, with the licence sentence the backend
-          supplies — one string, three places. */}
-      <button
-        className="act-icon"
-        onClick={() => void backupProject()}
-        aria-label="Back up this workspace"
-        title="Write a full backup of this workspace to disk (for yourself — it contains licensed data)"
-      >
-        <SaveIcon />
-      </button>
-      <button
-        className="act-icon"
-        onClick={() => void restoreBackup(askRestoreName)}
-        aria-label="Restore a workspace backup"
-        title="Restore a workspace backup (.tar.gz) as a workspace of its own — nothing existing is replaced"
-      >
-        <ImportIcon />
-      </button>
-      <button
-        className="act-icon danger"
-        onClick={() => deleteProject(project || 'default')}
-        disabled={(project || 'default') === 'default'}
-        aria-label="Delete workspace"
-        title="Delete the selected workspace and all its data (via Brightway)"
-      >
-        <TrashIcon />
-      </button>
-    </div>
-  )
+  const workspace = {
+    project: project || 'default',
+    projects,
+    onSwitch: activateProject,
+    onNew: newProject,
+    onBackup: () => void backupProject(),
+    onRestore: () => void restoreBackup(askRestoreName),
+    onDelete: deleteProject
+  }
 
   const newModel = () => setModal({ kind: 'newModel' })
 
@@ -670,13 +624,15 @@ export default function Workbench(): JSX.Element {
       })
   }
 
+  const submitNewWorkspace = (name: string, copy: BackgroundChoice | null): Promise<void> =>
+    writeFromDialog(run, closeModal, (done) => submitNewProject(name, copy, done))
+
   // The dialog stays open until its write went through (`done`): a refused name keeps what was typed.
   const submitModal = (values: Record<string, string>): Promise<void> =>
     writeFromDialog(run, closeModal, async (done) => {
       const m = modal
       if (!m) return
       if (m.kind === 'newModel') return submitNewModel(values, done)
-      if (m.kind === 'newProject') return submitNewProject(values, done)
       if (m.kind === 'restoreAs') {
         // A restore runs for minutes: the dialog closes now, and a taken name reopens it.
         done()
@@ -886,11 +842,16 @@ export default function Workbench(): JSX.Element {
           setSetupSource(source)
           setShowSetup(true)
         }}
+        copyStarted={copyStarted}
+        onCopied={() => {
+          setView('overview')
+          void afterImport()
+        }}
         onOpenSettings={(page) => setShowSettings({ page })}
         projectPicker={
           <>
-            {projectSelect}
-            {projectActions}
+            <WorkspaceSelect {...workspace} />
+            <WorkspaceActions {...workspace} />
           </>
         }
       >
@@ -902,6 +863,7 @@ export default function Workbench(): JSX.Element {
           restrictUnits={!settings.modelling.freeUnits}
           onClose={closeModal}
           onSubmit={submitModal}
+          onNewWorkspace={submitNewWorkspace}
         />
         {setupSheet}
         {confirm ? <ConfirmDialog spec={confirm} onClose={() => setConfirm(null)} /> : null}
@@ -933,6 +895,7 @@ export default function Workbench(): JSX.Element {
       restrictUnits={!settings.modelling.freeUnits}
       onClose={closeModal}
       onSubmit={submitModal}
+      onNewWorkspace={submitNewWorkspace}
     />
   )
 
@@ -948,8 +911,8 @@ export default function Workbench(): JSX.Element {
         }}
         activeDb={activeDb}
         activeKind={databases.find((d) => d.name === activeDb)?.kind ?? 'foreground'}
-        projectSelect={projectSelect}
-        projectActions={projectActions}
+        projectSelect={<WorkspaceSelect {...workspace} />}
+        projectActions={<WorkspaceActions {...workspace} />}
         collapsed={sidebarFold.collapsed}
         snap={sidebarFold.byWindow}
         onToggleCollapsed={sidebarFold.toggle}
