@@ -1,8 +1,8 @@
 /**
  * Importing a product list, in three steps: choose the file, confirm how its columns map to product
  * fields, see what the import would change — then import exactly what was shown. The next delivery of the
- * same list starts from the mapping it had last time. A quantity column whose values read two ways
- * ("1.000 g") and do not show which holds the changes back until the person chooses its number format.
+ * same list starts from the mapping it had last time. A quantity or supplier value column whose
+ * values read two ways ("1.000 g") and do not show which holds the changes back until the person chooses its number format.
  */
 import { useState } from 'react'
 
@@ -22,7 +22,7 @@ import { categorySpec } from './categorySpec'
 import ImportPreview from './ImportPreview'
 import ImportRefusals from './ImportRefusals'
 import MappingTable from './MappingTable'
-import { isQuantity, numberOpen, numberSpec } from './numberFormat'
+import { numberOpen, numberSpec } from './numberFormat'
 
 interface Props {
   portfolioId: string
@@ -113,18 +113,13 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
           const had = cur.columns[label]
           const column = inspection.columns.find((c) => c.key === label)
           if (spec.field !== 'category')
-            return [
-              label,
-              isQuantity(spec.field)
-                ? { ...spec, ...numberSpec(column, had, numberWhy[label]) }
-                : { ...spec, ...numberSpec(undefined, had, undefined) }
-            ]
+            return [label, { ...spec, ...numberSpec(column, spec.field, had, numberWhy[label]) }]
           const level = spec.level ?? 1
           return [
             label,
             had?.field === 'category'
               ? { ...had, level }
-              : { ...categorySpec(column, level), ...numberSpec(undefined, had, undefined) }
+              : { ...categorySpec(column, level), ...numberSpec(column, 'category', had, numberWhy[label]) }
           ]
         })
       return {

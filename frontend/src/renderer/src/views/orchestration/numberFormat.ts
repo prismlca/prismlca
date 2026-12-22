@@ -1,14 +1,20 @@
 /**
- * A quantity column's number format in the column mapping: whether the column still waits for the person's
+ * The number format of a column of numbers (a quantity, or the supplier value) in the column mapping: whether the column still waits for the person's
  * answer, what a column carries over when its field or unit changes, and the lines that tell why; after the
  * import, the format a product's value was read with. The backend makes the same decision and refuses a mapping
  * that leaves a column open (orchestration/number_format.py).
  */
-import { PRODUCT_FIELDS, type MappingColumnSpec, type NumberFormat } from '../../../../shared/orchestration'
+import {
+  PRODUCT_FIELDS,
+  type MappingColumnSpec,
+  type NumberFormat,
+  type SupplierFieldId
+} from '../../../../shared/orchestration'
 import type { ColumnInfo, ColumnNumbers, NumberWhy } from './api'
 
 const KIND = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.kind]))
 const QUANTITY_KINDS = new Set(['mass', 'volume', 'area', 'length', 'count', 'content'])
+const SUPPLIER_VALUE: SupplierFieldId = 'supplier_value'
 const WORDS: Record<NumberFormat, string> = { decimal_comma: 'decimal comma', decimal_point: 'decimal point' }
 
 /** For a product's value that read two ways ("1.000 g"): the format it was read with. */
@@ -16,9 +22,14 @@ export function readWith(format: NumberFormat): string {
   return `read with a ${WORDS[format]}`
 }
 
-/** Whether a column mapped to the field is read as a number. */
-export function isQuantity(field: string): boolean {
-  return QUANTITY_KINDS.has(KIND.get(field) ?? '')
+/** Whether a column mapped to the field is read as numbers. */
+function readsNumbers(field: string): boolean {
+  return field === SUPPLIER_VALUE || QUANTITY_KINDS.has(KIND.get(field) ?? '')
+}
+
+/** What the column's cells show, read as the field reads them. */
+function numbersOf(column: ColumnInfo, field: string): ColumnNumbers {
+  return field === SUPPLIER_VALUE ? column.supplier_numbers : column.numbers
 }
 
 /** The format the backend reads the column's ambiguous cells with, or null while that is open. An answer
@@ -44,11 +55,8 @@ export function numberOpen(
   why: NumberWhy | undefined,
   uploadId: string
 ): boolean {
-  return (
-    isQuantity(spec.field) &&
-    column.numbers.ambiguous > 0 &&
-    decided(column.numbers, spec, why, uploadId) === null
-  )
+  const numbers = numbersOf(column, spec.field)
+  return readsNumbers(spec.field) && numbers.ambiguous > 0 && decided(numbers, spec, why, uploadId) === null
 }
 
 /** Whether the table shows the choice: where some value reads two ways, or an answer is there to see. */
@@ -57,22 +65,27 @@ export function showsNumberPick(
   spec: MappingColumnSpec,
   why: NumberWhy | undefined
 ): boolean {
-  return isQuantity(spec.field) && (column.numbers.ambiguous > 0 || !!spec.number_format || why === 'changed')
+  return (
+    readsNumbers(spec.field) &&
+    (numbersOf(column, spec.field).ambiguous > 0 || !!spec.number_format || why === 'changed')
+  )
 }
 
-/** The number-format part of a column's spec when its field changes: the answer it had (kept even while the
- *  column is not a quantity, so that switching back never replaces a choice), else the one sign its cells show
- *  where some cell needs it — never where this file contradicts the last delivery, which the person answers. */
+/** The number-format part of a column's spec when its field becomes `field`. The person's answer for this
+ *  upload, or the format the last delivery was read with, is kept, also while the column is not read as numbers, so
+ *  that switching back never replaces it. A format only read from the cells is read again for the new field, which may read other
+ *  cells: the one sign they show where some cell needs it — never where this file contradicts the last delivery,
+ *  which the person answers. */
 export function numberSpec(
   column: ColumnInfo | undefined,
+  field: string,
   had: MappingColumnSpec | undefined,
   why: NumberWhy | undefined
 ): Pick<MappingColumnSpec, 'number_format' | 'number_format_upload'> {
-  if (had?.number_format)
-    return had.number_format_upload
-      ? { number_format: had.number_format, number_format_upload: had.number_format_upload }
-      : { number_format: had.number_format }
-  const numbers = column?.numbers
+  if (had?.number_format && had.number_format_upload)
+    return { number_format: had.number_format, number_format_upload: had.number_format_upload }
+  if (had?.number_format && why === 'previous') return { number_format: had.number_format }
+  const numbers = column && readsNumbers(field) ? numbersOf(column, field) : undefined
   if (numbers && why !== 'changed' && numbers.ambiguous > 0 && numbers.shows.length === 1)
     return { number_format: numbers.shows[0] }
   return {}
@@ -102,9 +115,9 @@ export function numberLines(
   uploadId: string,
   columns: ColumnInfo[]
 ): string[] {
-  const { shows, examples, ambiguous, readings } = column.numbers
+  const { shows, examples, ambiguous, readings } = numbersOf(column, spec.field)
   const lines: string[] = []
-  const reading = decided(column.numbers, spec, why, uploadId)
+  const reading = decided(numbersOf(column, spec.field), spec, why, uploadId)
   if (shows.length === 2)
     lines.push(
       `The column writes numbers both ways (‘${examples.decimal_comma[0]}’, ‘${examples.decimal_point[0]}’): one choice cannot read every value right.`

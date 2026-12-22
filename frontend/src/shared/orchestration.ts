@@ -287,7 +287,7 @@ export interface RunLive {
 /** Which end of a category path written into one cell is the top level (backend orchestration/normalize.py). */
 export type PathOrder = 'root_first' | 'leaf_first'
 
-/** Which sign a quantity column's numbers use as the decimal one (backend orchestration/number_format.py). */
+/** Which sign a column's numbers use as the decimal one (backend orchestration/number_format.py). */
 export type NumberFormat = 'decimal_comma' | 'decimal_point'
 
 export interface MappingColumnSpec {
@@ -351,6 +351,8 @@ export const SUPPLIER_FIELDS = [
   { id: 'supplier_source', label: 'Supplier value: source' },
   { id: 'supplier_boundary', label: 'Supplier value: boundary' }
 ] as const
+
+export type SupplierFieldId = (typeof SUPPLIER_FIELDS)[number]['id']
 
 export const isSupplierField = (field: string): boolean => SUPPLIER_FIELDS.some((f) => f.id === field)
 

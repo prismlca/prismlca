@@ -7,7 +7,7 @@ import type { ColumnInfo, ColumnNumbers, Inspection, NumberWhy } from './api'
 import ImportSheet from './ImportSheet'
 
 /**
- * The number format of a quantity column, as a person meets it in the import sheet: proposed where the
+ * The number format of a column of numbers, as a person meets it in the import sheet: proposed where the
  * column's values show their decimal sign, asked where they cannot tell, asked again where the file writes
  * the other way than the last delivery — and kept through a unit, a field and the model's proposal.
  * Every list here is made up.
@@ -24,7 +24,7 @@ const numbers = (over: Partial<ColumnNumbers> = {}): ColumnNumbers => ({
 })
 const ONE_KILO = { text: '1.000 g', unit: 'g', decimal_comma: 1000, decimal_point: 1 }
 
-const column = (key: string, kind: string | null, n: ColumnNumbers): ColumnInfo => ({
+const column = (key: string, kind: string | null, n: ColumnNumbers, supplier = numbers()): ColumnInfo => ({
   key,
   position: 'A',
   examples: [],
@@ -34,7 +34,8 @@ const column = (key: string, kind: string | null, n: ColumnNumbers): ColumnInfo 
   kind,
   path_order: null,
   path_example: null,
-  numbers: n
+  numbers: n,
+  supplier_numbers: supplier
 })
 
 function inspection(
@@ -241,6 +242,69 @@ describe('the number format of a quantity column', () => {
       expect((screen.getByLabelText('Unit for Weight') as HTMLSelectElement).value).toBe('g')
     )
     expect(pick().value).toBe('decimal_comma')
+  })
+
+  it('is asked for a supplier value by its own cells, and never sent to the model', async () => {
+    const suggestMapping = vi.fn(async () => ({ columns: {}, key: [] }))
+    const inspected = inspection(numbers(), { field: 'extra' })
+    // "-2.500" is no quantity, but a supplier value that reads two ways
+    const reading = { text: '-2.500', unit: null, decimal_comma: -2500, decimal_point: -2.5 }
+    inspected.columns[2] = {
+      ...column('Weight', null, numbers(), numbers({ ambiguous: 1, readings: [reading] })),
+      examples: ['-2.500']
+    }
+    const { prism } = setup(inspected, { suggestMapping })
+    await chooseFile()
+    expect(screen.queryByLabelText('Number format for Weight')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Field for Weight'), { target: { value: 'supplier_value' } })
+    expect(pick().value).toBe('')
+    expect(
+      screen.getByText('‘-2.500’ is -2500 with a decimal comma, -2.5 with a decimal point.')
+    ).toBeTruthy()
+    expect(showChanges().disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: /Suggest with AI/ }))
+    await waitFor(() => expect(suggestMapping).toHaveBeenCalled())
+    expect(JSON.stringify(suggestMapping.mock.calls)).not.toContain('2.5')
+
+    fireEvent.change(pick(), { target: { value: 'decimal_comma' } })
+    await waitFor(() => expect(showChanges().disabled).toBe(false))
+    fireEvent.click(showChanges())
+    await screen.findByRole('button', { name: 'Import' })
+    const sent = prism.calls.find((c) => c.path.endsWith('/preview'))!.body as Sent
+    expect(sent.mapping.columns.Weight).toEqual({
+      field: 'supplier_value',
+      number_format: 'decimal_comma',
+      number_format_upload: UPLOAD
+    })
+  })
+
+  it('read from the cells of a quantity does not answer for the supplier value, a person’s answer does', async () => {
+    // "0,5 kg" shows the sign of a mass; as a supplier value, a number alone, it cannot be read and shows none
+    const mass = numbers({
+      shows: ['decimal_comma'],
+      examples: { decimal_comma: ['0,5 kg'], decimal_point: [] },
+      ambiguous: 1,
+      readings: [{ text: '2.500', unit: null, decimal_comma: 2500, decimal_point: 2.5 }]
+    })
+    const inspected = inspection(
+      mass,
+      { field: 'mass_net', number_format: 'decimal_comma' },
+      { Weight: 'data' }
+    )
+    inspected.columns[2] = column('Weight', 'mass', mass, numbers({ ambiguous: 1, readings: mass.readings }))
+    setup(inspected)
+    await chooseFile()
+    expect(pick().value).toBe('decimal_comma')
+    const field = screen.getByLabelText('Field for Weight')
+    fireEvent.change(field, { target: { value: 'supplier_value' } })
+    expect(pick().value).toBe('')
+    expect(showChanges().disabled).toBe(true)
+    fireEvent.change(field, { target: { value: 'mass_net' } })
+    expect(pick().value).toBe('decimal_comma')
+    fireEvent.change(pick(), { target: { value: 'decimal_point' } })
+    fireEvent.change(field, { target: { value: 'supplier_value' } })
+    expect(pick().value).toBe('decimal_point')
+    expect(showChanges().disabled).toBe(false)
   })
 
   it('survives the model mapping the column to a category and the person mapping it back', async () => {

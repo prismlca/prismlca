@@ -10,8 +10,8 @@ has one, is the user's. A product whose data changed leaves its model behind: on
 is ``stale`` from this import on (bindings.py ``outdate``), and the work order "Product data updated" proposes
 bringing it up to the new data. A product with a new name or category keeps its family: the preview counts them, and
 the page shows them until someone settles it (family_behind.py). A row whose key is missing or repeated is not imported and is listed with its row
-number, so the person can fix the file — a repeated key never overwrites the product it names. A quantity column
-whose numbers read two ways (``1.000 g``) is read by the number format its cells show or the mapping answers;
+number, so the person can fix the file — a repeated key never overwrites the product it names. A quantity or
+supplier value column whose numbers read two ways (``1.000 g``) is read by the number format its cells show or the mapping answers;
 preview and import refuse a mapping that leaves it open (number_format.py), before anything is written.
 
 Uploads land in ``sources/pending/`` under their hash; the import moves the file to ``sources/``, where it

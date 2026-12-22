@@ -1,7 +1,7 @@
 /**
  * The column mapping to confirm: for each column of the list, the product field it feeds (with its unit
  * or category level, for the one category column whose cells hold paths which end is the top level, and
- * for a quantity whose values read two ways its number format), and below the table the fields that
+ * for a quantity or a supplier value whose values read two ways its number format), and below the table the fields that
  * identify a product from one delivery to the next. A column can also carry a part of the product's supplier
  * value: kept apart for the scoring, never a field, never a key.
  */
@@ -20,7 +20,7 @@ import {
 } from '../../../../shared/orchestration'
 import type { ColumnInfo, Mapping, NumberWhy } from './api'
 import { categorySpec } from './categorySpec'
-import { isQuantity, numberSpec, showsNumberPick } from './numberFormat'
+import { numberSpec, showsNumberPick } from './numberFormat'
 import NumberFormatPick from './NumberFormatPick'
 
 const KIND = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.kind]))
@@ -126,11 +126,9 @@ export default function MappingTable({
                       value={spec.field}
                       onChange={(e) => {
                         const field = e.target.value
-                        // A number format chosen stays with the column; a quantity without one takes the
-                        // one its values show.
-                        const numbers = isQuantity(field)
-                          ? numberSpec(c, spec, numberWhy[c.key])
-                          : numberSpec(undefined, spec, undefined)
+                        // A number format chosen stays with the column; a column of numbers without one
+                        // takes the one its values show.
+                        const numbers = numberSpec(c, field, spec, numberWhy[c.key])
                         setColumn(
                           c.key,
                           field === 'category' ? { ...categorySpec(c, 1), ...numbers } : { field, ...numbers }
@@ -218,7 +216,7 @@ export default function MappingTable({
                                   field: 'category',
                                   level: spec.level ?? 1,
                                   ...(e.target.value === 'leaf_first' ? { path_order: 'leaf_first' } : {}),
-                                  ...numberSpec(undefined, spec, undefined)
+                                  ...numberSpec(c, 'category', spec, numberWhy[c.key])
                                 })
                               }
                             >

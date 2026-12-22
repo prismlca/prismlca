@@ -190,8 +190,8 @@ page writes a model.
   from the values alone, a width reads the same; for the one
   category column whose cells hold paths "Path order for <column>", "Top level first" or "Top level last",
   proposed from the values, with "Tree: <top> › <below>" for one of them as it will be read and "The values
-  read top level last" when it is set against them; for a quantity column with a value that reads two ways
-  ("1.000 g") "Number format for <column>", "1.000,5" or "1,000.5" — proposed
+  read top level last" when it is set against them; for a quantity or "Supplier value" column with a
+  value that reads two ways ("1.000 g", "2.500") "Number format for <column>", "1.000,5" or "1,000.5" — proposed
   where the column's own values show their decimal sign ("The column writes ‘0,5 kg’", "‘1.000 g’ reads as
   1000 g"), empty where they cannot tell, write both ways, or write the other way than the last delivery ("…
   choose again"), with both readings of such a value and, as a hint only, what other columns write; while one
