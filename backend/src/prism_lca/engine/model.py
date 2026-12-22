@@ -15,7 +15,7 @@ import stats_arrays as sa
 
 from prism_lca import _log
 from prism_lca.config import get_settings
-from prism_lca.engine import left_workspace, reference_rank
+from prism_lca.engine import inventory_slices, left_workspace, reference_rank
 from prism_lca.engine.activity_classes import ISIC_SECTION_NAMES, classify_activity
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.guardrails import assert_writable, is_read_only
@@ -671,7 +671,7 @@ def _scan_vocab() -> dict:
     for name in bd.databases:
         if name == "biosphere3" or not is_read_only(name):
             continue
-        for act in bd.Database(name):
+        for act in inventory_slices.activities(name):  # half a minute: never one read that keeps writers out
             u = act.get("unit")
             if u:
                 units.add(u)
