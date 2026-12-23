@@ -121,4 +121,16 @@ describe('the followers’ forecast', () => {
     expect(out.worstUsd).toBe(4.5)
     expect(out.basis).toMatch(/only the bound/)
   })
+
+  it('reads a follower’s cost from what building the pilot cost, not from its revision', () => {
+    const revised = { ...pilot(3, ['sonnet']), built_cost_usd: 1 }
+    const out = forecast({
+      summary: summary([{ followers: 10, pilots: [revised] }]),
+      followerModel: 'sonnet',
+      priceOf,
+      followerCapUsd: 5,
+      budgetUsd: 0
+    })
+    expect(out.families[0].perFollowerUsd).toBe(1)
+  })
 })

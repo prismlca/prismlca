@@ -54,7 +54,7 @@ export default function RunPilots(p: Props): JSX.Element | null {
   const ended = run.state === 'done' || run.state === 'cancelled'
   return (
     <>
-      {waits || (automatic && !ended) ? (
+      {waits || (!ended && (automatic || !!run.pilots?.held)) ? (
         <PilotRelease
           portfolioId={p.portfolioId}
           view={view}

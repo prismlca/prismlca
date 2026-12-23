@@ -24,6 +24,7 @@ from prism_lca.orchestration import (
     knowledge_seen,
     ledger,
     pilot_release,
+    pilot_revision,
     pilots,
     references,
     run_health,
@@ -336,6 +337,7 @@ def set_run_state(run_id: str, to: str, note: str | None = None, rule: str | Non
 
 
 def _cancel_waiting(conn: sqlite3.Connection, run_id: str) -> None:
+    pilot_revision.give_back(conn, run_id)
     conn.execute("UPDATE task SET state = 'cancelled', updated_at = ? WHERE run_id = ? AND state IN "
                  "('queued','interrupted','waiting_for_decision')", (now_iso(), run_id))
 
@@ -556,11 +558,13 @@ NOT_THE_WORKERS = ("cancelled", "provider")
 def _tries(conn: sqlite3.Connection, task_id: str) -> int:
     """The attempts that count against ``MAX_ATTEMPTS``: those the worker ended itself, or that finished. An
     attempt a person stopped, a restart cut short or the provider failed, before it finished, does not count:
-    the limit bounds a worker that does not get there, not a pause or an outage."""
+    the limit bounds a worker that does not get there, not a pause or an outage. A pilot sent back for revision
+    starts anew: only its attempts since then count (pilot_revision.py)."""
+    sent = pilot_revision.last(conn.execute("SELECT plan FROM task WHERE id = ?", (task_id,)).fetchone()[0])
     return conn.execute(
-        "SELECT COUNT(*) FROM attempt WHERE task_id = ? AND (finish_status IS NOT NULL OR "
+        "SELECT COUNT(*) FROM attempt WHERE task_id = ? AND n > ? AND (finish_status IS NOT NULL OR "
         f"(state = 'ended' AND COALESCE(outcome, '') NOT IN ({','.join('?' * len(NOT_THE_WORKERS))})))",
-        (task_id, *NOT_THE_WORKERS),
+        (task_id, sent["after"] if sent else 0, *NOT_THE_WORKERS),
     ).fetchone()[0]
 
 
@@ -616,7 +620,9 @@ def record_finish(attempt_id: str, status: str, payload: dict) -> dict:
                     status_code=409,
                 )
             # A knowledge re-check's worker answers every entry it was handed (knowledge_seen.py).
-            if why := knowledge_seen.unanswered(conn, row["task_id"], attempt_id, payload.get("knowledge")):
+            # So does one that revises a pilot whose entries changed (pilot_revision.py).
+            if why := knowledge_seen.unanswered(conn, row["task_id"], attempt_id, payload.get("knowledge")) \
+                    or pilot_revision.unanswered(conn, row["task_id"], payload.get("knowledge")):
                 raise PrismError(why, code="finish_knowledge_unanswered", status_code=409)
         # In the form a marking keeps, or refused with what can be named (knowledge_conflicts.py).
         if why := knowledge_conflicts.clean(conn, row["task_id"], payload.get("knowledge") or []):

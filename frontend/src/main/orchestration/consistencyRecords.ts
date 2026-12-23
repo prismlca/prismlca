@@ -123,7 +123,7 @@ export const pilots = {
   summary: (api: Transport, runId: string) =>
     call<PilotSummary>(api, 'GET', `${R}/runs/${enc(runId)}/pilots`),
   release: (api: Transport, runId: string, decisions: ReleaseDecision[]) =>
-    call<{ state: string; released: string[]; left_out: string[] }>(
+    call<{ state: string; released: string[]; left_out: string[]; sent_back?: string[] }>(
       api,
       'POST',
       `${R}/runs/${enc(runId)}/release`,

@@ -18,8 +18,9 @@ import { admissionState, onOverload, setLimit, type OverloadEvent } from '../ai/
 import { runWithProvider } from '../ai/providers/state'
 import type { ProviderId } from '../ai/providers/types'
 import { getSettings } from '../settings'
-import type { RunLive, WorkerStep } from '../../shared/orchestration'
+import type { ReleaseDecision, RunLive, WorkerStep } from '../../shared/orchestration'
 import { PROVIDER_CAPS } from '../../shared/providerCaps'
+import { pilots } from './consistencyRecords'
 import { handOver, releaseWorkspace, type Transport } from './coreCalls'
 import { LEGS_AT_ONCE, type BudgetBook } from './costs'
 import { workPlan } from './maintenanceWork'
@@ -148,6 +149,14 @@ export class BatchRun {
     if (h.chatId) await this.deps.host.cancel(h.chatId)
     await h.done
     return h.handOverError ?? true
+  }
+
+  /** Decide on families while the run works: under its own hold on the workspace, and heard by a worker that found
+   *  nothing to do. */
+  async release(decisions: ReleaseDecision[]): Promise<{ state: string }> {
+    const out = await pilots.release(this.api, this.runId, decisions)
+    this.wake()
+    return out
   }
 
   /** The product's own Stop (its chat's button): it pauses where it is, the other workers go on. */

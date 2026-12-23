@@ -490,6 +490,7 @@ describe('the window’s handle on runs', () => {
   it('sends every decision of a release, and starts only a run that goes on by it', async () => {
     const { api, seen } = poolWorld({ products: 1 })
     const sent: unknown[] = []
+    const tokens: Array<string | undefined> = []
     let state = 'interrupted'
     registerRunIpc(
       {
@@ -501,6 +502,7 @@ describe('the window’s handle on runs', () => {
         ) => {
           if (!path.endsWith('/release')) return api(method, path, body, headers)
           sent.push(body)
+          tokens.push(headers?.['X-Prism-Reservation'])
           return { status: 200, body: { state, released: [], left_out: [] } }
         },
         getWindow: () => null
@@ -517,6 +519,12 @@ describe('the window’s handle on runs', () => {
     state = 'running'
     expect(await release(null, 'run-1', decisions.slice(0, 1))).toEqual({ runId: 'run-1' })
     expect(activeRunId()).toBe('run-1')
+    // While it works, a decision goes out under the run's own hold on the workspace, and a pilot sent back stays that.
+    const revise = [{ task_id: 't-1', note: 'The bottle is PET.' }]
+    expect(await release(null, 'run-1', [{ family: 'F1', revise }])).toEqual({ runId: 'run-1' })
+    expect(sent.at(-1)).toEqual({ decisions: [{ family: 'F1', revise }] })
+    expect(tokens[0]).toBeUndefined()
+    expect(tokens.at(-1)).toBeTruthy()
     await stopRun('run-1')
   })
 })

@@ -36,6 +36,7 @@ from prism_lca.orchestration import (  # runs as a module: it imports this one
     confidential,
     knowledge,
     pilot_release,
+    pilot_revision,
     runs,
     setting_doubts,
     store,
@@ -292,15 +293,17 @@ def after_earlier_pilots() -> str:
     """SQL over ``task t``: whether the task may start now as far as its family's pilots go. A pilot that has not
     started yet waits while a pilot of its family chosen before it (its plan's ``after``, the tasks of the lower
     ranks) is queued or being built; once that one has ended, however it ended, or stands stopped on its own, the
-    next goes on without it. A pilot that started before (sent back to the queue by a failed check or an answered
-    decision), a first pilot and a task of a run created before ranks have no ``after`` and never wait. The
-    earlier pilots are looked up by their ids, so the check costs the same however large the run.
+    next goes on without it. Pilots of a family sent back together are revised in that order too, so that they do not
+    correct the same knowledge entry beside each other. Any other pilot that started before (sent back to the queue by
+    a failed check or an answered decision), a first pilot and a task of a run created before ranks have no ``after``
+    and never wait. The earlier pilots are looked up by their ids, so the check costs the same however large the run.
 
     It cannot stall a run or end it early: a waiting pilot always has an earlier one that is queued — and the
     earliest of those waits for nothing — or one that is being built, and the run is busy."""
     states = ", ".join(f"'{s}'" for s in ("queued", *runs.ACTIVE))
     return ("NOT (json_extract(t.plan, '$.after') IS NOT NULL AND COALESCE(t.role, 'pilot') = 'pilot' "
-            "AND json_extract(t.plan, '$.start') IS NULL AND EXISTS ("
+            "AND (json_extract(t.plan, '$.start') IS NULL OR json_extract(t.plan, '$.revisions') IS NOT NULL) "
+            "AND EXISTS ("
             "SELECT 1 FROM json_each(t.plan, '$.after') a JOIN task e ON e.id = a.value "
             f"WHERE e.state IN ({states})))")
 
@@ -340,19 +343,23 @@ def summary(run_id: str) -> dict:
         ):
             f = fam(t["family_key"])
             if (t["role"] or "pilot") == "pilot":
+                sent = pilot_revision.of_plan(t["plan"])
                 last = conn.execute("SELECT finish, finish_status FROM attempt WHERE task_id = ? AND finish IS NOT "
                                     "NULL ORDER BY n DESC LIMIT 1", (t["id"],)).fetchone()
                 finish = json.loads(last["finish"]) if last else {}
-                # The worker's own requests, for the forecast to price them again under the followers' model.
+                # The worker's own requests that built the model, for the forecast to price them again under the
+                # followers' model: what a revision added says nothing about a follower's cost.
                 requests = [dict(r) for r in conn.execute(
-                    "SELECT model, prompt, cached, completion, cost_usd FROM ledger WHERE task_id = ? AND leg = "
-                    "'main' ORDER BY at", (t["id"],))]
+                    "SELECT l.model, l.prompt, l.cached, l.completion, l.cost_usd FROM ledger l LEFT JOIN attempt a "
+                    "ON a.id = l.attempt_id WHERE l.task_id = :task AND l.leg = 'main' AND (:built IS NULL OR "
+                    "a.n <= :built) ORDER BY l.at", {"task": t["id"], "built": sent[0]["after"] if sent else None})]
                 models = sorted({r["model"] for r in requests})
                 f["pilots"].append({
                     "task_id": t["id"], "product_id": t["product_id"], "product": t["product"], "state": t["state"],
                     "result": t["result"], "note": t["note"], "database": t["database"], "chat_id": t["chat_id"],
                     "binding_state": t["binding_state"], "cost_usd": t["cost_usd"], "models": models,
-                    "main_requests": requests,
+                    "main_requests": requests, "built_cost_usd": sent[0]["spent"] if sent else t["cost_usd"],
+                    "revise": pilot_revision.offer(conn, t),
                     "reason": (json.loads(t["plan"] or "{}")).get("why"),
                     "finish_status": last["finish_status"] if last else None,
                     "self_score": finish.get("self_score"), "summary": finish.get("summary"),
