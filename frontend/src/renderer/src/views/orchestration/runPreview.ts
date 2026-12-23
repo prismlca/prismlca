@@ -4,7 +4,7 @@
  * when a product's cap trips, which the run holds back from its budget (main/orchestration/costs.ts). That
  * bound rests on what a request has cost so far, so the sentence says so. The requests in flight are limited
  * for the run as a whole, not per product, which the text says where more than one product is built at once.
- * And which products it builds first: a family's pilots, before a person or the run itself releases the rest of it,
+ * And which products it builds first and why: a family's pilots, before a person or the run itself releases the rest of it,
  * and what then still holds the spending; where the
  * models it creates are found afterwards; and what of the portfolio the run sends to the AI provider. A cap the
  * profile leaves at 0 is no "no cap": the default holds then, and the sentence says so. Where the profile asks for
@@ -21,6 +21,21 @@ import { usd } from './runApi'
 const LEGS_AT_ONCE = 3
 
 const MAX_NAMED = 6
+
+/** Why these products are the pilots, in the backend's words: each reason once, with the pilots it holds for. */
+function whyText(pilots: NonNullable<RunPreview['pilots']>): string {
+  const byReason = new Map<string, string[]>()
+  for (const x of pilots) {
+    const why = x.reason?.replace(/\.$/, '')
+    if (why) byReason.set(why, [...(byReason.get(why) ?? []), x.product ?? 'a product'])
+  }
+  if (!byReason.size) return ''
+  if (pilots.length === 1) return ` Why this one: ${[...byReason.keys()][0]}.`
+  const each = [...byReason].map(
+    ([why, names]) => `${names.length > 2 ? `${names.length} pilots` : names.join(' and ')}: ${why}`
+  )
+  return ` Why these: ${each.join('; ')}.`
+}
 
 /** Which products the run builds first, and when the rest follow (pilots.py in the backend). */
 export function pilotText(p: RunPreview): string {
@@ -53,21 +68,22 @@ export function pilotText(p: RunPreview): string {
         : `the other ${followers} products follow family by family, as soon as a family’s ${theirs} ` +
           `${theirs === 'pilot' ? 'is' : 'are'} built and checked, each with ${cap}. `) +
       'What the AI review finds in a pilot holds nothing back. A family waits for you only when a pilot did not end well, scores itself 30 of 100 or less, or is five times or more off a reference value. ' +
-      `${p.budgetUsd ? 'After the start, only the budget holds the spending.' : 'The profile sets no budget, so after the start only you hold the spending.'}`
+      `${p.budgetUsd ? 'After the start, only the budget holds the spending.' : 'The profile sets no budget, so after the start only you hold the spending.'}` +
+      whyText(pilots)
     )
   const rest =
     followers === 1
       ? `the other product is built once you have looked at its family’s ${theirs} and released the family, with ${cap}.`
       : `the other ${followers} products are built family by family, once you have looked at a family’s ${theirs} ` +
         `and released it, each with ${cap}.`
-  return `${first}and then waits for you: ${rest}`
+  return `${first}and then waits for you: ${rest}${whyText(pilots)}`
 }
 
 /** What leaves the computer once the run starts, and for whom: said at the click that sends it, not only in the
  *  privacy notice. */
 export function sentText(provider: string): string {
   return (
-    ` What goes to ${provider}: for each product, all the data delivered for it, the profile, the fixed rules and ` +
+    ` What goes to ${provider}: for each product, the data delivered for it (never sales figures or private columns), the profile, the fixed rules and ` +
     'the knowledge that applies to it — for a product that follows its family’s pilots also how a released model ' +
     'of its family is built, unless “Learn from released models” is off. The AI then works on its model the way ' +
     'the chat does. The privacy notice in Settings says more.'
@@ -116,8 +132,8 @@ export function previewText(p: RunPreview, provider?: string): string {
 /** What goes to the provider when a work order's targets go to an AI worker. */
 export function workOrderSentText(provider: string): string {
   return (
-    ` What goes to ${provider}: for each target an AI worker changes, its model, all the data delivered for its ` +
-    'product, the profile, the fixed rules, the knowledge that applies to it and the work order as written. The AI ' +
+    ` What goes to ${provider}: for each target an AI worker changes, its model, the data delivered for its ` +
+    'product (never sales figures or private columns), the profile, the fixed rules, the knowledge that applies to it and the work order as written. The AI ' +
     'then works on the model the way the chat does. The privacy notice in Settings says more.'
   )
 }

@@ -70,6 +70,24 @@ export default function ImportPreview({ preview }: { preview: Preview }): JSX.El
         .
       </p>
       {preview.counted?.length ? <OtherContents counted={preview.counted} /> : null}
+      {s.sales ? (
+        <p className="hint-sm" aria-label="Sales figures">
+          Sales figures updated for {s.sales.toLocaleString('en')} {s.sales === 1 ? 'product' : 'products'}.
+          That changes no product and no model.
+        </p>
+      ) : null}
+      {preview.private?.length ? (
+        <p className="hint-sm" aria-label="Private columns">
+          Private, no AI sees {preview.private.length === 1 ? 'it' : 'them'}: {preview.private.join(', ')}.
+        </p>
+      ) : null}
+      {preview.withdrawn?.length ? (
+        <p className="hint-sm" aria-label="No longer product data">
+          Taken out of the product data, earlier deliveries included: {preview.withdrawn.join(', ')}. Models
+          and knowledge entries keep what AI workers wrote from it, and their old chats still hold it:
+          continuing one sends it again.
+        </p>
+      ) : null}
       {preview.kept_families ? (
         <p className="hint-sm" aria-label="Families kept">
           {preview.kept_families === 1

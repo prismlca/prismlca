@@ -137,6 +137,26 @@ describe('the orchestration model calls', () => {
     expect(applied.every((c) => c.path === '/api/v1/orchestration/portfolios/pf/classify/apply')).toBe(true)
   })
 
+  it('reads a batch again before it goes out: what an import took away or a person decided is not sent', async () => {
+    pending = 100
+    onBatch.after = (n) => {
+      if (n === 1) category = 'as imported meanwhile'
+    }
+    const res = (await handlers.get('orchestration:classify')!({}, 'pf')) as Record<string, unknown>
+    category = null
+    expect(res).toMatchObject({ done: 100, total: 100 })
+    const late = batches.slice(3).flatMap((b) => b.items as unknown as { category: string | null }[])
+    expect(late.length).toBeGreaterThan(0)
+    expect(late.every((it) => it.category === 'as imported meanwhile')).toBe(true)
+
+    batches.length = 0
+    onBatch.after = () => {
+      pending = 0
+    }
+    expect(await handlers.get('orchestration:classify')!({}, 'pf')).toMatchObject({ done: 100, total: 100 })
+    expect(batches.length).toBeLessThan(4) // only those already out when the products were decided
+  })
+
   it('products of one category are asked one batch after the other', async () => {
     pending = 60
     category = 'Care'

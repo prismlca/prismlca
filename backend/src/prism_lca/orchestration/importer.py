@@ -14,6 +14,9 @@ number, so the person can fix the file — a repeated key never overwrites the p
 supplier value column whose numbers read two ways (``1.000 g``) is read by the number format its cells show or the mapping answers;
 preview and import refuse a mapping that leaves it open (number_format.py), before anything is written.
 
+Sales figures and private columns go to a table of their own (confidential.py): new ones update the figures and change no
+product.
+
 Uploads land in ``sources/pending/`` under their hash; the import moves the file to ``sources/``, where it
 stays as the original of that snapshot while it is one of its source's newest (storage.py). Uploads nobody
 imported are swept after a day — at the next upload, and wherever storage.py frees space.
@@ -34,9 +37,11 @@ from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import (
     bindings,
+    confidential,
     family_behind,
     number_format,
     references,
+    runs,
     store,
     tree,
     unit_column,
@@ -45,6 +50,9 @@ from prism_lca.orchestration import mapping as mapping_mod
 from prism_lca.orchestration.connectors.base import SourceRecord
 from prism_lca.orchestration.connectors.file import FileConnector
 from prism_lca.orchestration.normalize import (
+    CONFIDENTIAL,
+    IGNORE,
+    PRIVATE,
     SUPPLIER,
     Normalized,
     content_hash,
@@ -148,6 +156,8 @@ class Row:
     hash: str
     #: The supplier columns' cells (normalize.SUPPLIER), None when the mapping maps none: kept apart, never raw.
     supplier: dict | None = None
+    #: What no model may see (confidential.py), by item: only what this delivery has a column for.
+    confidential: dict[str, tuple] = field(default_factory=dict)
 
 
 @dataclass
@@ -169,6 +179,12 @@ class Plan:
     kept_family: dict[str, str] = field(default_factory=dict)
     #: Rows whose supplier columns hold a value.
     supplier: int = 0
+    #: Products whose sales figures this delivery sets or changes.
+    sales: int = 0
+    #: Columns that were product data and are kept from every model from this import on.
+    withdrawn: set[str] = field(default_factory=set)
+    #: The columns the last delivery fed into the product data: of the withdrawn ones, those the preview names.
+    read_before: set[str] = field(default_factory=set)
 
 
 def _existing(conn: sqlite3.Connection | None, source_id: str | None) -> dict[str, sqlite3.Row]:
@@ -194,11 +210,18 @@ def _records(connector: FileConnector) -> Iterator[SourceRecord]:
         cursor = page.next_cursor
 
 
-def plan(conn: sqlite3.Connection | None, source_id: str | None, connector: FileConnector, mapping: dict) -> Plan:
+def plan(conn: sqlite3.Connection | None, source_id: str | None, connector: FileConnector, mapping: dict,
+         previous: dict | None = None) -> Plan:
     """What importing the upload with ``mapping`` would do. The mapping is the one :func:`number_format.settle`
-    returned: every quantity column with numbers that read two ways says how they are read."""
+    returned: every quantity column with numbers that read two ways says how they are read. ``previous`` is the
+    mapping of the source's last delivery."""
     out = Plan()
     columns, key_fields = mapping["columns"], mapping["key"]
+    confidential.check_key(columns, previous)
+    out.withdrawn = confidential.newly(columns, previous)
+    out.read_before = {label for label, spec in ((previous or {}).get("columns") or {}).items()
+                       if spec.get("field") != IGNORE}
+    present = confidential.items(columns, (c.key for c in connector.detect_schema().columns))
     by_key: dict[str, list[Row]] = {}
     for record in _records(connector):
         out.rows += 1
@@ -212,21 +235,24 @@ def plan(conn: sqlite3.Connection | None, source_id: str | None, connector: File
         if reasons:
             out.invalid.append({"row": record.position, "key": key, "reasons": reasons})
             continue
-        # The raw cells leave the supplier columns out: what a customer delivered as a reference is no data
-        # of the product, and the product's data are what workers are briefed with.
-        kept = {k: v for k, v in record.values.items() if (columns.get(k) or {}).get("field") not in SUPPLIER}
+        cells, problems = confidential.read(columns, present, record.values, record.unevaluated)
+        # The raw cells leave the supplier and the confidential columns out: what a customer delivered as a
+        # reference or in confidence is no data of the product, and those are what workers are briefed with.
+        kept = {k: v for k, v in record.values.items()
+                if (columns.get(k) or {}).get("field") not in (*SUPPLIER, *CONFIDENTIAL)}
         row = Row(record.position, key, norm.fields, norm.provenance, kept, content_hash(norm.fields),
-                  norm.supplier)
+                  norm.supplier, cells)
         by_key.setdefault(key, []).append(row)
         if norm.supplier and norm.supplier.get("value") not in (None, ""):
             out.supplier += 1
         for fname in ("area", "length", "count"):
             if norm.fields.get(fname):
                 _note_other_kind(out.counted, fname, norm, record.position)
-        for fname, message in norm.warnings:
+        for fname, message in (*norm.warnings, *problems):
             out.warnings.append({"row": record.position, "key": key, "field": fname, "message": message})
 
     existing = _existing(conn, source_id)
+    figures = confidential.stored(conn, source_id)
     for key, rows in by_key.items():
         if len(rows) > 1:
             where = ", ".join(str(r.position) for r in rows)
@@ -235,15 +261,18 @@ def plan(conn: sqlite3.Connection | None, source_id: str | None, connector: File
             continue
         row = rows[0]
         old = existing.get(key)
+        out.sales += confidential.changes(figures.get(old["id"], {}) if old else {}, row.confidential)
         if old is None:
             out.new.append(row)
             continue
         if old["delivery"] == "missing":
             out.reappeared.add(old["id"])
-        if old["content_hash"] == row.hash:
+        before = json.loads(old["normalized"]) if old["normalized"] else {}
+        if out.withdrawn:  # an extra field kept from the models from now on is no change of the product
+            before = confidential.without(before, out.withdrawn)
+        if row.hash == (content_hash(before) if out.withdrawn else old["content_hash"]):
             out.unchanged.append((old["id"], row))
         else:
-            before = json.loads(old["normalized"]) if old["normalized"] else {}
             changes = diff(before, row.fields)
             out.changed.append((old["id"], row, changes))
             if old["family_key"] and family_behind.changed([c["field"] for c in changes]):
@@ -268,6 +297,7 @@ def stats(p: Plan) -> dict:
         "invalid": len(p.invalid),
         "warnings": len(p.warnings),
         "supplier": p.supplier,
+        "sales": p.sales,
     }
 
 
@@ -277,6 +307,8 @@ def describe(p: Plan, mapping: dict) -> dict:
         "stats": stats(p),
         "kept_families": len(p.kept_family),
         "key": mapping["key"],
+        "private": sorted(label for label, spec in mapping["columns"].items() if spec["field"] == PRIVATE),
+        "withdrawn": sorted(p.withdrawn & p.read_before),
         "new": [{"row": r.position, "key": r.key, "name": r.fields.get("name")} for r in p.new[:LIST_LIMIT]],
         "changed": [
             {"product_id": pid, "row": r.position, "key": r.key, "name": r.fields.get("name"), "changes": changes,
@@ -316,7 +348,7 @@ def inspect(portfolio_id: str, upload_id: str, sheet: str | None, source_id: str
     with store.reading() as conn:
         check_portfolio(conn, portfolio_id)
         source = _source(conn, portfolio_id, source_id)
-    previous = json.loads(source["mapping"]) if source is not None else None
+    previous = _mapping_of(source)
     sample = connector.detect_schema()
     records = connector.read(page_size=10**9).records
     suggestion = mapping_mod.suggest(sample, records, previous)
@@ -349,12 +381,15 @@ def _note_other_kind(counted: dict, fname: str, norm: Normalized, row: int) -> N
         item[3].append((row, entry["from"]))
 
 
+def _mapping_of(source: sqlite3.Row | None) -> dict | None:
+    return json.loads(source["mapping"]) if source is not None else None
+
+
 def _settled(connector: FileConnector, clean: dict, source: sqlite3.Row | None) -> dict:
     """The mapping with every unclear number format answered, or the refusal that names the columns: those, or a unit
     column this file does not have."""
     unit_column.check((c.key for c in connector.detect_schema().columns), clean["columns"])
-    previous = json.loads(source["mapping"]) if source is not None else None
-    return number_format.settle(_records(connector), clean, previous, connector.sha256)
+    return number_format.settle(_records(connector), clean, _mapping_of(source), connector.sha256)
 
 
 def _with_applied_formats(clean: dict, settled: dict) -> dict:
@@ -370,8 +405,21 @@ def preview(portfolio_id: str, upload_id: str, source_id: str | None, raw_mappin
     with store.reading() as conn:
         check_portfolio(conn, portfolio_id)
         source = _source(conn, portfolio_id, source_id)
-        result = plan(conn, source_id, connector, _settled(connector, clean, source))
+        result = plan(conn, source_id, connector, _settled(connector, clean, source), _mapping_of(source))
     return describe(result, clean)
+
+
+def _check_no_worker(conn: sqlite3.Connection, portfolio_id: str, hidden: set[str]) -> None:
+    """Refuses to take columns out of the product data while a worker of the portfolio builds: its chat already holds
+    their values and would send them with every further request. Nothing of the import is kept then."""
+    if conn.execute(
+            f"SELECT 1 FROM task t JOIN run r ON r.id = t.run_id WHERE r.portfolio_id = ? AND t.state IN "
+            f"({','.join('?' * len(runs.ACTIVE))}) LIMIT 1", (portfolio_id, *runs.ACTIVE)).fetchone():
+        names = ", ".join(sorted(hidden))
+        raise PrismError(
+            f"An AI worker of this portfolio is building with the data of {names}, which this import keeps from the AI.",
+            code="orchestration_busy", status_code=409,
+            hint="Pause the batch run, wait until no product is being built, then import again.")
 
 
 def commit(portfolio_id: str, upload_id: str, source_id: str | None, label: str | None, raw_mapping: dict) -> dict:
@@ -386,7 +434,9 @@ def commit(portfolio_id: str, upload_id: str, source_id: str | None, label: str 
         source = _source(conn, portfolio_id, source_id)
         settled = _settled(connector, clean, source)  # refuses before anything is written
         # The next delivery starts from the formats this one was read with, also those the cells settled.
-        kept = json.dumps(_with_applied_formats(clean, settled), ensure_ascii=False)
+        previous = _mapping_of(source)
+        kept = json.dumps(confidential.carried(_with_applied_formats(clean, settled), previous,
+                                               (c.key for c in connector.detect_schema().columns)), ensure_ascii=False)
         if source is None:
             source_id = str(uuid.uuid4())
             conn.execute(
@@ -395,7 +445,12 @@ def commit(portfolio_id: str, upload_id: str, source_id: str | None, label: str 
             )
         else:
             conn.execute("UPDATE source SET mapping = ? WHERE id = ?", (kept, source_id))
-        result = plan(conn, source_id, connector, settled)
+        result = plan(conn, source_id, connector, settled, previous)
+        touched, lost = confidential.withdraw(conn, source_id, result.withdrawn, previous)
+        if touched:
+            _check_no_worker(conn, portfolio_id, result.withdrawn)
+            confidential.fresh_chats(conn, portfolio_id)
+        confidential.released(conn, source_id, settled["columns"], previous)
         snapshot_id = str(uuid.uuid4())
         summary = {**stats(result), "invalid_rows": result.invalid[:LIST_LIMIT], "warning_rows": result.warnings[:LIST_LIMIT],
                    "number_formats": {label: spec["number_format"] for label, spec in settled["columns"].items()
@@ -429,30 +484,54 @@ def commit(portfolio_id: str, upload_id: str, source_id: str | None, label: str 
                 (product_id, portfolio_id, source_id, row.key, node, "import" if node else None),
             )
             revise(product_id, row)
+        fields = {pid: [c["field"] for c in changes] for pid, _row, changes in result.changed}
         for product_id, row, changes in result.changed:
             revise(product_id, row)
             if any(c["field"] == "category_hints" for c in changes):
                 _replace(conn, portfolio_id, product_id, row.fields.get("category_hints") or [])
+        # A product this file does not name lost a field all the same: its data changed too, wherever it stands.
+        for product_id in lost.keys() - {pid for pid, _row in _delivered(result, created)}:
+            _revise_absent(conn, product_id, snapshot_id, now)
+            if "category_hints" in lost[product_id]:
+                _replace(conn, portfolio_id, product_id, [])
+            fields[product_id] = lost[product_id]
         supplier = _supplier_values(conn, portfolio_id, snapshot_id, result, created)
+        for product_id, row in _delivered(result, created):
+            confidential.write(conn, product_id, row.confidential, snapshot_id)
         for product_id in result.reappeared:
             conn.execute("UPDATE product SET delivery = 'present' WHERE id = ?", (product_id,))
         for product_id, _key, _name in result.missing:
             conn.execute("UPDATE product SET delivery = 'missing' WHERE id = ?", (product_id,))
         tree.prune_empty(conn, portfolio_id)
         resync = outdated = None
-        if result.changed:
+        if fields:
             from prism_lca.orchestration.work_orders import propose_resync
 
-            fields = {pid: [c["field"] for c in changes] for pid, _row, changes in result.changed}
             outdated = bindings.outdate(conn, fields)
             resync = propose_resync(conn, portfolio_id)
         _keep_original(connector, base)
     out = {"source_id": source_id, "snapshot_id": snapshot_id, "stats": stats(result)}
     if supplier is not None:
         out["supplier"] = supplier
-    if result.changed:
+    if fields:
         out.update(work_order_id=resync, outdated=outdated)
     return out
+
+
+def _revise_absent(conn: sqlite3.Connection, product_id: str, snapshot_id: str, now: str) -> None:
+    """A new revision with the product's stored data, for one the delivery does not name but whose data it changed."""
+    revision_id = str(uuid.uuid4())
+    conn.execute(
+        "INSERT INTO product_revision (id, product_id, snapshot_id, content_hash, raw, normalized, provenance, created_at) "
+        "SELECT ?, r.product_id, ?, r.content_hash, r.raw, r.normalized, r.provenance, ? FROM product_revision r "
+        "JOIN product p ON p.current_revision_id = r.id WHERE p.id = ?", (revision_id, snapshot_id, now, product_id))
+    conn.execute("UPDATE product SET current_revision_id = ? WHERE id = ?", (revision_id, product_id))
+
+
+def _delivered(result: Plan, created: dict[int, str]) -> list[tuple[str, Row]]:
+    """Every product the import names with its row, unchanged ones too."""
+    return [(created[r.position], r) for r in result.new] + [(pid, r) for pid, r, _c in result.changed] + \
+        list(result.unchanged)
 
 
 def _supplier_values(conn: sqlite3.Connection, portfolio_id: str, snapshot_id: str, result: Plan,
@@ -460,8 +539,7 @@ def _supplier_values(conn: sqlite3.Connection, portfolio_id: str, snapshot_id: s
     """The supplier columns of every product the import names, unchanged ones too (the product's hash never sees
     them), filed under the profile's lead indicator as it is now. None when the mapping maps no supplier column: then
     the values stay as they are."""
-    rows = [(created[r.position], r) for r in result.new] + [(pid, r) for pid, r, _c in result.changed] + \
-        list(result.unchanged)
+    rows = _delivered(result, created)
     if not any(r.supplier is not None for _pid, r in rows):
         return None
     profile = conn.execute("SELECT body FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",

@@ -8,7 +8,9 @@ const { classifyMessage, decisionsFrom, estimateTokens, keyedReason, CLASSIFY_BA
   './classifyPrompt'
 )
 const { adviceFrom, SPELLING } = await import('./mappingPrompt')
-const { PRODUCT_FIELDS, SUPPLIER_FIELDS } = await import('../../shared/orchestration')
+const { PRIVATE_FIELD, PRODUCT_FIELDS, SALES_FIELDS, SUPPLIER_FIELDS } = await import(
+  '../../shared/orchestration'
+)
 
 /**
  * What the model's answers may change. A family only for an item it was given, once; a duplicate only
@@ -242,5 +244,11 @@ describe('the field list', () => {
     ].map((x) => x[1])
     expect(supplier.length).toBe(5)
     expect(SUPPLIER_FIELDS.map((f) => f.id).sort()).toEqual(supplier.sort())
+    // What no model sees, kept apart too.
+    const sales = [...(py.match(/^SALES = \{([^}]*)\}/m)?.[1] ?? '').matchAll(/"([a-z_]+)":/g)].map(
+      (x) => x[1]
+    )
+    expect(SALES_FIELDS.map((f) => f.id)).toEqual(sales)
+    expect(py).toContain(`PRIVATE = "${PRIVATE_FIELD}"`)
   })
 })

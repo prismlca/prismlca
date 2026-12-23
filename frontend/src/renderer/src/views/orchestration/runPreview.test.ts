@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { previewText, workOrderText } from './runPreview'
+import type { RunPreview } from '../../../../shared/orchestration'
+import { pilotText, previewText, workOrderText } from './runPreview'
 
 /** The confirmation before a run names how far over its budget the run can end at most. */
 const base = {
@@ -100,7 +101,9 @@ describe('the run preview', () => {
 
   it('says what goes to which provider, at the click that sends it', () => {
     const text = previewText(base, 'Anthropic')
-    expect(text).toContain('What goes to Anthropic: for each product, all the data delivered for it')
+    expect(text).toContain(
+      'What goes to Anthropic: for each product, the data delivered for it (never sales figures or private columns)'
+    )
     expect(text).toContain('unless “Learn from released models” is off')
     expect(previewText(base)).not.toContain('What goes to')
   })
@@ -140,7 +143,7 @@ describe('the start of a work order', () => {
 
   it('says what goes to the provider for a target an AI worker changes', () => {
     expect(workOrderText(order, 'OpenRouter')).toContain(
-      'What goes to OpenRouter: for each target an AI worker changes, its model, all the data delivered for its product'
+      'What goes to OpenRouter: for each target an AI worker changes, its model, the data delivered for its product (never sales figures or private columns)'
     )
     expect(workOrderText(order)).not.toContain('What goes to')
   })
@@ -173,5 +176,15 @@ describe('the start of a work order', () => {
       'none is researched: Web search is switched off.'
     )
     expect(previewText(base)).not.toContain('literature')
+  })
+
+  it('says why the pilots are the pilots, each reason once', () => {
+    const best = 'The best-selling product of its family with complete data, by units sold.'
+    const pilot = (product: string, reason: string) => ({ product, family: product, reason })
+    const text = (pilots: ReturnType<typeof pilot>[]): string =>
+      pilotText({ pilots, followers: 3, capUsd: 4 } as unknown as RunPreview)
+    expect(text([pilot('Kids', best)])).toContain(`Why this one: ${best}`)
+    const three = text([pilot('Kids', best), pilot('Soap', best), pilot('Oil', 'It has no family.')])
+    expect(three).toContain(`Why these: Kids and Soap: ${best.slice(0, -1)}; Oil: It has no family.`)
   })
 })

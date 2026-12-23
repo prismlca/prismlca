@@ -37,7 +37,9 @@ const column = (key: string, kind: string | null, n: ColumnNumbers, supplier = n
   path_order: null,
   path_example: null,
   numbers: n,
-  supplier_numbers: supplier
+  supplier_numbers: supplier,
+  sales_numbers: supplier,
+  figures: false
 })
 
 function inspection(
@@ -240,6 +242,7 @@ describe('the number format of a quantity column', () => {
     await chooseFile()
     fireEvent.change(pick(), { target: { value: 'decimal_comma' } })
     fireEvent.click(screen.getByRole('button', { name: /Suggest with AI/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Send \d+ column/ }))
     await waitFor(() =>
       expect((screen.getByLabelText('Unit for Weight') as HTMLSelectElement).value).toBe('g')
     )
@@ -265,6 +268,7 @@ describe('the number format of a quantity column', () => {
     ).toBeTruthy()
     expect(showChanges().disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: /Suggest with AI/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Send \d+ column/ }))
     await waitFor(() => expect(suggestMapping).toHaveBeenCalled())
     expect(JSON.stringify(suggestMapping.mock.calls)).not.toContain('2.5')
 
@@ -326,6 +330,7 @@ describe('the number format of a quantity column', () => {
     await chooseFile()
     fireEvent.change(pick(), { target: { value: 'decimal_point' } })
     fireEvent.click(screen.getByRole('button', { name: /Suggest with AI/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Send \d+ column/ }))
     await waitFor(() => expect(screen.queryByLabelText('Number format for Weight')).toBeNull())
     fireEvent.change(screen.getByLabelText('Field for Weight'), { target: { value: 'mass_net' } })
     expect(pick().value).toBe('decimal_point')

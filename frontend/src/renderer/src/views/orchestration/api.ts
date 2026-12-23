@@ -87,6 +87,12 @@ export interface ProductDetail extends ProductRow {
     }
   >
   raw: Record<string, unknown>
+  /** What no model sees: the sales figures and the private columns. */
+  confidential?: {
+    revenue?: { value: number; unit: string | null }
+    units?: { value: number; unit: string | null }
+    columns: Record<string, string | null>
+  }
   history: { rev: number; id: string; taken_at: string; file?: string; changes: FieldChange[] }[]
   duplicate: { id: string; key: string; name: string | null } | null
 }
@@ -119,6 +125,10 @@ export interface ColumnInfo {
   numbers: ColumnNumbers
   /** The same for the column as a supplier value: only cells that are a number alone, negative ones too. */
   supplier_numbers: ColumnNumbers
+  /** The same for the column as a sales figure: a number with or without a currency or unit. */
+  sales_numbers: ColumnNumbers
+  /** Whether most cells are figures of no measured kind: what sales figures look like. */
+  figures: boolean
 }
 
 /** What a column's text cells show about their decimal sign, over all of them. */
@@ -167,6 +177,8 @@ export interface ImportStats {
   missing: number
   invalid: number
   warnings: number
+  /** Products whose sales figures the import sets or changes: no change of the product. */
+  sales?: number
 }
 
 /** The supplier columns of an import: how many values it took, and the ones it did not with their reason. */
@@ -180,6 +192,9 @@ export interface Preview {
   stats: ImportStats
   /** How many changed products get a new name or category and keep their family. */
   kept_families?: number
+  /** The columns kept from every model, and those of them that were product data until now. */
+  private?: string[]
+  withdrawn?: string[]
   key: string[]
   new: { row: number; key: string; name: string | null }[]
   changed: {
@@ -230,6 +245,7 @@ export interface ProfileBody {
   budget_usd: number
   cost_cap_per_product_usd: { pilot: number; follower: number }
   pilots_per_family?: number
+  best_seller_by?: 'units' | 'revenue'
   pilot_release?: 'manual' | 'automatic'
   followers_start?: 'copy' | 'new'
   share_precedents?: boolean

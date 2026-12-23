@@ -104,7 +104,7 @@ def test_second_import_of_the_same_list_finds_every_product_unchanged(client, pr
     reordered = [[r[1], r[5], r[4], r[3], r[2], r[0]] for r in reversed(ROWS)]
     preview, done = run_import(client, pid, xlsx(reordered, header), source_id=source_id)
     assert preview["stats"] == {"rows": 3, "new": 0, "changed": 0, "unchanged": 3, "reappeared": 0,
-                                "missing": 0, "invalid": 0, "warnings": 0, "supplier": 0}
+                                "missing": 0, "invalid": 0, "warnings": 0, "supplier": 0, "sales": 0}
     assert {p["key"]: p["id"] for p in products(client, pid)} == ids
     assert all(p["revisions"] == 1 for p in products(client, pid))
 

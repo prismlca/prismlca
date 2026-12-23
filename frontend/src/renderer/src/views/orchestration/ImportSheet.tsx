@@ -1,6 +1,6 @@
 /**
  * Importing a product list, in three steps: choose the file, confirm how its columns map to product
- * fields, see what the import would change — then import exactly what was shown. The next delivery of the
+ * fields (or ask the model for a proposal, after choosing which columns it gets), see what the import would change — then import exactly what was shown. The next delivery of the
  * same list starts from the mapping it had last time. A quantity or supplier value column whose
  * values read two ways ("1.000 g") and do not show which holds the changes back until the person chooses its number format.
  */
@@ -8,7 +8,7 @@ import { useState } from 'react'
 
 import Overlay from '../../components/Overlay'
 import { SparkleIcon } from '../../components/icons'
-import { isSupplierField } from '../../../../shared/orchestration'
+import { PRODUCT_FIELDS, isSupplierField } from '../../../../shared/orchestration'
 import {
   orch,
   readBase64,
@@ -19,10 +19,12 @@ import {
   type SupplierImport
 } from './api'
 import { categorySpec } from './categorySpec'
+import { columnsForModel, withheld } from './confidentialColumns'
 import ImportPreview from './ImportPreview'
 import ImportRefusals from './ImportRefusals'
 import MappingTable, { keyOptions } from './MappingTable'
 import { numberOpen, numberSpec } from './numberFormat'
+import SuggestColumns from './SuggestColumns'
 import { keptUnitColumn, settledUnitColumns } from './unitColumn'
 
 interface Props {
@@ -40,6 +42,9 @@ function message(e: unknown): string {
 
 const IMPORTING = 'Importing…'
 
+/** The fields only one column can feed; categories may have several. */
+const ONE_COLUMN = new Set<string>(PRODUCT_FIELDS.map((f) => f.id).filter((id) => id !== 'category'))
+
 export default function ImportSheet({ portfolioId, sourceId, onClose, onImported }: Props): JSX.Element {
   const [inspection, setInspection] = useState<Inspection | null>(null)
   const [mapping, setMapping] = useState<Mapping | null>(null)
@@ -49,6 +54,8 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
   const [preview, setPreview] = useState<Preview | null>(null)
   // The mapping the shown changes were computed with: the import takes exactly that one.
   const [previewed, setPreviewed] = useState<Mapping | null>(null)
+  // The person is choosing which columns the model gets for its proposal.
+  const [choosing, setChoosing] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [refused, setRefused] = useState<SupplierImport | null>(null)
@@ -74,6 +81,7 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
     setWhy(res.suggestion.why)
     setNumberWhy(res.suggestion.number_why ?? {})
     setPreview(null)
+    setChoosing(false)
   }
 
   const onFile = async (file: File | undefined): Promise<void> => {
@@ -85,18 +93,23 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
     if (uploaded) await inspect(uploaded.upload_id, null)
   }
 
-  const suggest = async (): Promise<void> => {
+  const suggest = async (ticked: ReadonlySet<string>): Promise<void> => {
     if (!inspection || !mapping) return
-    const advice = await step('Asking the model…', () =>
-      window.prism.orchestration.suggestMapping(
-        portfolioId,
-        // A supplier value's column goes without its values: they are for the scoring only, never for a model.
-        inspection.columns.map((c) => ({
-          key: c.key,
-          examples: isSupplierField(mapping.columns[c.key]?.field ?? '') ? [] : c.examples
-        }))
+    const kept = withheld(inspection.columns, mapping, ticked)
+    setMapping(kept)
+    setWhy((cur) => ({
+      ...cur,
+      ...Object.fromEntries(
+        Object.keys(kept.columns)
+          .filter((k) => kept.columns[k] !== mapping.columns[k])
+          .map((k) => [k, 'withheld'])
       )
+    }))
+    const sent = columnsForModel(inspection.columns, kept, ticked)
+    const advice = await step('Asking the model…', () =>
+      window.prism.orchestration.suggestMapping(portfolioId, sent)
     )
+    setChoosing(false)
     if (!advice) return
     if (advice.error) {
       setError(advice.error)
@@ -108,9 +121,16 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
     // the model names no unit, and goes where its column feeds a field now.
     setMapping((cur) => {
       if (!cur) return cur
+      // A field that a column the model never saw holds stays with it.
+      const sentKeys = new Set(sent.map((c) => c.key))
+      const held = new Set(
+        Object.entries(cur.columns)
+          .filter(([label, spec]) => !sentKeys.has(label) && ONE_COLUMN.has(spec.field))
+          .map(([, spec]) => spec.field)
+      )
       // A column a person gave a part of the supplier value keeps it: the model never saw its values.
       const advised = Object.entries(advice.columns)
-        .filter(([label]) => !isSupplierField(cur.columns[label]?.field ?? ''))
+        .filter(([label, spec]) => !isSupplierField(cur.columns[label]?.field ?? '') && !held.has(spec.field))
         .map(([label, spec]) => {
           const had = cur.columns[label]
           const column = inspection.columns.find((c) => c.key === label)
@@ -226,6 +246,14 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
           </label>
         ) : preview ? (
           <ImportPreview preview={preview} />
+        ) : mapping && choosing ? (
+          <SuggestColumns
+            columns={inspection.columns}
+            mapping={mapping}
+            busy={!!busy}
+            onSend={(ticked) => void suggest(ticked)}
+            onCancel={() => setChoosing(false)}
+          />
         ) : mapping ? (
           <>
             <div className="orch-import-row">
@@ -258,8 +286,8 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
               <button
                 className="btn sm ico-label"
                 disabled={!!busy}
-                onClick={() => void suggest()}
-                title="Sends the column names and up to five values of each column to the portfolio’s classification model (Profile tab), in one short request"
+                onClick={() => setChoosing(true)}
+                title="First you choose which columns the model may see. Then their names and up to five values of each go to the portfolio’s classification model (Profile tab), in one short request"
               >
                 <SparkleIcon /> Suggest with AI
               </button>
@@ -309,7 +337,7 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
             </button>
             <button
               className="btn sm primary"
-              disabled={!!busy || !mapping || unanswered.length > 0}
+              disabled={!!busy || !mapping || choosing || unanswered.length > 0}
               onClick={() => void showPreview()}
             >
               Show changes

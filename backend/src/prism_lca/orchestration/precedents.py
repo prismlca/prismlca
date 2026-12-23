@@ -129,14 +129,22 @@ def start_of(task_id: str, made: Callable[[str], bool] | None = None) -> dict:
             plan.pop("start")
         if "start" in plan:
             start = plan["start"]
-            # The precedent's name follows renames, kept in the plan so that the briefing and the copy read it
+            # The precedent's name follows renames, and its product's name follows the product data (a column marked
+            # private is taken out of them), kept in the plan so that the briefing and the copy read it
             # from there: the copy is made from the model the binding names now, never from a name a later
             # model may have taken. A precedent deleted since is still named as it was.
             p = start.get("precedent")
             if p:
-                now = conn.execute("SELECT database, state FROM binding WHERE id = ?", (p["binding_id"],)).fetchone()
-                if now is not None and now["state"] != "deleted" and now["database"] != p["database"]:
-                    p["database"] = now["database"]
+                now = conn.execute(
+                    "SELECT b.database, b.state, json_extract(r.normalized, '$.name') AS product FROM binding b "
+                    "LEFT JOIN product_revision r ON r.id = b.product_revision_id WHERE b.id = ?",
+                    (p["binding_id"],)).fetchone()
+                kept = dict(p)
+                if now is not None:
+                    p["product"] = now["product"]
+                    if now["state"] != "deleted":
+                        p["database"] = now["database"]
+                if p != kept:
                     conn.execute("UPDATE task SET plan = ? WHERE id = ?", (json.dumps({**plan, "start": start}),
                                                                          task_id))
             return start

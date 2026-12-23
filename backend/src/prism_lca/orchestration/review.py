@@ -16,7 +16,8 @@ every red model (also the products the gates gave up on); confident but odd
 (the worker's own score high, the priority too); every product with a supplier value and every model off a
 reference (reference_check.py); a stratified sample of the rest — 5 % of each
 family, at least one — drawn by a fixed hash over all published models of the family, accepted ones
-included, so accepting a sampled model does not pull in another; green models the worker itself doubted;
+included, so accepting a sampled model does not pull in another; with it the best seller of each family, where the list
+gave sales figures (best_seller.py), told over all its published models for the same reason; green models the worker itself doubted;
 products the worker deferred; and models that went stale. Decision needs and pilot releases are listed with it
 (decisions.py, pilot_release.py).
 """
@@ -32,6 +33,8 @@ from prism_lca.engine._store import now_iso
 from prism_lca.engine.review_log import ReviewLogStore, grades_at
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import (
+    best_seller,
+    confidential,
     family_behind,
     reference_check,
     references,
@@ -566,6 +569,7 @@ def queue(portfolio_id: str, *, group: str | None = None, offset: int = 0, limit
         ev = evaluate(conn, portfolio_id)
         decisions = _decision_groups(conn, portfolio_id)
         pilots = _pilot_runs(conn, portfolio_id)
+        sellers = _best_sellers(conn, portfolio_id, ev["entries"])
     entries = ev["entries"]
     # Models given back to review without a run (returning.py) wait in a group of their own, each to be looked at:
     # in no other group, and never among the green ones "accept all green" takes.
@@ -591,9 +595,14 @@ def queue(portfolio_id: str, *, group: str | None = None, offset: int = 0, limit
         n = max(1, math.ceil(SAMPLE_SHARE * len(members)))
         for e in sorted(members, key=_rank)[:n]:
             if e.get("state") == "needs_review" and e["product_id"] not in shown:
-                e["sampled"] = "drawn"
+                e["sampled"] = "best_seller" if e["product_id"] in sellers else "drawn"
                 sample.append(e)
                 shown.add(e["product_id"])
+    for e in waiting:
+        if e["product_id"] in sellers and e["product_id"] not in shown:
+            e["sampled"] = "best_seller"
+            sample.append(e)
+            shown.add(e["product_id"])
     for e in waiting:
         if e["light"] == "green" and e.get("self_score") is not None and e["self_score"] <= DOUBTFUL \
                 and e["product_id"] not in shown:
@@ -623,6 +632,23 @@ def queue(portfolio_id: str, *, group: str | None = None, offset: int = 0, limit
         "thresholds": ev["thresholds"], "lead": ev["lead"], "groups": pages, "decisions": decisions,
         "pilots": pilots, "green_waiting": green, "counts": counts, "offset": offset if group else 0,
     }
+
+
+def _best_sellers(conn: sqlite3.Connection, portfolio_id: str, entries: list[dict]) -> set[str]:
+    """The best-selling product of each family among all its published models, accepted, red and outdated ones too: once
+    it is accepted, no runner-up takes its place in the sample. Only their ids leave here, never a figure."""
+    figures = confidential.sales(conn, portfolio_id)
+    if not figures:
+        return set()
+    profile = conn.execute("SELECT body FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
+                           (portfolio_id,)).fetchone()
+    by = best_seller.figure_of(_load(profile["body"]) if profile else None)
+    families: dict[str, list[dict]] = {}
+    for e in sorted(entries, key=_rank):
+        if e["kind"] == "published" and e["family"]:
+            families.setdefault(e["family"], []).append(e)
+    found = (best_seller.best(members, figures, by, "product_id") for members in families.values())
+    return {f[0]["product_id"] for f in found if f}
 
 
 def _off_reference(e: dict) -> bool:

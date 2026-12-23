@@ -168,6 +168,7 @@ export interface Profile {
   budget_usd?: number
   cost_cap_per_product_usd?: { pilot?: number; follower?: number }
   pilots_per_family?: number
+  best_seller_by?: 'units' | 'revenue'
   pilot_release?: 'manual' | 'automatic'
   followers_start?: 'copy' | 'new'
   share_precedents?: boolean

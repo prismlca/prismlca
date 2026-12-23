@@ -109,8 +109,8 @@ export interface ReviewItem {
   accepted_at: string | null
   /** In the red group: the worker trusted it, the signals do not. */
   confident_but_odd?: boolean
-  /** In the sample: drawn at random, or a green one the worker doubted. */
-  sampled?: 'drawn' | 'doubted' | null
+  /** In the sample: drawn at random, its family's best seller, or a green one the worker doubted. */
+  sampled?: 'drawn' | 'best_seller' | 'doubted' | null
   /** Given back to review without a run: what changed since a run built it. */
   after_build?: AfterBuild | null
   /** An outdated model: what only a new run answers, so it cannot go back to review without one; empty when

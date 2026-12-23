@@ -69,6 +69,11 @@ SUPPLIER = {"supplier_value": "value", "supplier_unit": "unit", "supplier_per": 
             "supplier_source": "source", "supplier_boundary": "boundary"}
 #: The one of them read as a number.
 SUPPLIER_VALUE = "supplier_value"
+#: Mapping targets for what no language model may see, kept apart as well (confidential.py): the sales figures, each
+#: with the name it is stored under, and any column a person marks private.
+SALES = {"sales_revenue": "revenue", "units_sold": "units"}
+PRIVATE = "private"
+CONFIDENTIAL = (*SALES, PRIVATE)
 #: Not a mapping target: the text of every delivered cell the import could not read, by field, with the unit the
 #: mapping gives its column. It stands among the fields so that it counts for the hash — a model built while the
 #: cell said "6 x 1,5 l" is out of date when it says "6 x 2 l", though neither was read. Never a value of the field
@@ -302,6 +307,20 @@ def number_text(value: Any) -> tuple[str, None] | None:
     return (text, None) if text and parse_number(text, DECIMAL_COMMA)[0] is not None else None
 
 
+#: A figure with a currency before it, or a currency or unit after it: "€ 1.234,50", "-12 EUR", "500 Stück".
+_FIGURE = re.compile(r"^((?:[A-Z]{3}|[^\w\s+-])\s?)?([+-]?\d[\d.,'\s]*)([^\d\s][^\d]{0,15})?$")
+
+
+def figure_text(value: Any) -> tuple[str, str | None] | None:
+    """The number and the currency or unit a cell of a sales column writes, in the form of :func:`quantity_text`;
+    None for anything else."""
+    text = clean_text(value) if isinstance(value, str) else None
+    match = _FIGURE.match(text) if text else None
+    if not match or parse_number(match.group(2), DECIMAL_COMMA)[0] is None:
+        return None
+    return match.group(2).strip(), (match.group(1) or match.group(3) or "").strip() or None
+
+
 @dataclass(frozen=True)
 class Quantity:
     value: float | None
@@ -491,6 +510,8 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
         field = spec.get("field", EXTRA)
         if field == IGNORE:
             continue
+        if field in CONFIDENTIAL:  # read by confidential.py, so that nothing here can pass it on
+            continue
         value = values.get(label)
         source = spec.get("unit_column")
         beside = unit_cell(values.get(source), source, source in unevaluated) if source else None
@@ -602,12 +623,12 @@ def _unread(provenance: dict) -> dict[str, str]:
 def _cell_entry(label: str, value: Any, number_format: str | None, quantity: Quantity, beside: UnitCell | None,
                 source: str | None) -> dict[str, Any]:
     """The provenance of one quantity cell. A number read with the unit beside it is quoted with that unit
-    ("250 ml"), and its unit column is named; one that could not be read keeps both cells apart."""
+    ("250 ml"); one that could not be read keeps both cells apart. Either way the unit column is named."""
     entry: dict[str, Any] = {"column": label, "from": clean_text(value)} | _read_with(value, number_format)
     if quantity.value is None:
         entry.update(missing=True, problem=quantity.problem)
         if beside and beside.text:
-            entry["unit"] = beside.unit or beside.text
+            entry.update(unit=beside.unit or beside.text, unit_column=source)
         return entry
     written = quantity_text(value)
     if beside and beside.unit and not (written and written[1]):

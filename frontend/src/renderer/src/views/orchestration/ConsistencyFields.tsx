@@ -1,5 +1,6 @@
 /**
- * How a batch run keeps a family alike: how many pilots each family builds first, who releases the family
+ * How a batch run keeps a family alike: how many pilots each family builds first, which sales figure makes its best
+ * seller the first of them, who releases the family
  * before its followers start (you, or the run itself), how a follower starts — as a copy of the closest released
  * model of its family, or built new with that model beside it to read — and whether products learn from
  * each other's models at all. What a follower may cost stands beside a pilot's cap (BudgetFields).
@@ -34,6 +35,20 @@ export default function ConsistencyFields({ draft, edit, apply }: Props): JSX.El
           onChange={(e) => edit({ pilots_per_family: Math.round(Number(e.target.value)) })}
           onBlur={() => void apply()}
         />
+      </Row>
+      <Row
+        label="Best seller by"
+        hint="Where the product list brings sales figures, a family’s first pilot is its best seller among the typical sizes, or of any size once it makes up two thirds of the family’s sales. The review sample holds the best seller too. This says which figure counts when the list has both. Only the program uses the figures; no AI sees them."
+      >
+        <select
+          className="orch-select"
+          aria-label="Best seller by"
+          value={draft.best_seller_by === 'revenue' ? 'revenue' : 'units'}
+          onChange={(e) => void apply({ ...draft, best_seller_by: e.target.value as 'units' | 'revenue' })}
+        >
+          <option value="units">units sold</option>
+          <option value="revenue">sales revenue</option>
+        </select>
       </Row>
       <Row
         label="Release pilots"

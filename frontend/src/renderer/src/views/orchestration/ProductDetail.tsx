@@ -11,6 +11,9 @@ import ProductReview from './ProductReview'
 import { STATE_LABEL, sinceText } from './ProductTable'
 import type { Scores } from './reviewApi'
 
+const amount = (f: { value: number; unit: string | null }): string =>
+  `${f.value.toLocaleString('en')}${f.unit ? ` ${f.unit}` : ''}`
+
 const LABEL = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.label]))
 
 function fieldLabel(key: string): string {
@@ -78,6 +81,12 @@ export default function ProductDetail(props: Props): JSX.Element {
         ? Object.entries(v as Record<string, unknown>).map(([label, x]) => [`extra.${label}`, x] as const)
         : [[k, v] as const]
   )
+  const secret = p.confidential
+  const hidden: [string, string][] = [
+    ...(secret?.revenue ? [['Sales revenue', amount(secret.revenue)] as [string, string]] : []),
+    ...(secret?.units ? [['Units sold', amount(secret.units)] as [string, string]] : []),
+    ...Object.entries(secret?.columns ?? {}).map(([k, v]) => [k, v ?? '—'] as [string, string])
+  ]
   const missing = Object.entries(p.provenance).filter(([, prov]) => prov.missing)
 
   return (
@@ -153,6 +162,22 @@ export default function ProductDetail(props: Props): JSX.Element {
           ))}
         </tbody>
       </table>
+
+      {hidden.length ? (
+        <>
+          <div className="subj-subhead">Private (no AI sees it)</div>
+          <table className="orch-kv" aria-label="Private data">
+            <tbody>
+              {hidden.map(([k, v]) => (
+                <tr key={k}>
+                  <th>{k}</th>
+                  <td>{v}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      ) : null}
 
       <div className="subj-subhead">Deliveries</div>
       <ul className="orch-history">
