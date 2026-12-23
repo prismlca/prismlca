@@ -4,6 +4,7 @@
  * decision needs. Every move names the lease the worker holds; a move that finds another lease or state
  * does nothing, and says so.
  */
+import type { PilotChoice, RunShown } from '../../shared/orchestration'
 import type { TaskStart } from './consistencyRecords'
 import { call, type Transport } from './coreCalls'
 import type { FamilyCheck } from './familyCheck'
@@ -198,12 +199,18 @@ export type AssumptionTarget =
   | { kind: 'parameter'; database: string; name: string }
 
 export const runs = {
-  create: (api: Transport, portfolioId: string, productIds: string[], title?: string) =>
+  create: (
+    api: Transport,
+    portfolioId: string,
+    productIds: string[],
+    pilots: PilotChoice[] = [],
+    shown?: RunShown
+  ) =>
     call<{ run: { id: string }; skipped: Array<{ product_id: string; reason: string }> }>(
       api,
       'POST',
       `${R}/portfolios/${enc(portfolioId)}/runs`,
-      { product_ids: productIds, ...(title ? { title } : {}) }
+      { product_ids: productIds, ...(pilots.length ? { pilots } : {}), ...(shown ? { shown } : {}) }
     ),
   list: (api: Transport, portfolioId: string) =>
     call<{ runs: Array<Record<string, unknown>>; dearest_request_usd: number; ledger_requests: number }>(

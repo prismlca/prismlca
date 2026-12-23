@@ -10,6 +10,7 @@ pilot whatever its size. The second has complete data from the other end of the 
 (where the family's questions differ most), then the next most complete. A product with the same ingredient list as a pilot
 already chosen (its refill pack, its larger bottle) comes after the others: it would build the same recipe again. A product without a family has nothing to learn
 from and is a pilot of its own. Every other product is a follower. With no pilot, the run starts in its series.
+Before the start, a person may choose a family's pilots instead (pilot_choice.py).
 
 **The wave.** While a run is in its ``pilots`` phase it takes pilots, and followers only of families that wait for no
 release; once nothing of that is left, it pauses for ``pilots`` (runs.take_next). Who releases a family, a person or
@@ -35,19 +36,20 @@ from prism_lca.orchestration import (  # runs as a module: it imports this one
     cited_datasets,
     confidential,
     knowledge,
+    pilot_choice,
     pilot_release,
     runs,
     setting_doubts,
     store,
 )
 from prism_lca.orchestration.normalize import MEASURED_BASES, field_kind
+from prism_lca.orchestration.pilot_choice import MAX_PILOTS
 from prism_lca.orchestration.profile_format import default_body
 
 #: What a profile without ``pilots_per_family`` builds (a new profile says 1: profile_format.py).
 DEFAULT_PILOTS = 2
 #: How far from the family's median a size still counts as typical: half as large again, either way.
 TYPICAL_FACTOR = 1.5
-MAX_PILOTS = 3
 #: The fields whose presence makes a product's data "complete" for choosing pilots.
 COMPLETENESS = ("mass_net", "mass_gross", "volume", "area", "length", "count", "ingredients", "materials", "packaging",
                 "description", "dimensions", "origin_country", "manufacturer", "brand")
@@ -149,7 +151,7 @@ def plan_roles(conn: sqlite3.Connection, portfolio_id: str, products: list[dict]
     has its ``rank`` in its family, the order it is built in (1 for a pilot without a family). The figures the best
     seller is chosen by never leave this function: a reason names the figure, not its value."""
     n = pilots_per_family(profile)
-    released = released_families(conn, portfolio_id, profile.get("pilot_release") == "automatic")
+    released = released_families(conn, portfolio_id, _automatic(profile))
     out: dict[str, dict] = {}
     families: dict[str, list[dict]] = {}
     figures = confidential.sales(conn, portfolio_id) if conn is not None and n else {}
@@ -207,47 +209,65 @@ def plan_roles(conn: sqlite3.Connection, portfolio_id: str, products: list[dict]
             out[c["id"]] = {"role": "pilot", "reason": why, "rank": rank}
         for m in members:
             if id(m) not in picked:
-                out[m["id"]] = {"role": "follower", "reason": "It follows its family's pilots."}
+                out[m["id"]] = {"role": "follower", "reason": pilot_choice.FOLLOWS}
     return out
 
 
-def preview(portfolio_id: str, product_ids: list[str], profile: dict | None) -> dict:
-    """What a run over these products would do first: its pilots per family, and how many follow. Without
-    ``profile``, the portfolio's current one: before its first revision, the profile a portfolio starts from,
+def _automatic(profile: dict) -> bool:
+    return profile.get("pilot_release") == "automatic"
+
+
+def preview(portfolio_id: str, product_ids: list[str], profile: dict | None, choice: list[dict] | None = None) -> dict:
+    """What a run over these products would do first: its pilots per family, and how many follow, with the pilots a
+    person chose (``choice``, pilot_choice.py) in place of the suggested ones. ``left_out`` counts the products a run
+    would not take (runs.why_left_out), and ``families`` are those whose pilots can be chosen. Without ``profile``, the portfolio's current one: before its first revision, the profile a portfolio starts from,
     which the Profile tab shows and the first save keeps."""
     with store.reading() as conn:
         if conn is None:
-            return {"pilots": [], "followers": 0, "pilots_per_family": DEFAULT_PILOTS, "pilot_release": "manual"}
+            return {"pilots": [], "followers": 0, "pilots_per_family": DEFAULT_PILOTS, "pilot_release": "manual",
+                    "left_out": 0, "families": [], "max_pilots": MAX_PILOTS}
         if profile is None:
             row = conn.execute("SELECT body FROM profile_revision WHERE portfolio_id = ? ORDER BY rev DESC LIMIT 1",
                                (portfolio_id,)).fetchone()
             profile = json.loads(row["body"]) if row else default_body([])
-        rows = products_of(conn, portfolio_id, product_ids)
-        roles = plan_roles(conn, portfolio_id, rows, profile)
+        wanted = list(dict.fromkeys(product_ids))
+        rows = products_of(conn, portfolio_id,
+                           [i for i in wanted if runs.why_left_out(conn, portfolio_id, i) is None])
+        suggested = plan_roles(conn, portfolio_id, rows, profile)
+        released = released_families(conn, portfolio_id, _automatic(profile))
+        roles = pilot_choice.apply(suggested, rows, choice or [], released)
     pilots = [{"product_id": r["id"], "product": r["fields"].get("name"), "family": r["family"],
-               "reason": roles[r["id"]]["reason"]} for r in rows if roles[r["id"]]["role"] == "pilot"]
+               "reason": roles[r["id"]]["reason"]}
+              for r in pilot_choice.in_order(roles, rows)]
     followers = sum(1 for r in rows if roles[r["id"]]["role"] == "follower")
     return {"pilots": pilots, "followers": followers, "pilots_per_family": pilots_per_family(profile),
-            "pilot_release": profile.get("pilot_release") or "manual"}
+            "pilot_release": profile.get("pilot_release") or "manual", "left_out": len(wanted) - len(rows),
+            "families": pilot_choice.families(suggested, rows, released), "max_pilots": MAX_PILOTS}
 
 
 def products_of(conn: sqlite3.Connection, portfolio_id: str, ids: list[str]) -> list[dict]:
     out = []
     for pid in dict.fromkeys(ids):
         row = conn.execute(
-            "SELECT p.id, p.family_key, pr.normalized FROM product p JOIN product_revision pr "
+            "SELECT p.id, p.external_key, p.family_key, pr.normalized FROM product p JOIN product_revision pr "
             "ON pr.id = p.current_revision_id WHERE p.id = ? AND p.portfolio_id = ?", (pid, portfolio_id)
         ).fetchone()
         if row is not None:
-            out.append({"id": row["id"], "family": row["family_key"], "fields": json.loads(row["normalized"])})
+            out.append({"id": row["id"], "key": row["external_key"], "family": row["family_key"],
+                        "fields": json.loads(row["normalized"])})
     return out
 
 
-def assign(conn: sqlite3.Connection, run_id: str, portfolio_id: str, profile: dict) -> str:
-    """Give the run's tasks their roles; answers the phase the run starts in."""
+def assign(conn: sqlite3.Connection, run_id: str, portfolio_id: str, profile: dict, choice: list[dict],
+           shown: dict | None = None) -> str:
+    """Give the run's tasks their roles, with the pilots a person chose (``choice``) in place of the suggested ones;
+    answers the phase the run starts in. ``shown`` is what the start dialog said (pilot_choice.check_shown)."""
     tasks = conn.execute("SELECT id, product_id FROM task WHERE run_id = ? ORDER BY sort", (run_id,)).fetchall()
     rows = products_of(conn, portfolio_id, [t["product_id"] for t in tasks])
-    roles = plan_roles(conn, portfolio_id, rows, profile)
+    roles = pilot_choice.apply(plan_roles(conn, portfolio_id, rows, profile), rows, choice,
+                               released_families(conn, portfolio_id, _automatic(profile)))
+    if shown is not None:
+        pilot_choice.check_shown(roles, rows, shown)
     family = {r["id"]: r["family"] for r in rows}
     ranks: dict[str, list[tuple[int, str]]] = {}
     for t in tasks:

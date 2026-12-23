@@ -24,6 +24,7 @@ from prism_lca.orchestration import (
     worker_knowledge,
 )
 from prism_lca.orchestration.deps import DEPENDENCIES
+from prism_lca.orchestration.pilot_choice import MAX_PILOTS
 from prism_lca.orchestration.portfolios import check_portfolio
 
 router = APIRouter(prefix="/orchestration", tags=["orchestration"], dependencies=DEPENDENCIES)
@@ -92,8 +93,15 @@ class SettleBody(BaseModel):
     note: str = Field(max_length=knowledge_conflicts.MAX_NOTE)
 
 
+class PilotChoice(BaseModel):
+    """The pilots a person chose for a family, in the order they are built (pilot_choice.py)."""
+    family: str = Field(min_length=1, max_length=200)
+    product_ids: list[str] = Field(min_length=1, max_length=MAX_PILOTS)
+
+
 class PlanBody(BaseModel):
     product_ids: list[str] = Field(min_length=1, max_length=5000)
+    pilots: list[PilotChoice] = Field(default_factory=list, max_length=5000)
 
 
 class ReleaseDecision(BaseModel):
@@ -208,7 +216,7 @@ def worker_claim(attempt_id: str, body: ClaimBody) -> dict:
 # -- the pilot wave ---------------------------------------------------------------------------------------
 @router.post("/portfolios/{portfolio_id}/runs/plan", summary="Which products a run would build first as pilots")
 def plan_run(portfolio_id: str, body: PlanBody) -> dict:
-    return pilots.preview(portfolio_id, body.product_ids, None)
+    return pilots.preview(portfolio_id, body.product_ids, None, [c.model_dump() for c in body.pilots])
 
 
 @router.get("/runs/{run_id}/pilots", summary="The run's pilots per family, for their release")
