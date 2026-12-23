@@ -125,12 +125,14 @@ def test_a_model_from_before_the_record_has_seen_what_was_written_before_its_bui
         conn.execute("UPDATE knowledge_version SET created_at = '2999-01-01' WHERE knowledge_id = ?", (late,))
         assert started > "2000-01-01"
     # The file as a build before this record left it (no table, no columns of its own), then the migration that
-    # adds them, run on the file. Only that one: a later migration cannot run twice.
+    # adds them and the later one that writes the table anew, run on the file. No other: they cannot run twice.
     with store.held():
         raw = sqlite3.connect(store.data_dir() / store.DB_NAME)
         raw.executescript("DROP TABLE knowledge_seen; ALTER TABLE work_target DROP COLUMN entries; "
                           "ALTER TABLE backup DROP COLUMN seen;")
-        raw.executescript(next(m for m in schema.MIGRATIONS if "CREATE TABLE knowledge_seen" in m))
+        for m in schema.MIGRATIONS:
+            if "CREATE TABLE knowledge_seen" in m:
+                raw.executescript(m)
         raw.close()
     assert _open(binding) == [(late, 1)]
 

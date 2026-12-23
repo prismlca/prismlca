@@ -1,8 +1,8 @@
 """The pre-check of a knowledge re-check: before its start, a model reads each target's finished model against the
-knowledge entries open for it and says which would change it. Advice for the person who starts the re-check and
-nothing else: no target is left out because of it, no entry counts as seen, no model is touched.
+knowledge entries open for it and says which would change it. Advice for the person who starts the re-check: by itself
+it leaves no target out, lets no entry count as seen and touches no model.
 
-Responsible for three things; the request itself is the main process's (precheck.ts):
+Responsible for four things; the request itself is the main process's (precheck.ts):
 
 - **The dossier** of a target (:func:`dossier`): what the judgement needs and the worker's briefing does not hold —
   the product data, every process with its exchanges (dataset, amount, formula, tags, comment) and the parameters. The
@@ -12,6 +12,9 @@ Responsible for three things; the request itself is the main process's (precheck
 - **The verdicts** (:func:`save`), kept per model and entry with the state they were given for: the entry's version,
   the model's hash, the product's current data and the family. Another state, and the verdict no longer shows
   (:data:`HOLDS`); asked again, only what has no verdict is sent.
+- **Leaving out** (:func:`leave_out`): on a person's word, the targets with nothing to change get no worker. Until the
+  start that is a mark on the target, taken back as easily; the start (:func:`settle`) records their entries as seen by
+  the pre-check, which holds for exactly that state (knowledge_seen.py).
 - **The journal** (:func:`book`): one row per provider request, booked as it is reported.
 """
 from __future__ import annotations
@@ -27,6 +30,7 @@ from prism_lca.engine._store import now_iso
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import store
+from prism_lca.orchestration.knowledge_seen import PRECHECK
 from prism_lca.orchestration.model_index import index
 
 RESULTS = ("needs_work", "satisfied", "not_applicable", "unclear")
@@ -92,9 +96,32 @@ def standing(entries: list[dict] | None, given: list[dict]) -> str | None:
     return "nothing" if all(v["result"] in NOTHING for v in given) else "work"
 
 
+def is_left_out(target: sqlite3.Row) -> bool:
+    return (_load(target["choice"]) or {}).get("kind") == PRECHECK
+
+
+def _nothing(conn: sqlite3.Connection, order_id: str) -> set[str]:
+    """The products whose target could be left out: every entry judged to change nothing, no other answer given, and
+    no newer product data waiting — a worker brings the model up to those, whatever the entries say."""
+    given = verdicts(conn, order_id)
+    return {t["product_id"] for t in conn.execute(
+        "SELECT wt.product_id, wt.entries, wt.choice FROM work_target wt JOIN binding b ON b.id = wt.binding_id "
+        "JOIN product p ON p.id = wt.product_id WHERE wt.work_order_id = ? AND wt.verdict = 'ambiguous' "
+        "AND b.product_revision_id = p.current_revision_id", (order_id,))
+        if (not t["choice"] or is_left_out(t))
+        and standing(_load(t["entries"]), given.get(t["product_id"], [])) == "nothing"}
+
+
+def left_out(conn: sqlite3.Connection, order_id: str) -> set[str]:
+    """The products a person left out on the pre-check's word."""
+    return {t["product_id"] for t in conn.execute(
+        "SELECT product_id, choice FROM work_target WHERE work_order_id = ? AND choice IS NOT NULL", (order_id,))
+        if is_left_out(t)}
+
+
 def summary(conn: sqlite3.Connection, order_id: str) -> dict:
-    """How far the pre-check of an order is: its targets by what the verdicts come to, those still to ask, and what
-    its requests have cost."""
+    """How far the pre-check of an order is: its targets by what the verdicts come to, those still to ask, how many
+    a person left out and how many more could be, and what its requests have cost."""
     given = verdicts(conn, order_id)
     counts = {"nothing": 0, "work": 0, "open": 0}
     for t in conn.execute("SELECT product_id, entries FROM work_target WHERE work_order_id = ? AND "
@@ -103,7 +130,8 @@ def summary(conn: sqlite3.Connection, order_id: str) -> dict:
             counts[standing(entries, given.get(t["product_id"], [])) or "open"] += 1
     spent = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM precheck_ledger WHERE work_order_id = ?",
                          (order_id,)).fetchone()[0]
-    return {**counts, "spent_usd": spent}
+    out = left_out(conn, order_id)
+    return {**counts, "left_out": len(out), "can_leave_out": len(_nothing(conn, order_id) - out), "spent_usd": spent}
 
 
 def waiting(order_id: str) -> dict:
@@ -119,6 +147,58 @@ def waiting(order_id: str) -> dict:
             if entries and standing(entries, given[t["product_id"]]) is None:
                 out.append(t["product_id"])
     return {"portfolio_id": order["portfolio_id"], "products": out}
+
+
+# -- leaving targets out ---------------------------------------------------------------------------------
+_MARK = json.dumps({"kind": PRECHECK})
+
+
+def leave_out(order_id: str, out: bool, product_id: str | None = None) -> None:
+    """Leave the draft's targets with nothing to change out of the check, or take that back (``out`` False): all of
+    them, or one product's. A mark on the target; nothing counts as seen before the start."""
+    with store.writing() as conn:
+        _draft(_order(conn, order_id))
+        products = _nothing(conn, order_id) if out else left_out(conn, order_id)
+        if product_id is not None:
+            if out and product_id not in products:
+                raise PrismError("The pre-check does not say that nothing is to change in this model as it is now.",
+                                 code="invalid_value", status_code=409)
+            products &= {product_id}
+        _mark(conn, order_id, products, _MARK if out else None)
+
+
+def _mark(conn: sqlite3.Connection, order_id: str, products: set[str], mark: str | None) -> None:
+    conn.executemany("UPDATE work_target SET choice = ? WHERE work_order_id = ? AND product_id = ?",
+                     [(mark, order_id, p) for p in products])
+
+
+def keep_left_out(conn: sqlite3.Connection, order_id: str, before: set[str]) -> None:
+    """After a new dry run: what was left out ``before`` stays so where the verdicts still say nothing is to change."""
+    if before:
+        _mark(conn, order_id, before & _nothing(conn, order_id), _MARK)
+
+
+def settle(conn: sqlite3.Connection, order_id: str) -> None:
+    """At the start, in its transaction, after the entries were frozen: the entries of the targets left out count as
+    seen by the pre-check. Refused when one of them is in another state than the verdicts were given for, or has other
+    entries open: nobody judged those."""
+    out = left_out(conn, order_id)
+    # A target with nothing open any more ends unchanged by itself.
+    moved = out - _nothing(conn, order_id) - {t["product_id"] for t in conn.execute(
+        "SELECT product_id FROM work_target WHERE work_order_id = ? AND entries = '[]'", (order_id,))}
+    if moved:
+        raise PrismError(f"{len(moved)} model(s) left out by the pre-check, or the entries open for them, changed since "
+                         "the dry run.", code="dry_run_outdated", status_code=409, hint="Dry run again, then start.")
+    given = verdicts(conn, order_id)
+    for t in conn.execute("SELECT wt.product_id, wt.binding_id, wt.fingerprint, p.current_revision_id, p.family_key "
+                          "FROM work_target wt JOIN product p ON p.id = wt.product_id WHERE wt.work_order_id = ?",
+                          (order_id,)).fetchall():
+        if t["product_id"] in out:
+            conn.executemany(
+                "INSERT OR REPLACE INTO knowledge_seen (binding_id, knowledge_id, version, how, reason, "
+                "product_revision_id, family_key, fingerprint, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [(t["binding_id"], v["id"], v["version"], PRECHECK, v["reason"], t["current_revision_id"],
+                  t["family_key"], t["fingerprint"], now_iso()) for v in given[t["product_id"]]])
 
 
 # -- the dossier ----------------------------------------------------------------------------------------

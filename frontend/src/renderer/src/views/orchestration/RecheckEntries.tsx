@@ -4,7 +4,14 @@
  * each, with its reason. An entry without an answer stays open for the model and comes up in the next re-check;
  * one answered as contradicting something else waits until that is resolved on the Knowledge tab.
  */
-import type { PrecheckVerdict, RecheckAnswer, RecheckEntry } from './workOrderApi'
+import {
+  workOrderApi,
+  type PrecheckVerdict,
+  type RecheckAnswer,
+  type RecheckEntry,
+  type WorkOrder,
+  type WorkTarget
+} from './workOrderApi'
 
 const RESULT_LABEL: Record<RecheckAnswer['result'], string> = {
   applied: 'applied',
@@ -47,6 +54,39 @@ export function RecheckEntries({
         </li>
       ))}
     </ul>
+  )
+}
+
+/** A target a person left out of a draft on the pre-check's word: a click gives it to the worker after all. Once
+ *  started, its result says so. */
+export function LeftOut({
+  order,
+  target: t,
+  onOrder,
+  onError
+}: {
+  order: WorkOrder
+  target: WorkTarget
+  onOrder: (order: WorkOrder) => void
+  onError: (message: string) => void
+}): JSX.Element | null {
+  if (order.state !== 'draft') return null
+  return (
+    <div className="orch-wo-row">
+      <span className="hint-sm">No AI worker: the pre-check found nothing to change.</span>
+      <button
+        className="btn sm"
+        aria-label={`Check ${t.product_name ?? t.product_id} after all`}
+        onClick={() =>
+          void workOrderApi
+            .leaveOut(order.id, false, t.product_id)
+            .then(onOrder)
+            .catch((e: unknown) => onError(e instanceof Error ? e.message : String(e)))
+        }
+      >
+        Check after all
+      </button>
+    </div>
   )
 }
 

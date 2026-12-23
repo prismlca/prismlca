@@ -659,7 +659,7 @@ MIGRATIONS: list[str] = [
     # What a pre-check said of a model's open knowledge entries (knowledge_precheck.py), for the state it read, and
     # the journal of its requests.
     """
-    CREATE TABLE knowledge_precheck (        -- advice only: an entry stays open whatever it says
+    CREATE TABLE knowledge_precheck (        -- an entry stays open unless a person leaves its model out
       binding_id TEXT NOT NULL,
       knowledge_id TEXT NOT NULL,
       version INTEGER NOT NULL,
@@ -707,6 +707,30 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX knowledge_conflict_entry ON knowledge_conflict(knowledge_id, closed_at);
     CREATE INDEX knowledge_conflict_other ON knowledge_conflict(other);
+    """,
+    # 16 — an entry can count as seen by the pre-check's verdict (knowledge_precheck.py), for the model hash it read.
+    # SQLite changes no CHECK in place, so the table is written anew.
+    """
+    CREATE TABLE knowledge_seen_new (
+      binding_id TEXT NOT NULL,
+      knowledge_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      how TEXT NOT NULL CHECK (how IN ('shown','applied','satisfied','not_applicable','precheck')),
+      reason TEXT,
+      task_id TEXT,
+      attempt_id TEXT,
+      product_revision_id TEXT NOT NULL,
+      family_key TEXT,
+      at TEXT NOT NULL,
+      fingerprint TEXT,                     -- 'precheck' only: the model hash the verdict was given for
+      PRIMARY KEY (binding_id, knowledge_id, version)
+    );
+    INSERT INTO knowledge_seen_new (binding_id, knowledge_id, version, how, reason, task_id, attempt_id,
+        product_revision_id, family_key, at)
+      SELECT binding_id, knowledge_id, version, how, reason, task_id, attempt_id, product_revision_id, family_key, at
+      FROM knowledge_seen;
+    DROP TABLE knowledge_seen;
+    ALTER TABLE knowledge_seen_new RENAME TO knowledge_seen;
     """,
 ]
 

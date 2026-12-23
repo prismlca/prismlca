@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 
 import type { ConfirmSpec } from '../ConfirmDialog'
 import Pager from './Pager'
-import { RecheckAnswers, RecheckEntries } from './RecheckEntries'
+import { LeftOut, RecheckAnswers, RecheckEntries } from './RecheckEntries'
 import { workOrderApi, type Outcome, type Verdict, type WorkOrder, type WorkTarget } from './workOrderApi'
 import { OUTCOME_LABEL, opText, scoreText, verdictLabels } from './workOrderText'
 
@@ -221,7 +221,7 @@ export default function WorkTargets(props: Props): JSX.Element {
                 <td className="orch-name">{t.product_name ?? t.product_id}</td>
                 <td>{t.model ?? <i>none</i>}</td>
                 <td>
-                  <b>{verdictLabels(order)[t.verdict]}</b>
+                  <b>{t.choice?.kind === 'precheck' ? 'Left out' : verdictLabels(order)[t.verdict]}</b>
                   {t.ops.length ? (
                     <ul className="orch-wo-ops">
                       {t.ops.map((o) => (
@@ -237,6 +237,9 @@ export default function WorkTargets(props: Props): JSX.Element {
                       </span>
                     ))}
                   {t.entries ? <RecheckEntries entries={t.entries} precheck={t.precheck} /> : null}
+                  {t.choice?.kind === 'precheck' ? (
+                    <LeftOut order={order} target={t} onOrder={props.onOrder} onError={onError} />
+                  ) : null}
                   {answering(t) ? <Answer {...props} t={t} /> : null}
                 </td>
                 <td>

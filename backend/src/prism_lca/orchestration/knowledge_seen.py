@@ -9,6 +9,11 @@ knowledge base shows them none. An entry is **open** for a model while it holds 
 the model's family, or for every family, at a version the model has not seen. Nothing else closes it: a
 ``knowledge_use`` row alone proves nothing, since ``apply`` writes one at once, also in an attempt that fails.
 
+One kind of row stands on no worker: ``precheck``, for the entries of a model a person left out of a re-check because
+the pre-check found nothing to change in it (knowledge_precheck.py). It is the word of one model that read the state
+as it was, so it holds for that state only: any change to the model, or newer product data, opens the entry again. A
+model index marked stale opens it too: it is no evidence until a refresh compares the model again.
+
 A row holds for the product data and the family it was written under: new product data or another family opens
 the entries again. A restored backup puts back what the model had seen when it was taken. A failed, deferred or cancelled attempt
 writes nothing, so what it was shown stays open. Models published before this record existed got their rows
@@ -26,6 +31,8 @@ from prism_lca.orchestration import knowledge, knowledge_conflicts
 
 #: How a model came to have seen an entry; ``unclear`` is a re-check's answer that closes nothing.
 HOW = ("shown", "applied", "satisfied", "not_applicable")
+#: Not a worker's: the model was left out of a re-check on the pre-check's word.
+PRECHECK = "precheck"
 ANSWERS = ("applied", "satisfied", "not_applicable", "unclear")
 
 #: The entries open for the model of binding ``b``, product ``p`` (a WHERE clause over ``knowledge k``): not seen, and
@@ -33,7 +40,9 @@ ANSWERS = ("applied", "satisfied", "not_applicable", "unclear")
 OPEN = (
     "k.portfolio_id = p.portfolio_id AND k.state = 'active' AND (k.family_key IS NULL OR k.family_key = p.family_key) "
     "AND NOT EXISTS (SELECT 1 FROM knowledge_seen s WHERE s.binding_id = b.id AND s.knowledge_id = k.id "
-    "AND s.version = k.version AND s.product_revision_id = b.product_revision_id AND s.family_key IS p.family_key) "
+    "AND s.version = k.version AND s.product_revision_id = b.product_revision_id AND s.family_key IS p.family_key "
+    f"AND (s.how != '{PRECHECK}' OR (s.product_revision_id = p.current_revision_id AND s.fingerprint = "
+    "(SELECT im.fingerprint FROM idx_model im WHERE im.model = b.database AND im.stale = 0)))) "
     f"AND NOT EXISTS ({knowledge_conflicts.HELD})"
 )
 
@@ -97,11 +106,14 @@ def record(conn: sqlite3.Connection, binding_id: str, task_id: str, attempt_id: 
         "product_revision_id, family_key, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT (binding_id, knowledge_id, version) DO UPDATE SET how = excluded.how, reason = excluded.reason, "
         "task_id = excluded.task_id, attempt_id = excluded.attempt_id, "
-        "product_revision_id = excluded.product_revision_id, family_key = excluded.family_key, at = excluded.at "
+        "product_revision_id = excluded.product_revision_id, family_key = excluded.family_key, at = excluded.at, "
+        "fingerprint = excluded.fingerprint "
         # Seen again under the same product data and family adds nothing: the row keeps when, and by which task, it
-        # was first seen. A judgment, or other product data or another family, takes the row.
+        # was first seen. A judgment, or other product data or another family, takes the row; so does anything a
+        # worker saw where only the pre-check's word stood.
         "WHERE excluded.how != 'shown' OR knowledge_seen.product_revision_id != excluded.product_revision_id "
-        "OR knowledge_seen.family_key IS NOT excluded.family_key",
+        "OR knowledge_seen.family_key IS NOT excluded.family_key "
+        f"OR knowledge_seen.how = '{PRECHECK}'",
         [(binding_id, kid, version, how, reason, task_id, attempt_id, ctx["product_revision_id"], ctx["family_key"], at)
          for (kid, version), (how, reason) in rows.items()])
 

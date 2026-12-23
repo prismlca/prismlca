@@ -81,8 +81,11 @@ page writes a model.
   model, the provider and about what it costs), "Pre-check" sends one request per model ("Pre-checking… 3 of 39",
   "Stop the pre-check"; Dry run and Start wait). Then each entry says "Pre-check: would change the model", "already
   followed", "does not apply" or "unclear", with the reason; the group counts the models with nothing to change, and
-  "Which targets" filters by it ("Pre-check: nothing to change (n)"). It is advice: every target still goes to the AI
-  worker. A verdict goes when the model, its product data, its family or the entry changes. Start asks like
+  "Which targets" filters by it ("Pre-check: nothing to change (n)"). It is advice until "Leave <n> models out"
+  is clicked: then those targets are "Left out" ("No AI worker: the pre-check found nothing to change.") and Start gives them no AI
+  worker (result "Skipped") and counts their entries as seen by the pre-check. "Check all again" and, per target,
+  "Check <product> after all" take it back before the start; a new dry run keeps it. A verdict, and what was left out
+  on its word, goes when the model, its product data, its family or the entry changes. Start asks like
   any order whose targets go to the AI worker. After the run each target's result lists "What the AI worker
   answered" per entry ("applied", "already followed", "does not apply", "unclear, still open", "unclear, contradicts K-…", with the reason). A
   batch run that builds models proposes this draft when it ends and an entry is open for one of its portfolio's

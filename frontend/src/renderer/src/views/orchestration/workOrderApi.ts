@@ -56,7 +56,8 @@ export interface WorkTarget {
     inputs: Array<{ step: number; process?: string; uid?: string; label?: string | null; why: string }>
     options: TargetOption[]
   } | null
-  choice: { kind: 'option' | 'agent' | 'skip'; database?: string; code?: string } | null
+  /** `precheck`: a person left the target out because the pre-check found nothing to change (`leaveOut`). */
+  choice: { kind: 'option' | 'agent' | 'skip' | 'precheck'; database?: string; code?: string } | null
   run_id: string | null
   task: {
     id: string
@@ -122,8 +123,16 @@ export interface WorkOrder {
    *  their family was set. */
   family_behind?: number
   /** For a knowledge re-check: how many targets a pre-check found nothing to change in, how many it did or could not
-   *  tell, how many have an entry without a verdict, and what its requests cost. */
-  precheck?: { nothing: number; work: number; open: number; spent_usd: number } | null
+   *  tell, how many have an entry without a verdict, how many a person left out on its word and how many more could
+   *  be (not one with newer product data waiting), and what its requests cost. */
+  precheck?: {
+    nothing: number
+    work: number
+    open: number
+    left_out: number
+    can_leave_out: number
+    spent_usd: number
+  } | null
   counts: { verdict: Partial<Record<Verdict, number>>; outcome: Partial<Record<Outcome, number>> }
 }
 
@@ -197,6 +206,13 @@ export const workOrderApi = {
   update: (id: string, draft: Draft) => api<WorkOrder>('POST', `${R}/work-orders/${enc(id)}`, draft),
   cancel: (id: string) => api<WorkOrder>('POST', `${R}/work-orders/${enc(id)}/cancel`),
   dryRun: (id: string) => api<WorkOrder>('POST', `${R}/work-orders/${enc(id)}/dry-run`),
+  /** Leave the targets the pre-check found nothing to change in out of the check, or take that back; with a product,
+   *  only its target. */
+  leaveOut: (id: string, out: boolean, productId?: string) =>
+    api<WorkOrder>('POST', `${R}/work-orders/${enc(id)}/precheck/leave-out`, {
+      out,
+      product_id: productId ?? null
+    }),
   answer: (id: string, productId: string, choice: NonNullable<WorkTarget['choice']>) =>
     api<WorkOrder>('POST', `${R}/work-orders/${enc(id)}/targets/${enc(productId)}/answer`, choice),
   preview: (portfolioId: string, text: string) =>
