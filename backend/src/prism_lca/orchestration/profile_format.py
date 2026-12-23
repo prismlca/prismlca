@@ -30,6 +30,8 @@ ROLES = ("classify", "pilot", "follower", "review", "research")
 FOLLOWER_STARTS = ("copy", "new")
 #: Who releases a family once its pilots are built: a person, or the run itself (pilot_release.py).
 PILOT_RELEASES = ("manual", "automatic")
+#: The sales figure that names a family's best seller where a list gives both (best_seller.py).
+BEST_SELLER_BY = ("units", "revenue")
 MAX_TEXT = 1_000
 
 DEFAULT_STAGES = ["raw materials", "manufacturing", "packaging", "distribution", "use", "end of life"]
@@ -60,6 +62,7 @@ def default_body(backgrounds: list[str]) -> dict:
         "budget_usd": 50,
         "cost_cap_per_product_usd": {"pilot": 4.0, "follower": 1.5},
         "pilots_per_family": 1,
+        "best_seller_by": "units",
         "pilot_release": "manual",
         "followers_start": "copy",
         "share_precedents": True,
@@ -107,6 +110,7 @@ ABSENT: dict[str, Any] = {
     "budget_usd": 0.0,
     "cost_cap_per_product_usd": {"pilot": 0.0, "follower": 0.0},
     "pilots_per_family": 2,
+    "best_seller_by": "units",
     "pilot_release": "manual",
     "followers_start": "copy",
     "share_precedents": True,
@@ -216,6 +220,10 @@ def validate(body: Any, backgrounds: list[str]) -> dict:
     if isinstance(pilots, bool) or not isinstance(pilots, int) or not 0 <= pilots <= 3:
         raise _bad("Pilots per family is a whole number from 0 to 3.")
     out["pilots_per_family"] = pilots
+    by = body.get("best_seller_by", "units")
+    if by not in BEST_SELLER_BY:
+        raise _bad("The best seller goes by units sold or by sales revenue ('units' or 'revenue').")
+    out["best_seller_by"] = by
     release = body.get("pilot_release", "manual")
     if release not in PILOT_RELEASES:
         raise _bad("Pilots are released by hand or automatically ('manual' or 'automatic').")

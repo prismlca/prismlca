@@ -6,6 +6,7 @@
  */
 import {
   PRODUCT_FIELDS,
+  isSalesField,
   type MappingColumnSpec,
   type NumberFormat,
   type SupplierFieldId
@@ -24,11 +25,12 @@ export function readWith(format: NumberFormat): string {
 
 /** Whether a column mapped to the field is read as numbers. */
 function readsNumbers(field: string): boolean {
-  return field === SUPPLIER_VALUE || QUANTITY_KINDS.has(KIND.get(field) ?? '')
+  return field === SUPPLIER_VALUE || isSalesField(field) || QUANTITY_KINDS.has(KIND.get(field) ?? '')
 }
 
 /** What the column's cells show, read as the field reads them. */
 function numbersOf(column: ColumnInfo, field: string): ColumnNumbers {
+  if (isSalesField(field)) return column.sales_numbers
   return field === SUPPLIER_VALUE ? column.supplier_numbers : column.numbers
 }
 

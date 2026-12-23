@@ -50,7 +50,7 @@ const GROUPS: Array<{ key: QueueGroup; title: string; hint: string }> = [
   {
     key: 'sample',
     title: 'Sample',
-    hint: 'A fixed draw from each family’s green and yellow models, and green ones the worker doubted.'
+    hint: 'A fixed draw from each family’s green and yellow models, its best seller where the list has sales figures, and green ones the worker doubted.'
   },
   { key: 'yellow', title: 'Other yellow models', hint: 'Weightiest first.' },
   { key: 'deferred', title: 'Deferred', hint: 'The worker found no responsible way to model these yet.' },

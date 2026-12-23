@@ -88,6 +88,10 @@ export default function ReviewItem({
           <span className="orch-chip" title="Drawn at random from its family, to see whether green holds">
             sample
           </span>
+        ) : e.sampled === 'best_seller' ? (
+          <span className="orch-chip" title="The best seller of its family, by the sales figures of the list">
+            best seller
+          </span>
         ) : e.sampled === 'doubted' ? (
           <span className="orch-chip" title="Green, but the worker gave it a low score of its own">
             doubted

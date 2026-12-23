@@ -33,7 +33,15 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import classify, decisions, pilot_release, pilots, precedents, store
+from prism_lca.orchestration import (
+    best_seller,
+    classify,
+    decisions,
+    pilot_release,
+    pilots,
+    precedents,
+    store,
+)
 from prism_lca.orchestration.decisions import FAMILY_REPORT as KIND
 from prism_lca.orchestration.decisions import is_family_report
 from prism_lca.orchestration.portfolios import check_portfolio
@@ -234,7 +242,11 @@ def _stand_in(conn: sqlite3.Connection, t: sqlite3.Row) -> None:
         return
     rows = pilots.products_of(conn, t["portfolio_id"], [w["product_id"] for w in waiting])
     # Planned as if the family had never been released and built one pilot: the choice of pilots.py.
-    roles = pilots.plan_roles(conn, t["portfolio_id"], rows, {"pilots_per_family": 1})
+    profile = conn.execute("SELECT p.body FROM run r JOIN profile_revision p ON p.id = r.profile_revision_id "
+                           "WHERE r.id = ?", (t["run_id"],)).fetchone()
+    roles = pilots.plan_roles(conn, t["portfolio_id"], rows,
+                              {"pilots_per_family": 1, "best_seller_by": best_seller.figure_of(
+                                  _load(profile["body"]) if profile else None)})
     pick = next((w for w in waiting if roles.get(w["product_id"], {}).get("role") == "pilot"), None)
     if pick is None:
         return

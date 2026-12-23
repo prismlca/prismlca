@@ -143,11 +143,25 @@ export function registerOrchestrationIpc(deps: AiIpcDeps): void {
       `${progress.done} of ${progress.total} products were asked; the rest stay pending.`
 
     /** One batch asked, handed over and learned from. False: the worker that asked it stops. */
-    const ask = async (items: ClassifyItem[]): Promise<boolean> => {
+    const ask = async (planned: ClassifyItem[]): Promise<boolean> => {
+      // Read again before it goes out: an import since the start may have changed a product or made one of its
+      // columns private, and a person may have given it a family.
+      const now = await loadPending(deps, portfolioId)
+      if (typeof now === 'string') {
+        halt(now)
+        return false
+      }
       // Switched off mid-run: no further request goes out; what was answered stays.
       if (!getSettings().orchestrationEnabled) {
         halt(OFF)
         return false
+      }
+      const waiting = new Map(now.items.map((it) => [it.product_id, it]))
+      const items = planned.flatMap((it) => waiting.get(it.product_id) ?? [])
+      if (controller.signal.aborted || budget.signal.aborted) return false
+      if (!items.length) {
+        progress.done += planned.length
+        return true
       }
       let decisions: ClassifyDecision[]
       try {
@@ -183,7 +197,7 @@ export function registerOrchestrationIpc(deps: AiIpcDeps): void {
       }
       const category = new Map(items.map((it) => [it.product_id, it.category]))
       for (const d of decisions) if (d.family) families.learn(d.family, category.get(d.product_id) ?? null)
-      progress.done += items.length
+      progress.done += planned.length
       progress.proposed += decisions.filter((d) => d.family).length
       progress.unclassifiable += decisions.filter((d) => !d.family).length
       deps.getWindow()?.webContents.send('orchestration:classify-progress', { ...progress })

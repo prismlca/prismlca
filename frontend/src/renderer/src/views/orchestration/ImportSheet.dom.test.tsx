@@ -42,7 +42,9 @@ const inspection: Inspection = {
       path_order: null,
       path_example: null,
       numbers: NO_NUMBERS,
-      supplier_numbers: NO_NUMBERS
+      supplier_numbers: NO_NUMBERS,
+      sales_numbers: NO_NUMBERS,
+      figures: false
     },
     {
       key: 'Bezeichnung',
@@ -57,7 +59,9 @@ const inspection: Inspection = {
       path_order: null,
       path_example: null,
       numbers: NO_NUMBERS,
-      supplier_numbers: NO_NUMBERS
+      supplier_numbers: NO_NUMBERS,
+      sales_numbers: NO_NUMBERS,
+      figures: false
     },
     {
       key: 'Inhalt',
@@ -72,7 +76,9 @@ const inspection: Inspection = {
       path_order: null,
       path_example: null,
       numbers: NO_NUMBERS,
-      supplier_numbers: NO_NUMBERS
+      supplier_numbers: NO_NUMBERS,
+      sales_numbers: NO_NUMBERS,
+      figures: false
     }
   ],
   suggestion: {
@@ -102,7 +108,9 @@ const pathColumn = (key: string): ColumnInfo => ({
   path_order: 'leaf_first',
   path_example: ['Shampoo', 'Hair care'],
   numbers: NO_NUMBERS,
-  supplier_numbers: NO_NUMBERS
+  supplier_numbers: NO_NUMBERS,
+  sales_numbers: NO_NUMBERS,
+  figures: false
 })
 const leafFirst: Inspection = {
   ...inspection,
@@ -311,14 +319,49 @@ describe('importing a product list', () => {
     setup(null, paired, { suggestMapping })
     await chooseFile()
     fireEvent.click(screen.getByRole('button', { name: /Suggest with AI/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Send \d+ column/ }))
     const unit = (): string => (screen.getByLabelText('Unit for Inhalt') as HTMLSelectElement).value
     await waitFor(() =>
       expect((screen.getByLabelText('Field for Inhalt') as HTMLSelectElement).value).toBe('content')
     )
     expect(unit()).toBe('column:Bezeichnung')
     fireEvent.click(screen.getByRole('button', { name: /Suggest with AI/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Send \d+ column/ }))
     await screen.findByLabelText('Field for Bezeichnung')
     expect(unit()).toBe('')
+  })
+
+  it('sends only the ticked columns, and what stays here becomes private and keeps its field', async () => {
+    const suggestMapping = vi.fn(async () => ({
+      columns: { Bezeichnung: { field: 'volume' }, 'Art.-Nr.': { field: 'gtin' } },
+      key: ['gtin']
+    }))
+    const listed: Inspection = {
+      ...inspection,
+      columns: [
+        ...inspection.columns,
+        { ...inspection.columns[0], key: 'Turnover', examples: ['918273'], figures: true }
+      ],
+      suggestion: {
+        ...inspection.suggestion,
+        columns: { ...inspection.suggestion.columns, Turnover: { field: 'extra' } }
+      }
+    }
+    setup(null, listed, { suggestMapping })
+    await chooseFile()
+    expect(screen.getByLabelText('Figures AI workers see').textContent).toContain('Turnover')
+    fireEvent.click(screen.getByRole('button', { name: /Suggest with AI/ }))
+    expect(suggestMapping).not.toHaveBeenCalled()
+    expect((screen.getByLabelText('Send Turnover') as HTMLInputElement).checked).toBe(false)
+    fireEvent.click(screen.getByLabelText('Send Inhalt'))
+    fireEvent.click(screen.getByRole('button', { name: 'Send 2 columns' }))
+    const field = async (label: string): Promise<string> =>
+      ((await screen.findByLabelText(`Field for ${label}`)) as HTMLSelectElement).value
+    expect(await field('Art.-Nr.')).toBe('gtin')
+    expect(JSON.stringify(suggestMapping.mock.calls)).not.toMatch(/918273|Turnover|250 ml|Inhalt/)
+    expect(await field('Turnover')).toBe('private')
+    expect(await field('Inhalt')).toBe('volume')
+    expect(await field('Bezeichnung')).toBe('extra')
   })
 
   it('switching a column to a field another column holds is not offered', async () => {
@@ -370,6 +413,7 @@ describe('importing a product list', () => {
     await chooseFile()
     expect(screen.queryByLabelText('Path order for Category')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /Suggest with AI/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Send \d+ column/ }))
     await waitFor(() => expect(screen.getByLabelText('Path order for Category')).toBeTruthy())
     expect((screen.getByLabelText('Path order for Category') as HTMLSelectElement).value).toBe('leaf_first')
 
@@ -389,6 +433,7 @@ describe('importing a product list', () => {
     await chooseFile()
     fireEvent.change(screen.getByLabelText('Field for Warengruppe'), { target: { value: 'supplier_value' } })
     fireEvent.click(screen.getByRole('button', { name: /Suggest with AI/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Send \d+ column/ }))
     await waitFor(() => expect(suggestMapping).toHaveBeenCalled())
     const sent = (suggestMapping.mock.calls[0] as unknown[])[1] as Array<{ key: string; examples: string[] }>
     expect(sent.find((c) => c.key === 'Warengruppe')?.examples).toEqual([])
@@ -411,6 +456,7 @@ describe('importing a product list', () => {
     await chooseFile()
     fireEvent.change(screen.getByLabelText('Path order for Category'), { target: { value: 'root_first' } })
     fireEvent.click(screen.getByRole('button', { name: /Suggest with AI/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Send \d+ column/ }))
     await waitFor(() =>
       expect((screen.getByLabelText('Category level for Category') as HTMLSelectElement).value).toBe('2')
     )

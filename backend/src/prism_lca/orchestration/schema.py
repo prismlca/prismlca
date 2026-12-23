@@ -732,6 +732,17 @@ MIGRATIONS: list[str] = [
     DROP TABLE knowledge_seen;
     ALTER TABLE knowledge_seen_new RENAME TO knowledge_seen;
     """,
+    # 17 — what a product list delivers that no language model may see (confidential.py): never part of a product.
+    """
+    CREATE TABLE confidential_value (
+      product_id TEXT NOT NULL REFERENCES product(id),
+      item TEXT NOT NULL,                   -- 'revenue', 'units', or 'column:<label>' for a private column
+      number REAL,                          -- of a sales figure
+      text TEXT,                            -- its currency or unit; a private column's cell
+      snapshot_id TEXT NOT NULL,            -- the delivery it came with
+      PRIMARY KEY (product_id, item)
+    );
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

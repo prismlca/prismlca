@@ -15,6 +15,7 @@ from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import (
     backups,
+    confidential,
     family_behind,
     knowledge_precheck,
     references,
@@ -136,7 +137,7 @@ def _delete_rows(folder: Path, portfolio_id: str) -> set[str]:
             conn.execute(f"DELETE FROM {table} WHERE binding_id IN (SELECT id FROM binding WHERE product_id IN "
                          f"({products}))", (portfolio_id,))
         # Its reference values (references.py) name its products and runs, its pre-checks its models and orders.
-        for sql in (*references.DELETE_FIRST, *knowledge_precheck.DELETE_FIRST):
+        for sql in (*references.DELETE_FIRST, *knowledge_precheck.DELETE_FIRST, *confidential.DELETE_FIRST):
             conn.execute(sql, (portfolio_id,))
         # A work order's backups go with its runs; their files are removed once the rows are (below).
         removed = [r[0] for r in conn.execute(f"SELECT id FROM backup WHERE task_id IN ({tasks})", (portfolio_id,))]
@@ -376,6 +377,7 @@ def product(portfolio_id: str, product_id: str) -> dict:
             raw=json.loads(current["raw"]) if current else {},
             history=list(reversed(history)),
             duplicate=duplicate,
+            confidential=confidential.of_product(conn, product_id),
         )
         return out
 

@@ -3,7 +3,10 @@
 **Who is a pilot.** When a run is created, each family of its products that has not been released before
 (``pilot_release``) gets up to ``pilots_per_family`` pilots (profile, 0–3; a new profile builds 1, a profile
 without the field 2). The first is the product with the most complete data among those of the family's typical
-size, since every follower learns from it; the second has complete data from the other end of the family's sizes
+size, since every follower learns from it. Where the product list gave sales figures (confidential.py), it is
+the best-selling one of them whose data are nearly as complete (best_seller.py): the family's best-known product, and
+the one its volume rests on. One that makes up at least two thirds of what its family sells in the run is the first
+pilot whatever its size. The second has complete data from the other end of the family's sizes
 (where the family's questions differ most), then the next most complete. A product with the same ingredient list as a pilot
 already chosen (its refill pack, its larger bottle) comes after the others: it would build the same recipe again. A product without a family has nothing to learn
 from and is a pilot of its own. Every other product is a follower. With no pilot, the run starts in its series.
@@ -28,7 +31,9 @@ import sqlite3
 
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import (  # runs as a module: it imports this one
+    best_seller,
     cited_datasets,
+    confidential,
     knowledge,
     pilot_release,
     runs,
@@ -141,11 +146,13 @@ def _is_typical(size: tuple[str, float] | None, middle: tuple[str, float] | None
 
 def plan_roles(conn: sqlite3.Connection, portfolio_id: str, products: list[dict], profile: dict) -> dict[str, dict]:
     """Each product's role and why: ``products`` are ``{id, family, fields}`` in the run's order. A pilot also
-    has its ``rank`` in its family, the order it is built in (1 for a pilot without a family)."""
+    has its ``rank`` in its family, the order it is built in (1 for a pilot without a family). The figures the best
+    seller is chosen by never leave this function: a reason names the figure, not its value."""
     n = pilots_per_family(profile)
     released = released_families(conn, portfolio_id, profile.get("pilot_release") == "automatic")
     out: dict[str, dict] = {}
     families: dict[str, list[dict]] = {}
+    figures = confidential.sales(conn, portfolio_id) if conn is not None and n else {}
     for p in products:
         if not p["family"]:
             out[p["id"]] = {"role": "pilot", "rank": 1} if n else {"role": "follower"}
@@ -164,7 +171,19 @@ def plan_roles(conn: sqlite3.Connection, portfolio_id: str, products: list[dict]
         middle = _typical(members)
         usual = [m for m in ranked if _is_typical(size_of(m["fields"]), middle)]
         chosen: list[tuple[dict, str]] = []
-        if usual:
+        among = usual or ranked
+        full = max(_complete(m["fields"]) for m in among)
+        by = best_seller.figure_of(profile)
+        seller = best_seller.best([m for m in among if _complete(m["fields"]) >= full - 1], figures, by)
+        main = best_seller.carries(members, figures, by)
+        if main and (seller is None or main[0] is not seller[0]) and _complete(main[0]["fields"]) >= full - 1:
+            chosen.append((main[0], "The product that makes up most of what its family sells, by "
+                                    f"{best_seller.WORDS[main[1]]}, whatever its size."))
+        elif seller:
+            where = "among its family's typical sizes" if usual else "of its family"
+            chosen.append((seller[0], f"The best-selling product {where} with complete data, by "
+                                      f"{best_seller.WORDS[seller[1]]}."))
+        elif usual:
             chosen.append((usual[0], "The most complete data among its family's typical sizes."))
         elif ranked:
             chosen.append((ranked[0], "The most complete data of its family."))

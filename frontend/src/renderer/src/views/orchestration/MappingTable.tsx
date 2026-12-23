@@ -4,19 +4,25 @@
  * or category level, for the one category column whose cells hold paths which end is the top level, and
  * for a quantity or a supplier value whose values read two ways its number format), and below the table the fields that
  * identify a product from one delivery to the next. A column can also carry a part of the product's supplier
- * value: kept apart for the scoring, never a field, never a key.
+ * value: kept apart for the scoring, never a field, never a key. Sales figures and private columns are kept from every
+ * model; a line below the table names the figures that AI workers would see as extra fields.
  */
 import {
   EXTRA_FIELD,
   IGNORE_FIELD,
   MAX_CATEGORY_LEVELS,
+  PRIVATE_FIELD,
   PRODUCT_FIELDS,
+  SALES_FIELDS,
   SUPPLIER_FIELDS,
+  isConfidentialField,
+  isSalesField,
   isSupplierField,
   type MappingColumnSpec
 } from '../../../../shared/orchestration'
 import type { ColumnInfo, Mapping, NumberWhy } from './api'
 import { categorySpec } from './categorySpec'
+import { extraFigures } from './confidentialColumns'
 import { numberSpec, showsNumberPick } from './numberFormat'
 import NumberFormatPick from './NumberFormatPick'
 import { keptUnitColumn, unitOf, unitSources } from './unitColumn'
@@ -36,7 +42,8 @@ const WHY: Record<string, string> = {
   kinds: 'was a count last time',
   data: 'from the values',
   header: 'from the header',
-  model: 'proposed by the model'
+  model: 'proposed by the model',
+  withheld: 'not sent to the model'
 }
 
 /** The key parts a mapping can offer: every mapped single field, and every column kept as extra that holds no
@@ -46,7 +53,12 @@ export function keyOptions(mapping: Mapping): { id: string; label: string }[] {
   for (const [label, spec] of Object.entries(mapping.columns)) {
     if (unitOf(mapping.columns, label).length) continue
     if (spec.field === EXTRA_FIELD) out.push({ id: `extra.${label}`, label: `${label} (extra)` })
-    else if (spec.field !== IGNORE_FIELD && spec.field !== 'category' && !isSupplierField(spec.field))
+    else if (
+      spec.field !== IGNORE_FIELD &&
+      spec.field !== 'category' &&
+      !isSupplierField(spec.field) &&
+      !isConfidentialField(spec.field)
+    )
       out.push({ id: spec.field, label: LABEL.get(spec.field) ?? spec.field })
   }
   return out
@@ -80,12 +92,17 @@ export default function MappingTable({
   }
   const taken = new Map<string, string>()
   for (const [label, spec] of Object.entries(mapping.columns))
-    if ((KIND.has(spec.field) && spec.field !== 'category') || isSupplierField(spec.field))
+    if (
+      (KIND.has(spec.field) && spec.field !== 'category') ||
+      isSupplierField(spec.field) ||
+      isSalesField(spec.field)
+    )
       taken.set(spec.field, label)
   // A path in one cell is split into levels only while a single column is the category (normalize.py).
   const oneCategory = Object.values(mapping.columns).filter((s) => s.field === 'category').length === 1
 
   const options = keyOptions(mapping)
+  const figures = extraFigures(columns, mapping)
   return (
     <>
       <div className="orch-table-wrap orch-mapping-wrap">
@@ -157,7 +174,19 @@ export default function MappingTable({
                             </option>
                           ))}
                         </optgroup>
-                        <option value={EXTRA_FIELD}>Keep as extra field</option>
+                        <optgroup label="No AI sees it">
+                          {SALES_FIELDS.map((f) => (
+                            <option
+                              key={f.id}
+                              value={f.id}
+                              disabled={taken.has(f.id) && taken.get(f.id) !== c.key}
+                            >
+                              {f.label}
+                            </option>
+                          ))}
+                          <option value={PRIVATE_FIELD}>Private</option>
+                        </optgroup>
+                        <option value={EXTRA_FIELD}>Extra field (AI sees it)</option>
                         <option value={IGNORE_FIELD}>Leave out</option>
                       </select>
                     )}
@@ -238,6 +267,12 @@ export default function MappingTable({
           </tbody>
         </table>
       </div>
+      {figures.length ? (
+        <p className="hint-sm" aria-label="Figures AI workers see">
+          AI workers see extra fields: {figures.join(', ')}. For sales figures choose Sales revenue, Units
+          sold or Private.
+        </p>
+      ) : null}
       <fieldset className="orch-key-pick">
         <legend>Identify a product by</legend>
         {options.length ? (

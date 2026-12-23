@@ -30,6 +30,8 @@ const column = (key: string, examples: string[], more: Partial<ColumnInfo> = {})
   path_example: null,
   numbers: NO_NUMBERS,
   supplier_numbers: NO_NUMBERS,
+  sales_numbers: NO_NUMBERS,
+  figures: false,
   ...more
 })
 const COLUMNS = [

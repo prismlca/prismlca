@@ -20,6 +20,8 @@ right end writes them leaf first; a quantity or supplier value column whose cell
 their proposal from a model on request (main/orchestration), and every proposal is confirmed by a person.
 A list that keeps the unit in a column of its own gets that column named at the quantity (``"unit_column": "Einheit"``
 instead of ``unit``) where the file leaves no choice (unit_column.py).
+Sales figures and private columns are kept from every model (confidential.py): any number of columns can be private, and
+none of them ever identifies a product.
 A previous import's mapping is kept for every column whose label is still there.
 """
 from __future__ import annotations
@@ -33,6 +35,7 @@ from prism_lca.errors import PrismError
 from prism_lca.orchestration import number_format, unit_column
 from prism_lca.orchestration.connectors.base import SchemaSample, SourceRecord
 from prism_lca.orchestration.normalize import (
+    CONFIDENTIAL,
     CONTENT,
     CONTENT_TARGET,
     DECIMAL_POINT,
@@ -42,13 +45,16 @@ from prism_lca.orchestration.normalize import (
     LEAF_FIRST,
     MAX_CATEGORY_LEVELS,
     NUMBER_FORMATS,
+    PRIVATE,
     QUANTITY_FIELDS,
     ROOT_FIRST,
+    SALES,
     SUPPLIER,
     SUPPLIER_VALUE,
     UNITS,
     count_unit,
     field_kind,
+    figure_text,
     parse_content,
     parse_quantity,
     split_path,
@@ -77,6 +83,8 @@ LABELS: dict[str, tuple[str, ...]] = {
     "origin_country": ("country of origin", "origin"),
     "manufacturer": ("manufacturer",),
     "url": ("url", "link"),
+    "sales_revenue": ("sales revenue", "revenue"),
+    "units_sold": ("units sold",),
 }
 
 _UPLOAD_ID = re.compile(r"^[0-9a-f]{64}$")
@@ -129,7 +137,22 @@ def column_facts(records: list[SourceRecord], label: str) -> dict:
         "numbers": number_format.column_numbers(values),
         # The same facts for the column as a supplier value, whose cells are read differently.
         "supplier_numbers": number_format.column_numbers(values, SUPPLIER_VALUE),
+        "sales_numbers": number_format.column_numbers(values, next(iter(SALES))),
+        # Mostly figures that are no measured quantity: what sales figures look like, whatever their header says.
+        "figures": holds_figures(values),
     }
+
+
+def holds_figures(values: list[Any]) -> bool:
+    """Whether at least half of a column's cells are figures: a number alone or with a currency or a counted unit, none
+    of a mass, volume, area or length. GTINs and codes with leading zeros are none."""
+    def figure(value: Any) -> bool:
+        if isinstance(value, int | float):
+            return not isinstance(value, bool) and not gtin_valid(_as_code(value))
+        written = figure_text(value)
+        return bool(written) and not unit_kind(written[1]) and not gtin_valid(written[0]) \
+            and not re.match(r"0\d", written[0])
+    return bool(values) and sum(map(figure, values)) >= 0.5 * len(values)
 
 
 def path_order(values: list[Any]) -> str | None:
@@ -273,7 +296,7 @@ def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | 
     def take(label: str, spec: dict, reason: str) -> None:
         columns[label] = spec
         why[label] = reason
-        if spec["field"] not in (EXTRA, IGNORE, "category"):
+        if spec["field"] not in (EXTRA, IGNORE, PRIVATE, "category"):
             taken.add(spec["field"])
 
     renamed: dict[str, str] = {}
@@ -282,6 +305,10 @@ def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | 
     for column in sample.columns:
         if column.key in prev_columns:
             values = [r.values[column.key] for r in records if column.key in r.values]
+            if prev_columns[column.key].get("field") in SALES and prev_columns[column.key]["field"] in taken:
+                # Two columns that held this figure in turn, delivered together: the person says which one does.
+                take(column.key, {"field": PRIVATE}, "previous")
+                continue
             spec, before = _carried(dict(prev_columns[column.key]), facts[column.key], values, prev_fields)
             if before:
                 renamed[before] = spec["field"]
@@ -346,7 +373,8 @@ def suggest(sample: SchemaSample, records: list[SourceRecord], previous: dict | 
         spec.pop(number_format.UPLOAD_KEY, None)
         if not number_format.reads_numbers(spec["field"]):
             continue
-        numbers = facts[label]["supplier_numbers" if spec["field"] == SUPPLIER_VALUE else "numbers"]
+        numbers = facts[label]["supplier_numbers" if spec["field"] == SUPPLIER_VALUE else
+                               "sales_numbers" if spec["field"] in SALES else "numbers"]
         chosen, reason = number_format.propose(numbers, last if same_sheet else None)
         if chosen:
             spec["number_format"] = chosen
@@ -396,6 +424,9 @@ def _validate_key(key: Any, columns: dict[str, dict]) -> list[str]:
         if part in SUPPLIER:
             raise PrismError("A supplier column never identifies a product.", code="mapping_invalid",
                              hint="An article number or GTIN is best; without one, name, brand and size together.")
+        if part in CONFIDENTIAL:
+            raise PrismError("A sales figure or a private column never identifies a product.", code="mapping_invalid",
+                             hint="An article number or GTIN is best; without one, name, brand and size together.")
         if part.startswith("extra.") and part[6:] in unit_columns(columns):
             raise PrismError(f"'{part[6:]}' holds the units of another column and cannot identify a product.",
                              code="mapping_invalid", hint="Take it out of the key.")
@@ -414,7 +445,7 @@ def validate(mapping: Any) -> dict:
         if not isinstance(label, str) or not isinstance(spec, dict):
             raise PrismError("The column mapping is malformed.", code="mapping_invalid")
         field = spec.get("field")
-        if field not in FIELDS and field not in SUPPLIER and field not in (EXTRA, IGNORE):
+        if field not in FIELDS and field not in SUPPLIER and field not in (EXTRA, IGNORE, *CONFIDENTIAL):
             raise PrismError(f"'{field}' is not a product field.", code="mapping_invalid")
         clean: dict[str, Any] = {"field": field}
         if field_kind(field) == "count" and spec.get("unit"):
@@ -460,7 +491,7 @@ def validate(mapping: Any) -> dict:
                                  hint=f"Use {ROOT_FIRST} or {LEAF_FIRST}.")
             if order == LEAF_FIRST:
                 clean["path_order"] = order
-        elif field not in (EXTRA, IGNORE):
+        elif field not in (EXTRA, IGNORE, PRIVATE):
             if field in by_field:
                 raise PrismError(
                     f"Two columns are mapped to {field}: '{by_field[field]}' and '{label}'.",

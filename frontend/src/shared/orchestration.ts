@@ -397,6 +397,18 @@ export type SupplierFieldId = (typeof SUPPLIER_FIELDS)[number]['id']
 
 export const isSupplierField = (field: string): boolean => SUPPLIER_FIELDS.some((f) => f.id === field)
 
+/** The columns no model ever sees (backend orchestration/normalize.py SALES and PRIVATE): sales figures, used only by
+ *  the program for choosing pilots and the review sample, and any column a person marks private. Kept in a store of
+ *  their own, never a key, and left out of the AI mapping proposal altogether. */
+export const SALES_FIELDS = [
+  { id: 'sales_revenue', label: 'Sales revenue' },
+  { id: 'units_sold', label: 'Units sold' }
+] as const
+export const PRIVATE_FIELD = 'private'
+
+export const isSalesField = (field: string): boolean => SALES_FIELDS.some((f) => f.id === field)
+export const isConfidentialField = (field: string): boolean => field === PRIVATE_FIELD || isSalesField(field)
+
 /** Besides a field, a column can be kept as a free extra field or left out. */
 export const EXTRA_FIELD = 'extra'
 export const IGNORE_FIELD = 'ignore'

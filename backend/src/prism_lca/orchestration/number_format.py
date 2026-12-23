@@ -23,9 +23,11 @@ from prism_lca.orchestration.normalize import (
     DECIMAL_COMMA,
     DECIMAL_POINT,
     QUANTITY_FIELDS,
+    SALES,
     SUPPLIER_VALUE,
     canonical_number,
     decimal_shown,
+    figure_text,
     number_text,
     parse_number,
     quantity_text,
@@ -39,9 +41,9 @@ UPLOAD_KEY = "number_format_upload"
 
 
 def reads_numbers(field: str | None) -> bool:
-    """Whether a column mapped to this field is read as numbers: the quantities, the declared content and the
-    supplier value."""
-    return field in QUANTITY_FIELDS or field in (CONTENT, SUPPLIER_VALUE)
+    """Whether a column mapped to this field is read as numbers: the quantities, the declared content, the
+    supplier value and the sales figures."""
+    return field in QUANTITY_FIELDS or field in (CONTENT, SUPPLIER_VALUE, *SALES)
 
 
 def column_numbers(values: Iterable[Any], field: str | None = None) -> dict:
@@ -50,8 +52,8 @@ def column_numbers(values: Iterable[Any], field: str | None = None) -> dict:
     sign), ``ambiguous`` (how many cells read either way) and ``readings`` (some of those, with the number each
     sign makes of them and the cell's unit). A number from a workbook's numeric cell shows nothing.
     ``field`` is what the column is mapped to: only cells that field can read count, for the supplier value a number
-    alone (negative ones too), for any other field a number with or without its unit."""
-    read = number_text if field == SUPPLIER_VALUE else quantity_text
+    alone (negative ones too), for a sales figure one with or without a currency, for any other field a number with or without its unit."""
+    read = number_text if field == SUPPLIER_VALUE else figure_text if field in SALES else quantity_text
     examples: dict[str, list[str]] = {DECIMAL_COMMA: [], DECIMAL_POINT: []}
     readings: list[dict] = []
     ambiguous = 0

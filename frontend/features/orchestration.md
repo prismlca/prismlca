@@ -175,7 +175,7 @@ page writes a model.
   (red, and products the checks gave up on — such a row says it cannot be accepted as it stands and how to try
   again; "confident but odd" when the worker trusted it), "Confident but
   odd", "Off their references" (models off their anchor, supplier value or literature range, furthest first),
-  "Sample" (a fixed draw per family, and green ones the worker doubted), "Other yellow
+  "Sample" (a fixed draw per family, its best seller where the list has sales figures, marked "best seller", and green ones the worker doubted), "Other yellow
   models", "Deferred", "Outdated" — each 50 rows a page; "Back without a run" comes first when a model waits
   there. "Outdated" has "Back to review…" (not while each of its models needs a run), each of its rows "Back to
   review" where it needs no run, else "Only a new run brings it back to review: …" — or, while a run that has
@@ -214,7 +214,9 @@ page writes a model.
 - The import sheet ("Import product list"): file ("Choose a file…"; the field "Product list file" itself is
   hidden) → mapping table ("Field for <column>" — its last choices, under "Supplier value (scoring only)", take a
   part of the product's supplier value: never a product field, never a key, and "Suggest with AI" sends their
-  column without its values —, "Unit for
+  column without its values; under "No AI sees it", "Sales revenue", "Units sold" and "Private" keep a column from every
+  model, never a key, shown only in the product's panel ("Private data"); "Extra field (AI sees it)" is a column no
+  field fits, and "Figures AI workers see" below the table names those that hold figures —, "Unit for
   <column>" — a choice for a mass, volume, area or length, typed for "Count of pieces, wash loads"; "Content,
   mixed units" takes no single unit, each value keeps its own; every one of them can take each row's unit from another
   column that feeds no field, "from column: <name>" (for a count under "Unit column for <column>"), and that column
@@ -233,7 +235,10 @@ page writes a model.
   1000 g"), empty where they cannot tell, write both ways, or write the other way than the last delivery ("…
   choose again"), with both readings of such a value and, as a hint only, what other columns write; while one
   is empty "Show changes" waits and the line beside it names the columns),
-  "Identify a product by", "Suggest with AI" (one paid request) → "Show changes" (new, changed with each
+  "Identify a product by", "Suggest with AI" → "Columns the model gets" ("Send <column>" for each; columns no AI sees
+  cannot be ticked, unmapped figures start unticked, and an unticked extra field becomes Private), "Send <n> columns" (one
+  paid request) or "Back" → "Show changes" ("Sales figures": for how many products they are updated, "Private columns",
+  "No longer product data": columns now taken out of earlier deliveries too; new, changed with each
   change — a new text in a cell that could not be read is one, "<field> (not read)" —, back again, missing, cannot
   be imported, warnings; "Families kept" says how many products get a new name or category and keep their
   family; "Contents read as counts, areas or lengths" names each counted, area and length unit as the cells
@@ -246,7 +251,7 @@ page writes a model.
   how many products a batch run builds side by side. Under "Models and budget" a model per role ("Classification
   model", "Pilot models model", "Following models model", "AI review model" — the model that checks every built
   model, "Literature research model"), "Cost cap per pilot in USD" and "Cost cap per follower in USD" side by side,
-  the budget; under "Pilots and followers": "Pilots per family" (0 to 3, 1 at first), "Release pilots" ("by hand" at first, or "automatically"), "Learn from released models",
+  the budget; under "Pilots and followers": "Pilots per family" (0 to 3, 1 at first), "Best seller by" ("units sold" at first, or "sales revenue": which of the list's sales figures names the best seller, the first pilot of its family among its typical sizes, or of any size with two thirds of the family's sales), "Release pilots" ("by hand" at first, or "automatically"), "Learn from released models",
   "Followers start" ("as a copy" or "new"); under "Reference values": "Research literature ranges" (off at first;
   a run then researches each pilot family without a fitting range before its pilots start, with web search). There is no setting to skip a person's review: every model waits for acceptance. A change
   under "Goal" or "Data and methods" that leaves
