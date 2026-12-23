@@ -36,6 +36,8 @@ export interface ToolDeps {
   /** A knowledge re-check (work order of origin "knowledge"): the entries its start handed this attempt. The
    *  knowledge base is read only for it, and its finish answers each entry. */
   recheck?: ShownEntry[] | null
+  /** The briefing hands entries to answer in finish without closing the knowledge base (revisionBriefing.ts). */
+  answersEntries?: boolean
   /** wrong_family, offered while the worker may report its product's family (wrongFamily.ts); absent otherwise. */
   wrongFamily?: (family: string, reason: string) => Promise<WrongFamilyAnswer>
 }
@@ -143,8 +145,8 @@ Actions:
 - finish {status, summary, self_score, self_reason, open_points?, knowledge?}: exactly once, at the end; the
   run ends with this call. status: "done" (model complete), "deferred" (it cannot be modelled responsibly
   yet — say why), or "waiting" (a decision need is open). self_score: 0–100, how far you would trust this
-  model in a customer report, with one sentence why. knowledge: only when a work order hands you entries
-  to check — one answer for each.`
+  model in a customer report, with one sentence why. knowledge: only when the briefing hands you entries
+  to answer (<work_order> or <changed_entries>) — one answer for each.`
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 const asJson = (v: unknown): string => JSON.stringify(v)
@@ -292,7 +294,7 @@ export function orchestrationTool(deps: ToolDeps): Tool {
             self_score: score,
             self_reason: text(args.self_reason),
             open_points: openPoints,
-            ...(deps.recheck ? { knowledge: answers(args.knowledge) } : {})
+            ...(deps.recheck || deps.answersEntries ? { knowledge: answers(args.knowledge) } : {})
           })
         } catch (e) {
           // A re-check's entry without its answer: the backend's sentence names it, and the attempt goes on.
@@ -383,7 +385,7 @@ export function orchestrationTool(deps: ToolDeps): Tool {
             open_points: { type: 'array', items: { type: 'string' } },
             knowledge: {
               type: 'array',
-              description: 'finish, when a work order hands you entries to check: one answer for each.',
+              description: 'finish, when the briefing hands you entries to answer: one answer for each.',
               items: {
                 type: 'object',
                 properties: {

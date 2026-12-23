@@ -9,6 +9,7 @@ import { call, type Transport } from './coreCalls'
 import type { FamilyCheck } from './familyCheck'
 import type { ShownEntry } from './knowledgeShown'
 import type { ReviewSignals } from './reviewSignals'
+import type { Revision } from './revisionBriefing'
 import type { WorkOrderBrief } from './workOrderBriefing'
 
 const enc = encodeURIComponent
@@ -145,6 +146,8 @@ export interface Briefing {
   work_order?: WorkOrderBrief | null
   /** Why the model this task takes up is outdated, when it is (briefing.py `_outdated`). */
   outdated?: string | null
+  /** For a pilot a person sent back before its family's release (backend pilot_revision.py `briefed`). */
+  revision?: Revision | null
   /** When its worker may say the product belongs to another family: what it compares the product with (backend
    *  family_report.py `check_of`); null when it may not. */
   family_check?: FamilyCheck | null

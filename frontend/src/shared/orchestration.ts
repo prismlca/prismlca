@@ -233,6 +233,10 @@ export interface PilotSummary {
       chat_id: string | null
       binding_state: string | null
       cost_usd: number
+      /** What it had cost before it was first sent back for revision: what a follower's cost is read from. */
+      built_cost_usd?: number
+      /** Whether it can be sent back for revision (backend pilot_revision.py). */
+      revise?: PilotRevise
       models: string[]
       /** The worker's own requests, for the forecast; the main process keeps them to itself. */
       main_requests?: Array<{
@@ -262,6 +266,18 @@ export interface PilotSummary {
   setting_doubts?: SettingDoubtsSummary
 }
 
+/** What the release may do with a pilot beside releasing its family: send it back. */
+export interface PilotRevise {
+  /** Why it cannot be sent back, or null when it can. */
+  refused: string | null
+  /** Knowledge entries it used have changed: it can go back without a note. */
+  outdated: boolean
+  /** Sent back, and its worker is not done yet. */
+  open: boolean
+  /** What was asked of it before, oldest first; a null note: only brought up to date. */
+  revisions: Array<{ at: string; note: string | null }>
+}
+
 /** What the followers would cost, read from what the pilots cost (main/orchestration/forecast.ts). */
 export interface RunForecast {
   families: Array<{ family: string | null; followers: number; perFollowerUsd: number | null }>
@@ -269,17 +285,18 @@ export interface RunForecast {
   expectedUsd: number | null
   /** What they may cost at most: each at its cap. */
   worstUsd: number
+  /** What one pilot sent back for revision may cost: a pilot's cap, anew. */
+  pilotCapUsd?: number
   /** What the run's budget has left; null when it has none. */
   leftUsd: number | null
   /** One sentence on how the expectation was made, or why there is none. */
   basis: string
 }
 
-export interface ReleaseDecision {
-  family: string | null
-  release: boolean
-  playbook?: string
-}
+/** What a person decides on a family: release it, leave it out, or send pilots of it back for revision. */
+export type ReleaseDecision =
+  | { family: string | null; release: boolean; playbook?: string; revise?: undefined }
+  | { family: string | null; revise: Array<{ task_id: string; note: string }>; release?: undefined }
 
 /** Where a product in work stands, as the run's board shows it. */
 export type WorkerStep =

@@ -23,7 +23,15 @@ from typing import Any
 from prism_lca import _log
 from prism_lca.engine import model_fingerprint, reservation
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import backups, family_report, knowledge, returning, review, store
+from prism_lca.orchestration import (
+    backups,
+    family_report,
+    knowledge,
+    pilot_revision,
+    returning,
+    review,
+    store,
+)
 from prism_lca.orchestration.knowledge_reach import with_reach
 from prism_lca.orchestration.precedents import package_records
 from prism_lca.orchestration.profile import indicators
@@ -94,7 +102,10 @@ def for_task(task_id: str) -> dict:
             # A run that takes up an outdated model builds on what a person reviewed, and maybe corrected by hand:
             # its worker is told why the model is outdated, so it brings it up to date instead of rebuilding it.
             # A work order says it its own way (work_order_of).
-            "outdated": None if task["strategy"] else _outdated(conn, task["binding_id"]),
+            # Neither does a pilot sent back by a person: its revision says what is asked (pilot_revision.py).
+            "outdated": None if task["strategy"] or pilot_revision.last(task["plan"])
+            else _outdated(conn, task["binding_id"]),
+            "revision": pilot_revision.briefed(conn, task),
             # When its worker may say the product belongs to another family: what it compares the product with
             # (family_report.py); None when it may not.
             "family_check": family_report.check_of(conn, task),

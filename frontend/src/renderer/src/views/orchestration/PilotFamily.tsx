@@ -1,23 +1,19 @@
 /**
  * One family in the pilots' release table: a row with its figures — the pilots' review lights, their own
  * scores and cost, the followers and what they are expected to cost, the knowledge the pilots wrote — and
- * the choice to release it or leave it out (none yet for a family that waits while its run goes on). Opened, the row shows each pilot with its summary and its result beside
- * the family's reference values (shown, never holding a release back), the knowledge entries every follower will
- * read, and the playbook for the followers.
+ * the choice to release it, to send pilots back for revision or to leave it out (none yet for a family that waits while
+ * its run goes on; none at all while a pilot of it is being revised). Opened, the row shows each pilot (PilotRow), the
+ * knowledge entries every follower will read, and the playbook for the followers.
  */
-import type { PilotSummary } from '../../../../shared/orchestration'
 import ClampText from './ClampText'
 import { readableText, scopeText, valueText } from './knowledgeApi'
 import type { Light, ProductScore } from './reviewApi'
-import { MODEL_STATE_LABEL, TASK_STATE, usd } from './runApi'
+import { inRevision, noRevision, type Choice, type Family } from './pilotDecisions'
+import PilotRow from './PilotRow'
+import { usd } from './runApi'
 import { LightChip } from './ScoreReasons'
-import ReferenceLines from './ReferenceLines'
 import { rangeText } from './referenceApi'
 import { resultText } from './reviewApi'
-
-export type Family = PilotSummary['families'][number]
-/** `release` null: not decided, the family goes on waiting. */
-export type Choice = { release: boolean | null; playbook: string }
 
 /** The columns of the release table, for the opened row to span them. */
 export const FAMILY_COLUMNS = 9
@@ -60,11 +56,13 @@ function ownScores(f: Family, scores: Record<string, ProductScore>): string {
 export default function PilotFamily(p: Props): JSX.Element {
   const { family: f, name, choice: c, scores } = p
   const cost = f.pilots.reduce((n, t) => n + t.cost_usd, 0)
+  const working = inRevision(f)
+  const unrevisable = noRevision(f)
   const estimated = f.knowledge.filter((k) => k.estimated).length
   const expected =
-    c.release === false ? (
+    c.action === 'leave_out' ? (
       <span className="orch-muted">cancelled</span>
-    ) : p.perFollowerUsd != null && f.followers ? (
+    ) : c.action !== 'revise' && !working && p.perFollowerUsd != null && f.followers ? (
       `≈ ${usd(f.followers * p.perFollowerUsd)}`
     ) : (
       '–'
@@ -73,7 +71,7 @@ export default function PilotFamily(p: Props): JSX.Element {
   return (
     <tbody aria-label={`Family ${name}`}>
       <tr
-        className={`orch-fam-row${p.open ? ' open' : ''}${c.release === false ? ' out' : ''}`}
+        className={`orch-fam-row${p.open ? ' open' : ''}${c.action === 'leave_out' ? ' out' : ''}`}
         onClick={(e) => {
           if (!(e.target as HTMLElement).closest('button, textarea, a')) p.onToggle()
         }}
@@ -120,24 +118,38 @@ export default function PilotFamily(p: Props): JSX.Element {
           )}
         </td>
         <td>
-          <span className="seg" role="group" aria-label={`Decision for ${name}`}>
-            <button
-              className={`seg-btn${c.release ? ' on' : ''}`}
-              aria-label={`Release ${name}`}
-              aria-pressed={c.release === true}
-              onClick={() => p.onChoose({ release: true })}
-            >
-              Release
-            </button>
-            <button
-              className={`seg-btn${c.release === false ? ' on' : ''}`}
-              aria-label={`Leave out ${name}`}
-              aria-pressed={c.release === false}
-              onClick={() => p.onChoose({ release: false })}
-            >
-              Leave out
-            </button>
-          </span>
+          {working ? (
+            <span className="orch-muted">Being revised</span>
+          ) : (
+            <span className="seg" role="group" aria-label={`Decision for ${name}`}>
+              <button
+                className={`seg-btn${c.action === 'release' ? ' on' : ''}`}
+                aria-label={`Release ${name}`}
+                aria-pressed={c.action === 'release'}
+                onClick={() => p.onChoose({ action: 'release' })}
+              >
+                Release
+              </button>
+              <button
+                className={`seg-btn${c.action === 'revise' ? ' on' : ''}`}
+                aria-label={`Revise ${name}`}
+                aria-pressed={c.action === 'revise'}
+                disabled={unrevisable !== null}
+                title={unrevisable ?? 'Send a pilot back to its worker with what should change'}
+                onClick={() => p.onChoose({ action: 'revise' })}
+              >
+                Revise
+              </button>
+              <button
+                className={`seg-btn${c.action === 'leave_out' ? ' on' : ''}`}
+                aria-label={`Leave out ${name}`}
+                aria-pressed={c.action === 'leave_out'}
+                onClick={() => p.onChoose({ action: 'leave_out' })}
+              >
+                Leave out
+              </button>
+            </span>
+          )}
         </td>
       </tr>
       {p.open ? (
@@ -153,7 +165,14 @@ export default function PilotFamily(p: Props): JSX.Element {
                 ))}
                 {f.anchor_hint ? <p className="orch-reference-line off">{f.anchor_hint.detail}</p> : null}
                 {f.pilots.map((t) => (
-                  <Pilot key={t.task_id} pilot={t} score={scores[t.product_id]} onOpen={p.onOpen} />
+                  <PilotRow
+                    key={t.task_id}
+                    pilot={t}
+                    score={scores[t.product_id]}
+                    choice={c}
+                    onChoose={p.onChoose}
+                    onOpen={p.onOpen}
+                  />
                 ))}
               </div>
               <div>
@@ -196,7 +215,7 @@ export default function PilotFamily(p: Props): JSX.Element {
                   <p className="orch-muted">The pilots wrote no knowledge entry.</p>
                 )}
               </div>
-              {c.release && f.family ? (
+              {c.action === 'release' && f.family ? (
                 <label className="orch-fam-playbook">
                   <span>Playbook for the followers (optional)</span>
                   <textarea
@@ -214,61 +233,5 @@ export default function PilotFamily(p: Props): JSX.Element {
         </tr>
       ) : null}
     </tbody>
-  )
-}
-
-function Pilot({
-  pilot: t,
-  score,
-  onOpen
-}: {
-  pilot: Family['pilots'][number]
-  score: ProductScore | undefined
-  onOpen: (database: string, chatId: string) => void
-}): JSX.Element {
-  const product = t.product ?? t.database ?? 'a product'
-  const state = t.binding_state ? MODEL_STATE_LABEL[t.binding_state] : TASK_STATE[t.state]?.label
-  const own = t.self_score ?? score?.self_score
-  const text = t.summary ?? t.note
-  return (
-    <div className="orch-pilot">
-      <div className="orch-pilot-line">
-        {t.database && t.chat_id ? (
-          <button
-            className="link-btn"
-            aria-label={`Open the pilot ${product}`}
-            title="Open the model and its chat"
-            onClick={() => onOpen(t.database!, t.chat_id!)}
-          >
-            {product}
-          </button>
-        ) : (
-          <span>{product}</span>
-        )}
-        {state ? <span className="orch-chip">{state}</span> : null}
-        <span className="spacer" />
-        {score?.light ? (
-          <span className="orch-pilot-fig">
-            Review <LightChip light={score.light} priority={score.priority} />
-          </span>
-        ) : null}
-        {own != null ? (
-          <span className="orch-pilot-fig">the worker&apos;s own score {own} of 100</span>
-        ) : null}
-        <span className="orch-pilot-fig">{usd(t.cost_usd)}</span>
-      </div>
-      {t.built?.per_quantity ? (
-        <div className="hint-sm">
-          Built: {resultText(t.built.per_quantity.value)} {t.built.lead_result?.unit ?? ''} per{' '}
-          {t.built.per_quantity.basis}
-        </div>
-      ) : null}
-      <ReferenceLines
-        checks={(t.built?.checks as ProductScore['reference_check']) ?? score?.reference_check}
-      />
-      {text ? (
-        <ClampText className="orch-pilot-summary" text={text} lines={2} what={`the summary of ${product}`} />
-      ) : null}
-    </div>
   )
 }

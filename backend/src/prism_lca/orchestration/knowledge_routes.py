@@ -96,9 +96,16 @@ class PlanBody(BaseModel):
     product_ids: list[str] = Field(min_length=1, max_length=5000)
 
 
+class RevisePilot(BaseModel):
+    task_id: str = Field(max_length=100)
+    note: str = Field(default="", max_length=2000)
+
+
 class ReleaseDecision(BaseModel):
     family: str | None = Field(default=None, max_length=200)
-    release: bool = True
+    # Neither release nor revise: released.
+    release: bool | None = None
+    revise: list[RevisePilot] | None = Field(default=None, max_length=3)
     playbook: str = Field(default="", max_length=2000)
 
 

@@ -418,3 +418,6 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-conflicts .orch-decision { font-size: var(--fs-sec); }
 .orch-conflicts .orch-decision > .hint-sm { margin: 0; }
 .orch-knowledge-table tbody tr.on { scroll-margin-top: 32px; } /* below the table's fixed head */
+.orch-pilot-asked { margin-top: 5px; max-width: 110ch; font-size: var(--fs-sec); color: var(--text); }
+.orch-pilot-revise { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.orch-pilot-revise > label:not(.orch-fam-playbook) { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sec); }

@@ -28,7 +28,14 @@ from prism_lca import _log
 from prism_lca.engine import model_fingerprint
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import basis, knowledge, knowledge_seen, review, store
+from prism_lca.orchestration import (  # pilot_revision as a module: it imports this one
+    basis,
+    knowledge,
+    knowledge_seen,
+    pilot_revision,
+    review,
+    store,
+)
 from prism_lca.orchestration.model_index import index as model_index
 from prism_lca.orchestration.runs import event
 
@@ -196,10 +203,14 @@ def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_r
                              status_code=409)
         if not task["binding_id"]:
             raise PrismError("The task has no model to publish.", code="publish_invalid", status_code=409)
+        finish = json.loads(attempt["finish"]) if attempt["finish"] else {}
+        pilot_revision.settle_uses(conn, task, finish.get("knowledge"))
         dependency, changed = _built_against(conn, task, fingerprint)
+        changed += [f"knowledge {kid} left unclear by its worker"
+                    for kid in pilot_revision.unclear(task, finish.get("knowledge")) if f"knowledge {kid}" not in changed]
         # The worker reviewed under the methods as they were at its finish; a change since (a run paused before
         # its gates, a custom method edited meanwhile) leaves that review behind.
-        stamped = (json.loads(attempt["finish"]) if attempt["finish"] else {}).get("methods_hash")
+        stamped = finish.get("methods_hash")
         if stamped and fingerprint.get("methods") and stamped != fingerprint.get("methods"):
             changed.append("impact methods")
         state = "stale" if changed else "needs_review"
@@ -221,7 +232,6 @@ def publish(task_id: str, lease: int, attempt_id: str, fingerprint: dict, gate_r
              task["binding_id"]),
         )
         if updated.rowcount:
-            finish = json.loads(attempt["finish"]) if attempt["finish"] else {}
             entries = knowledge_seen.target_entries(conn, task_id)
             profile = conn.execute("SELECT body FROM profile_revision WHERE id = ?",
                                    (task["profile_revision_id"],)).fetchone()
@@ -317,7 +327,8 @@ def edited(models: list[str], what: str) -> int:
     waiting for review or accepted are ``stale`` from now on, with the step's audit line as the reason. A model a
     run builds or maintains is ``incomplete`` while it does, so the run's own steps pass by; an undo does not make a
     model current again. Changes upstream of a model (the library, project parameters) are caught by its fingerprint
-    where it is accepted or restored. How many models went stale.
+    where it is accepted or restored. A pilot sent back whose revision has not begun is ``stale`` already: the edit is
+    noted where a cancelled run would give it back from (pilot_revision.py ``edited``). How many models went stale.
 
     A step that left the model as it was published — a value saved as it was — changes nothing: its fingerprint,
     taken with the methods acceptance takes it with (accepting.py ``target``), is still the published one. The bus
@@ -329,12 +340,15 @@ def edited(models: list[str], what: str) -> int:
     with store.reading() as conn:
         rows = [] if conn is None else conn.execute(
             f"SELECT id, database, fingerprint, fp_schema FROM binding WHERE {where}", (*names, *REVIEWED)).fetchall()
+        sent_back = [] if conn is None else pilot_revision.not_begun(conn, names)
     moved = [b["id"] for b in rows if not _as_published(b)]
-    if not moved:
+    sent_back = [b for b in sent_back if not _as_published(b)]
+    if not moved and not sent_back:
         return 0
     text = " ".join(what.split()).rstrip(".")
     reason = "Changed outside a run: " + (text + "." if len(text) < EDIT_CHARS else text[:EDIT_CHARS - 1] + "…")
     with store.writing() as conn:
+        pilot_revision.edited(conn, sent_back, reason)
         return conn.execute(
             f"UPDATE binding SET state = 'stale', stale_reason = ?, updated_at = ? WHERE id IN ({','.join('?' * len(moved))}) "
             f"AND state IN ({','.join('?' * len(REVIEWED))})", (reason, now_iso(), *moved, *REVIEWED)).rowcount

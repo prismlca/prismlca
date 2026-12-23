@@ -44,6 +44,7 @@ import {
   liveRun,
   pauseRun,
   startRun,
+  releaseInRun,
   stopRun,
   takeOverTask,
   type SchedulerDeps
@@ -94,6 +95,24 @@ function listPrice(id: string): Priced {
   return m?.pricing && PROVIDER_CAPS[m.provider ?? 'openrouter'].pricing === 'list' ? m : null
 }
 
+/** A decision as the window sent it, in the form the backend takes: sent back, or released or left out. */
+function cleanDecision(d: ReleaseDecision): ReleaseDecision {
+  const family = typeof d?.family === 'string' ? d.family : null
+  if (Array.isArray(d?.revise))
+    return {
+      family,
+      revise: d.revise.map((p) => ({
+        task_id: String(p?.task_id ?? ''),
+        note: String(p?.note ?? '').slice(0, 2000)
+      }))
+    }
+  return {
+    family,
+    release: d?.release !== false,
+    playbook: typeof d?.playbook === 'string' ? d.playbook.slice(0, 2000) : ''
+  }
+}
+
 /** The run's pilots, and what its followers would cost under the run's profile. */
 async function pilotView(
   api: AiIpcDeps['apiRequest'],
@@ -115,6 +134,7 @@ async function pilotView(
       // The run's own profile, as its workers read it; the provider is the one the release resumes under.
       followerModel: workerModel({ roles: summary.roles ?? {} } as Profile, getActiveProvider(), 'follower'),
       priceOf: listPrice,
+      pilotCapUsd: run.limits?.cap_usd || DEFAULT_CAP_USD,
       followerCapUsd: run.limits?.follower_cap_usd || run.limits?.cap_usd || DEFAULT_CAP_USD,
       budgetUsd: run.limits?.budget_usd ?? 0
     })
@@ -254,19 +274,17 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
     }
   })
 
-  /** Release or leave out the families a person decided on. A run that only waited for this goes on; one that works
-   *  takes their followers by itself, and one paused for another reason stays paused. */
+  /** Release or leave out the families a person decided on, or send their pilots back for revision. A run that only
+   *  waited for this goes on; one that works takes their products by itself, and one paused for another reason stays
+   *  paused. */
   ipcMain.handle(
     'orchestration:run:release',
     async (_e, runId: string, decisions: ReleaseDecision[]): Promise<RunStart> => {
       if (!getSettings().orchestrationEnabled) return { error: OFF }
       try {
-        const clean = (Array.isArray(decisions) ? decisions : []).map((d) => ({
-          family: typeof d?.family === 'string' ? d.family : null,
-          release: d?.release !== false,
-          playbook: typeof d?.playbook === 'string' ? d.playbook.slice(0, 2000) : ''
-        }))
-        const out = await pilots.release(deps.apiRequest, runId, clean)
+        const clean = (Array.isArray(decisions) ? decisions : []).map(cleanDecision)
+        const out =
+          (await releaseInRun(runId, clean)) ?? (await pilots.release(deps.apiRequest, runId, clean))
         if (out.state !== 'running' || activeRunId() === runId) return { runId }
         const refused = await startRun(scheduler, runId)
         if (refused) {

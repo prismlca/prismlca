@@ -7,8 +7,8 @@ waits, and a person releases each family or leaves it out.
 (:func:`settle`, asked each time the run takes its next product, in the same transaction). What the pilots'
 reviewers found holds nothing back; the run board names it. A family with a pilot that did not end well — failed,
 put off, waiting for a decision, taken over, its model outdated or gone — waits for a person with that reason. So does
-one whose pilot is an extreme case (:func:`_extreme`): its worker hardly trusts it, or its result is far off a
-reference value. A model a person accepted holds nothing. The rest of the run goes on without it. Nothing hooks into the many ways a pilot can end: the standing of a family
+one whose pilot a person should see first (:func:`_extreme`): its worker hardly trusts it, its result is far off a
+reference value, or the person sent it back with a note (pilot_revision.py). A model a person accepted holds nothing. The rest of the run goes on without it. Nothing hooks into the many ways a pilot can end: the standing of a family
 (:func:`undecided`) is read from the records each time, so a pilot built anew or a question answered later releases
 its family by itself.
 
@@ -27,6 +27,7 @@ from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import (  # runs as a module: it imports this one
     knowledge,
+    pilot_revision,
     pilots,
     runs,
     store,
@@ -100,11 +101,13 @@ def _extreme(conn: sqlite3.Connection, run_id: str, pilots_: list[sqlite3.Row]) 
     unseen = [p for p in pilots_ if p["model_state"] != "accepted"]
     if not unseen:
         return {}
+    sent_back = {p["id"] for p in unseen if pilot_revision.to_be_seen(p["plan"])}
     portfolio_id = conn.execute("SELECT portfolio_id FROM run WHERE id = ?", (run_id,)).fetchone()[0]
     off = review.far_off_references(conn, portfolio_id, [p["product_id"] for p in unseen])
     out = {}
     for p in unseen:
-        why = [off[p["product_id"]]] if p["product_id"] in off else []
+        why = [pilot_revision.TO_BE_SEEN] if p["id"] in sent_back else []
+        why += [off[p["product_id"]]] if p["product_id"] in off else []
         if p["self_score"] is not None and p["self_score"] <= HARDLY_TRUSTED:
             said = " ".join(str(p["self_reason"] or "").split())
             why.append(f"its own score is only {p['self_score']} of 100" + (f": {said[:MAX_REASON]}" if said else ""))
@@ -115,8 +118,9 @@ def _extreme(conn: sqlite3.Connection, run_id: str, pilots_: list[sqlite3.Row]) 
 
 def undecided(conn: sqlite3.Connection, run_id: str) -> dict[str, dict]:
     """The families with pilots in the run that are neither released nor left out (``''``: the products without a
-    family), each with its ``standing`` — ``open`` while a pilot is still to be built, ``ready`` when all ended
-    well (and none is an extreme case, in a run that releases its families itself), ``held`` otherwise, with ``reasons`` per pilot — and how many ``followers`` wait for it.
+    family), each with its ``standing`` — ``open`` while a pilot is still to be built or revised, ``ready`` when
+    all ended well (and none is one a person should see first, in a run that releases its families itself), ``held``
+    otherwise, with ``reasons`` per pilot — and how many ``followers`` wait for it.
 
     A pilot reported to belong to another family, or cancelled, is not judged while the family has another one."""
     from prism_lca.orchestration.decisions import (
@@ -126,7 +130,8 @@ def undecided(conn: sqlite3.Connection, run_id: str) -> dict[str, dict]:
     out = left_out(conn, run_id)
     families: dict[str, list[sqlite3.Row]] = {}
     for r in conn.execute(
-        "SELECT t.id, t.product_id, t.state, t.result, COALESCE(t.family_key, '') AS family, b.state AS model_state, "
+        "SELECT t.id, t.product_id, t.state, t.result, t.plan, COALESCE(t.family_key, '') AS family, "
+        "b.state AS model_state, "
         "json_extract(pr.normalized, '$.name') AS product, "
         "json_extract(a.finish, '$.self_score') AS self_score, json_extract(a.finish, '$.self_reason') AS self_reason, "
         "EXISTS (SELECT 1 FROM decision_need d WHERE d.task_id = t.id AND d.state = 'open' AND "
@@ -158,6 +163,7 @@ def undecided(conn: sqlite3.Connection, run_id: str) -> dict[str, dict]:
         found[family] = {
             "standing": standing, "reasons": reasons, "followers": waiting.get(family, 0),
             "asks": any(p["state"] == "waiting_for_decision" for p in members),
+            "revised": any(pilot_revision.of_plan(p["plan"]) for p in members),
             "pilots": [{"task_id": p["id"], "product": p["product"], "self_score": p["self_score"]} for p in judged],
         }
     return found
@@ -224,15 +230,17 @@ def _known(conn: sqlite3.Connection, run_id: str, decisions: list[dict] | None) 
                 "released or left out meanwhile. Nothing was changed.", code="release_decided", status_code=409)
     if still := sorted(key for key in said if families[key]["standing"] == "open"):
         raise PrismError(
-            f"Pilots of {', '.join(f'“{s or NO_FAMILY}”' for s in still[:5])} are still to be built: "
+            f"Pilots of {', '.join(f'“{s or NO_FAMILY}”' for s in still[:5])} are still being worked on: "
             "release the family once they are done.", code="run_pilots_open", status_code=409)
     return said
 
 
 def release(run_id: str, decisions: list[dict] | None = None, by: str = "you") -> dict:
-    """A person releases families, or leaves them out.
+    """A person releases families, leaves them out, or sends pilots of theirs back for revision (pilot_revision.py):
+    such a family waits again once they are revised.
 
-    ``decisions``: ``{family, release, playbook?}`` for each family decided now; a family not named stays as it is.
+    ``decisions``: ``{family, release, playbook?}`` or ``{family, revise: [{task_id, note}]}`` for each family decided
+    now; a family not named stays as it is.
     None decides every family that waits, releasing it. A run that had nothing left to do but wait for this goes on;
     one that works, or is paused for another reason, stays as it is, with the followers ready for it.
     """
@@ -246,10 +254,17 @@ def release(run_id: str, decisions: list[dict] | None = None, by: str = "you") -
             raise PrismError(f"The run is {run['state']}; its families can no longer be released.", code="run_state",
                              status_code=409)
         said = _known(conn, run_id, decisions)
+        back = {k: d["revise"] for k, d in said.items() if d.get("revise") is not None}
+        if both := sorted(k for k in back if said[k].get("release") is not None):
+            raise PrismError(f"“{both[0] or NO_FAMILY}” is either released, left out or revised, not two of them.",
+                             code="release_invalid", status_code=400)
         goes_on = run["state"] == "interrupted" and waiting_for_release(conn, run_id)
         now = now_iso()
-        released = sorted(k for k, d in said.items() if d.get("release", True) is not False)
-        out = sorted(set(said) - set(released))
+        released = sorted(k for k, d in said.items() if k not in back and d.get("release") is not False)
+        out = sorted(set(said) - set(released) - set(back))
+        # A run that waits for more than this keeps its pause: the revision waits for Resume with the rest.
+        to = "queued" if goes_on or run["state"] == "running" else "interrupted"
+        sent = [p for key in sorted(back) for p in pilot_revision.send_back(conn, run_id, key, back[key], to)]
         for key in released:
             _let_go(conn, run, key, by)
             conn.execute("UPDATE knowledge SET seen_at = ? WHERE run_id = ? AND author_role = 'pilot' AND seen_at IS "
@@ -265,19 +280,21 @@ def release(run_id: str, decisions: list[dict] | None = None, by: str = "you") -
             conn.execute("UPDATE run SET settings = json_set(COALESCE(settings, '{}'), '$.left_out', json(?)) "
                          "WHERE id = ?", (json.dumps(sorted(left_out(conn, run_id) | set(out))), run_id))
         _end_wave(conn, run_id)
-        runs.event(conn, run_id, None, "released", {"released": released, "left_out": out})
+        runs.event(conn, run_id, None, "released", {"released": released, "left_out": out, "revised": sorted(back)})
         if goes_on:
             conn.execute("UPDATE run SET state = 'running', pause_rule = NULL, note = NULL WHERE id = ?", (run_id,))
             conn.execute("UPDATE task SET state = 'queued', updated_at = ? WHERE run_id = ? AND state = 'interrupted'",
                          (now, run_id))
             runs.event(conn, run_id, None, "running", None)
         conn.execute("UPDATE run SET updated_at = ? WHERE id = ?", (now, run_id))
-    return {**runs.get_run(run_id), "released": released, "left_out": out}
+    return {**runs.get_run(run_id), "released": released, "left_out": out, "sent_back": [p["task_id"] for p in sent]}
 
 
 def figures(conn: sqlite3.Connection, run_id: str, phase: str | None) -> dict:
     """The wave in figures, for the board's head: pilots, how many are built, their families, how many of those are
-    released (``auto``: by the run itself), and how many families wait for a person while followers of them wait.
+    released (``auto``: by the run itself), and how many families wait for a person while the run goes on with others
+    and followers of them wait: those a run that releases itself holds, and in any other those whose pilot came back
+    from a revision.
     The pilots without a family count as one family, as the release table shows them."""
     wave = conn.execute(
         "SELECT COUNT(*) AS total, COALESCE(SUM(state = 'finished'), 0) AS built, COUNT(DISTINCT COALESCE(family_key, "
@@ -289,8 +306,8 @@ def figures(conn: sqlite3.Connection, run_id: str, phase: str | None) -> dict:
     unrecorded = bool(wave["alone"]) and phase == "series" and rows and "" not in rows \
         and "" not in left_out(conn, run_id)
     by_itself = automatic(conn, run_id)
-    held = sum(1 for f in undecided(conn, run_id).values() if f["standing"] == "held" and f["followers"]) \
-        if by_itself and phase == "pilots" else 0
+    held = sum(1 for f in undecided(conn, run_id).values() if f["followers"] and (
+        f["standing"] == "held" if by_itself else f["revised"] and f["standing"] != "open")) if phase == "pilots" else 0
     return {"total": wave["total"], "built": wave["built"], "families": wave["families"] if wave["total"] else 0,
             "released": len(rows) + bool(unrecorded), "auto": sum(1 for by in rows.values() if by == AUTO),
             "held": held, "automatic": by_itself}

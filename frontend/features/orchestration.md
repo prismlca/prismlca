@@ -136,13 +136,20 @@ page writes a model.
   none, and "Pilots whose review was not read" by name and why (never counted as without doubts); when every
   review was read and none doubted a setting, one line says so. Then the table "Families and their pilots",
   one row group per family ("Family Shampoo") with the pilots' review lights (their priority), their own
-  scores, the pilots' cost, the followers and what they are expected to cost, how many knowledge entries the pilots wrote, and "Release <family>" or "Leave out
-  <family>". "Pilots of <family>" (or a click on the row) opens the family: its pilots ("Open the pilot
+  scores, the pilots' cost, the followers and what they are expected to cost, how many knowledge entries the pilots wrote, and "Release <family>", "Revise
+  <family>" or "Leave out <family>". "Pilots of <family>" (or a click on the row) opens the family: its pilots ("Open the pilot
   <product>", light, own score, cost, the summary cut to two lines with "Show all of the summary of
   <product>", its result per kg, l, m², m or counted unit with how it stands against the family's references, shown
   and never holding a release back; the family's literature range above them), "Knowledge from the pilots of
   <family>" (a table) and "Playbook for <family>" (optional,
-  becomes the family's knowledge entry). A family whose pilots have a red light starts open; "Open all
+  becomes the family's knowledge entry). "Revise <family>" opens the family with "What should change in <product>" at
+  each pilot ("Pilot <product>"): the pilots with a text go back to their workers, who change the same model, and the
+  family waits again once they are done, with "You asked: …" at the pilot and nothing chosen beforehand. A pilot whose
+  knowledge entries were corrected or withdrawn goes back without a text too ("Bring <product> up to date", ticked).
+  "Revise <family>" is off, with the reason as its title, when no pilot can go back (no model, taken over, waiting for a
+  decision, or the profile, rules or product data changed since the run started). "Revision cost" in the bar says how
+  many go back and the new cap each has; the button then reads "Release <n> families, revise <n> pilots and go on". A
+  family whose pilots have a red light starts open; "Open all
   families" opens the rest. The bar at the card's bottom stays in sight while the families scroll:
   "Followers forecast" says what the followers of the released families are expected to cost and at most;
   "Release <n> families and go on" (named by its text, "Leave all out and finish" when every family is left
@@ -154,7 +161,9 @@ page writes a model.
   failed, was put off, waits for a decision, was taken over or is Outdated, that scores itself 30 of 100 or less, or whose
   result is five times or more off a reference value (supplier value, anchor, literature range) waits for you while the others go on: "Pilot
   release" then lists only such families, also while the run works, each with "Waits: <product> – <why>". Nothing is
-  chosen there beforehand ("Choose what to release" is off until you choose); "Release <n> families" lets them join the
+  chosen there beforehand ("Choose what to release" is off until you choose); a family whose pilot you sent back with a
+  text shows "Being revised" and then waits for you though everything passed, one only brought up to date goes on by
+  itself; "Release <n> families" lets them join the
   run, "Leave out <n> families" cancels their followers, and a family you do not choose goes on waiting. Paused for
   another reason, the run keeps "Resume batch run"; only when nothing but these families is left it waits with "Pilots
   built". Below, "Released automatically" (table "Families released automatically") lists the families it let go, those
@@ -437,6 +446,8 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
 - A product whose model is ready for review or accepted is left out of a new run, and so is one that a
   run not ended yet (working or paused) still holds; the page says how many were left out. A product
   whose model an earlier run left "Being built" keeps that model: the new run continues it, no "(2)".
+- A pilot sent back for revision has its three attempts and its cap anew; its model reads "Outdated" with your text until
+  it is handed in again. "Cancel remaining" before its worker began gives the model back as it was.
 - An attempt ended by "Stop batch run now", a product's own Stop or Take over, or by the provider's
   failure does not count against the three a product gets.
 - A run builds its pilots first only for families not released before (by an earlier run, or with an

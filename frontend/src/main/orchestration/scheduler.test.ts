@@ -96,6 +96,8 @@ interface World {
   knowledge?: Array<Record<string, unknown>>
   /** The profile's allowed sources; unset is the default (all of them). */
   sources?: string[]
+  /** A person sent the model back before the family's release. */
+  revision?: Record<string, unknown>
 }
 
 function world() {
@@ -140,6 +142,7 @@ function world() {
     rules: { rev: 0, rules: [], skills: [] },
     family: { key: null, path: [] },
     knowledge: w.knowledge ?? [],
+    revision: w.revision ?? null,
     previous_attempt: w.task.attempts
       ? {
           id: `a-${w.task.attempts}`,
@@ -341,6 +344,39 @@ describe('a batch run', () => {
     await settled()
     const publish = seen.find((s) => s.path.endsWith('/publish'))
     expect((publish?.body as { shown: unknown }).shown).toEqual([{ id: 'K-0001', version: 2 }])
+  })
+
+  it('works on a model sent back for revision with its cap anew, past the attempt that had ended it', async () => {
+    const { w, api, seen } = world()
+    w.task.attempts = 1
+    w.task.cost = 3.9
+    w.finish = { 'a-1': 'deferred' }
+    const entry = { id: 'K-0001', version: 2, topic: 'Cap', statement: 'Caps are PP.', scope: {} }
+    const entries = [{ ...entry, used: 1, was: 'Caps are PE.', how: null, withdrawn: null }]
+    w.revision = { note: 'The cap is PP.', after: 1, spent: 3.9, complete: true, entries }
+    turn.script = async (_req, _c, ctx) => {
+      const answer = { id: 'K-0001', version: 2, result: 'applied', reason: 'PP now.' }
+      await ctx.policy!.tools!.orchestration.run(
+        {
+          action: 'finish',
+          status: 'done',
+          summary: 'Cap set to PP.',
+          self_score: 60,
+          self_reason: 'ok',
+          knowledge: [answer]
+        },
+        { activeDb: 'Shampoo' } as unknown as ToolCtx
+      )
+      return answered()
+    }
+    await start(api)
+    await settled()
+    expect(turn.calls).toHaveLength(1)
+    expect(turn.calls[0].req.maxCostUsd).toBe(4)
+    expect(turn.calls[0].req.userText).toContain('Their note: The cap is PP.')
+    const sent = seen.find((s) => s.path.endsWith('/finish'))
+    expect((sent?.body as { knowledge: unknown[] }).knowledge).toHaveLength(1)
+    expect(w.task.state).toBe('finished')
   })
 
   it('publishes none of them where the profile keeps the knowledge base from its workers', async () => {
