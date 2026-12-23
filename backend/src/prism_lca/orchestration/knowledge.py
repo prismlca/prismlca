@@ -28,7 +28,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import cited_datasets, knowledge_conflicts, store
+from prism_lca.orchestration import cited_datasets, entry_objections, knowledge_conflicts, store
 
 SCOPE_FIELDS = ("family", "material", "process", "region", "period")
 #: Said for a scope part that is empty: the entry holds for any.
@@ -521,6 +521,14 @@ def search(conn: sqlite3.Connection, portfolio_id: str, family: str | None, quer
     return [e for *_, e in sorted(out, key=lambda t: t[:4])][:limit]
 
 
+def written_by(conn: sqlite3.Connection, task_id: str) -> list[dict]:
+    """The active entries whose current version the task's own worker wrote: one a person or another product's
+    worker has corrected since is no longer its."""
+    return [entry_of(r) for r in conn.execute(
+        "SELECT * FROM knowledge WHERE author_task_id = ? AND author_role != 'person' AND state = 'active' ORDER BY id",
+        (task_id,))]
+
+
 #: Entries in one answer of the list; ``total`` counts every one the search keeps.
 LIST_PAGE = 200
 
@@ -550,6 +558,7 @@ def listing(portfolio_id: str, query: str | None = None, group: str | None = Non
         if group == "unseen":
             out.sort(key=lambda e: -e["uses"])  # stable: equally used ones keep the list's order
         page = cited_datasets.with_names(conn, out[offset:offset + limit])
+        entry_objections.attach(conn, portfolio_id, page)
     return {"entries": page, "total": len(out), "unseen": unseen, "offset": offset, "limit": limit}
 
 
@@ -578,6 +587,7 @@ def detail(kid: str) -> dict:
         ]
         models = affected(conn, kid, None)
         entry = cited_datasets.with_names(conn, [entry_of(row, len(models))])[0]
+        entry_objections.attach(conn, row["portfolio_id"], [entry])
         return {**entry, "history": history, "models": models}
 
 

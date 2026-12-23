@@ -682,6 +682,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
   if (req.skills) ctx.skills = req.skills
   ctx.interaction = req.interaction
   ctx.reviewFrame = unattended ? req.policy?.reviewFrame : undefined
+  ctx.reviewAside = unattended ? req.policy?.reviewAside : undefined
   ctx.reviewReference = unattended ? req.policy?.reviewReference : undefined
   ctx.beforeReview = unattended ? req.policy?.beforeReview : undefined
   ctx.reviewModel = reviewerModel(req.reviewModel)

@@ -274,7 +274,8 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
               }
             : {})
         },
-        b.work_order ? null : profile
+        b.work_order ? null : profile,
+        b.role !== 'follower'
       ),
       skills,
       preferredBackground: profile.background?.database || undefined

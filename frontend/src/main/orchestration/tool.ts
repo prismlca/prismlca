@@ -12,6 +12,7 @@ import type { Tool, ToolCtx } from '../ai/tools'
 import { CoreError, type Transport } from './coreCalls'
 import { renderAssumption } from './assumptions'
 import { consistencyAction } from './consistencyActions'
+import type { EntryObjections } from './entryObjections'
 import { KnowledgeShown, type ShownEntry } from './knowledgeShown'
 import { attempts, tasks, type Briefing } from './runRecords'
 import { RECHECK_RESULTS } from './workOrderBriefing'
@@ -36,6 +37,9 @@ export interface ToolDeps {
   /** A knowledge re-check (work order of origin "knowledge"): the entries its start handed this attempt. The
    *  knowledge base is read only for it, and its finish answers each entry. */
   recheck?: ShownEntry[] | null
+  /** What the reviews said against the entries this pilot wrote (entryObjections.ts); absent for a worker whose
+   *  reviews do not read them. */
+  objections?: EntryObjections
   /** wrong_family, offered while the worker may report its product's family (wrongFamily.ts); absent otherwise. */
   wrongFamily?: (family: string, reason: string) => Promise<WrongFamilyAnswer>
 }
@@ -140,11 +144,12 @@ Actions:
   anything. family: the family it belongs to, or "none". The run deletes this model and ends this
   attempt; a person decides where the product belongs, and it is built there. reason: what the product
   is and why it does not belong; a person reads it.
-- finish {status, summary, self_score, self_reason, open_points?, knowledge?}: exactly once, at the end; the
+- finish {status, summary, self_score, self_reason, open_points?, knowledge?, kept_entries?}: exactly once, at the end; the
   run ends with this call. status: "done" (model complete), "deferred" (it cannot be modelled responsibly
   yet — say why), or "waiting" (a decision need is open). self_score: 0–100, how far you would trust this
   model in a customer report, with one sentence why. knowledge: only when a work order hands you entries
-  to check — one answer for each.`
+  to check — one answer for each. kept_entries: [{id, reason}], only when a review said an entry you wrote
+  breaks a setting and you left it as it is: why.`
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 const asJson = (v: unknown): string => JSON.stringify(v)
@@ -284,6 +289,9 @@ export function orchestrationTool(deps: ToolDeps): Tool {
         if (!Number.isInteger(score) || score < 0 || score > 100)
           return 'finish needs self_score, a whole number from 0 to 100, and self_reason in one sentence.'
         const openPoints = Array.isArray(args.open_points) ? args.open_points.map(String).slice(0, 30) : []
+        const asked = await deps.objections?.unanswered(args.kept_entries)
+        if (asked) return asked
+        await deps.objections?.settle(args.kept_entries)
         let out: { recorded: boolean; status: string; repeat?: boolean }
         try {
           out = await attempts.finish(deps.api, deps.attemptId, {
@@ -381,6 +389,16 @@ export function orchestrationTool(deps: ToolDeps): Tool {
             self_score: { type: 'integer', minimum: 0, maximum: 100 },
             self_reason: { type: 'string' },
             open_points: { type: 'array', items: { type: 'string' } },
+            kept_entries: {
+              type: 'array',
+              description:
+                'finish: the entries you wrote that a review objected to and you left, each with why.',
+              items: {
+                type: 'object',
+                properties: { id: { type: 'string' }, reason: { type: 'string' } },
+                required: ['id', 'reason']
+              }
+            },
             knowledge: {
               type: 'array',
               description: 'finish, when a work order hands you entries to check: one answer for each.',

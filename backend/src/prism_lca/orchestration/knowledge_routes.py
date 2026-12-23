@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from prism_lca.orchestration import (
     copied_texts,
+    entry_objections,
     knowledge,
     knowledge_conflicts,
     pilot_release,
@@ -242,6 +243,35 @@ def task_inherit(task_id: str, body: InheritBody) -> dict:
 @router.post("/tasks/{task_id}/discard-copy", summary="Record that the task's copied model is discarded, to build anew")
 def task_discard_copy(task_id: str, body: DiscardCopyBody) -> dict:
     return precedents.discard_copy(task_id, body.attempt_id, body.reason, body.check)
+
+
+@router.get("/tasks/{task_id}/written-knowledge", summary="The entries in force that the task's own worker wrote")
+def task_written_knowledge(task_id: str) -> dict:
+    with store.reading() as conn:
+        if conn is None:
+            return {"entries": []}
+        # With what an earlier attempt's review said against them: the next attempt takes that up.
+        return {"entries": entry_objections.attach_for_task(conn, task_id, knowledge.written_by(conn, task_id))}
+
+
+class EntryObjection(BaseModel):
+    """What the pilot's reviewer said against an entry the pilot wrote (entry_objections.py)."""
+
+    id: str = Field(max_length=40)
+    version: int = Field(ge=1)
+    setting: str = Field(max_length=200)
+    words: str = Field(max_length=2000)
+    #: The pilot's reason for leaving the entry as it is; empty when it corrected it, or gave none.
+    reason: str = Field(default="", max_length=1000)
+
+
+class ObjectionsBody(BaseModel):
+    objections: list[EntryObjection] = Field(max_length=100)
+
+
+@router.post("/attempts/{attempt_id}/entry-objections", summary="What the attempt's reviews said against its entries")
+def record_entry_objections(attempt_id: str, body: ObjectionsBody) -> dict:
+    return entry_objections.record(attempt_id, [o.model_dump() for o in body.objections])
 
 
 @router.get("/tasks/{task_id}/copied-texts", summary="What a copied model still says word for word as its original")

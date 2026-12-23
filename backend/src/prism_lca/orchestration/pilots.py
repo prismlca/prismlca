@@ -34,6 +34,7 @@ from prism_lca.orchestration import (  # runs as a module: it imports this one
     best_seller,
     cited_datasets,
     confidential,
+    entry_objections,
     knowledge,
     pilot_release,
     runs,
@@ -364,7 +365,9 @@ def summary(run_id: str) -> dict:
         for r in conn.execute(f"SELECT *, {knowledge.AUTHOR_FAMILY} AS pilot_family FROM knowledge WHERE run_id = ? AND "
                               "author_role = 'pilot' ORDER BY id", (run_id,)):
             fam(r["pilot_family"] or None)["knowledge"].append(knowledge.entry_of(r))
-        cited_datasets.with_names(conn, [e for f in families.values() for e in f["knowledge"]])
+        written = [e for f in families.values() for e in f["knowledge"]]
+        cited_datasets.with_names(conn, written)
+        entry_objections.attach(conn, run["portfolio_id"], written)
         for r in conn.execute("SELECT family_key, released_by FROM pilot_release WHERE run_id = ?", (run_id,)):
             fam(r[0]).update(released=True, released_by=r[1])
         for key, f in pilot_release.undecided(conn, run_id).items():

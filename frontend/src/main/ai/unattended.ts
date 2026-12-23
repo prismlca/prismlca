@@ -28,6 +28,17 @@ export interface ReviewFrame {
   tags: Record<string, string>
 }
 
+/**
+ * A second question the reviewer answers in the same request, about something other than the model: a section at
+ * the end of the dossier, and what takes its answer off the review again. The review that is recorded, its
+ * findings and their ids stay the model's; `answer` goes to the builder beside it. `cut`: the reviewer's answer was
+ * cut short; `reviewDone`: the review of the model was written to its end all the same.
+ */
+export interface ReviewAside {
+  section: string
+  take: (text: string, cut: boolean) => Promise<{ review: string; reviewDone: boolean; answer?: string }>
+}
+
 /** What a caller of an unattended run hands in. */
 export interface UnattendedPolicy {
   /** The rules for working without anyone to ask — they replace the chat's question and confirmation
@@ -38,6 +49,8 @@ export interface UnattendedPolicy {
   /** What a review inside the run is told was settled from outside for the model under review. Absent =
    *  nothing was; a chat never has one. */
   reviewFrame?: ReviewFrame
+  /** What the reviewer is also asked, apart from the model; null when there is nothing to ask. Absent = never. */
+  reviewAside?: () => Promise<ReviewAside | null>
   /** A second look at a model whose result lies far outside the range published studies give for its kind of
    *  product (tools/groups/reviewRange.ts): null when there is none to take. Absent = never. */
   reviewReference?: (database: string) => Promise<RangeCheck | null>
