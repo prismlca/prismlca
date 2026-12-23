@@ -292,7 +292,7 @@ export default function WorkOrdersTab({
                 <h4>Dry run</h4>
                 <span className="hint-sm">
                   {order.dry_run.at
-                    ? `${counts(order.counts.verdict, verdictLabels(order))}${order.dry_run.unknown ? ` · ${order.dry_run.unknown} cannot be decided (left out)` : ''}`
+                    ? `${counts(order.counts.verdict, verdictLabels(order))}${order.dry_run.unknown ? ` · ${order.dry_run.unknown} cannot be decided (left out)` : ''}${order.precheck?.left_out ? ` · ${order.precheck.left_out.toLocaleString('en')} of them left out` : ''}`
                     : 'Shows what every target would get; writes nothing.'}
                   {order.dry_run.at && !order.dry_run_current && draftState
                     ? ' — out of date: the filter or the plan changed since.'
@@ -341,6 +341,7 @@ export default function WorkOrdersTab({
                 disabled={busy !== null || dirty}
                 provider={provider}
                 onConfirm={onConfirm}
+                onOrder={show}
                 onReload={() => open(order.id)}
                 onError={setError}
               />

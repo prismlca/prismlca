@@ -1,8 +1,8 @@
 /**
  * The pre-check in the dry run of a knowledge re-check: the button that asks a model which targets would change at
  * all, its progress, and what it came to. It costs money, so a click first says how many models it asks about, with
- * which model and for about how much; the requests go out on the second. What it says is advice: every target still
- * goes to the AI worker, and the text here says so.
+ * which model and for about how much; the requests go out on the second. What it says is advice until a person leaves
+ * the models with nothing to change out: they get no worker at the start, and until then a click takes it back.
  */
 import { useEffect, useRef, useState } from 'react'
 
@@ -10,7 +10,7 @@ import { StopIcon } from '../../components/icons'
 import type { ConfirmSpec } from '../ConfirmDialog'
 import { costPhrase } from './estimateText'
 import { dismissPrecheck, startPrecheck, stopPrecheck, usePrecheckRun } from './precheckRun'
-import type { WorkOrder } from './workOrderApi'
+import { workOrderApi, type WorkOrder } from './workOrderApi'
 
 interface Props {
   order: WorkOrder
@@ -19,6 +19,7 @@ interface Props {
   /** The provider the requests go to, by name. */
   provider: string | undefined
   onConfirm: (spec: ConfirmSpec) => void
+  onOrder: (order: WorkOrder) => void
   onReload: () => void
   onError: (message: string) => void
 }
@@ -26,9 +27,10 @@ interface Props {
 const models = (n: number): string => (n === 1 ? '1 model' : `${n.toLocaleString('en')} models`)
 
 export default function PrecheckBar(props: Props): JSX.Element | null {
-  const { order, disabled, provider, onConfirm, onReload, onError } = props
+  const { order, disabled, provider, onConfirm, onOrder, onReload, onError } = props
   const run = usePrecheckRun()
   const [asking, setAsking] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const mine = run.orderId === order.id
   const busy = run.running && mine
 
@@ -60,7 +62,7 @@ export default function PrecheckBar(props: Props): JSX.Element | null {
             `${e.modelLabel} reads each model with its product data and its open knowledge entries, and says which ` +
             `entries would change it. ${cost ? `It costs ${cost}` : 'Its price is not known here'}` +
             `${provider ? `; ${provider} bills you for it` : ''}. It stops at the cost limit for one run ` +
-            '(Settings → AI → Limits). It changes no model and leaves none out: it helps you decide what to start.',
+            '(Settings → AI → Limits). It changes no model and leaves none out by itself: that is your choice afterwards.',
           confirmLabel: 'Pre-check',
           onConfirm: () => void startPrecheck(order.id)
         })
@@ -69,14 +71,29 @@ export default function PrecheckBar(props: Props): JSX.Element | null {
       .finally(() => setAsking(false))
   }
 
+  const leaveOut = (out: boolean): void => {
+    setLeaving(true)
+    workOrderApi
+      .leaveOut(order.id, out)
+      .then(onOrder)
+      .catch((e: unknown) => onError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setLeaving(false))
+  }
+
+  const still = disabled || leaving || busy || !order.dry_run_current
+  const advice = p.left_out
+    ? ` ${models(p.left_out)} left out: Start gives ${p.left_out === 1 ? 'it' : 'them'} no AI worker and counts ` +
+      `${p.left_out === 1 ? 'its' : 'their'} entries as seen by the pre-check, until the model, its product data, ` +
+      'its family or the entry changes.'
+    : ' Advice only: Start still hands every target to the AI worker.'
+
   return (
     <div className="orch-wo-row" role="group" aria-label="Pre-check">
       {checked ? (
         <span className="hint-sm">
           Pre-check: nothing to change in {models(p.nothing)}, something to do or unclear in {p.work}
           {p.open ? `, ${p.open} not checked` : ''}
-          {p.spent_usd ? ` · $${p.spent_usd.toFixed(2)} spent` : ''}.
-          {draft ? ' Advice only: Start still hands every target to the AI worker.' : ''}
+          {p.spent_usd ? ` · $${p.spent_usd.toFixed(2)} spent` : ''}.{draft ? advice : ''}
         </span>
       ) : (
         <span className="hint-sm">
@@ -84,6 +101,21 @@ export default function PrecheckBar(props: Props): JSX.Element | null {
         </span>
       )}
       <span className="spacer" />
+      {draft && p.can_leave_out ? (
+        <button
+          className="btn sm"
+          disabled={still}
+          title="Start gives them no AI worker"
+          onClick={() => leaveOut(true)}
+        >
+          Leave {p.left_out ? models(p.can_leave_out).replace(' ', ' more ') : models(p.can_leave_out)} out
+        </button>
+      ) : null}
+      {draft && p.left_out ? (
+        <button className="btn sm" disabled={still} onClick={() => leaveOut(false)}>
+          Check all again
+        </button>
+      ) : null}
       {busy ? (
         <>
           <span className="orch-progress" role="status">

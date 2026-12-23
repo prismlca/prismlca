@@ -1,6 +1,6 @@
 """``/api/v1/orchestration`` routes of the pre-check before a knowledge re-check starts (knowledge_precheck.py): which
-targets it would ask about, a target's dossier, the verdicts, and the journal of its requests. The main process calls
-them (precheck.ts); the window reads the verdicts with the work order."""
+targets it would ask about, a target's dossier, the verdicts, and the journal of its requests, which the main process
+calls (precheck.ts), and leaving targets out, which the window does. It reads the verdicts with the work order."""
 from __future__ import annotations
 
 from typing import Any
@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from prism_lca.orchestration import knowledge_precheck
+from prism_lca.orchestration import knowledge_precheck, work_orders
 from prism_lca.orchestration.deps import DEPENDENCIES
 
 router = APIRouter(prefix="/orchestration", tags=["orchestration"], dependencies=DEPENDENCIES)
@@ -34,10 +34,21 @@ class RequestBody(BaseModel):
     completion: int | None = None
 
 
-# Before the route with a product id, which would take "book" for one.
+# This and "leave-out" before the route with a product id, which would take them for one.
 @router.post("/work-orders/{order_id}/precheck/book", summary="Book one provider request of the pre-check")
 def book(order_id: str, body: RequestBody) -> dict:
     return knowledge_precheck.book(order_id, body.model_dump())
+
+
+class LeaveOutBody(BaseModel):
+    out: bool = Field(description="True: leave out; False: take that back")
+    product_id: str | None = Field(default=None, max_length=200, description="One target; without it, all of them")
+
+
+@router.post("/work-orders/{order_id}/precheck/leave-out", summary="Leave the targets with nothing to change out")
+def leave_out(order_id: str, body: LeaveOutBody) -> dict:
+    knowledge_precheck.leave_out(order_id, body.out, body.product_id)
+    return work_orders.get(order_id)
 
 
 class VerdictsBody(BaseModel):

@@ -359,10 +359,12 @@ def run_dry(order_id: str) -> dict:
                 (row["selection"], row["plan"], row["intent"], row["ambiguous"]):
             raise PrismError("The work order changed during its dry run.", code="dry_run_outdated", status_code=409,
                              hint="Dry run again.")
+        left_out = knowledge_precheck.left_out(conn, order_id)
         conn.execute("DELETE FROM work_target WHERE work_order_id = ? AND run_id IS NULL", (order_id,))
         conn.executemany(
             "INSERT INTO work_target (work_order_id, product_id, binding_id, model, fingerprint, verdict, ops, "
             "detail, question, entries, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        knowledge_precheck.keep_left_out(conn, order_id, left_out)
         dry = {"at": now_iso(), "selection": row["selection"], "plan": wp.canonical(plan) if plan else "",
                "counts": counts,
                "unknown": len(picked["unknown"]), "no": picked["counts"]["no"]}
@@ -421,6 +423,8 @@ def _plan_task(t: sqlite3.Row, mode: str) -> tuple[str | None, str | None, str |
             return "agent", None, None
         if choice.get("kind") == "skip":
             return None, "skipped", "Skipped by a person's answer."
+        if knowledge_precheck.is_left_out(t):
+            return None, "skipped", "Left out: the pre-check found nothing to change."
         return None, "needs_decision", "Ambiguous: " + "; ".join(
             i.get("why", "") for i in (_load(t["question"]) or {}).get("inputs", []))[:1500]
     if t["verdict"] == "no_match":  # checked, and the plan has nothing to do here: the model is as it should be
@@ -459,12 +463,15 @@ def _create_run(conn: sqlite3.Connection, order: sqlite3.Row, targets: list[sqli
     queued = agents = 0
     # A knowledge re-check hands each worker the entries open for its model now; what is written later stays open.
     frozen = knowledge_recheck.freeze(conn, order, targets) if order["origin"] == "knowledge" else None
+    if frozen is not None:
+        knowledge_precheck.settle(conn, order["id"])
     for t in targets:
         product = conn.execute("SELECT current_revision_id FROM product WHERE id = ?", (t["product_id"],)).fetchone()
         strategy, outcome, note = _plan_task(t, order["ambiguous"])
         if strategy and _held(conn, t["product_id"], run_id):
             strategy, outcome, note = None, "skipped", "Another run that has not ended holds this product."
-        if frozen is not None and (outcome == "unchanged" or (strategy and not frozen.get(t["product_id"]))):
+        if frozen is not None and (outcome == "unchanged" or (
+                (strategy or knowledge_precheck.is_left_out(t)) and not frozen.get(t["product_id"]))):
             strategy, outcome, note = None, "unchanged", "No knowledge entry is open for this model."
         state = "queued" if strategy else "finished"
         conn.execute(

@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import type { ConfirmSpec } from '../ConfirmDialog'
 import PrecheckBar from './PrecheckBar'
-import { RecheckEntries } from './RecheckEntries'
-import type { WorkOrder } from './workOrderApi'
+import { LeftOut, RecheckEntries } from './RecheckEntries'
+import { workOrderApi, type WorkOrder, type WorkTarget } from './workOrderApi'
 
 /**
  * The pre-check's button spends nothing on its first click: it says how many models, which model and about what it
- * costs, and only the confirmation sends requests. What it came to is said as advice.
+ * costs, and only the confirmation sends requests. What it came to is said as advice,
+ * and leaves a model out only on a further click.
  */
 const order = (precheck: WorkOrder['precheck'], patch: Partial<WorkOrder> = {}): WorkOrder =>
   ({
@@ -36,13 +37,14 @@ function mount(o: WorkOrder, estimate: Record<string, unknown> = {}) {
     onPrecheckProgress: () => () => {}
   }
   ;(window as unknown as { prism: unknown }).prism = { orchestration }
-  const on = { confirm: vi.fn<(s: ConfirmSpec) => void>(), reload: vi.fn(), error: vi.fn() }
+  const on = { confirm: vi.fn<(s: ConfirmSpec) => void>(), order: vi.fn(), reload: vi.fn(), error: vi.fn() }
   render(
     <PrecheckBar
       order={o}
       disabled={false}
       provider="Anthropic"
       onConfirm={on.confirm}
+      onOrder={on.order}
       onReload={on.reload}
       onError={on.error}
     />
@@ -50,7 +52,7 @@ function mount(o: WorkOrder, estimate: Record<string, unknown> = {}) {
   return { ...on, orchestration, finish: (r: unknown) => finish(r) }
 }
 
-const NONE = { nothing: 0, work: 0, open: 39, spent_usd: 0 }
+const NONE = { nothing: 0, work: 0, open: 39, left_out: 0, can_leave_out: 0, spent_usd: 0 }
 
 describe('the pre-check of a knowledge re-check', () => {
   it('says what it costs on the first click and asks on the second, then reads the order again', async () => {
@@ -79,7 +81,7 @@ describe('the pre-check of a knowledge re-check', () => {
   })
 
   it('counts what it came to as advice, and offers only what is left', () => {
-    mount(order({ nothing: 14, work: 20, open: 5, spent_usd: 0.61 }))
+    mount(order({ nothing: 14, work: 20, open: 5, left_out: 0, can_leave_out: 14, spent_usd: 0.61 }))
     const group = screen.getByRole('group', { name: 'Pre-check' })
     expect(group.textContent).toContain('nothing to change in 14 models, something to do or unclear in 20')
     expect(group.textContent).toContain('$0.61 spent')
@@ -87,10 +89,49 @@ describe('the pre-check of a knowledge re-check', () => {
     expect(screen.getByRole('button', { name: 'Pre-check the other 5 with AI…' })).toBeTruthy()
   })
 
+  it('leaves the models with nothing to change out on a click, says what that means, and takes it back', async () => {
+    const after = order({ ...NONE, nothing: 14, open: 0, left_out: 14 })
+    const leaveOut = vi.spyOn(workOrderApi, 'leaveOut').mockResolvedValue(after)
+    const m = mount(order({ ...NONE, nothing: 14, open: 0, can_leave_out: 14 }))
+    fireEvent.click(screen.getByRole('button', { name: 'Leave 14 models out' }))
+    await waitFor(() => expect(m.order).toHaveBeenCalledWith(after))
+    expect(leaveOut).toHaveBeenLastCalledWith('wo1', true)
+    cleanup()
+
+    mount(after)
+    expect(screen.getByRole('group', { name: 'Pre-check' }).textContent).toContain('14 models left out')
+    expect(screen.queryByRole('button', { name: /^Leave/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Check all again' }))
+    await waitFor(() => expect(leaveOut).toHaveBeenLastCalledWith('wo1', false))
+  })
+
+  it('offers the rest once some are left out', () => {
+    mount(order({ ...NONE, nothing: 14, open: 0, left_out: 13, can_leave_out: 1 }))
+    expect(screen.getByRole('button', { name: 'Leave 1 more model out' })).toBeTruthy()
+  })
+
+  it('gives one model left out to the worker after all, only before the start', async () => {
+    const leaveOut = vi.spyOn(workOrderApi, 'leaveOut').mockResolvedValue(order(NONE))
+    const target = { product_id: 'p1', product_name: 'Mild' } as WorkTarget
+    const on = { onOrder: vi.fn(), onError: vi.fn() }
+    render(<LeftOut order={order(NONE)} target={target} {...on} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Check Mild after all' }))
+    await waitFor(() => expect(on.onOrder).toHaveBeenCalled())
+    expect(leaveOut).toHaveBeenLastCalledWith('wo1', false, 'p1')
+    cleanup()
+    render(<LeftOut order={order(NONE, { state: 'started' })} target={target} {...on} />)
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
   it('shows nothing for another work order, and no button once the check has started', () => {
     mount(order(null))
     expect(screen.queryByRole('group')).toBeNull()
-    mount(order({ nothing: 1, work: 0, open: 1, spent_usd: 0 }, { state: 'started' }))
+    mount(
+      order(
+        { nothing: 1, work: 0, open: 1, left_out: 0, can_leave_out: 0, spent_usd: 0 },
+        { state: 'started' }
+      )
+    )
     expect(screen.queryByRole('button')).toBeNull()
   })
 
