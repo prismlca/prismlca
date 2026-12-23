@@ -3,6 +3,7 @@
  * the entries, one entry's history and the models that used it, and a person's own writes. What the base
  * refuses comes back as an answer (`refused`, with the entries it names), not as an error.
  */
+import type { EntryObjection } from '../../../../shared/orchestration'
 import { api } from '../../lib/api'
 
 export interface KnowledgeEntry {
@@ -27,6 +28,8 @@ export interface KnowledgeEntry {
   updated_at: string
   /** The datasets its statement and basis cite by code, by name (backend cited_datasets.py). */
   datasets?: CitedDatasets
+  /** What the reviewer of the pilot that wrote it said against it. */
+  objection?: EntryObjection
 }
 
 /** A model that used an entry, and where it stands now. */

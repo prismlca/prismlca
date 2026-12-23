@@ -141,7 +141,7 @@ page writes a model.
   <product>", light, own score, cost, the summary cut to two lines with "Show all of the summary of
   <product>", its result per kg, l, m², m or counted unit with how it stands against the family's references, shown
   and never holding a release back; the family's literature range above them), "Knowledge from the pilots of
-  <family>" (a table) and "Playbook for <family>" (optional,
+  <family>" (a table; an entry the pilot's reviewer objected to says so, "Reviewer’s objection to K-…") and "Playbook for <family>" (optional,
   becomes the family's knowledge entry). A family whose pilots have a red light starts open; "Open all
   families" opens the rest. The bar at the card's bottom stays in sight while the families scroll:
   "Followers forecast" says what the followers of the released families are expected to cost and at most;
@@ -271,6 +271,9 @@ page writes a model.
   and answer with "Models affected" ("Open the model <name>"). "New work order for the models that used K-…"
   opens the Work orders tab with a new draft: the filter `uses_knowledge("K-…")` and the change in words, from
   the entry.
+  An entry a pilot wrote that its reviewer found breaking a setting of the run carries "Breaks <setting>" in the
+  table until it changes; opened, "Reviewer’s objection to K-…" says which words, and that the entry was changed
+  since or why the pilot left it. It holds nothing back.
   Contradictions that a check against newer knowledge named stand above the search until they are resolved, and
   the tab counts them ("Knowledge (n)"): region "Contradictions", one group each ("Contradiction between K-0009 and
   K-0005", or "… and profile: system boundary", "… and rule R3") with both sides, the models that could not follow

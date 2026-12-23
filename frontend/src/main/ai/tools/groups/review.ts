@@ -300,7 +300,15 @@ export const reviewTools: Tool[] = [
         .filter(Boolean)
         .join('\n\n')
 
-      const review = await ctx.review({ dossier })
+      // What an unattended run also asks of this reviewer, apart from the model. Its answer is taken off before
+      // anything reads the review; a question that cannot be put never costs the review.
+      const aside = (await ctx.reviewAside?.().catch(() => null)) ?? null
+      const answered = await ctx.review({ dossier: aside ? `${dossier}\n\n${aside.section}` : dossier })
+      const apart =
+        aside && answered.outcome === 'ok' ? await aside.take(answered.text, !!answered.partial) : null
+      const review = apart
+        ? { ...answered, text: apart.review, partial: answered.partial && !apart.reviewDone }
+        : answered
       if (review.outcome === 'ok') {
         reviewSucceeded(subject)
         // A batch run's second look at a model far off its family's literature range (reviewRange.ts).
@@ -344,7 +352,8 @@ export const reviewTools: Tool[] = [
                   'findings it had not reached are missing.'
               }
             : {}),
-          note: afterReviewNote(who, ctx.interaction === 'unattended')
+          note: afterReviewNote(who, ctx.interaction === 'unattended'),
+          ...(apart?.answer ? { apart_from_the_review: apart.answer } : {})
         })
       }
       return S(reviewFailed(subject, [...gaps, ...cuts], review))
