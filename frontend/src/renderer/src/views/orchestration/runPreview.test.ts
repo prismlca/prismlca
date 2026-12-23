@@ -178,6 +178,12 @@ describe('the start of a work order', () => {
     expect(previewText(base)).not.toContain('literature')
   })
 
+  it('says how many of the selected products the run does not take', () => {
+    expect(previewText(base)).not.toContain('left out')
+    expect(previewText({ ...base, leftOut: 1 })).toContain('One selected product is left out: its model is')
+    expect(previewText({ ...base, leftOut: 3 })).toContain('3 selected products are left out: their model is')
+  })
+
   it('says why the pilots are the pilots, each reason once', () => {
     const best = 'The best-selling product of its family with complete data, by units sold.'
     const pilot = (product: string, reason: string) => ({ product, family: product, reason })

@@ -418,3 +418,19 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-conflicts .orch-decision { font-size: var(--fs-sec); }
 .orch-conflicts .orch-decision > .hint-sm { margin: 0; }
 .orch-knowledge-table tbody tr.on { scroll-margin-top: 32px; } /* below the table's fixed head */
+
+/* The start dialog of a batch run, with the pilots to choose by hand (PilotChooser.tsx). The families scroll in
+   their own list, and a picker's suggestions open in the flow, or the list would cut them off. */
+.confirm-modal.orch-build { width: min(560px, 92vw); max-height: 88vh; overflow-y: auto; }
+.orch-choose { margin: 10px 0 6px; padding-top: 10px; border-top: 1px solid var(--border); }
+.orch-choose > .hint-sm { margin: 0 0 8px; }
+.orch-choose-list { max-height: 260px; margin-top: 8px; overflow-y: auto; }
+.orch-choose-family { padding: 8px 0; font-size: var(--fs-body); }
+.orch-choose-family + .orch-choose-family { border-top: 1px solid var(--border); }
+.orch-choose-family ol { margin: 4px 0; padding-left: 20px; }
+.orch-choose-family .hint-sm { margin: 4px 0; }
+.orch-choose-head, .orch-choose-pilot { display: flex; align-items: baseline; gap: 10px; }
+.orch-choose-head .link-btn { margin-left: auto; }
+.orch-choose-pilot > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.orch-choose .unit-combo { margin: 4px 0; }
+.orch-choose .unit-combo-list { position: static; margin-top: 2px; }

@@ -100,6 +100,15 @@ page writes a model.
   where its models are found ("filed together in the portfolio’s folder on the Overview"), what the literature
   research before the pilots is told for each family and is expected to cost (where the profile asks for it),
   and what goes to which provider ("What goes to <provider>: …"); "Build models" in that dialog starts it.
+  Selected products the run does not take are counted there ("… left out").
+- "Choose the pilots yourself" in that dialog opens "Pilots of this run": per family ("Pilots of <family>") its
+  pilots in the order they are built, each with "Swap <product>" and, while the family keeps another (or the profile
+  builds none), "Take out <product>"; "Add a pilot to <family>" (three at most); a changed family shows "Back to the
+  suggestion for <family>". Swap and add open a field that finds the family's products by name or key. The text above
+  follows each change ("Why this one: Chosen by you."), and "Build models" waits until it does. The choice holds for
+  this run only. When the run would build other products or pilots by then than the dialog says, the start is refused
+  ("What this run would build has changed since you were asked"). From six families on there is "Find a family or product". Families released before and products
+  without a family are not listed: there is nothing to choose.
 - Every model a batch run creates is filed in one folder of the Overview's model list, made with the
   portfolio's name when the run creates the portfolio's first model. Models built for the portfolio before
   and filed nowhere go into it at that moment too. It is an ordinary folder: renamed, it is still the one;
@@ -343,6 +352,19 @@ node scripts/control-prism.mjs click "role=tab:Knowledge"
 node scripts/control-prism.mjs click "role=button:Rule"
 node scripts/control-prism.mjs type "role=textbox:/^Rule 1$/" "Electricity: German consumption mix" --commit
 node scripts/control-prism.mjs wait visible "role=textbox:/^Rule R1$/"
+```
+
+Choose a pilot before a run (needs a family of two or more ticked products; nothing is sent until the dialog's own
+"Build models"):
+
+```sh
+node scripts/control-prism.mjs click "role=button:Build models"
+node scripts/control-prism.mjs click "role=button:Choose the pilots yourself"
+node scripts/control-prism.mjs click "role=button:/^Swap /"
+node scripts/control-prism.mjs type "role=combobox:/^Product instead of /" "Kids"
+node scripts/control-prism.mjs press ArrowDown Enter
+node scripts/control-prism.mjs wait text "role=dialog" "Chosen by you"
+node scripts/control-prism.mjs click "role=dialog >> role=button:Cancel"
 ```
 
 Open the review and the results (empty until a run has published models):

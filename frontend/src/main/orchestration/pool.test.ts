@@ -487,6 +487,52 @@ describe('the window’s handle on runs', () => {
     })
   })
 
+  it('plans and starts a run with the pilots a person chose, and counts only the products it takes', async () => {
+    const sent: Array<[string, unknown]> = []
+    let leftOut = 2
+    registerRunIpc(
+      {
+        apiRequest: async (method: string, path: string, body?: unknown) => {
+          if (method === 'POST') sent.push([path.split('/pf/')[1], body])
+          if (path.endsWith('/runs/plan'))
+            return {
+              status: 200,
+              body: { pilots: [], followers: 1, left_out: leftOut, families: [], max_pilots: 3 }
+            }
+          if (path.endsWith('/profile'))
+            return { status: 200, body: { body: { background: { database: 'bg' }, methods: [['m']] } } }
+          if (method === 'POST') return { status: 409, body: { error: { message: 'Refused.' } } }
+          return { status: 200, body: { runs: [], dearest_request_usd: 0, ledger_requests: 0 } }
+        },
+        getWindow: () => null
+      } as unknown as Parameters<typeof registerRunIpc>[0],
+      host
+    )
+    const chosen = [{ family: 'Shampoo', product_ids: ['p2'] }]
+    const preview = handlers.get('orchestration:run:preview')!
+    expect(await preview(null, 'pf', ['p0', 'p1', 'p2'], [...chosen, { family: 3 }])).toMatchObject({
+      products: 1,
+      leftOut: 2,
+      maxPilots: 3
+    })
+    expect(
+      await handlers.get('orchestration:run:start')!(null, 'pf', ['p2'], chosen, {
+        products: 1,
+        pilots: ['p2']
+      })
+    ).toMatchObject({
+      error: expect.stringContaining('Refused.')
+    })
+    expect(sent).toEqual([
+      ['runs/plan', { product_ids: ['p0', 'p1', 'p2'], pilots: chosen }],
+      ['runs', { product_ids: ['p2'], pilots: chosen, shown: { products: 1, pilots: ['p2'] } }]
+    ])
+    leftOut = 3
+    expect(await preview(null, 'pf', ['p0', 'p1', 'p2'])).toMatchObject({
+      error: expect.stringContaining('None of the selected products can be built now')
+    })
+  })
+
   it('sends every decision of a release, and starts only a run that goes on by it', async () => {
     const { api, seen } = poolWorld({ products: 1 })
     const sent: unknown[] = []

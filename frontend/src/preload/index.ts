@@ -45,7 +45,9 @@ import type {
   RunLeft,
   RunLive,
   ResearchPreview,
+  PilotChoice,
   RunPreview,
+  RunShown,
   RunStart,
   StartShown,
   WorkOrderPreview
@@ -211,8 +213,8 @@ const api = {
     suggestMapping: (portfolioId: string, columns: MappingColumnSample[]) =>
       ipcRenderer.invoke('orchestration:suggest-mapping', portfolioId, columns) as Promise<MappingAdvice>,
     /** Batch runs (main/orchestration/runIpc.ts): build models for chosen products, unattended. */
-    previewRun: (portfolioId: string, productIds: string[]) =>
-      ipcRenderer.invoke('orchestration:run:preview', portfolioId, productIds) as Promise<RunPreview>,
+    previewRun: (portfolioId: string, productIds: string[], pilots: PilotChoice[] = []) =>
+      ipcRenderer.invoke('orchestration:run:preview', portfolioId, productIds, pilots) as Promise<RunPreview>,
     /** A run's pilots waiting for their release, and what its followers would cost. */
     runPilots: (runId: string) =>
       ipcRenderer.invoke('orchestration:run:pilots', runId) as Promise<
@@ -220,8 +222,14 @@ const api = {
       >,
     releasePilots: (runId: string, decisions: ReleaseDecision[]) =>
       ipcRenderer.invoke('orchestration:run:release', runId, decisions) as Promise<RunStart>,
-    startRun: (portfolioId: string, productIds: string[]) =>
-      ipcRenderer.invoke('orchestration:run:start', portfolioId, productIds) as Promise<RunStart>,
+    startRun: (portfolioId: string, productIds: string[], pilots: PilotChoice[], shown: RunShown) =>
+      ipcRenderer.invoke(
+        'orchestration:run:start',
+        portfolioId,
+        productIds,
+        pilots,
+        shown
+      ) as Promise<RunStart>,
     resumeRun: (runId: string) => ipcRenderer.invoke('orchestration:run:resume', runId) as Promise<RunStart>,
     /** Stop now: every product in hand stops where it is. */
     stopRun: (runId: string) =>

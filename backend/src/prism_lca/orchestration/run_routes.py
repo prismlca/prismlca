@@ -26,15 +26,23 @@ from prism_lca.orchestration import (
     worker_notes,
 )
 from prism_lca.orchestration.deps import DEPENDENCIES
-from prism_lca.orchestration.knowledge_routes import Shown, ShownEntry
+from prism_lca.orchestration.knowledge_routes import PilotChoice, Shown, ShownEntry
 
 router = APIRouter(prefix="/orchestration", tags=["orchestration"], dependencies=DEPENDENCIES)
+
+
+class ShownRun(BaseModel):
+    """What the start dialog said the run would build: how many products, and its pilots in their order."""
+    products: int
+    pilots: list[str] = Field(max_length=5000)
 
 
 class RunBody(BaseModel):
     product_ids: list[str] = Field(min_length=1, max_length=5000)
     title: str = Field(default="", max_length=200)  # empty: the portfolio's name
     settings: dict[str, Any] = Field(default_factory=dict)
+    pilots: list[PilotChoice] = Field(default_factory=list, max_length=5000)
+    shown: ShownRun | None = None
 
 
 class RunStateBody(BaseModel):
@@ -159,7 +167,8 @@ class WrongFamilyBody(BaseModel):
 # -- runs ----------------------------------------------------------------------------------------------
 @router.post("/portfolios/{portfolio_id}/runs", summary="Start a run that builds models for products")
 def create_run(portfolio_id: str, body: RunBody) -> dict:
-    return runs.create_run(portfolio_id, body.product_ids, body.title, body.settings)
+    return runs.create_run(portfolio_id, body.product_ids, body.title, body.settings,
+                           [c.model_dump() for c in body.pilots], body.shown and body.shown.model_dump())
 
 
 @router.get("/portfolios/{portfolio_id}/runs", summary="The portfolio's runs, newest first")

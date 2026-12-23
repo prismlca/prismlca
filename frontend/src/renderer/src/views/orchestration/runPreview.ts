@@ -123,9 +123,25 @@ export function researchText(p: RunPreview): string {
   )
 }
 
+/** The selected products the run does not take (backend runs.py `why_left_out`). */
+function leftOutText(p: RunPreview): string {
+  const n = p.leftOut ?? 0
+  if (!n) return ''
+  return (
+    ` ${n === 1 ? 'One selected product is' : `${n} selected products are`} left out: ` +
+    `${n === 1 ? 'its' : 'their'} model is ready for review or accepted, a batch run that has not ended holds ` +
+    `${n === 1 ? 'it' : 'them'}, or a person has to move ${n === 1 ? 'it' : 'them'} to another family first.`
+  )
+}
+
 export function previewText(p: RunPreview, provider?: string): string {
   return (
-    moneyText(p, 'built') + pilotText(p) + researchText(p) + FILED_TEXT + (provider ? sentText(provider) : '')
+    moneyText(p, 'built') +
+    leftOutText(p) +
+    pilotText(p) +
+    researchText(p) +
+    FILED_TEXT +
+    (provider ? sentText(provider) : '')
   )
 }
 
