@@ -269,6 +269,20 @@ export const tasks = {
       )
     ).entries
   },
+  /** The entries in force that this task's own worker wrote, at their current versions. */
+  writtenKnowledge: async (api: Transport, taskId: string) =>
+    (
+      await call<{ entries: Array<Record<string, unknown>> }>(
+        api,
+        'GET',
+        `${R}/tasks/${enc(taskId)}/written-knowledge`
+      )
+    ).entries,
+  /** The objections of its reviews that stand for this attempt's task, in place of those recorded before. */
+  recordObjections: (api: Transport, attemptId: string, objections: unknown[]) =>
+    call<{ recorded: number }>(api, 'POST', `${R}/attempts/${enc(attemptId)}/entry-objections`, {
+      objections
+    }),
   startAttempt: (api: Transport, task: Pick<TaskRecord, 'id' | 'lease'>, turnId: string, chatId: string) =>
     call<{ id: string; n: number; turn_id: string }>(api, 'POST', `${R}/tasks/${enc(task.id)}/attempts`, {
       lease: task.lease,

@@ -7,6 +7,7 @@
  */
 import type { PilotSummary } from '../../../../shared/orchestration'
 import ClampText from './ClampText'
+import EntryObjection from './EntryObjection'
 import { readableText, scopeText, valueText } from './knowledgeApi'
 import type { Light, ProductScore } from './reviewApi'
 import { MODEL_STATE_LABEL, TASK_STATE, usd } from './runApi'
@@ -181,6 +182,7 @@ export default function PilotFamily(p: Props): JSX.Element {
                                 lines={2}
                                 what={`the statement of ${k.id}`}
                               />
+                              {k.objection ? <EntryObjection id={k.id} objection={k.objection} /> : null}
                             </td>
                             <td>
                               {valueText(k)}

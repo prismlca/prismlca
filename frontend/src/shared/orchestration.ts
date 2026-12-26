@@ -153,6 +153,21 @@ export interface RunLeft {
   error?: string
 }
 
+/** What a pilot's reviewer said against an entry the pilot wrote (backend orchestration/entry_objections.py). */
+export interface EntryObjection {
+  /** The version the reviewer read. */
+  version: number
+  /** The run's setting it breaks. */
+  setting: string
+  /** The entry's words the reviewer quotes. */
+  words: string
+  /** Why the pilot left the entry as it was; empty when it gave no reason. */
+  reason: string
+  product: string | null
+  /** The entry still reads as the reviewer read it. */
+  open: boolean
+}
+
 /** A knowledge entry as the pilot release shows it (backend orchestration/knowledge.py `entry_of`). */
 export interface PilotEntry {
   id: string
@@ -167,6 +182,7 @@ export interface PilotEntry {
   basis?: string
   /** The datasets its statement and basis cite by code, by name (backend cited_datasets.py). */
   datasets?: Record<string, { name: string; location?: string | null }>
+  objection?: EntryObjection
 }
 
 /** A run's pilots per family, with what they wrote: what a person sees before releasing a family. */

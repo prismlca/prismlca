@@ -134,6 +134,39 @@ describe('the knowledge base', () => {
     expect(filterString('A "1" \\ b')).toBe('"A \\"1\\" \\\\ b"')
   })
 
+  it('says what a pilot’s reviewer objected to in an entry until the entry changes', async () => {
+    const objection = {
+      version: 1,
+      setting: 'Distribution',
+      words: 'a 300 km lorry leg',
+      reason: '',
+      open: true,
+      product: 'Shampoo Repair'
+    }
+    const entries = [
+      entry('K-0001', { objection }),
+      entry('K-0002', { version: 2, objection: { ...objection, open: false } })
+    ]
+    renderWithPrism(<KnowledgeBase portfolioId="pf" onGoToChat={vi.fn()} onWorkOrder={vi.fn()} />, {
+      routes: {
+        [`GET ${B}/portfolios/pf/knowledge-conflicts`]: { conflicts: [] },
+        [`GET ${B}/portfolios/pf/knowledge`]: { ...page(entries), unseen: 0 },
+        [`GET ${B}/knowledge/K-0001`]: { ...entries[0], history: [], models: [] },
+        [`GET ${B}/knowledge/K-0002`]: { ...entries[1], history: [], models: [] }
+      }
+    })
+    const table = await screen.findByRole('table', { name: 'Knowledge entries' })
+    // One chip: the corrected entry no longer carries it.
+    expect(within(table).getAllByText('Breaks Distribution')).toHaveLength(1)
+    fireEvent.click(within(table).getByRole('button', { name: 'Open knowledge entry K-0001' }))
+    const open = await screen.findByLabelText('Reviewer’s objection to K-0001')
+    expect(open.textContent).toContain('v1 breaks “Distribution”: “a 300 km lorry leg”')
+    expect(open.textContent).toContain('The pilot left it and gave no reason.')
+    fireEvent.click(within(table).getByRole('button', { name: 'Open knowledge entry K-0002' }))
+    const changed = await screen.findByLabelText('Reviewer’s objection to K-0002')
+    expect(changed.textContent).toContain('Changed since.')
+  })
+
   it('asks for a reason before it corrects', async () => {
     const { replace } = mount()
     fireEvent.click(await screen.findByRole('button', { name: 'Open knowledge entry K-0001' }))

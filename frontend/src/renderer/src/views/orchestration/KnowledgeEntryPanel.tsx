@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { localTime } from './api'
+import EntryObjection from './EntryObjection'
 import { MODEL_STATE_LABEL } from './runApi'
 import { filterString, type WorkOrderSeed } from './workOrderApi'
 import {
@@ -167,6 +168,7 @@ export default function KnowledgeEntryPanel({
         </button>
       </div>
       <p>{readableText(entry.statement, entry.datasets)}</p>
+      {entry.objection ? <EntryObjection id={entry.id} objection={entry.objection} /> : null}
       <dl className="orch-knowledge-facts">
         {valueText(entry) ? (
           <>

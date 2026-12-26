@@ -10,6 +10,7 @@
 import type { UnattendedPolicy } from '../ai/unattended'
 import { getSettings } from '../settings'
 import { copiedTextsFirst } from './copiedTexts'
+import { EntryObjections } from './entryObjections'
 import { reviewFrame } from './reviewFrame'
 import { rangeCheck } from './reviewReference'
 import type { Profile } from './runRecords'
@@ -81,15 +82,23 @@ function splitAfterFirstRule(rules: string): [string, string] {
  * (copiedTexts.ts). A work order hands in no profile: it changes a model that may have
  * been built under an earlier one, and is to leave alone what it was not sent for — a reviewer told to hold
  * today's settings against that model would send the worker after the rest.
+ *
+ * A pilot's reviews are also asked about the knowledge entries it wrote (`pilot`; entryObjections.ts).
  */
-export function batchPolicy(deps: ToolDeps, profile: Profile | null): UnattendedPolicy {
+export function batchPolicy(deps: ToolDeps, profile: Profile | null, pilot = false): UnattendedPolicy {
+  const frame = profile ? reviewFrame(profile, deps.rules.rules) : null
+  const objections =
+    frame && pilot && deps.knowledge && !deps.recheck
+      ? new EntryObjections(deps.api, deps, frame.tags)
+      : undefined
   return {
     rules: batchRules(deps),
-    tools: { orchestration: orchestrationTool(deps) },
+    tools: { orchestration: orchestrationTool({ ...deps, objections }) },
     beforeReview: copiedTextsFirst(deps.api, deps.taskId),
-    ...(profile
+    ...(objections ? { reviewAside: () => objections.aside() } : {}),
+    ...(profile && frame
       ? {
-          reviewFrame: reviewFrame(profile, deps.rules.rules),
+          reviewFrame: frame,
           reviewReference: rangeCheck(
             deps.api,
             deps.taskId,

@@ -285,6 +285,9 @@ export default function KnowledgeBase({
                   <td className="orch-knowledge-text">
                     <b>{e.topic}</b>
                     {e.estimated ? <span className="orch-chip">Estimate</span> : null}
+                    {e.objection?.open ? (
+                      <span className="orch-chip warn">Breaks {e.objection.setting}</span>
+                    ) : null}
                     {contradicted(e.id) ? (
                       <span className="orch-chip warn">Contradicts {contradicted(e.id)}</span>
                     ) : null}
