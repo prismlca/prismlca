@@ -13,7 +13,7 @@ import { CoreError, type Transport } from './coreCalls'
 import { renderAssumption } from './assumptions'
 import { consistencyAction } from './consistencyActions'
 import type { EntryObjections } from './entryObjections'
-import { KnowledgeShown, type ShownEntry } from './knowledgeShown'
+import { KnowledgeShown, answerRoom, type ShownEntry } from './knowledgeShown'
 import { attempts, tasks, type Briefing } from './runRecords'
 import { RECHECK_RESULTS } from './workOrderBriefing'
 import type { WrongFamilyAnswer } from './wrongFamily'
@@ -106,8 +106,10 @@ Actions:
   sends every other model that uses the entry back to a person for review: published and accepted ones
   at once, ones still being built when they are published. That needs nothing from you, but weigh it
   with used_by: the more models rest on the entry, the surer you have to be that it is wrong, and the
-  more a wrong one matters. An entry you are sure is wrong is corrected, however many use it. Refused
-  like a write while its scope holds entries not shown to you, this one included.
+  more a wrong one matters. An entry you are sure is wrong is corrected, however many use it. One you
+  wrote yourself you can correct at any time. Another worker's is refused like a write while its
+  scope holds entries not shown to you, this one included: read them in the refusal, then send the call
+  again.
 - claim {topic, scope?}: before you research a question the whole family will need. "yours": research
   it and write the entry. "held": another product is on it — build everything else first, then
   knowledge_search for its answer before you finish. "settled": the entry exists; apply it.
@@ -221,7 +223,7 @@ export function orchestrationTool(deps: ToolDeps): Tool {
                 note: 'No entry applies. Settle it from the data, the profile and the rules; record an estimate with assume.'
               }
         )
-        shown.heard(answer, ctx.round)
+        shown.heard(answer, ctx.round, ctx.conversationChars)
         return answer
       }
       case 'apply':
@@ -231,9 +233,12 @@ export function orchestrationTool(deps: ToolDeps): Tool {
       case 'precedents': {
         if (deps.recheck && WRITES.has(action)) return READ_ONLY
         shown.dropped(ctx.unreadRounds)
-        const answer = await consistencyAction(action, args, deps, shown.read(ctx.round))
+        const answer = await consistencyAction(action, args, deps, {
+          shown: shown.read(ctx.round),
+          room: answerRoom(ctx.conversationChars)
+        })
         if (answer === null) return `action is one of ${ACTIONS.join(', ')}.`
-        shown.heard(answer, ctx.round)
+        shown.heard(answer, ctx.round, ctx.conversationChars)
         return answer
       }
       case 'rules':

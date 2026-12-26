@@ -681,6 +681,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
   ctx.chatId = req.chatId
   if (req.skills) ctx.skills = req.skills
   ctx.interaction = req.interaction
+  ctx.conversationChars = compactThreshold(model.contextTokens)
   ctx.reviewFrame = unattended ? req.policy?.reviewFrame : undefined
   ctx.reviewAside = unattended ? req.policy?.reviewAside : undefined
   ctx.reviewReference = unattended ? req.policy?.reviewReference : undefined

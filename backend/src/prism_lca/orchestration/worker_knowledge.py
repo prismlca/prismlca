@@ -106,16 +106,17 @@ def _read_only(conn: sqlite3.Connection, ctx: dict) -> dict | None:
     return None
 
 
-def write(attempt_id: str, raw: dict, distinct_from: list[str], shown: dict[str, int]) -> dict:
+def write(attempt_id: str, raw: dict, distinct_from: list[str], shown: dict[str, int],
+          room: int = knowledge.UNREAD_CHARS) -> dict:
     """``shown``: the entries the attempt has read, as its tool counted what reached the model (id -> version);
-    the backend trusts that count."""
+    the backend trusts that count. ``room``: the characters of entries one answer can bring the model whole."""
     with store.writing() as conn:
         ctx = _context(conn, attempt_id)
         if refused := _read_only(conn, ctx) or _cites_range(conn, ctx, raw):
             return refused
         try:
             entry = knowledge.write(conn, ctx["portfolio_id"], raw, _author(ctx), default_family=ctx["family"],
-                                    product=ctx["product"], distinct_from=distinct_from, shown=shown)
+                                    product=ctx["product"], distinct_from=distinct_from, shown=shown, room=room)
         except knowledge.Refusal as r:
             return _refused(conn, ctx, r)
         row = conn.execute("SELECT topic_sig FROM knowledge WHERE id = ?", (entry["id"],)).fetchone()
@@ -125,14 +126,15 @@ def write(attempt_id: str, raw: dict, distinct_from: list[str], shown: dict[str,
         return {"entry": _reach(conn, ctx, [entry])[0]}
 
 
-def replace(attempt_id: str, kid: str, version: Any, raw: dict, reason: Any, shown: dict[str, int]) -> dict:
+def replace(attempt_id: str, kid: str, version: Any, raw: dict, reason: Any, shown: dict[str, int],
+            room: int = knowledge.UNREAD_CHARS) -> dict:
     with store.writing() as conn:
         ctx = _context(conn, attempt_id)
         if refused := _read_only(conn, ctx) or _cites_range(conn, ctx, raw):
             return refused
         try:
             out = knowledge.replace(conn, kid, version, raw, reason, _author(ctx), portfolio_id=ctx["portfolio_id"],
-                                    shown=shown)
+                                    shown=shown, room=room)
         except knowledge.Refusal as r:
             return _refused(conn, ctx, r)
         _use(conn, ctx, kid, out["entry"]["version"], "replaced by this model's worker")

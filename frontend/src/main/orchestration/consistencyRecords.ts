@@ -6,7 +6,7 @@
  */
 import type { ChoosableFamily, PilotChoice, PilotSummary, ReleaseDecision } from '../../shared/orchestration'
 import { call, type Transport } from './coreCalls'
-import type { ShownEntry } from './knowledgeShown'
+import type { Reading } from './knowledgeShown'
 import type { AssumptionTarget, TaskRecord } from './runRecords'
 
 const enc = encodeURIComponent
@@ -60,19 +60,19 @@ export interface CopiedText {
 }
 
 export const knowledge = {
-  /** `shown`: what the model has read of the base (knowledgeShown.ts); the write waits until it has read its
-   *  scope, a correction the same. */
+  /** `reading`: what the model has read of the base (knowledgeShown.ts); a write waits until it has read its
+   *  scope, a correction of another worker's entry the same. */
   write: (
     api: Transport,
     attemptId: string,
     entry: Record<string, unknown>,
     distinctFrom: string[],
-    shown: ShownEntry[]
+    reading: Reading
   ) =>
     call<{ entry: KnowledgeEntry } | Refused>(api, 'POST', `${R}/attempts/${enc(attemptId)}/knowledge`, {
       entry,
       distinct_from: distinctFrom,
-      shown
+      ...reading
     }),
   replace: (
     api: Transport,
@@ -81,13 +81,13 @@ export const knowledge = {
     version: number,
     entry: Record<string, unknown>,
     reason: string,
-    shown: ShownEntry[]
+    reading: Reading
   ) =>
     call<{ entry: KnowledgeEntry; affected: Array<{ database: string; state: string }> } | Refused>(
       api,
       'POST',
       `${R}/attempts/${enc(attemptId)}/knowledge/${enc(id)}/replace`,
-      { version, entry, reason, shown }
+      { version, entry, reason, ...reading }
     ),
   apply: (api: Transport, attemptId: string, id: string, version: number, how: string) =>
     call<{ applied: { id: string; version: number } } | Refused>(

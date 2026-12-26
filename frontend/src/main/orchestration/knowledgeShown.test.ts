@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { RESULT_BASE_CHARS } from '../ai/resultBudget'
+import { RESULT_BASE_CHARS, capToolResult } from '../ai/resultBudget'
 import type { ToolCtx } from '../ai/tools'
-import { KnowledgeShown } from './knowledgeShown'
+import { KnowledgeShown, answerRoom } from './knowledgeShown'
 import type { Briefing } from './runRecords'
 import { fakeBackend } from './test/fakeBackend'
 import { orchestrationTool } from './tool'
@@ -53,6 +53,29 @@ describe('what an attempt has read of the knowledge base', () => {
     shown.heard(JSON.stringify({ entries: [entry('K-0007')], pad: 'x'.repeat(RESULT_BASE_CHARS) }), 4)
     shown.heard('Recorded as D-1.', 4)
     expect(shown.read(9).map((e) => e.id)).toEqual(['K-0001', 'K-0002'])
+  })
+
+  it('counts an answer as far as the conversation’s budget lets it through whole', () => {
+    // 40 entries of about 1 500 characters: more than an ordinary answer, whole for a model with a known budget.
+    const many = Array.from({ length: 40 }, (_, k) => ({
+      ...entry(`K-${String(k + 1).padStart(4, '0')}`),
+      statement: 'x'.repeat(1_450)
+    }))
+    const answer = JSON.stringify({ refused: 'Not saved: …', code: 'knowledge_unread', entries: many })
+    const read = (chars?: number) => {
+      const shown = new KnowledgeShown()
+      shown.heard(answer, 1, chars)
+      // What counts as read is what the loop passes on uncut.
+      if (chars) expect(shown.read(2).length > 0).toBe(!capToolResult(answer, undefined, chars).truncated)
+      return shown.read(2).length
+    }
+    expect(read(400_000)).toBe(40)
+    expect(read(200_000)).toBe(0)
+    expect(read()).toBe(0)
+    // The room a write asks for stays below what such an answer may hold.
+    expect(answerRoom(400_000)).toBe(76_000)
+    expect(answerRoom(10_000_000)).toBe(116_000)
+    expect(answerRoom(undefined)).toBe(26_000)
   })
 
   it('counts nothing of a round whose answers the loop dropped before the model read them', () => {

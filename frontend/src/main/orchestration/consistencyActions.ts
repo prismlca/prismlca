@@ -12,7 +12,7 @@
  */
 import { knowledge, precedents, type KnowledgeEntry } from './consistencyRecords'
 import { modelBrief } from './coreCalls'
-import type { ShownEntry } from './knowledgeShown'
+import type { Reading } from './knowledgeShown'
 import type { ToolDeps } from './tool'
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
@@ -72,13 +72,13 @@ function correctionAnswer(out: { entry: KnowledgeEntry; affected?: Array<Record<
   }
 }
 
-/** `shown`: what the model has read of the knowledge base at this call (knowledgeShown.ts); a write and a
- *  correction send it, and wait until the worker has read what their scope holds. */
+/** `reading`: what the model has read of the knowledge base at this call, and how much one answer can show it
+ *  (knowledgeShown.ts); a write and a correction send it, and wait until the worker has read what they need. */
 export async function consistencyAction(
   action: string,
   args: Record<string, unknown>,
   deps: ToolDeps,
-  shown: ShownEntry[]
+  reading: Reading
 ) {
   if (!deps.knowledge && action !== 'precedents')
     return 'The processing profile does not allow the knowledge base as a source: settle it from the allowed sources and record an estimate with assume.'
@@ -87,7 +87,7 @@ export async function consistencyAction(
       if (!text(args.topic) || !text(args.statement))
         return 'knowledge_write needs topic (the question, in a few words) and statement (the answer).'
       return asJson(
-        await knowledge.write(deps.api, deps.attemptId, entryOf(args), ids(args.distinct_from), shown)
+        await knowledge.write(deps.api, deps.attemptId, entryOf(args), ids(args.distinct_from), reading)
       )
     }
     case 'knowledge_replace': {
@@ -103,7 +103,7 @@ export async function consistencyAction(
         v,
         entryOf(rest),
         text(args.reason),
-        shown
+        reading
       )
       return asJson('refused' in out ? out : correctionAnswer(out))
     }
