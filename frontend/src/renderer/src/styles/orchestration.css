@@ -437,3 +437,10 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-pilot-asked { margin-top: 5px; max-width: 110ch; font-size: var(--fs-sec); color: var(--text); }
 .orch-pilot-revise { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .orch-pilot-revise > label:not(.orch-fam-playbook) { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sec); }
+
+/* The assortment's footprint (AssortmentTab.tsx): the way down the tree, and each contribution's part of the whole. */
+.orch-crumbs { margin: 8px 0 0; font-size: var(--fs-body); }
+.orch-results .orch-tiles { flex: none; margin-bottom: 8px; }
+.orch-results .orch-tile-value { overflow-wrap: anywhere; }
+.orch-share { min-width: 110px; }
+.orch-share .orch-bar { height: 4px; margin: 3px 0 0; }

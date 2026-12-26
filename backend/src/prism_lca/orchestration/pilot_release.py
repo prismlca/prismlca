@@ -32,7 +32,6 @@ from prism_lca.orchestration import (  # runs as a module: it imports this one
     runs,
     store,
 )
-from prism_lca.orchestration.knowledge import PLAYBOOK_TOPIC
 
 #: Who released a family the run let go by itself (``pilot_release.released_by``).
 AUTO = "auto"
@@ -316,10 +315,10 @@ def figures(conn: sqlite3.Connection, run_id: str, phase: str | None) -> dict:
 def _playbook(conn: sqlite3.Connection, portfolio_id: str, family: str, text: str, run_id: str, by: str) -> None:
     """The family's playbook as its knowledge entry: written the first time, a new version after that."""
     author = {"kind": "person", "role": "person", "label": by, "run_id": run_id}
-    raw: dict[str, Any] = {"topic": PLAYBOOK_TOPIC, "statement": text[:knowledge.MAX_TEXT], "estimated": False,
+    raw: dict[str, Any] = {"topic": knowledge.PLAYBOOK_TOPIC, "statement": text[:knowledge.MAX_TEXT], "estimated": False,
                            "basis": "Drawn from the family's pilots at their release, and read by a person.",
                            "scope": {"family": family}}
-    sig = f"{knowledge.norm(PLAYBOOK_TOPIC)}@{knowledge.scope_sig(knowledge.clean_scope(raw['scope'], family))}"
+    sig = f"{knowledge.norm(knowledge.PLAYBOOK_TOPIC)}@{knowledge.scope_sig(knowledge.clean_scope(raw['scope'], family))}"
     row = conn.execute("SELECT id, version FROM knowledge WHERE portfolio_id = ? AND state = 'active' AND topic_sig = ?",
                        (portfolio_id, sig)).fetchone()
     if row is not None:

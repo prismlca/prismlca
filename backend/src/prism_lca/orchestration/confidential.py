@@ -5,7 +5,8 @@ These values are business secrets, and a request to a provider hands on whatever
 they stand in a table of their own (``confidential_value``), never in a product's fields, raw cells, provenance, key or
 hash. A briefing, a filter or a pre-check that reads the product cannot come across them, and new figures change no
 product and make no model outdated. Whoever wants them asks this module, and only code that shows them to a person or
-decides by them itself may: the import, the choice of pilots, the review sample and the product panel
+decides by them itself may: the import, the choice of pilots, the review sample, the product panel and the
+assortment's footprint
 (tests/test_orchestration_confidential.py holds the list).
 
 **The latest value counts.** A delivery replaces what it has a column for. An empty or unreadable cell makes the value
@@ -135,13 +136,47 @@ def released(conn: sqlite3.Connection, source_id: str, columns: dict[str, dict],
 
 def sales(conn: sqlite3.Connection, portfolio_id: str) -> dict[str, dict[str, dict]]:
     """The sales figures of a portfolio's products: product id → ``revenue`` / ``units`` → value and its currency or
-    unit. A figure nobody delivered is absent. For code that decides by them, never for a text a model reads."""
+    unit, and the ``snapshot`` it came with. A figure nobody delivered is absent. For code that decides by them, never
+    for a text a model reads."""
     out: dict[str, dict[str, dict]] = {}
     for r in conn.execute(
             f"SELECT c.* FROM confidential_value c JOIN product p ON p.id = c.product_id WHERE p.portfolio_id = ? "
             f"AND c.number IS NOT NULL AND c.item IN ({','.join('?' * len(SALES))})", (portfolio_id, *SALES.values())):
-        out.setdefault(r["product_id"], {})[r["item"]] = {"value": r["number"], "unit": r["text"]}
+        out.setdefault(r["product_id"], {})[r["item"]] = {"value": r["number"], "unit": r["text"],
+                                                               "snapshot": r["snapshot_id"]}
     return out
+
+
+def deliveries(conn: sqlite3.Connection, portfolio_id: str) -> list[dict]:
+    """Each product list with the last delivery that had a column for the units sold and the last with one for the
+    revenue: ``{source_id, label, units, revenue, unread}``, a delivery as ``{snapshot, file, column, at}`` or None.
+    ``unread``: the rows the list's latest delivery could not import. A value that came with another delivery is an
+    older one: its product was missing from the last, or its row was refused.
+
+    A delivery imported before its columns were recorded is told by the values that came with it, and named by the
+    column the list's mapping gives the figure."""
+    found: dict[str, dict] = {}
+    came: dict[str, set[str]] = {}
+    for r in conn.execute("SELECT DISTINCT c.snapshot_id, c.item FROM confidential_value c JOIN product p ON "
+                          "p.id = c.product_id WHERE p.portfolio_id = ? AND c.number IS NOT NULL", (portfolio_id,)):
+        came.setdefault(r["snapshot_id"], set()).add(r["item"])
+    for r in conn.execute(
+            "SELECT s.id AS source_id, s.label, s.mapping, n.id, n.taken_at, n.origin, n.stats FROM source s JOIN source_snapshot n "
+            "ON n.source_id = s.id WHERE s.portfolio_id = ? ORDER BY s.created_at, s.id, n.taken_at DESC, n.rowid DESC",
+            (portfolio_id,)):
+        stats = json.loads(r["stats"])
+        d = found.setdefault(r["source_id"], {"source_id": r["source_id"], "label": r["label"], "units": None,
+                                              "revenue": None, "unread": stats.get("invalid") or 0})
+        columns = stats.get("sales_columns")
+        if columns is None:
+            named = {SALES.get((spec or {}).get("field")): label
+                     for label, spec in (json.loads(r["mapping"]).get("columns") or {}).items()}
+            columns = {item: named.get(item) or item for item in came.get(r["id"], ())}
+        for item in SALES.values():
+            if d[item] is None and (column := columns.get(item)):
+                d[item] = {"snapshot": r["id"], "file": json.loads(r["origin"]).get("file") or "", "column": column,
+                           "at": r["taken_at"]}
+    return list(found.values())
 
 
 def of_product(conn: sqlite3.Connection, product_id: str) -> dict:

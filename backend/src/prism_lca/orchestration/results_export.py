@@ -226,7 +226,7 @@ def check_sheet(header: list[str], rows: int, layout: str) -> None:
             code="export_too_large", status_code=413, hint="Export them as CSV, or in the long layout.")
 
 
-def _append(ws, values: list) -> None:  # noqa: ANN001 - openpyxl write-only worksheet
+def append_row(ws, values: list) -> None:  # noqa: ANN001 - openpyxl write-only worksheet
     """A row of a write-only sheet, text kept as text. Only text openpyxl would read otherwise — a formula starts
     with "=", an error value with "#" — becomes a cell object: one for every value costs a third more time."""
     ws.append([text_cell(WriteOnlyCell(ws, value=v)) if isinstance(v, str) and v[:1] in ("=", "#") else v
@@ -240,23 +240,23 @@ def _contract_sheet(wb: Workbook, layout: str, header: list[str], g: dict, portf
     ws = wb.create_sheet("Contract")
     for line in (["contract", "PrismLCA orchestration results"], ["contract_version", CONTRACT_VERSION],
                  ["layout", layout], ["portfolio", portfolio], ["exported_at", exported_at], ["rows", rows]):
-        _append(ws, line)
+        append_row(ws, line)
     ws = wb.create_sheet("Columns")
-    _append(ws, ["column", "meaning", "indicator_key"])
+    append_row(ws, ["column", "meaning", "indicator_key"])
     for name in WIDE_COLUMNS if layout == "wide" else LONG_COLUMNS:
-        _append(ws, [name, MEANING[name], ""])
+        append_row(ws, [name, MEANING[name], ""])
     if layout == "wide":
         for name, key in zip(header[len(WIDE_COLUMNS):], g["methods"], strict=True):
-            _append(ws, [name, "The value of this indicator for the reference amount; empty when there is none.", key])
+            append_row(ws, [name, "The value of this indicator for the reference amount; empty when there is none.", key])
 
 
 def to_xlsx(layout: str, header: list[str], rows: list[list], g: dict, portfolio: str, exported_at: str) -> bytes:
     check_sheet(header, len(rows), layout)
     wb = Workbook(write_only=True)
     ws = wb.create_sheet("Results")
-    _append(ws, header)
+    append_row(ws, header)
     for row in rows:
-        _append(ws, row)
+        append_row(ws, row)
     _contract_sheet(wb, layout, header, g, portfolio, exported_at, len(rows))
     buf = io.BytesIO()
     wb.save(buf)
