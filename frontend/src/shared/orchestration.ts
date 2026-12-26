@@ -63,6 +63,31 @@ export interface RunStart {
   error?: string
 }
 
+/** The pilots a person chose for a family, first the one built first (backend pilot_choice.py). */
+export interface PilotChoice {
+  family: string
+  product_ids: string[]
+}
+
+/** What the start dialog said a run would build; the start is refused when it would build something else by now. */
+export interface RunShown {
+  products: number
+  /** The pilots' product ids, as the preview lists them. */
+  pilots: string[]
+}
+
+/** A family whose pilots can be chosen before a run: its products in the run, and the pilots suggested for it. */
+export interface ChoosableFamily {
+  family: string
+  suggested: string[]
+  products: Array<{
+    id: string
+    name: string | null
+    key: string | null
+    size: { value: number; unit: string } | null
+  }>
+}
+
 /** What a run of the chosen products would hold back, said before it starts. */
 export interface RunPreview {
   products: number
@@ -83,6 +108,11 @@ export interface RunPreview {
   /** The pilots built first, per family not released before, and how many products follow them. */
   pilots?: Array<{ product_id: string; product: string | null; family: string | null; reason: string }>
   followers?: number
+  /** The families whose pilots a person can choose, and how many one may have. */
+  families?: ChoosableFamily[]
+  maxPilots?: number
+  /** Selected products the run does not take; `products` counts the others. */
+  leftOut?: number
   /** Who releases a family once its pilots are built: a person, or the run itself. */
   pilotRelease?: 'manual' | 'automatic'
   /** A follower's cost cap (the profile's, else a pilot's). */

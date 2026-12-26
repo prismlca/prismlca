@@ -5,7 +5,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { ImportIcon } from '../../components/icons'
-import ConfirmDialog from '../ConfirmDialog'
 import {
   CLASSIFICATIONS,
   localTime,
@@ -16,6 +15,7 @@ import {
   type ProductRow,
   type TreeNode
 } from './api'
+import BuildDialog from './BuildDialog'
 import ClassifyBar from './ClassifyBar'
 import ImportSheet from './ImportSheet'
 import ProductDetail from './ProductDetail'
@@ -333,7 +333,7 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
         ) : null}
       </div>
 
-      {build.confirm ? <ConfirmDialog spec={build.confirm} onClose={build.closeConfirm} /> : null}
+      <BuildDialog build={build} />
       {importFor ? (
         <ImportSheet
           portfolioId={portfolio.id}

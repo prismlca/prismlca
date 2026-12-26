@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 import EscapeCloser from '../components/EscapeCloser'
 import DialogBox from '../components/DialogBox'
 /** In-app confirmation window (replaces window.confirm), styled like the other modals. */
@@ -21,10 +23,18 @@ export interface ConfirmSpec {
 
 export default function ConfirmDialog({
   spec,
-  onClose
+  onClose,
+  children,
+  blocked,
+  className
 }: {
   spec: ConfirmSpec
   onClose: () => void
+  /** What can be set before answering, between the message and the buttons. */
+  children?: ReactNode
+  /** The question is changing (something set above is being worked out): it cannot be confirmed now. */
+  blocked?: boolean
+  className?: string
 }): JSX.Element {
   const dismiss = (): void => {
     spec.onCancel?.()
@@ -33,9 +43,10 @@ export default function ConfirmDialog({
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && dismiss()}>
       <EscapeCloser onClose={dismiss} />
-      <DialogBox className="modal confirm-modal" label={spec.title}>
+      <DialogBox className={`modal confirm-modal${className ? ` ${className}` : ''}`} label={spec.title}>
         <h3>{spec.title}</h3>
         <p className="confirm-msg">{spec.message}</p>
+        {children}
         <div className="modal-actions">
           {spec.notice ? null : (
             <button className="btn sm" onClick={dismiss}>
@@ -59,6 +70,7 @@ export default function ConfirmDialog({
               spec.onConfirm()
               onClose()
             }}
+            disabled={blocked}
             autoFocus
           >
             {spec.confirmLabel ?? (spec.notice ? 'OK' : 'Confirm')}

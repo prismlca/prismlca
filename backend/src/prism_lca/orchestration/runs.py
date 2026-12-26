@@ -62,8 +62,38 @@ def event(conn: sqlite3.Connection, run_id: str, task_id: str | None, kind: str,
 
 
 # -- runs --------------------------------------------------------------------------------------------
-def create_run(portfolio_id: str, product_ids: list[str], title: str, settings: dict) -> dict:
-    """A run over the chosen products, under the portfolio's current profile and rules.
+def why_left_out(conn: sqlite3.Connection, portfolio_id: str, product_id: str, run_id: str = "") -> str | None:
+    """Why a run (``run_id``; none yet, for a run not started) does not take this product, or None when it does."""
+    from prism_lca.orchestration.family_report import waits_for_move  # it imports this module
+
+    product = conn.execute(
+        "SELECT current_revision_id FROM product WHERE id = ? AND portfolio_id = ?", (product_id, portfolio_id)
+    ).fetchone()
+    if product is None or product["current_revision_id"] is None:
+        return "not in this portfolio"
+    if waits_for_move(conn, product_id):
+        return "it waits for a person to move it to another family"
+    live = conn.execute(
+        "SELECT state FROM binding WHERE product_id = ? AND state IN ('needs_review', 'accepted')", (product_id,)
+    ).fetchone()
+    if live:
+        return f"its model is {live['state'].replace('_', ' ')}"
+    # Two tasks on one product would build on one model at once, as soon as the other run resumed. A run that has
+    # ended works no more, whatever its tasks wait for.
+    if conn.execute(
+        "SELECT 1 FROM task t JOIN run r ON r.id = t.run_id WHERE t.product_id = ? AND t.run_id != ? "
+        f"AND r.state IN ('running','interrupted') AND t.state NOT IN ({','.join('?' * len(FINAL))})",
+        (product_id, run_id, *FINAL),
+    ).fetchone():
+        return "another run that has not ended holds it"
+    return None
+
+
+def create_run(portfolio_id: str, product_ids: list[str], title: str, settings: dict,
+               pilot_choice: list[dict] | None = None, shown: dict | None = None) -> dict:
+    """A run over the chosen products, under the portfolio's current profile and rules, with the pilots a person
+    chose for it (``pilot_choice``, pilot_choice.py). With ``shown``, what the start dialog said, a run that would
+    build something else is refused.
 
     A product whose model is already waiting for review or accepted is left out (said in ``skipped``), and
     so is one that a run not ended yet still holds, or that waits for a person to move it to another family
@@ -71,8 +101,6 @@ def create_run(portfolio_id: str, product_ids: list[str], title: str, settings: 
     attempt continues that model. Without a title the
     run is named after its portfolio, which is the name a refused edit elsewhere reads.
     """
-    from prism_lca.orchestration.family_report import waits_for_move  # it imports this module
-
     if not product_ids:
         raise PrismError("Choose the products to build models for.", code="run_invalid")
     with store.writing() as conn:
@@ -98,36 +126,17 @@ def create_run(portfolio_id: str, product_ids: list[str], title: str, settings: 
         )
         taken, skipped = [], []
         for sort, pid in enumerate(dict.fromkeys(product_ids)):
-            product = conn.execute(
-                "SELECT id, current_revision_id FROM product WHERE id = ? AND portfolio_id = ?", (pid, portfolio_id)
-            ).fetchone()
-            if product is None or product["current_revision_id"] is None:
-                skipped.append({"product_id": pid, "reason": "not in this portfolio"})
-                continue
-            if waits_for_move(conn, pid):
-                skipped.append({"product_id": pid, "reason": "it waits for a person to move it to another family"})
-                continue
-            live = conn.execute(
-                "SELECT id, state FROM binding WHERE product_id = ? AND state != 'deleted'", (pid,)
-            ).fetchone()
-            if live and live["state"] in ("needs_review", "accepted"):
-                skipped.append({"product_id": pid, "reason": f"its model is {live['state'].replace('_', ' ')}"})
-                continue
-            # Two tasks on one product would build on one model at once, as soon as the other run resumed. A
-            # run that has ended works no more, whatever its tasks wait for.
-            if conn.execute(
-                "SELECT 1 FROM task t JOIN run r ON r.id = t.run_id WHERE t.product_id = ? AND t.run_id != ? "
-                f"AND r.state IN ('running','interrupted') AND t.state NOT IN ({','.join('?' * len(FINAL))})",
-                (pid, run_id, *FINAL),
-            ).fetchone():
-                skipped.append({"product_id": pid, "reason": "another run that has not ended holds it"})
+            reason = why_left_out(conn, portfolio_id, pid, run_id)
+            if reason:
+                skipped.append({"product_id": pid, "reason": reason})
                 continue
             # A model an earlier run left incomplete is continued, never built a second time beside it.
             task_id = str(uuid.uuid4())
             conn.execute(
                 "INSERT INTO task (id, run_id, product_id, product_revision_id, sort, state, binding_id, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)",
-                (task_id, run_id, pid, product["current_revision_id"], sort, live["id"] if live else None, now),
+                "SELECT ?, ?, p.id, p.current_revision_id, ?, 'queued', (SELECT b.id FROM binding b WHERE "
+                "b.product_id = p.id AND b.state != 'deleted'), ? FROM product p WHERE p.id = ?",
+                (task_id, run_id, sort, now, pid),
             )
             _take_over_waiting(conn, pid, task_id, run_id)
             taken.append(pid)
@@ -138,8 +147,10 @@ def create_run(portfolio_id: str, product_ids: list[str], title: str, settings: 
                 status_code=409,
             )
         # Pilots first where a family has not been released before (pilots.py).
-        phase = pilots.assign(conn, run_id, portfolio_id, _load(profile["body"]) or {})
-        event(conn, run_id, None, "created", {"products": len(taken), "skipped": skipped, "phase": phase})
+        phase = pilots.assign(conn, run_id, portfolio_id, _load(profile["body"]) or {}, pilot_choice or [],
+                              shown)
+        event(conn, run_id, None, "created", {"products": len(taken), "skipped": skipped, "phase": phase,
+                                              **({"pilots_chosen": pilot_choice} if pilot_choice else {})})
     return {"run": get_run(run_id), "skipped": skipped}
 
 

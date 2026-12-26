@@ -20,12 +20,14 @@ import type { AiIpcDeps } from '../ipc/shared'
 import { getSettings } from '../settings'
 import { PROVIDER_CAPS } from '../../shared/providerCaps'
 import type {
+  PilotChoice,
   PilotSummary,
   ReleaseDecision,
   RunForecast,
   RunLeft,
   RunLive,
   RunPreview,
+  RunShown,
   RunStart
 } from '../../shared/orchestration'
 import { pilots } from './consistencyRecords'
@@ -55,10 +57,22 @@ const TOO_MANY = (n: number): string =>
   `A batch run takes at most ${MAX_RUN_PRODUCTS.toLocaleString('en')} products; ${n.toLocaleString('en')} are selected. ` +
   'Select fewer, e.g. one family at a time.'
 
+const NONE_LEFT =
+  'None of the selected products can be built now: their models are ready for review or accepted, a batch run that ' +
+  'has not ended holds them, or a person has to move them to another family first.'
+
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 /** Task states a cancel ends (backend runs.py `_cancel_waiting`): what a run had left to build. */
 const LEFT = ['queued', 'interrupted', 'waiting_for_decision']
+
+/** The pilots a person chose, as the window sent them; the backend checks them against the run. */
+const chosenPilots = (v: unknown): PilotChoice[] =>
+  (Array.isArray(v) ? v : []).flatMap((c: Partial<PilotChoice> | null) =>
+    typeof c?.family === 'string' && Array.isArray(c.product_ids)
+      ? [{ family: c.family, product_ids: c.product_ids.filter((p) => typeof p === 'string') }]
+      : []
+  )
 
 /** Why a profile cannot carry a run yet, or null. */
 function unready(
@@ -144,7 +158,7 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
 
   ipcMain.handle(
     'orchestration:run:preview',
-    async (_e, portfolioId: string, productIds: string[]): Promise<RunPreview> => {
+    async (_e, portfolioId: string, productIds: string[], chosen?: PilotChoice[]): Promise<RunPreview> => {
       const ids = Array.isArray(productIds) ? productIds.filter((p) => typeof p === 'string') : []
       const n = ids.length
       if (n > MAX_RUN_PRODUCTS) return { ...previewOf({}, n, 0, 0), error: TOO_MANY(n) }
@@ -158,7 +172,9 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
         )
         const costs = await runs.list(deps.apiRequest, portfolioId)
         const body = profile.body ?? {}
-        const plan = n ? await pilots.plan(deps.apiRequest, portfolioId, ids) : null
+        const plan = n ? await pilots.plan(deps.apiRequest, portfolioId, ids, chosenPilots(chosen)) : null
+        const leftOut = plan?.left_out ?? 0
+        if (n && leftOut >= n) return { ...previewOf(body, n, 0, 0), error: NONE_LEFT }
         const follower = followerCap(body)
         // The families its pilots build, researched first where the profile asks for it (referencePhase.ts).
         const families = [
@@ -169,9 +185,16 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
             ? await researchPreview(deps.apiRequest, portfolioId, families)
             : undefined
         return {
-          ...previewOf(body, n, costs.dearest_request_usd ?? 0, costs.ledger_requests ?? 0),
+          ...previewOf(body, n - leftOut, costs.dearest_request_usd ?? 0, costs.ledger_requests ?? 0),
           ...(plan
-            ? { pilots: plan.pilots, followers: plan.followers, pilotRelease: plan.pilot_release }
+            ? {
+                pilots: plan.pilots,
+                followers: plan.followers,
+                pilotRelease: plan.pilot_release,
+                families: plan.families,
+                maxPilots: plan.max_pilots,
+                leftOut
+              }
             : {}),
           ...(research ? { research } : {}),
           followerCapUsd: follower.usd,
@@ -185,7 +208,13 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
 
   ipcMain.handle(
     'orchestration:run:start',
-    async (_e, portfolioId: string, productIds: string[]): Promise<RunStart> => {
+    async (
+      _e,
+      portfolioId: string,
+      productIds: string[],
+      chosen?: PilotChoice[],
+      shown?: RunShown
+    ): Promise<RunStart> => {
       if (!getSettings().orchestrationEnabled) return { error: OFF }
       const ids = Array.isArray(productIds) ? productIds.filter((p) => typeof p === 'string') : []
       if (!ids.length) return { error: 'Choose the products to build models for.' }
@@ -198,7 +227,7 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
         )
         const missing = unready(profile.body ?? null) ?? (await emptyFamily(deps.apiRequest, profile.body))
         if (missing) return { error: missing }
-        const created = await runs.create(deps.apiRequest, portfolioId, ids)
+        const created = await runs.create(deps.apiRequest, portfolioId, ids, chosenPilots(chosen), shown)
         const runId = created.run.id
         const skipped = created.skipped.length
         const refused = await startRun(scheduler, runId)
