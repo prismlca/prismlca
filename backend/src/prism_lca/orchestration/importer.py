@@ -53,6 +53,7 @@ from prism_lca.orchestration.normalize import (
     CONFIDENTIAL,
     IGNORE,
     PRIVATE,
+    SALES,
     SUPPLIER,
     Normalized,
     content_hash,
@@ -181,6 +182,8 @@ class Plan:
     supplier: int = 0
     #: Products whose sales figures this delivery sets or changes.
     sales: int = 0
+    #: The columns this delivery gives sales figures in: ``units`` / ``revenue`` → the column's label.
+    sales_columns: dict[str, str] = field(default_factory=dict)
     #: Columns that were product data and are kept from every model from this import on.
     withdrawn: set[str] = field(default_factory=set)
     #: The columns the last delivery fed into the product data: of the withdrawn ones, those the preview names.
@@ -222,6 +225,7 @@ def plan(conn: sqlite3.Connection | None, source_id: str | None, connector: File
     out.read_before = {label for label, spec in ((previous or {}).get("columns") or {}).items()
                        if spec.get("field") != IGNORE}
     present = confidential.items(columns, (c.key for c in connector.detect_schema().columns))
+    out.sales_columns = {item: label for item, label in present.items() if item in SALES.values()}
     by_key: dict[str, list[Row]] = {}
     for record in _records(connector):
         out.rows += 1
@@ -454,7 +458,8 @@ def commit(portfolio_id: str, upload_id: str, source_id: str | None, label: str 
         snapshot_id = str(uuid.uuid4())
         summary = {**stats(result), "invalid_rows": result.invalid[:LIST_LIMIT], "warning_rows": result.warnings[:LIST_LIMIT],
                    "number_formats": {label: spec["number_format"] for label, spec in settled["columns"].items()
-                                      if spec.get("number_format")}}
+                                      if spec.get("number_format")},
+                   "sales_columns": result.sales_columns}
         conn.execute(
             "INSERT INTO source_snapshot (id, source_id, taken_at, origin, stats) VALUES (?, ?, ?, ?, ?)",
             (snapshot_id, source_id, now, json.dumps(connector.identity(), ensure_ascii=False),

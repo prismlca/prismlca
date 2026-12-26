@@ -225,6 +225,31 @@ _PRODUCTS = (
 )
 
 
+def quantities_in(data: dict | None) -> dict[str, Any]:
+    """The product's net mass (kg), volume (l), area (m²) and length (m), as far as its data gave them, keyed by
+    their base unit, its gross mass (``gross_kg``) and its declared count (``count``: value and unit). Results
+    are put per the first of the measured ones (normalize.py ``MEASURED_BASES``), else per counted unit, never
+    per gross mass: that holds the packaging too.
+
+    A count kept in a unit that is a measured one by now ("5 Liter", imported before the word was read) is that
+    quantity here too, so the product compares the same before its next import as after it."""
+    out: dict[str, Any] = {}
+    for field, base in (*MEASURED_BASES, ("mass_gross", "kg")):
+        q = (data or {}).get(field)
+        if isinstance(q, dict) and _num(q.get("value")) and q.get("unit") == base:
+            out["gross_kg" if field == "mass_gross" else base] = float(q["value"])
+    count = (data or {}).get("count")
+    if isinstance(count, dict) and _num(count.get("value")) and isinstance(count.get("unit"), str) \
+            and count["unit"]:
+        kind = unit_kind(count["unit"])
+        if kind:
+            base = dict(MEASURED_BASES)[CONTENT_TARGET[kind]]
+            out.setdefault(base, float(count["value"]) * UNITS[kind][unit_key(count["unit"])])
+            return out
+        out["count"] = {"value": float(count["value"]), "unit": count["unit"]}
+    return out
+
+
 class _Portfolio:
     """What the products of one portfolio stand at, read in a few queries over the whole portfolio rather than
     several per product: the live bindings, each product's latest task, the published attempts' finish, the
@@ -310,36 +335,15 @@ class _Portfolio:
         return self._discarded.get(binding_id)
 
     def quantities(self, revision_id: str | None) -> dict[str, Any]:
-        """The product's net mass (kg), volume (l), area (m²) and length (m), as far as its data gave them, keyed by
-        their base unit, its gross mass (``gross_kg``) and its declared count (``count``: value and unit). Results
-        are put per the first of the measured ones (normalize.py ``MEASURED_BASES``), else per counted unit, never
-        per gross mass: that holds the packaging too.
-
-        A count kept in a unit that is a measured one by now ("5 Liter", imported before the word was read) is that
-        quantity here too, so the product compares the same before its next import as after it."""
-        data = _load(self._revisions.get(revision_id)) if revision_id else None
-        out: dict[str, Any] = {}
-        for field, base in (*MEASURED_BASES, ("mass_gross", "kg")):
-            q = (data or {}).get(field)
-            if isinstance(q, dict) and _num(q.get("value")) and q.get("unit") == base:
-                out["gross_kg" if field == "mass_gross" else base] = float(q["value"])
-        count = (data or {}).get("count")
-        if isinstance(count, dict) and _num(count.get("value")) and isinstance(count.get("unit"), str) \
-                and count["unit"]:
-            kind = unit_kind(count["unit"])
-            if kind:
-                base = dict(MEASURED_BASES)[CONTENT_TARGET[kind]]
-                out.setdefault(base, float(count["value"]) * UNITS[kind][unit_key(count["unit"])])
-                return out
-            out["count"] = {"value": float(count["value"]), "unit": count["unit"]}
-        return out
+        """The quantities of a product revision, as :func:`quantities_in` reads them."""
+        return quantities_in(_load(self._revisions.get(revision_id)) if revision_id else None)
 
     def results(self, model: str, fingerprint: str | None) -> dict[str, dict]:
         """The model's results under exactly this fingerprint, by method key (like :func:`results_of`)."""
         return dict(self._results.get((model, fingerprint), {})) if fingerprint else {}
 
 
-def _quantity(quantities: dict[str, Any]) -> dict | None:
+def quantity_of(quantities: dict[str, Any]) -> dict | None:
     """The quantity a result is put per: the mass, without one the volume, then the area, then the length, without
     any of them the declared count."""
     for _, unit in MEASURED_BASES:
@@ -457,7 +461,7 @@ def _entries(conn: sqlite3.Connection, portfolio_id: str, known: _Portfolio,
         entries.append(e)
     for e in entries:
         if "quantities" in e:
-            e["quantity"] = _quantity(e["quantities"])
+            e["quantity"] = quantity_of(e["quantities"])
     return entries
 
 

@@ -103,7 +103,7 @@ def test_no_value_reaches_what_models_are_briefed_from(client, project):
 
 def test_only_code_that_may_read_them_asks_for_them():
     """Whoever adds a reader checks that nothing it returns goes into a text a language model reads, then lists it."""
-    allowed = {"confidential.py", "schema.py", "importer.py", "pilots.py", "review.py", "portfolios.py"}
+    allowed = {"confidential.py", "schema.py", "importer.py", "pilots.py", "review.py", "portfolios.py", "assortment.py"}
     folder = Path(confidential.__file__).parent
     readers = {p.name for p in folder.parent.rglob("*.py")
                if re.search(r"^\s*(?:from .*import .*\bconfidential\b|confidential,$)|confidential_value|"

@@ -218,6 +218,13 @@ page writes a model.
   tolerance", "Research missing literature ranges" and "Research <family>" ("Research <family> again" once it was): each first shows the "Research
   preview" (what the search is told for each family, never a brand or product name, the families left out with
   why, and the expected cost), and only "Start the research" sends anything.
+- Assortment tab: the footprint of everything sold — units sold times the result per piece. "Indicator" (the lead
+  one first), the tiles "Footprint of the units sold", "Products in the sum", "Per revenue" and "Per kg or l sold", what is
+  left out and why, and the file, column and day the units come from. "Contributions": the nodes of the product tree
+  below the open one, the largest first, each with "Open <node>"; "Place in the assortment" leads back up. "Products
+  here": the products placed directly in the open node, 100 a page, each with its units, its result per unit sold, or
+  why it is not in the sum. "Export XLSX" and "Export CSV" hold sales figures, which the results export never does.
+  Without a delivery that has a "Units sold" column the tab says how to bring one in.
 - The product table's "Review" column shows the priority in its colour, "Own score" the worker's. Where the
   table has little room (a product open beside it at 1600 px), "Brand", "Key" and "Size" fold into a line under
   the product's name, so "Model", "Review" and "Own score" stay in view. The
@@ -388,6 +395,13 @@ node scripts/control-prism.mjs click "role=tab:Results"
 node scripts/control-prism.mjs wait visible "role=table:Spread per family"
 ```
 
+Open the assortment (says how to bring units sold in until a list has the column):
+
+```sh
+node scripts/control-prism.mjs click "role=tab:Assortment"
+node scripts/control-prism.mjs wait visible "role=region:Assortment"
+```
+
 A work order (needs products with a model, so a batch run before it; the dry run itself costs nothing):
 
 ```sh
@@ -541,6 +555,10 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
 - A reference value never makes a model outdated: switching the research on, a new range, a supplier value or an
   anchor changes the review priority when it is next read, for models already accepted too (they stay accepted).
 - Results of a model waiting for review are those it was published with; once accepted, those accepted.
+- The Assortment tab never extrapolates. A product counts only with units sold from its list's last delivery that had
+  the column and a result that can be put per piece for certain: units sold in "Tsd", a model of one wash load where the
+  data do not say how many a pack holds, a pack that changed its size, or a result for another system boundary than
+  the profile's leave it out, with the reason. No AI model sees the tab's figures, the sums included.
 - What a model has seen of the knowledge base is recorded when it is published: the entries its worker was shown,
   each at its version, under the product data and the family of that moment. An entry stays open for the model
   until then, or until a re-check's worker has answered it applied, already followed or not applicable; a

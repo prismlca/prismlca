@@ -49,10 +49,21 @@ def unit_factor(source: str, target: str) -> float | None:
 _BASIS_WORD = {"kg": "net mass", "l": "volume", "m²": "area", "m": "length"}
 
 
+#: How a model or a product list writes one product as sold.
+PIECE_UNITS = frozenset({"", "unit", "units", "piece", "pieces", "pc", "pcs", "pce", "item", "items", "ea", "each",
+                         "stück", "stücke", "stueck", "stk", "st"})
+
+
+def is_piece(unit: str | None) -> bool:
+    return str(unit or "").strip().rstrip(".").casefold() in PIECE_UNITS
+
+
 def per_piece(score: float, reference: dict, quantities: dict[str, Any]) -> tuple[float | None, str]:
     """The model's result for one piece as sold: a model of a mass, volume, area or length (1 kg, 250 ml, 1 meter) is
-    scaled by the product data's quantity in the same basis, a model of n pieces divided by n. None with the reason
-    when the product data cannot convert it."""
+    scaled by the product data's quantity in the same basis, one of the unit the product data count the content in
+    (1 Wl of a pack of 20 Wl) by that count, a model of n pieces divided by n. None with the reason when the product
+    data cannot convert it. A unit that means a piece is always the product as sold, also where the content is
+    counted in pieces: that is what a profile's functional unit asks for."""
     unit = str(reference.get("unit") or "").strip()
     amount = reference.get("amount")
     if scoring.reference_basis(unit):
@@ -64,6 +75,9 @@ def per_piece(score: float, reference: dict, quantities: dict[str, Any]) -> tupl
                           "the model's reference amount is not known")
         return per * quantities[basis], ""
     pieces = amount if isinstance(amount, int | float) and not isinstance(amount, bool) and amount > 0 else 1.0
+    count = quantities.get("count")
+    if count and not is_piece(unit) and scoring.basis_key(unit) == scoring.basis_key(count["unit"]):
+        return score / float(pieces) * count["value"], ""
     return score / float(pieces), ""
 
 
