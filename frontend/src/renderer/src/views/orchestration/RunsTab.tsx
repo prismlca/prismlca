@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react'
 
 import ConfirmDialog, { type ConfirmSpec } from '../ConfirmDialog'
+import BuildDialog from './BuildDialog'
 import RunBoardHead from './RunBoardHead'
 import RunHealth from './RunHealth'
 import RunPilots, { showsPilots } from './RunPilots'
@@ -126,7 +127,7 @@ export default function RunsTab({ portfolioId, onGoToChat }: Props): JSX.Element
       </section>
       {confirm ? <ConfirmDialog spec={confirm} onClose={() => setConfirm(null)} /> : null}
       {goOn.confirm ? <ConfirmDialog spec={goOn.confirm} onClose={goOn.close} /> : null}
-      {build.confirm ? <ConfirmDialog spec={build.confirm} onClose={build.closeConfirm} /> : null}
+      <BuildDialog build={build} />
     </div>
   )
 }

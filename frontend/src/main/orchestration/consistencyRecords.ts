@@ -4,7 +4,7 @@
  * release, and the precedents a follower starts from. A refusal of the knowledge base comes back as an
  * answer (`refused`, with the entries to read), never as an error: the worker acts on it.
  */
-import type { PilotSummary, ReleaseDecision } from '../../shared/orchestration'
+import type { ChoosableFamily, PilotChoice, PilotSummary, ReleaseDecision } from '../../shared/orchestration'
 import { call, type Transport } from './coreCalls'
 import type { ShownEntry } from './knowledgeShown'
 import type { AssumptionTarget, TaskRecord } from './runRecords'
@@ -113,13 +113,19 @@ export const knowledge = {
 }
 
 export const pilots = {
-  plan: (api: Transport, portfolioId: string, productIds: string[]) =>
+  plan: (api: Transport, portfolioId: string, productIds: string[], chosen: PilotChoice[]) =>
     call<{
       pilots: Array<{ product_id: string; product: string | null; family: string | null; reason: string }>
       followers: number
       pilots_per_family: number
       pilot_release?: 'manual' | 'automatic'
-    }>(api, 'POST', `${R}/portfolios/${enc(portfolioId)}/runs/plan`, { product_ids: productIds }),
+      families?: ChoosableFamily[]
+      max_pilots?: number
+      left_out?: number
+    }>(api, 'POST', `${R}/portfolios/${enc(portfolioId)}/runs/plan`, {
+      product_ids: productIds,
+      pilots: chosen
+    }),
   summary: (api: Transport, runId: string) =>
     call<PilotSummary>(api, 'GET', `${R}/runs/${enc(runId)}/pilots`),
   release: (api: Transport, runId: string, decisions: ReleaseDecision[]) =>
