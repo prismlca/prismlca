@@ -144,6 +144,12 @@ export interface ToolCtx {
    */
   unreadRounds?: number[]
   /**
+   * The conversation's character budget (`compactThreshold`), of which one tool answer may take a share
+   * (resultBudget.ts): for a tool that fits its answer to what reaches the model whole. Absent outside the chat's
+   * loop.
+   */
+  conversationChars?: number
+  /**
    * The version of the thing the approval card described as going (a chapter's text), where the card
    * named one: a tool that deletes it runs only while it is still that version. Set with
    * `preApproved`, for the same one call.

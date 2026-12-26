@@ -83,7 +83,8 @@ const LIST_KEYS = [
   'exchanges',
   'findings',
   'parameters',
-  'scenarios'
+  'scenarios',
+  'entries'
 ]
 
 export interface CappedResult {

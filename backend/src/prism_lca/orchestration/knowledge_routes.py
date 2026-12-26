@@ -47,6 +47,8 @@ class Shown(BaseModel):
     #: The entries the worker's attempt has read, each at the version it read, as its tool counted what reached
     #: the model. Required: a worker writes nothing past an entry of its scope it has not read.
     shown: list[ShownEntry] = Field(max_length=5000)
+    #: How many characters of entries one refusal can bring the worker's model whole.
+    room: int = Field(default=knowledge.UNREAD_CHARS, ge=1000, le=200_000)
 
     def read(self) -> dict[str, int]:
         out: dict[str, int] = {}
@@ -203,12 +205,12 @@ def settle_conflict(portfolio_id: str, body: SettleBody) -> dict:
 # -- a worker's knowledge base and claims -----------------------------------------------------------------
 @router.post("/attempts/{attempt_id}/knowledge", summary="The worker writes a knowledge entry")
 def worker_write(attempt_id: str, body: WorkerWriteBody) -> dict:
-    return worker_knowledge.write(attempt_id, body.entry, body.distinct_from, body.read())
+    return worker_knowledge.write(attempt_id, body.entry, body.distinct_from, body.read(), body.room)
 
 
 @router.post("/attempts/{attempt_id}/knowledge/{kid}/replace", summary="The worker corrects a knowledge entry")
 def worker_replace(attempt_id: str, kid: str, body: WorkerReplaceBody) -> dict:
-    return worker_knowledge.replace(attempt_id, kid, body.version, body.entry, body.reason, body.read())
+    return worker_knowledge.replace(attempt_id, kid, body.version, body.entry, body.reason, body.read(), body.room)
 
 
 @router.post("/attempts/{attempt_id}/knowledge/{kid}/apply", summary="The worker's model uses this entry")

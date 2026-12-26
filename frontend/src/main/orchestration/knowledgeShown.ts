@@ -2,16 +2,16 @@
  * What one attempt has read of the knowledge base: every entry its briefing listed, and every entry an answer of
  * the `orchestration` tool put in front of the model since — a search, a refusal, a claim that is settled, the
  * entry it wrote or corrected — each at the versions it read. A worker's write and correction send this list, and
- * the backend refuses them while their scope holds an entry the attempt has not read at its current version
- * (orchestration/knowledge.py, `_unread`).
+ * the backend refuses them while the attempt has not read, at the current version, what they stand beside: a new
+ * entry and a correction of another worker's entry their whole scope, a correction of its own nothing (orchestration/knowledge.py, `_unread`, `_read_before_correcting`). They send the room of one answer
+ * along (`answerRoom`), so that a refusal brings every unread entry at once as far as the model can take them.
  *
  * Read means the whole entry reached the model, so three things do not count:
  * - an answer's entries before the model's next reply: the calls of one reply all run before the model reads
  *   any of their answers, so a second write in the same reply has not read what the first one's refusal named
  *   (`ToolCtx.round`, set by the agent loop);
  * - the answers of a round the loop dropped before the model read them, to fit the context (`ToolCtx.unreadRounds`);
- * - an answer longer than the part of a tool answer that always reaches the model whole (resultBudget.ts): a
- *   longer one may be cut;
+ * - an answer longer than what of it reaches the model whole (resultBudget.ts): a longer one is cut;
  * - a mention without the statement — an id in a precedent's list, an applied id, a topic.
  *
  * Kept here, not in the backend: only the main process sees what stood in the model's text, a search is a read
@@ -20,11 +20,28 @@
  * its own briefing. Its publish records the list with the model (orchestration/knowledge_seen.py), as it stood when
  * the attempt finished; an attempt published after a restart has lost it, and what it read stays open for its model.
  */
-import { RESULT_BASE_CHARS } from '../ai/resultBudget'
+import { RESULT_BASE_CHARS, itemCount, resultBudget } from '../ai/resultBudget'
 
 export interface ShownEntry {
   id: string
   version: number
+}
+
+/** What a worker's write sends of its reading: the entries read, and the characters of entries one refusal can
+ *  bring its model whole. */
+export interface Reading {
+  shown: ShownEntry[]
+  room: number
+}
+
+/** What a refusal's sentence takes of its answer, beside the entries; the ids it names are the backend's count. */
+const SENTENCE_CHARS = 4_000
+
+/** The characters of entries one answer brings the model whole, given the conversation's budget
+ *  (`ToolCtx.conversationChars`; without one, an ordinary answer's). */
+export function answerRoom(conversationChars: number | undefined): number {
+  const whole = conversationChars ? resultBudget(Infinity, conversationChars) : RESULT_BASE_CHARS
+  return Math.floor(whole - SENTENCE_CHARS)
 }
 
 export class KnowledgeShown {
@@ -52,9 +69,8 @@ export class KnowledgeShown {
   }
 
   /** An answer of the tool given in `round`, as it goes to the model. Without a round (outside the chat's
-   *  loop), each call counts as a round of its own. */
-  heard(answer: string, round: number | undefined): void {
-    if (answer.length > RESULT_BASE_CHARS) return
+   *  loop), each call counts as a round of its own. `conversationChars`: the budget the loop cuts it by. */
+  heard(answer: string, round: number | undefined, conversationChars?: number): void {
     let out: unknown
     try {
       out = JSON.parse(answer)
@@ -62,6 +78,8 @@ export class KnowledgeShown {
       return // a sentence, not entries
     }
     if (!out || typeof out !== 'object') return
+    const whole = conversationChars ? resultBudget(itemCount(out), conversationChars) : RESULT_BASE_CHARS
+    if (answer.length > whole) return
     const o = out as { entries?: unknown; entry?: unknown }
     this.note(Array.isArray(o.entries) ? o.entries : [], round ?? -Infinity)
     this.note([o.entry], round ?? -Infinity)
