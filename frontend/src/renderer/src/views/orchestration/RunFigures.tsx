@@ -87,7 +87,7 @@ function PilotsTile({ run }: { run: RunDetail }): JSX.Element | null {
           ? `${p.released} of ${families} released${p.held ? ` · ${p.held} wait${p.held === 1 ? 's' : ''} for you` : ''}`
           : run.waiting_for_release
             ? 'All built: they wait for your release'
-            : `${p.built} of ${p.total} built`}
+            : `${p.built} of ${p.total} built${p.held ? ` · ${p.held} famil${p.held === 1 ? 'y waits' : 'ies wait'} for you` : ''}`}
       </div>
     </div>
   )

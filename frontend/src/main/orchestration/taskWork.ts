@@ -91,6 +91,8 @@ export const workerModel = (profile: Profile, provider: ProviderId, role?: strin
 async function settlePrevious(env: TaskEnv, task: TaskRecord, b: Briefing, db: string): Promise<boolean> {
   const prev = b.previous_attempt
   if (!prev || prev.inherited || prev.state === 'running') return false
+  // Sent back for revision after that attempt: what it left is what the person saw, and the work goes on from it.
+  if (b.revision && prev.n <= b.revision.after) return false
   if (prev.finish_status === 'done' && !prev.gate_report) {
     // Stopped while the gates ran: they only read, so they run again on that attempt.
     if (await tasks.move(env.api, task, ['provisioning'], 'gating'))
@@ -189,7 +191,8 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
   // The window lists the model and its chat from now on, not only after the worker's first edit.
   env.emit({ chatId, type: 'refresh', database: db, graph: false })
   if (await settlePrevious(env, task, b, db)) return OK
-  const left = cap - (task.cost_usd || 0)
+  // A pilot sent back for revision has its cap anew: what it cost before was spent on what the person saw.
+  const left = cap - Math.max(0, (task.cost_usd || 0) - (b.revision?.spent ?? 0))
   if (left <= MIN_ATTEMPT_USD) {
     await tasks.move(api, task, ['provisioning'], 'needs_attention', {
       note: `The product's cost cap of ${usd(cap)} is spent.`
@@ -218,7 +221,7 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
       ...(learnFrom && !prev
         ? { precedentBrief: await modelBrief(api, learnFrom.database).catch(() => '') }
         : {}),
-      ...(prev || b.work_order || b.outdated ? { modelNow: await readModelNow(api, db) } : {}),
+      ...(prev || b.work_order || b.outdated || b.revision ? { modelNow: await readModelNow(api, db) } : {}),
       ...(prev ? { audit: await auditLines(api, prev.turn_id) } : {})
     })
     const skills = frozenSkills(await env.liveSkills(), b.rules.skills)
@@ -235,6 +238,9 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
     // A knowledge re-check hands its entries in the briefing: they are read, and each is answered in the finish.
     const recheck = b.work_order?.origin === 'knowledge' ? (b.work_order.knowledge ?? []) : null
     if (recheck) shown.briefed(recheck)
+    // So are the changed entries of a pilot sent back, whose worker may still correct them.
+    const changed = b.revision?.entries ?? []
+    if (knowledgeOn) shown.briefed(changed)
     const usage = attemptUsage({ api, attemptId: attempt.id, monthly: env.monthly, onBooked: env.booked })
     const ctx = headlessContext({
       // The turn's tools write through this one: a rewritten comment keeps its assumption blocks.
@@ -254,7 +260,8 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
           sharePrecedents: profile.share_precedents !== false,
           shown,
           recheck: recheck?.map((k) => ({ id: String(k.id), version: Number(k.version) })),
-          ...(b.start?.strategy === 'copy' && b.start.precedent && !b.work_order && !b.outdated
+          answersEntries: changed.length > 0,
+          ...(b.start?.strategy === 'copy' && b.start.precedent && !b.work_order && !b.outdated && !b.revision
             ? {
                 discardCopy: discarder({
                   api,

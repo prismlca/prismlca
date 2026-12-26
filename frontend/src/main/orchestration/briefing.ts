@@ -11,6 +11,7 @@ import { auditOfTurn, graph, parameters, referenceCandidates, type Transport } f
 import { familyCheckBlock } from './familyCheck'
 import { copyStartBlock, precedentBlock } from './precedentBriefing'
 import { productBlock } from './productBriefing'
+import { changedEntriesBlock, revisionBlock } from './revisionBriefing'
 import type { Briefing, PreviousAttempt, Profile } from './runRecords'
 import { entryLine } from './knowledgeLines'
 import { editedBlock, workOrderBlock } from './workOrderBriefing'
@@ -216,10 +217,13 @@ function roleLine(b: Briefing): string[] {
 
 function startBlocks(b: Briefing, x: BriefingExtras): string[] {
   const prev = b.previous_attempt
-  if (x.modelNow && (prev || b.outdated))
+  const r = b.revision
+  if (x.modelNow && (prev || b.outdated || r))
     return [
       modelNowBlock(x.model, x.modelNow),
       ...(b.outdated ? ['', outdatedBlock(b.outdated)] : []),
+      ...(r ? ['', revisionBlock(r, allowedSources(b.profile.body).includes('knowledge base'))] : []),
+      ...(r?.entries.length ? ['', changedEntriesBlock(r.entries)] : []),
       ...(prev ? ['', previousBlock(prev, x.audit ?? [], b.outdated ? 'built' : 'unfinished')] : [])
     ]
   if (b.start?.strategy === 'copy' && b.start.precedent) return [copyStartBlock(x.model, b.start)]
@@ -264,7 +268,9 @@ const REVIEW_ORDER = [
 export function briefingText(b: Briefing, x: BriefingExtras): string {
   const intro = b.work_order
     ? `You are changing the existing life-cycle model of ONE product for a work order: ${b.work_order.title}.`
-    : `You are building the life-cycle model of ONE product as part of an orchestrated batch: ${b.run.title}.`
+    : b.revision
+      ? `You are revising the life-cycle model of ONE product you built in an orchestrated batch: ${b.run.title}.`
+      : `You are building the life-cycle model of ONE product as part of an orchestrated batch: ${b.run.title}.`
   return [
     intro,
     `This model is yours (“${x.model}”); nobody is watching this run, and nobody can answer a question before it ends.`,

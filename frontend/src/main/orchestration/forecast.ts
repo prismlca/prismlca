@@ -25,6 +25,8 @@ export interface ForecastInput {
   /** A model's list prices, where this computer keeps them. */
   priceOf: (model: string) => Priced
   followerCapUsd: number
+  /** A pilot's cap, which one sent back for revision has anew. */
+  pilotCapUsd?: number
   budgetUsd: number
 }
 
@@ -36,10 +38,14 @@ function tokenCost(m: NonNullable<Priced>, r: Request): number | null {
   return ((r.prompt - cached) * p.input + cached * (p.cachedInput ?? p.input) + r.completion * p.output) / 1e6
 }
 
+/** What building the pilot cost, without what revising it added (its requests come without those already). */
+const builtFor = (p: Pilot): number => p.built_cost_usd ?? p.cost_usd
+
 /** What the pilot would have cost had its own requests gone to `follower`; null when that has no price. */
 function carried(p: Pilot, follower: string, priceOf: ForecastInput['priceOf']): number | null {
   const requests = p.main_requests ?? []
-  if (!requests.length) return p.models.length && p.models.every((m) => m === follower) ? p.cost_usd : null
+  const cost = builtFor(p)
+  if (!requests.length) return p.models.length && p.models.every((m) => m === follower) ? cost : null
   const mine = priceOf(follower)
   let booked = 0
   let moved = 0
@@ -57,7 +63,7 @@ function carried(p: Pilot, follower: string, priceOf: ForecastInput['priceOf']):
     // writes, searches); without the pilot model's price, the tokens at the followers' price alone.
     moved += before && r.cost_usd > 0 ? r.cost_usd * (after / before) : after
   }
-  return Math.max(0, p.cost_usd - booked) + moved
+  return Math.max(0, cost - booked) + moved
 }
 
 export function forecast(x: ForecastInput): RunForecast {
@@ -65,7 +71,7 @@ export function forecast(x: ForecastInput): RunForecast {
   const families = x.summary.families
     .filter((f) => !f.released && f.followers > 0)
     .map((f) => {
-      const each = f.pilots.filter((p) => p.cost_usd > 0).map((p) => carried(p, x.followerModel, x.priceOf))
+      const each = f.pilots.filter((p) => builtFor(p) > 0).map((p) => carried(p, x.followerModel, x.priceOf))
       const mean =
         each.length && each.every((c) => c !== null)
           ? each.reduce((s: number, c) => s + (c ?? 0), 0) / each.length
@@ -83,5 +89,12 @@ export function forecast(x: ForecastInput): RunForecast {
       ? `The pilots' requests priced again for ${x.followerModel}; each follower at most ${usd(x.followerCapUsd)}.`
       : `The pilots' costs do not carry over to ${x.followerModel} here (no list price on this computer): ` +
         `only the bound, every follower at its cap of ${usd(x.followerCapUsd)}.`
-  return { families, expectedUsd, worstUsd: followers * x.followerCapUsd, leftUsd, basis }
+  return {
+    families,
+    expectedUsd,
+    worstUsd: followers * x.followerCapUsd,
+    pilotCapUsd: x.pilotCapUsd,
+    leftUsd,
+    basis
+  }
 }

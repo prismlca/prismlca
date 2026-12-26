@@ -394,6 +394,96 @@ describe('the run board', () => {
     expect(onGoToChat).toHaveBeenCalledWith('Shampoo Repair', 'chat-t1')
   })
 
+  it('sends a pilot back with what should change, and needs that said', async () => {
+    const back = { refused: null, outdated: false, open: false, revisions: [] }
+    const [shampoo, soap] = pilotView.summary.families
+    const { calls } = mount({
+      state: 'interrupted',
+      active: null,
+      extra: waitingForRelease,
+      pilots: {
+        forecast: { ...pilotView.forecast, pilotCapUsd: 5 },
+        summary: {
+          ...pilotView.summary,
+          families: [
+            { ...shampoo, pilots: [{ ...shampoo.pilots[0], revise: back }] },
+            { ...soap, pilots: [{ ...soap.pilots[0], revise: { ...back, refused: 'It has no model.' } }] }
+          ]
+        }
+      }
+    })
+    const release = await screen.findByRole('region', { name: 'Pilot release' })
+    const cannot = within(release).getByRole('button', { name: 'Revise Soap' }) as HTMLButtonElement
+    expect([cannot.disabled, cannot.title]).toEqual([true, 'It has no model.'])
+    fireEvent.click(within(release).getByRole('button', { name: 'Revise Shampoo' }))
+    // Nothing said yet: the family is not decided.
+    expect(within(release).getByText('Write what should change in the pilot to revise.')).toBeTruthy()
+    expect(within(release).getByRole('button', { name: 'Release 1 family and go on' })).toBeTruthy()
+    fireEvent.change(within(release).getByLabelText('What should change in Shampoo Repair'), {
+      target: { value: 'The bottle is PET.' }
+    })
+    expect(within(release).getByRole('status', { name: 'Revision cost' }).textContent).toContain(
+      '1 pilot, with a new cap of $5.00'
+    )
+    fireEvent.click(
+      within(release).getByRole('button', { name: 'Release 1 family, revise 1 pilot and go on' })
+    )
+    await waitFor(() =>
+      expect(calls.releasePilots).toHaveBeenCalledWith('r1', [
+        { family: 'Shampoo', revise: [{ task_id: 't1', note: 'The bottle is PET.' }] },
+        { family: 'Soap', release: true, playbook: '' }
+      ])
+    )
+  })
+
+  it('shows a pilot being revised without a decision, and an outdated one goes back without a note', async () => {
+    const [shampoo, soap] = pilotView.summary.families
+    const asked = [{ at: '2026-12-20T19:00:00Z', note: 'The bottle is PET.' }]
+    const { calls } = mount({
+      state: 'running',
+      active: 'r1',
+      extra: selfReleasingRun,
+      pilots: {
+        ...pilotView,
+        summary: {
+          ...pilotView.summary,
+          automatic: true,
+          families: [
+            {
+              ...shampoo,
+              standing: 'open',
+              pilots: [
+                {
+                  ...shampoo.pilots[0],
+                  revise: { refused: 'x', outdated: false, open: true, revisions: asked }
+                }
+              ]
+            },
+            {
+              ...soap,
+              standing: 'held',
+              pilots: [
+                { ...soap.pilots[0], revise: { refused: null, outdated: true, open: false, revisions: [] } }
+              ]
+            }
+          ]
+        }
+      }
+    })
+    const release = await screen.findByRole('region', { name: 'Pilot release' })
+    const row = within(release).getByRole('rowgroup', { name: 'Family Shampoo' })
+    expect(within(row).getByText('Being revised')).toBeTruthy()
+    expect(within(row).queryByRole('button', { name: 'Release Shampoo' })).toBeNull()
+    fireEvent.click(within(release).getByRole('button', { name: 'Revise Soap' }))
+    expect(within(release).getByLabelText(/^Bring Liquid soap up to date/)).toBeTruthy()
+    fireEvent.click(within(release).getByRole('button', { name: 'Revise 1 pilot' }))
+    await waitFor(() =>
+      expect(calls.releasePilots).toHaveBeenCalledWith('r1', [
+        { family: 'Soap', revise: [{ task_id: 't2', note: '' }] }
+      ])
+    )
+  })
+
   it('offers Resume, not the release, to a paused run that has more to do than wait for you', async () => {
     mount({
       state: 'interrupted',
