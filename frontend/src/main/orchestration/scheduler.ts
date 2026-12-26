@@ -10,7 +10,7 @@ import type { CostSample } from '../ai/stream'
 import type { AgentEvent } from '../ai/agent'
 import type { Skill } from '../ai/systemPrompt'
 import { getSettings } from '../settings'
-import type { RunLive } from '../../shared/orchestration'
+import type { ReleaseDecision, RunLive } from '../../shared/orchestration'
 import { BatchRun } from './batchRun'
 import { acquireWorkspace, CoreError, type Transport } from './coreCalls'
 import { BudgetBook, DEFAULT_CAP_USD, DEFAULT_WORKERS, MAX_WORKERS, surchargeOf } from './costs'
@@ -115,6 +115,15 @@ export async function cancelRun(runId: string): Promise<boolean> {
   if (!run) return false
   await run.cancelRest()
   return true
+}
+
+/** Decide on families while the run works; null when this process does not work on the run. */
+export async function releaseInRun(
+  runId: string,
+  decisions: ReleaseDecision[]
+): Promise<{ state: string } | null> {
+  const run = mine(runId)
+  return run ? run.release(decisions) : null
 }
 
 /** Take one product over while the run works. False when this process does not work on the run. */

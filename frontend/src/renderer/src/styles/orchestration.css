@@ -434,3 +434,6 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-choose-pilot > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .orch-choose .unit-combo { margin: 4px 0; }
 .orch-choose .unit-combo-list { position: static; margin-top: 2px; }
+.orch-pilot-asked { margin-top: 5px; max-width: 110ch; font-size: var(--fs-sec); color: var(--text); }
+.orch-pilot-revise { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.orch-pilot-revise > label:not(.orch-fam-playbook) { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sec); }

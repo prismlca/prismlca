@@ -40,6 +40,8 @@ export interface ToolDeps {
   /** What the reviews said against the entries this pilot wrote (entryObjections.ts); absent for a worker whose
    *  reviews do not read them. */
   objections?: EntryObjections
+  /** The briefing hands entries to answer in finish without closing the knowledge base (revisionBriefing.ts). */
+  answersEntries?: boolean
   /** wrong_family, offered while the worker may report its product's family (wrongFamily.ts); absent otherwise. */
   wrongFamily?: (family: string, reason: string) => Promise<WrongFamilyAnswer>
 }
@@ -147,9 +149,9 @@ Actions:
 - finish {status, summary, self_score, self_reason, open_points?, knowledge?, kept_entries?}: exactly once, at the end; the
   run ends with this call. status: "done" (model complete), "deferred" (it cannot be modelled responsibly
   yet — say why), or "waiting" (a decision need is open). self_score: 0–100, how far you would trust this
-  model in a customer report, with one sentence why. knowledge: only when a work order hands you entries
-  to check — one answer for each. kept_entries: [{id, reason}], only when a review said an entry you wrote
-  breaks a setting and you left it as it is: why.`
+  model in a customer report, with one sentence why. knowledge: only when the briefing hands you entries
+  to answer (<work_order> or <changed_entries>) — one answer for each. kept_entries: [{id, reason}], only when a
+  review said an entry you wrote breaks a setting and you left it as it is: why.`
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 const asJson = (v: unknown): string => JSON.stringify(v)
@@ -300,7 +302,7 @@ export function orchestrationTool(deps: ToolDeps): Tool {
             self_score: score,
             self_reason: text(args.self_reason),
             open_points: openPoints,
-            ...(deps.recheck ? { knowledge: answers(args.knowledge) } : {})
+            ...(deps.recheck || deps.answersEntries ? { knowledge: answers(args.knowledge) } : {})
           })
         } catch (e) {
           // A re-check's entry without its answer: the backend's sentence names it, and the attempt goes on.
@@ -401,7 +403,7 @@ export function orchestrationTool(deps: ToolDeps): Tool {
             },
             knowledge: {
               type: 'array',
-              description: 'finish, when a work order hands you entries to check: one answer for each.',
+              description: 'finish, when the briefing hands you entries to answer: one answer for each.',
               items: {
                 type: 'object',
                 properties: {

@@ -5,14 +5,26 @@
  * followers and what they are expected to cost, the knowledge the pilots wrote — and opens to the pilots'
  * summaries, the knowledge entries every follower will read and the playbook. A family whose pilots have a
  * red light starts open. You release a family (its followers start, as copies of or beside the closest
- * pilot, as the profile says) or leave it out (its followers are cancelled); the bar at the bottom of the
+ * pilot, as the profile says), send pilots of it back to their workers with what should change (the family waits again
+ * once they are revised), or leave it out (its followers are cancelled); the bar at the bottom of the
  * card says what the followers are expected to cost and lets the run go on. Above the families, what the
  * pilots' reviewers doubted about the run's settings, once for the run (SettingDoubts).
  */
 import { useState } from 'react'
 
 import type { PilotSummary, ReleaseDecision, RunForecast } from '../../../../shared/orchestration'
-import PilotFamily, { worstLight, type Choice } from './PilotFamily'
+import {
+  choiceKey,
+  decisionOf,
+  inRevision,
+  NO_CHOICE,
+  releaseLabel,
+  revisionSteps,
+  wasRevised,
+  type Choice,
+  type Family
+} from './pilotDecisions'
+import PilotFamily, { worstLight } from './PilotFamily'
 import { releasedForecast } from './pilotForecast'
 import { usd } from './runApi'
 import SettingDoubts from './SettingDoubts'
@@ -55,21 +67,18 @@ function ForecastLine({
 
 const families = (n: number): string => `${n} famil${n === 1 ? 'y' : 'ies'}`
 
-/** What the button does with what is chosen. */
-function releaseLabel(released: number, leftOut: number, undecided: number, goesOn: boolean): string {
-  if (released) return `Release ${families(released)}${goesOn ? ' and go on' : ''}`
-  if (!leftOut) return 'Choose what to release'
-  return goesOn && !undecided ? 'Leave all out and finish' : `Leave out ${families(leftOut)}`
-}
-
 export default function PilotRelease(p: Props): JSX.Element | null {
   const { view } = p
   const [choice, setChoice] = useState<Record<string, Choice>>({})
   // Families you opened or closed; the others are open when their pilots have a red light.
   const [opened, setOpened] = useState<Record<string, boolean>>({})
 
+  // While the run has other work, only the families that wait for you, and those whose pilots you sent back.
   const waiting = view.summary.families.filter((f) =>
-    p.automatic ? f.standing === 'held' && f.followers > 0 : !f.released && f.standing !== 'left_out'
+    p.automatic || !p.goesOn
+      ? f.followers > 0 &&
+        (f.standing === 'held' || inRevision(f) || (!p.automatic && f.standing === 'ready' && wasRevised(f)))
+      : !f.released && f.standing !== 'left_out'
   )
   const {
     scores,
@@ -77,27 +86,35 @@ export default function PilotRelease(p: Props): JSX.Element | null {
     reload: readLights
   } = useScores(
     p.portfolioId,
-    0,
+    revisionSteps(waiting),
     waiting.flatMap((f) => f.pilots.map((t) => t.product_id))
   )
 
   if (!waiting.length) return null
 
-  const chosen = (f: string | null): Choice =>
-    choice[keyOf(f)] ?? { release: p.automatic ? null : true, playbook: '' }
-  const set = (f: string | null, c: Partial<Choice>): void =>
-    setChoice({ ...choice, [keyOf(f)]: { ...chosen(f), ...c } })
+  // Nothing is chosen beforehand where the run goes on without you, nor for a pilot that came back revised: look first.
+  const chosen = (f: Family): Choice =>
+    choice[choiceKey(f)] ?? {
+      ...NO_CHOICE,
+      action: p.automatic || !p.goesOn || wasRevised(f) ? null : 'release'
+    }
+  const set = (f: Family, c: Partial<Choice>): void => {
+    setChoice({ ...choice, [choiceKey(f)]: { ...chosen(f), ...c } })
+    if (c.action === 'revise') setOpened({ ...opened, [keyOf(f.family)]: true })
+  }
   const isOpen = (f: (typeof waiting)[number]): boolean =>
     opened[keyOf(f.family)] ?? worstLight(f, scores.scores) === 'red'
   const allOpen = waiting.every(isOpen)
   const perFollower = new Map(view.forecast.families.map((f) => [keyOf(f.family), f.perFollowerUsd]))
-  const decisions: ReleaseDecision[] = waiting.flatMap((f) => {
-    const { release, playbook } = chosen(f.family)
-    return release === null ? [] : [{ family: f.family, release, playbook: playbook.trim() }]
-  })
+  const open = waiting.filter((f) => !inRevision(f))
+  const decisions = open.flatMap((f) => decisionOf(f, chosen(f)) ?? [])
   const released = decisions.filter((d) => d.release).length
-  const leftOut = decisions.length - released
-  const undecided = waiting.length - decisions.length
+  const leftOut = decisions.filter((d) => d.release === false).length
+  const revised = decisions.reduce((n, d) => n + (d.revise?.length ?? 0), 0)
+  const undecided = open.length - decisions.length
+  const isReleased = (family: string | null): boolean =>
+    decisions.some((d) => d.release && d.family === family)
+  const unsaid = open.some((f) => chosen(f).action === 'revise' && !decisionOf(f, chosen(f)))
   const pilots = waiting.reduce((n, f) => n + f.pilots.length, 0)
   const followers = waiting.reduce((n, f) => n + f.followers, 0)
 
@@ -122,8 +139,9 @@ export default function PilotRelease(p: Props): JSX.Element | null {
           ? 'The run releases a family itself once all its pilots end well. These wait for you, each with the reason, and the others go on. '
           : ''}
         Open a family to see its pilots and the knowledge they wrote: every follower of a released family
-        reads it and starts from the closest pilot. A family you leave out has its followers cancelled; a
-        later run can take them.
+        reads it and starts from the closest pilot. Revise sends a pilot back to its worker with what should
+        change; the family waits for you again once that is done. A family you leave out has its followers
+        cancelled; a later run can take them.
       </p>
       {noLights ? (
         <p className="orch-board-note orch-release-warn" role="alert">
@@ -156,18 +174,18 @@ export default function PilotRelease(p: Props): JSX.Element | null {
           </thead>
           {waiting.map((f) => {
             const key = keyOf(f.family)
-            const open = isOpen(f)
+            const unfolded = isOpen(f)
             return (
               <PilotFamily
                 key={key}
                 family={f}
                 name={familyName(f.family)}
-                choice={chosen(f.family)}
-                open={open}
+                choice={chosen(f)}
+                open={unfolded}
                 scores={scores.scores}
                 perFollowerUsd={perFollower.get(key) ?? null}
-                onToggle={() => setOpened({ ...opened, [key]: !open })}
-                onChoose={(c) => set(f.family, c)}
+                onToggle={() => setOpened({ ...opened, [key]: !unfolded })}
+                onChoose={(c) => set(f, c)}
                 onOpen={p.onOpen}
               />
             )
@@ -175,12 +193,20 @@ export default function PilotRelease(p: Props): JSX.Element | null {
         </table>
       </div>
       <div className="orch-release-bar">
-        {decisions.length ? (
-          <ForecastLine forecast={view.forecast} released={(f) => chosen(f).release === true} />
+        {released || leftOut ? <ForecastLine forecast={view.forecast} released={isReleased} /> : null}
+        {revised ? (
+          <div className="orch-pilot-forecast" role="status" aria-label="Revision cost">
+            <b>Revision:</b> {revised} pilot{revised === 1 ? '' : 's'}
+            {view.forecast.pilotCapUsd
+              ? `,${revised === 1 ? '' : ' each'} with a new cap of ${usd(view.forecast.pilotCapUsd)}`
+              : ''}
+          </div>
         ) : null}
+        {unsaid ? <span className="hint-sm">Write what should change in the pilot to revise.</span> : null}
         <span className="spacer" />
         <span className="orch-card-count">
-          {released} released · {leftOut} left out{undecided ? ` · ${undecided} still waiting` : ''}
+          {released} released · {revised ? `${revised} to revise · ` : ''}
+          {leftOut} left out{undecided ? ` · ${undecided} still waiting` : ''}
         </span>
         <button
           className="btn sm primary"
@@ -188,7 +214,7 @@ export default function PilotRelease(p: Props): JSX.Element | null {
           title={p.blocked ? 'Another batch run is working.' : undefined}
           onClick={() => p.onRelease(decisions)}
         >
-          {releaseLabel(released, leftOut, undecided, p.goesOn)}
+          {releaseLabel(decisions, waiting.length, p.goesOn)}
         </button>
       </div>
     </section>
