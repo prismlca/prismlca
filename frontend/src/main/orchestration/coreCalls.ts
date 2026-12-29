@@ -10,7 +10,6 @@
  * only while the mode is switched on — switching it off stops the run before anything else is written.
  * What the agent itself writes goes through the chat's own tools, not through here.
  */
-import type { TreeFolder } from '../../shared/folderTree'
 import type { AiIpcDeps } from '../ipc/shared'
 
 export type Transport = AiIpcDeps['apiRequest']
@@ -147,24 +146,6 @@ export const namesLike = (api: Transport, base: string): Promise<string[]> =>
 /** Create the model, carrying its birth id; `turn` files the audit line under the provisioning step. */
 export const createModel = (api: Transport, name: string, birth: string, turn: string): Promise<unknown> =>
   call(api, 'POST', '/api/v1/databases/foreground', { name, birth }, { 'X-Prism-Turn': turn })
-
-// -- the portfolio's folder in the model list ---------------------------------------------------------
-
-export interface ModelFolders {
-  /** `parent`: the folder around it, absent at the top. */
-  folders: TreeFolder[]
-  /** Which model sits in which folder; a model in none is not in the map. */
-  of: Record<string, string>
-}
-
-export const modelFolders = (api: Transport): Promise<ModelFolders> =>
-  call(api, 'GET', '/api/v1/databases/folders')
-
-export const createFolder = (api: Transport, name: string): Promise<TreeFolder> =>
-  call(api, 'POST', '/api/v1/databases/folders', { name })
-
-export const fileModel = (api: Transport, database: string, folderId: string): Promise<unknown> =>
-  call(api, 'POST', '/api/v1/databases/folders/assign', { database, folder_id: folderId })
 
 export const setStudy = (
   api: Transport,

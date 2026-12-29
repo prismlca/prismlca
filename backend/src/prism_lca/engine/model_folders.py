@@ -28,6 +28,8 @@ see :func:`rename_database`, which the rename route calls for exactly that reaso
 from __future__ import annotations
 
 import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from prism_lca.engine._store import prism_meta_dir, read_json, write_json_atomic
@@ -286,6 +288,84 @@ def assign(database: str, folder_id: str | None) -> dict:
             data["of"].pop(database, None)
         _save(data)
         return {"database": database, "folder_id": folder_id or None}
+
+
+# --------------------------------------------------------------------------- #
+# Many changes as one
+# --------------------------------------------------------------------------- #
+class Arrangement:
+    """The folders as they are, to be changed in many places and saved once (:func:`arranging`).
+
+    Its callers file models by a rule of their own, unattended: a taken name gets a number instead of a refusal."""
+
+    def __init__(self, data: dict) -> None:
+        self._data = data
+
+    def folder(self, fid: str | None) -> dict | None:
+        return _find(self._data, fid) if fid else None
+
+    def child(self, name: str, parent: str | None) -> dict | None:
+        """The folder of that name directly inside ``parent`` (``None``: at the top), case aside."""
+        key = name.strip().casefold()
+        return next((f for f in _children(self._data, parent) if f["name"].casefold() == key), None)
+
+    def has_room(self, parent: str) -> bool:
+        """Whether ``parent`` may hold folders: it is not on the last level."""
+        return _depth(self._data, _require(self._data, parent)) < MAX_DEPTH
+
+    def inside(self, fid: str) -> set[str]:
+        """The ids of the folder and of everything below it."""
+        return _subtree(self._data, fid)[0]
+
+    def folder_of(self, model: str) -> str | None:
+        return self._data["of"].get(model)
+
+    def file(self, model: str, fid: str) -> None:
+        self._data["of"][model] = _require(self._data, fid)["id"]
+
+    def make(self, name: str, parent: str | None) -> dict:
+        folder = {"id": new_uid(), "name": name.strip()}
+        _number_taken_names([folder], beside=_children(self._data, parent))
+        _place(folder, parent)
+        self._data["folders"].append(folder)
+        return folder
+
+    def rename(self, fid: str, name: str) -> bool:
+        """Whether the folder has another name now."""
+        folder = _require(self._data, fid)
+        wanted = {"id": fid, "name": name.strip()}
+        _number_taken_names([wanted], beside=[f for f in _children(self._data, folder.get("parent")) if f is not folder])
+        changed = folder["name"] != wanted["name"]
+        folder["name"] = wanted["name"]
+        return changed
+
+    def move(self, fid: str, parent: str) -> bool:
+        """Put a folder with everything in it inside ``parent``; False, and nothing changed, where it does not fit."""
+        folder = _require(self._data, fid)
+        ids, height = _subtree(self._data, fid)
+        if parent in ids or _depth(self._data, _require(self._data, parent)) + height > MAX_DEPTH:
+            return False
+        _number_taken_names([folder], beside=[f for f in _children(self._data, parent) if f is not folder])
+        _place(folder, parent)
+        return True
+
+    def remove_empty(self, fid: str) -> bool:
+        """Remove a folder with neither models nor folders in it; False when it has some."""
+        if _children(self._data, fid) or fid in self._data["of"].values():
+            return False
+        self._data["folders"] = [f for f in self._data["folders"] if f["id"] != fid]
+        return True
+
+
+@contextmanager
+def arranging(save: bool = True) -> Iterator[Arrangement]:
+    """Change the folders in many places in one write: nobody sees it half done, and a block that raises changes
+    nothing. ``save=False`` tries the changes out and keeps none of them."""
+    with _LOCK:
+        data = _load()
+        yield Arrangement(data)
+        if save:
+            _save(data)
 
 
 # --------------------------------------------------------------------------- #

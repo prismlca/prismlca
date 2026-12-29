@@ -3,6 +3,7 @@
 Nothing here writes a model, a chat, a study or the audit log. Two routes remove anything outside a portfolio's
 rows, both inside ``prism_meta/orchestration/`` alone: ``/data/remove`` the whole folder, and ``/storage/free`` the
 files its rules let go (storage.py) — never a row.
+The ``/folder`` routes arrange the model list's folders (filing.py), which changes nothing a model is.
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from prism_lca.engine import reservation
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import classify, importer, portfolios, profile, storage, store
+from prism_lca.orchestration import classify, filing, importer, portfolios, profile, storage, store
 from prism_lca.orchestration.deps import DEPENDENCIES
 from prism_lca.orchestration.portfolios import check_portfolio
 
@@ -30,9 +31,10 @@ class NameBody(BaseModel):
     name: str = Field(min_length=1, max_length=200)
 
 
-class FolderBody(BaseModel):
-    #: The id of a model folder of the overview; null when the noted one is gone.
-    folder_id: str | None = Field(default=None, max_length=200)
+class FileBody(BaseModel):
+    product_id: str = Field(max_length=200)
+    #: The model's name; its product is not bound to it yet.
+    database: str = Field(min_length=1, max_length=500)
 
 
 class UploadBody(BaseModel):
@@ -141,20 +143,26 @@ def delete_portfolio(portfolio_id: str) -> dict:
         return portfolios.delete(portfolio_id)
 
 
-@router.get("/portfolios/{portfolio_id}/folder", summary="The overview folder a portfolio's models are filed in")
-def portfolio_folder(portfolio_id: str) -> dict:
-    """The models are those that still exist: a folder keeps its members by name and takes any name, so one
-    that is gone would stay in it as an entry for nothing."""
+# -- the portfolio's folder in the model list ---------------------------------------------------------
+def _models() -> set[str]:
     from prism_lca.engine.bootstrap import get_bd
 
-    out = portfolios.folder(portfolio_id)
-    existing = set(get_bd().databases)
-    return {**out, "models": [name for name in out["models"] if name in existing]}
+    return set(get_bd().databases)
 
 
-@router.post("/portfolios/{portfolio_id}/folder", summary="Note the overview folder a run files the models in")
-def note_portfolio_folder(portfolio_id: str, body: FolderBody) -> dict:
-    return portfolios.set_folder(portfolio_id, body.folder_id)
+@router.get("/portfolios/{portfolio_id}/folder", summary="What sorting the models into folders by the tree would do")
+def preview_sorting(portfolio_id: str) -> dict:
+    return filing.sort(portfolio_id, _models(), save=False)
+
+
+@router.post("/portfolios/{portfolio_id}/folder/sort", summary="Sort the portfolio's models into folders by its tree")
+def sort_into_folders(portfolio_id: str) -> dict:
+    return filing.sort(portfolio_id, _models())
+
+
+@router.post("/portfolios/{portfolio_id}/folder/file", summary="File a model a run created by its product's place")
+def file_model(portfolio_id: str, body: FileBody) -> dict:
+    return filing.file_model(portfolio_id, body.product_id, body.database, _models())
 
 
 # -- import -------------------------------------------------------------------------------------------

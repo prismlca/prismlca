@@ -97,7 +97,8 @@ page writes a model.
   waits for you", the rest built family by family once a family's pilot is released; where the profile releases pilots
   automatically "… and does not wait for you", with what then still holds the spending; or, when every product
   follows a family released before, that it is built from what that settled),
-  where its models are found ("filed together in the portfolio’s folder on the Overview"), what the literature
+  where its models are found ("filed in the portfolio’s folder on the Overview, in
+  subfolders that follow its tree"), what the literature
   research before the pilots is told for each family and is expected to cost (where the profile asks for it),
   and what goes to which provider ("What goes to <provider>: …"); "Build models" in that dialog starts it.
   Selected products the run does not take are counted there ("… left out").
@@ -109,11 +110,19 @@ page writes a model.
   this run only. When the run would build other products or pilots by then than the dialog says, the start is refused
   ("What this run would build has changed since you were asked"). From six families on there is "Find a family or product". Families released before and products
   without a family are not listed: there is nothing to choose.
-- Every model a batch run creates is filed in one folder of the Overview's model list, made with the
-  portfolio's name when the run creates the portfolio's first model. Models built for the portfolio before
-  and filed nowhere go into it at that moment too. It is an ordinary folder: renamed, it is still the one;
-  moved into another folder too; a model moved out of it stays out; deleted (its models stay), the next run
-  makes it again. Without a noted one, only a top-level folder of the portfolio's name is taken for it.
+- Every model a batch run creates is filed in the portfolio's folder of the Overview's model list, in subfolders
+  that follow the product tree (category, families below). The folder is made with the portfolio's name when the
+  run creates the portfolio's first model; models built for the portfolio before and filed nowhere go in at that
+  moment too. Only a node with a model gets a folder. Folders go four levels deep, the portfolio's counted (fewer
+  below it when it sits inside another folder); what lies deeper in the tree goes into the last folder that fits,
+  and a product without a place into the portfolio's folder itself. They are ordinary folders: renamed or moved,
+  each is still the one; a model moved out stays out; a deleted one (its models stay) is made again when a model
+  needs it, with the folders its deletion left a level up. Without a noted one, only a top-level folder of the portfolio's name is taken for the portfolio's.
+- "Sort into folders" in the source line does the same for models that exist, and follows what changed in the tree
+  since. It asks first ("Sort n models into folders?") with what it makes, renames and removes. It moves models that
+  are unsorted or anywhere in the portfolio's folder; "n models you moved to other folders stay there". A renamed
+  node's folder takes the new name unless a person named it; a folder it made and that is empty goes. With nothing
+  to do it says so instead of asking.
 - The batch run strip ("Batch run", above the tree): the run working now, else the latest paused one,
   else the latest, with its state, products finished, money spent; "Pause batch run" while it works,
   "Resume batch run" when it is paused ("Review the pilots" instead when its pilots wait for their
@@ -373,6 +382,14 @@ node scripts/control-prism.mjs select "Classification state" "Confirmed"
 node scripts/control-prism.mjs wait count "css=.orch-table tbody tr" 2
 node scripts/control-prism.mjs click "css=.orch-table tbody tr >> nth=0"
 node scripts/control-prism.mjs wait text "Product" "column Volume"
+```
+
+Sort the models into folders (without a model it says so; on a `--copy` with a built portfolio it asks first, and
+the Overview's model list then shows the folders):
+
+```sh
+node scripts/control-prism.mjs click "role=button:Sort into folders"
+node scripts/control-prism.mjs wait text "css=.orch-products" "There are no models to sort yet"
 ```
 
 Rename a node and add a rule:

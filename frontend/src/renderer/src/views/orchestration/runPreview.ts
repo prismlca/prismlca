@@ -90,10 +90,10 @@ export function sentText(provider: string): string {
   )
 }
 
-/** Where the models the run creates are found (main/orchestration/portfolioFolder.ts). The folder is named
+/** Where the models the run creates are found (backend orchestration/filing.py). The folder is named
  *  after the portfolio when it is made and a person may rename it, so the sentence names no name. */
 export const FILED_TEXT =
-  ' The models it creates are filed together in the portfolio’s folder on the Overview.'
+  ' The models it creates are filed in the portfolio’s folder on the Overview, in subfolders that follow its tree.'
 
 /** The literature research the run does before its pilots: for which families, told what, at what cost. */
 export function researchText(p: RunPreview): string {
