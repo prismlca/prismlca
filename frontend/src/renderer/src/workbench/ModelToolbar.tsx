@@ -22,14 +22,19 @@ import {
 } from '../components/icons'
 import type { ViewKey } from './AppSidebar'
 import CanvasMethodSelect, { checkingTitle, goneTitle } from './CanvasMethodSelect'
+import ModelSwitcher from './ModelSwitcher'
 import type { CanvasMethod } from './useCanvasMethod'
 
 export interface ModelToolbarProps {
   view: ViewKey
+  /** The workspace: the models opened last are kept per workspace. */
+  project: string
   /** null while the workspace has no model yet — then only the Overview's toolbar is shown. */
   activeDb: string | null
   databases: DatabaseInfo[]
   onPickModel: (name: string) => void
+  /** The switcher's "Show all on the Overview". */
+  onShowOverview: () => void
   undoState: UndoState
   /** A write is taking longer than a second: the model picker waits for it (V332). */
   busy?: boolean
@@ -64,27 +69,14 @@ export interface ModelToolbarProps {
 
 export default function ModelToolbar(p: ModelToolbarProps): JSX.Element {
   const modelPicker = (
-    <span className="crumb">
-      Model ·{' '}
-      <select
-        aria-label="Active model"
-        value={p.activeDb ?? ''}
-        disabled={p.busy}
-        onChange={(e) => p.onPickModel(e.target.value)}
-      >
-        {/* The library is not in here. It is writable, but it is not a study: opening it as one
-            offered a Report tab for a dataset store. A library dataset is edited where you find
-            it — the pencil on a search result. */}
-        {p.databases
-          .filter((d) => d.kind !== 'library')
-          .map((d) => (
-            <option key={d.name} value={d.name} disabled={d.read_only}>
-              {d.name}
-              {d.read_only ? ' (read-only)' : ''}
-            </option>
-          ))}
-      </select>
-    </span>
+    <ModelSwitcher
+      project={p.project}
+      databases={p.databases}
+      activeDb={p.activeDb}
+      busy={p.busy}
+      onPick={p.onPickModel}
+      onShowOverview={p.onShowOverview}
+    />
   )
   const undoRedo = (
     <>

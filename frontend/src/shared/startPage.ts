@@ -16,8 +16,10 @@ export interface RecentModel {
   openedAt: string
 }
 
-/** How many opens the file keeps, across all projects. The card shows five of the current project. */
-export const RECENT_MODELS_CAP = 10
+/** How many opens the file keeps, across all projects. The card and the toolbar's switcher show five of the
+ *  current project; the switcher leaves out those it already lists as the same folder, so a round through one
+ *  folder must not push everything else out. */
+export const RECENT_MODELS_CAP = 30
 
 const keyOf = (r: { project: string; db: string }): string => JSON.stringify([r.project, r.db])
 

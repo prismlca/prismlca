@@ -6,7 +6,13 @@ boxes on the canvas.
 
 ## Sub-features
 
-- Create a model (empty, or a duplicate of another), switch the active model, open Model info.
+- Create a model (empty, or a duplicate of another), open Model info.
+- Switch the active model in the toolbar's "Active model" field, also with Control+K. It opens a search over
+  the models of the same folder (the open one first; past eight, "Show all … in this folder") and the five
+  opened last. Typing searches name and folder path of every model, best hit marked. A model in no folder has
+  no "Same folder" group. Background databases and My processes are not offered. The field is locked while a
+  write is under way; "Show all on the Overview" leads to the full list. Results, Parameters, Scenarios and
+  Report carry the same field.
 - Add a process (toolbar, or right-click on the empty canvas → "＋ New process here"); edit its name,
   description, location, classification (ISIC, CPC) and reference product in the inspector.
 - Inputs and outputs of the selected process: two tabs, "+ Add input flow" / "+ Add output flow" through
@@ -37,7 +43,8 @@ the "Process" button adds a process. Calculate sits at the right end of the tool
 
 Keys: Delete or Backspace deletes the selected processes, Control+Z undoes, Control+Shift+Z or Control+Y
 redoes, Escape leaves pan mode and closes canvas menus — none of them while a text field has the focus
-or a modal is open.
+or a modal is open. Control+K opens and shuts the model switcher, from a text field too, but not with a
+dialog or a menu open. In it: arrow keys, Enter, Escape, Tab to the buttons.
 
 ## Driving it with control-prism
 
@@ -79,7 +86,9 @@ Survive a restart — the model and its LCIA method come back, the selection and
 node scripts/control-prism.mjs restart
 node scripts/control-prism.mjs wait app-ready
 node scripts/control-prism.mjs click "role=navigation:Pages >> role=button:Model"
-node scripts/control-prism.mjs select "Active model" bottle
+node scripts/control-prism.mjs click "Active model"
+node scripts/control-prism.mjs type "Find a model" bottle --enter
+node scripts/control-prism.mjs wait text "Active model" bottle --exact
 node scripts/control-prism.mjs wait text "css=select[aria-label='LCIA method'] >> css=option:checked" "/CML v4.8 2016 · climate change/"
 node scripts/control-prism.mjs click "css=.react-flow__node >> has-text=bottle"
 ```
@@ -121,7 +130,9 @@ node scripts/control-prism.mjs press Escape
 node scripts/control-prism.mjs wait hidden "css=.tagmenu"
 ```
 
-- Toolbar: `"Active model"` and `"LCIA method"` are the two choosers; `"Model info"`, `"Export model"`,
+- Toolbar: `"Active model"` (a button whose text is the open model; its list is `"role=dialog:Switch model"`, the
+  search in it `"Find a model"`, a row `"role=option:/^bottle/"`, the groups `"role=group:Same folder"` and
+  `"role=group:Last models"`) and `"LCIA method"` (a native select) are the two choosers; `"Model info"`, `"Export model"`,
   `"Dark mode"` are named buttons; `"role=button:Undo"` and `"role=button:Redo"` carry the step they
   would take back in their title ("Undo: Set amount … (Ctrl+Z)", or "Nothing to undo").
 - Boxes: `"css=.react-flow__node >> has-text=<name>"`; inside it, `.pnode` carries the class `sel` when

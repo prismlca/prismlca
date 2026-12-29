@@ -1,8 +1,8 @@
 .crumb { color: var(--muted); font-weight: 400; } .crumb b { color: var(--text); font-weight: 600; }
-/* The model picker sizes itself to the longest model name in the project — 350 px for one line of the
-   toolbar. It shrinks to 140 px before anything wraps and grows back when there is room. */
+/* The model switcher takes its width from the room in the toolbar, never from the model's name: it shrinks
+   to 140 px before anything wraps and grows back when there is room. */
 .topbar .crumb { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 200px; max-width: 360px; min-width: 0; white-space: nowrap; }
-.topbar .crumb select { flex: 1 1 140px; min-width: 140px; max-width: 320px; text-overflow: ellipsis; }
+.topbar .crumb .model-switch { flex: 1 1 140px; min-width: 140px; max-width: 320px; }
 .topbar select, .search-sel { background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--r-sm); padding: 4px 7px; font: inherit; font-size: var(--fs-sec); }
 /* The LCIA-method picker must not push the pills into wrapping: it shrinks (ellipsis) instead.
    The cap was 620px and a full method name ("CML v4.8 2016 no LT · acidification no LT · …") drew
@@ -371,3 +371,42 @@
 .xa-q .chat-ask-own { align-self: flex-start; padding: 4px 9px; font-size: var(--fs-sec); }
 /* The Model page's method chooser when its chosen method is gone from the catalogue (CanvasMethodSelect). */
 .topbar .search-sel.method-gone { border-color: var(--wait); }
+
+/* The toolbar's model switcher (ModelSwitcher): the field looks like the select beside it. */
+.model-switch { display: inline-flex; align-items: center; gap: 6px; background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: var(--r-sm); padding: 4px 7px; font: inherit;
+  font-size: var(--fs-sec); text-align: left; cursor: pointer; }
+.model-switch:disabled { opacity: .6; cursor: default; }
+.model-switch-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-switch svg { flex: none; transform: rotate(90deg); color: var(--muted); }
+/* Its list floats over the page, in a portal. */
+.model-switch-panel { position: fixed; z-index: 200; display: flex; flex-direction: column; box-sizing: border-box;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--r);
+  box-shadow: var(--shadow-lg); }
+.model-switch-search { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  border-bottom: 1px solid var(--border); color: var(--muted); }
+.model-switch-search input { flex: 1; min-width: 0; border: none; outline: none; background: none; color: var(--text);
+  font: inherit; font-size: var(--fs-body); }
+.model-switch-rows { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 4px; }
+.model-switch-h { display: flex; gap: 5px; padding: 8px 8px 3px; font-size: var(--fs-label); color: var(--muted);
+  white-space: nowrap; }
+.model-switch-h b { font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+/* One line per model. Out of room, the path gives way first (down to a stub), then the name. */
+.model-pick { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 4px; cursor: pointer;
+  font-size: var(--fs-body); white-space: nowrap; }
+.model-pick:hover { background: var(--surface-2); }
+.model-pick.sel { background: var(--green-soft); }
+.model-pick-mark { flex: none; width: 14px; line-height: 0; color: var(--green-ink); }
+.model-pick-mark svg { width: 14px; height: 14px; }
+.model-pick-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.model-pick-path { display: flex; min-width: 0; font-size: var(--fs-label); color: var(--muted); }
+.model-pick > .model-pick-path { flex: 1 1000 auto; min-width: 96px; justify-content: flex-end; }
+.model-pick-around { flex: 0 1000 auto; min-width: 2.2em; overflow: hidden; text-overflow: ellipsis; }
+.model-pick-last { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.model-switch-more, .model-switch-all { border: none; background: none; color: var(--green-ink); font: inherit;
+  font-size: var(--fs-sec); text-align: left; cursor: pointer; }
+.model-switch-more { display: block; width: 100%; padding: 5px 8px 5px 30px; border-radius: 4px; }
+.model-switch-all { flex: none; padding: 9px 12px; border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--r) var(--r); }
+.model-switch-more:hover, .model-switch-all:hover { background: var(--surface-2); }
+.model-switch-empty { padding: 10px 8px; font-size: var(--fs-sec); color: var(--muted); }

@@ -12,9 +12,11 @@ import type { ViewKey } from './AppSidebar'
  */
 const props = (view: ViewKey): ModelToolbarProps => ({
   view,
+  project: 'default',
   activeDb: 'db',
   databases: [{ name: 'db', read_only: false } as ModelToolbarProps['databases'][number]],
   onPickModel: vi.fn(),
+  onShowOverview: vi.fn(),
   undoState: { can_undo: true, can_redo: false, next_undo: 'Edit exchange', next_redo: null },
   onUndo: vi.fn(),
   onRedo: vi.fn(),

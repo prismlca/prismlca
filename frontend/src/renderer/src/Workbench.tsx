@@ -921,10 +921,12 @@ export default function Workbench(): JSX.Element {
       <div className="main">
         <ModelToolbar
           busy={busy}
+          project={project}
           view={view}
           activeDb={activeDb}
           databases={databases}
           onPickModel={openModel}
+          onShowOverview={() => setView('overview')}
           undoState={shownUndoState}
           onUndo={undo}
           onRedo={redo}

@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-29",
+    "title": "Switch models with a search",
+    "details": "The model field in the toolbar is now a quick switcher: click it or press Ctrl+K, type part of a name or folder, and press Enter. Before you type, it lists the models in the same folder and the five you opened last. The search covers every model of the workspace, and “Show all on the Overview” takes you to the full list."
+  },
+  {
+    "date": "2026-12-29",
     "title": "Folders inside folders",
     "details": "Folders in the model list can hold folders, up to four levels deep. The + on a folder creates one inside it, and the Folder button under the list asks where to put it. Drag a folder onto another to move it with everything in it, or to the foot of the list to bring it back to the top level. Deleting a folder keeps its models and subfolders: they move one level up."
   },

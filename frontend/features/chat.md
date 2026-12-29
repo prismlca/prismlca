@@ -69,7 +69,9 @@ node scripts/control-prism.mjs read "window.prism.api('POST', '/api/v1/ai/chats/
 node scripts/control-prism.mjs restart
 node scripts/control-prism.mjs wait app-ready
 node scripts/control-prism.mjs click "role=navigation:Pages >> role=button:Model"
-node scripts/control-prism.mjs select "Active model" bottle
+node scripts/control-prism.mjs click "Active model"
+node scripts/control-prism.mjs type "Find a model" bottle --enter
+node scripts/control-prism.mjs wait text "Active model" bottle --exact
 node scripts/control-prism.mjs click "Message to the assistant"
 node scripts/control-prism.mjs wait visible "role=img:Footprint"
 ```
