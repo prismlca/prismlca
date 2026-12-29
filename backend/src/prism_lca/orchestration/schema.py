@@ -796,6 +796,19 @@ MIGRATIONS: list[str] = [
     CREATE INDEX portfolio_version_item_revision ON portfolio_version_item(revision_id);
     CREATE INDEX portfolio_version_item_built ON portfolio_version_item(built_revision_id);
     """,
+    # 19 — which folder of the model list stands for which node of a portfolio's tree (filing.py).
+    """
+    CREATE TABLE tree_folder (
+      folder_id TEXT PRIMARY KEY,
+      portfolio_id TEXT NOT NULL REFERENCES portfolio(id),
+      node_id TEXT NOT NULL,                -- '' for the portfolio's own folder. No reference: an emptied node goes,
+                                            --   its folder stays until the models are sorted
+      parent_id TEXT,                       -- the folder it was in then: tells one that a deletion left a level
+                                            --   further up from one a person moved. NULL: at the top
+      given_name TEXT                       -- the name it was made with; NULL for a folder of a person's that was taken
+    );
+    CREATE INDEX tree_folder_portfolio ON tree_folder(portfolio_id);
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

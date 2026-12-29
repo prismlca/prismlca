@@ -95,7 +95,9 @@ describe('the run preview', () => {
 
   it('says where the run’s models are found, before what leaves the computer', () => {
     const text = previewText(base, 'Anthropic')
-    expect(text).toContain('filed together in the portfolio’s folder on the Overview.')
+    expect(text).toContain(
+      'filed in the portfolio’s folder on the Overview, in subfolders that follow its tree.'
+    )
     expect(text.indexOf('portfolio’s folder')).toBeLessThan(text.indexOf('What goes to Anthropic'))
   })
 

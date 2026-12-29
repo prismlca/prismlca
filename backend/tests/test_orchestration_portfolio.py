@@ -250,39 +250,22 @@ def test_delete_portfolio_with_runs_costs_and_accepted_models(client, project):
     assert len(products(client, keep)) == 3
 
 
-def test_a_portfolio_notes_its_folder_of_the_model_list(client, project):
-    """A run files a portfolio's models in one folder of the model list. The orchestration tells it what to
-    name a new folder after and which models were built before, and notes which folder it is; the folder is
-    the core's, so it stays with its models when the portfolio's data goes."""
-    keep, other = _with_history(client, "Keep"), _with_history(client, "Other")
-    url = f"{API}/portfolios/{keep}/folder"
-    assert _ok(client.get(url, headers=H)) == {"name": "Keep", "folder_id": None, "models": ["Keep pilot"]}
-
-    folder = _ok(client.post("/api/v1/databases/folders", json={"name": "Keep"}, headers=H))
-    assert _ok(client.post(url, json={"folder_id": folder["id"]}, headers=H)) == {"folder_id": folder["id"]}
-    _ok(client.post("/api/v1/databases/folders/assign", json={"database": "Keep pilot", "folder_id": folder["id"]},
-                    headers=H))
-    assert _ok(client.get(url, headers=H))["folder_id"] == folder["id"]
-    assert _ok(client.get(f"{API}/portfolios/{other}/folder", headers=H)) == {
-        "name": "Other", "folder_id": None, "models": ["Other pilot"]}
-
-    # A worker learns the portfolio with its briefing: that is how it finds the folder.
+def test_a_portfolios_folder_outlives_its_data(client, project):
+    """The folder is the core's: it stays with its models when the portfolio's data goes. A worker learns the
+    portfolio with its briefing, which is how a run files what it creates."""
+    keep = _with_history(client, "Keep")
     run = _ok(client.get(f"{API}/portfolios/{keep}/runs", headers=H))["runs"][0]
     task = _ok(client.get(f"{API}/runs/{run['id']}", headers=H))["tasks"][0]
     assert _ok(client.get(f"{API}/tasks/{task['id']}/briefing", headers=H))["run"]["portfolio_id"] == keep
 
-    # A model that is gone is not offered for filing, whatever its binding still says.
-    from prism_lca.orchestration import store
-
-    with store.writing() as conn:
-        conn.execute("UPDATE binding SET database = 'Gone since' WHERE database = 'Other pilot'")
-    assert _ok(client.get(f"{API}/portfolios/{other}/folder", headers=H))["models"] == []
+    url = f"{API}/portfolios/{keep}/folder"
+    assert _ok(client.post(f"{url}/sort", headers=H))["moved"] == 1
+    state = _ok(client.get("/api/v1/databases/folders", headers=H))
+    assert {f["name"] for f in state["folders"]} >= {"Keep", "Shampoo"} and list(state["of"]) == ["Keep pilot"]
 
     assert client.post(f"{API}/portfolios/{keep}/delete", headers=H).json() == {"deleted": True}
     assert client.get(url, headers=H).status_code == 404
-    assert client.post(url, json={"folder_id": folder["id"]}, headers=H).status_code == 404
-    state = _ok(client.get("/api/v1/databases/folders", headers=H))
-    assert state["folders"] == [folder] and state["of"] == {"Keep pilot": folder["id"]}
+    assert _ok(client.get("/api/v1/databases/folders", headers=H)) == state
 
 
 def test_a_backup_waits_for_orchestration_writes(client, project):

@@ -48,6 +48,7 @@ ALLOWED: dict[tuple[str, str, str], str] = {
     ("engine/model.py", "ensure_exchange_uids", "new_uid"): "backfill of exchanges that had no uid (no tag possible)",
     ("engine/hygiene.py", "backfill_exchange_uids", "ensure_exchange_uids"): "backfill, as above",
     # --- uids of other things
+    ("engine/model_folders.py", "Arrangement.make", "new_uid"): "a folder of the model list",
     ("engine/model_folders.py", "create", "new_uid"): "a folder id",
     ("engine/parameter_groups.py", "copy", "new_uid"): "a parameter-group id",
     ("engine/parameter_groups.py", "create", "new_uid"): "a parameter-group id",

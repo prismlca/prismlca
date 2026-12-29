@@ -129,16 +129,7 @@ async function makeCopy(
   return name
 }
 
-/**
- * @param halted whether the run was stopped now; asked only while the portfolio's earlier models are taken
- *   into its new folder, which may be many writes. The step's own few writes finish.
- */
-export async function provision(
-  api: Transport,
-  task: TaskRecord,
-  briefing: Briefing,
-  halted: () => boolean = () => false
-): Promise<Provisioned> {
+export async function provision(api: Transport, task: TaskRecord, briefing: Briefing): Promise<Provisioned> {
   const copyOf = briefing.start?.strategy === 'copy' ? briefing.start.precedent?.database : undefined
   const bound = await tasks.binding(api, task.id)
   if (bound) {
@@ -168,7 +159,7 @@ export async function provision(
     if (!made?.database || made.pending) {
       if (made?.database) await deleteModel(api, made.database, planned.id)
       await tasks.closeOperation(api, planned.id, 'conflict', 'Its precedent is no longer a released model.')
-      return provision(api, task, briefing, halted)
+      return provision(api, task, briefing)
     }
   }
   let database = target.copy_of ? null : await modelBorn(api, target.birth)
@@ -201,7 +192,7 @@ export async function provision(
   }
   const prefill = studyPrefill(briefing.profile.body)
   if (Object.keys(prefill).length) await setStudy(api, database, prefill, planned.id)
-  await fileInPortfolioFolder(api, briefing.run.portfolio_id, database, halted)
+  await fileInPortfolioFolder(api, briefing.run.portfolio_id, briefing.product.id, database)
   try {
     await tasks.bind(api, task, database, target.birth)
   } catch (e) {

@@ -339,28 +339,22 @@ describe('providing the model', () => {
         'GET /api/v1/databases/born/': () => ({ database: bound ? 'Shampoo' : null }),
         'POST /api/v1/databases/foreground': () => ({}),
         'POST /api/v1/study': () => ({}),
-        'GET /api/v1/orchestration/portfolios/p-1/folder': () => ({
-          name: 'Drugstore',
-          folder_id: 'f-1',
-          models: []
-        }),
-        'GET /api/v1/databases/folders': () => ({ folders: [{ id: 'f-1', name: 'Drugstore' }], of: {} }),
-        'POST /api/v1/databases/folders/assign': (b) => {
-          filed.push(`${b.database} → ${b.folder_id}`)
-          return {}
+        'POST /api/v1/orchestration/portfolios/pf-1/folder/file': (b) => {
+          filed.push(`${b.database} for ${b.product_id}`)
+          return { folder_id: 'f-1' }
         },
         'POST /api/v1/orchestration/tasks/t-1/bind': () => ({ id: 'b-1', created: true }),
         'POST /api/v1/orchestration/operations/op-1/close': () => ({ closed: true })
       })
     const inPortfolio = briefing({
-      run: { id: 'run-1', title: 'Build models', settings: {}, portfolio_id: 'p-1' }
+      run: { id: 'run-1', title: 'Build models', settings: {}, portfolio_id: 'pf-1' }
     })
 
     const fresh = routes(false)
     expect(await provision(fresh.api, task, inPortfolio)).toEqual({ database: 'Shampoo 250 ml' })
-    expect(filed).toEqual(['Shampoo 250 ml → f-1'])
+    expect(filed).toEqual(['Shampoo 250 ml for p-1'])
     const paths = fresh.seen.map((s) => s.path)
-    expect(paths.indexOf('/api/v1/databases/folders/assign')).toBeLessThan(
+    expect(paths.indexOf('/api/v1/orchestration/portfolios/pf-1/folder/file')).toBeLessThan(
       paths.indexOf('/api/v1/orchestration/tasks/t-1/bind')
     )
 

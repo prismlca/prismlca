@@ -31,6 +31,25 @@ export interface Portfolio {
   versions?: number
 }
 
+/** Sorting a portfolio's models into folders of the model list by its tree (backend orchestration/filing.py). */
+export interface FolderSorting {
+  /** The portfolio's folder, by its name now. */
+  folder: string
+  /** All models built for the portfolio. */
+  models: number
+  moved: number
+  /** In folders outside the portfolio's, where a person put them: they stay. */
+  elsewhere: number
+  /** Their place in the tree lies deeper than folders go. */
+  higher: number
+  /** Folders made, renamed after their node, and removed because they are empty. */
+  made: number
+  renamed: number
+  removed: number
+  /** Folders put back into the one they were in, which someone had deleted. */
+  put_back: number
+}
+
 export interface Quantity {
   value: number
   unit: string
@@ -361,6 +380,9 @@ export const orch = {
       name?: string
     }
   ) => api<{ id: string }>('POST', `${P(id)}/tree`, body),
+  /** What sorting the models into folders by the tree would change, and doing it. */
+  sortPreview: (id: string) => api<FolderSorting>('GET', `${P(id)}/folder`),
+  sortIntoFolders: (id: string) => api<FolderSorting>('POST', `${P(id)}/folder/sort`),
 
   confirm: (id: string, productIds: string[] | null) =>
     api<{ confirmed: number }>('POST', `${P(id)}/classify/confirm`, { product_ids: productIds }),

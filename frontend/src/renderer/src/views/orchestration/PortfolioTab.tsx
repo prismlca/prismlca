@@ -23,6 +23,7 @@ import ProductTable, { STATE_LABEL } from './ProductTable'
 import ProductTree, { type NodeFilter } from './ProductTree'
 import RunStrip from './RunStrip'
 import SelectionActions from './SelectionActions'
+import SortIntoFolders from './SortIntoFolders'
 import { useBuildRun } from './useBuildRun'
 import { useScores } from './useScores'
 
@@ -164,6 +165,9 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
           <span className="muted">No product list yet.</span>
         )}
         <span className="spacer" />
+        {portfolio.products ? (
+          <SortIntoFolders portfolioId={portfolio.id} onSay={setNotice} onError={fail} />
+        ) : null}
         <button
           className={`btn sm ico-label${source ? '' : ' primary'}`}
           onClick={() => setImportFor({ sourceId: source?.id ?? null })}
