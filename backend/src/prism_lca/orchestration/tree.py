@@ -2,7 +2,8 @@
 person rearranges — with stable node IDs, so a renamed node keeps its products and a later import finds
 the same node again.
 
-The overview's folders stay flat; this tree is the orchestration's own and goes with it. Every product
+The overview's folders are a tree of their own, for models; this one holds products, is the orchestration's
+own and goes with it. Every product
 has exactly one place in it. Where that place came from (``node_origin``) decides who may move it: an
 import or the classification re-places a product they placed, never one a person moved.
 """

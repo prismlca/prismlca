@@ -5,6 +5,8 @@
  * to close. Reached from the chat's "+" menu and from the model's Info dialog.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { fileModels, folderTree, type FolderNode } from '../../../shared/folderTree'
+import type { DatabaseInfo } from '../lib/api'
 import EscapeCloser from './EscapeCloser'
 import DialogBox from './DialogBox'
 import { ChevronIcon, FolderIcon, LinkIcon } from './icons'
@@ -15,8 +17,6 @@ import { studyRoute } from '../lib/server/routes'
 import { errMsg } from '../lib/errors'
 import { fmtInt } from '../lib/format'
 import { nameMap } from '../lib/nameMap'
-
-const UNSORTED = '__unsorted__'
 
 export default function ComparisonPicker(props: { database: string; onClose: () => void }): JSX.Element {
   const { database, onClose } = props
@@ -59,10 +59,8 @@ export default function ComparisonPicker(props: { database: string; onClose: () 
 
   const q = query.trim().toLowerCase()
   const shown = q ? models.filter((m) => m.name.toLowerCase().includes(q)) : models
-  const groups = [
-    ...folders.map((f) => ({ id: f.id, name: f.name, models: shown.filter((m) => of[m.name] === f.id) })),
-    { id: UNSORTED, name: 'Unsorted', models: shown.filter((m) => !of[m.name]) }
-  ].filter((g) => g.models.length || (!q && g.id !== UNSORTED))
+  const tree = useMemo(() => folderTree(folders), [folders])
+  const filed = fileModels(tree, shown, of)
 
   const toggle = async (name: string): Promise<void> => {
     setErr(null)
@@ -75,6 +73,60 @@ export default function ComparisonPicker(props: { database: string; onClose: () 
     } finally {
       setBusy(null)
     }
+  }
+
+  const row = (m: DatabaseInfo): JSX.Element => {
+    const on = linked.includes(m.name)
+    return (
+      <button
+        key={m.name}
+        className={`cmp-row${on ? ' on' : ''}`}
+        role="checkbox"
+        aria-checked={on}
+        disabled={busy !== null}
+        onClick={() => void toggle(m.name)}
+      >
+        <span className="cmp-check" aria-hidden="true">
+          {on ? '✓' : ''}
+        </span>
+        <span className="cmp-text">
+          <span className="cmp-name">{m.name}</span>
+          {units[m.name] ? <span className="cmp-fu">{units[m.name]}</span> : null}
+        </span>
+        <span className="cmp-meta">
+          {fmtInt(m.node_count)} {m.node_count === 1 ? 'process' : 'processes'}
+        </span>
+      </button>
+    )
+  }
+
+  /** A folder with its subfolders and then its own models; a search opens and shows only what it found. */
+  const group = ({ folder: { id, name }, children }: FolderNode): JSX.Element | null => {
+    const count = filed.countIn(id)
+    if (q && !count) return null
+    const expanded = !!q || open.includes(id)
+    return (
+      <div className="cmp-folder" key={id}>
+        <button
+          className="cmp-folder-h"
+          onClick={() => setOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]))}
+          aria-expanded={expanded}
+        >
+          <span className={`ov-folder-toggle${expanded ? ' open' : ''}`}>
+            <ChevronIcon />
+          </span>
+          <FolderIcon />
+          {name}
+          <span className="cmp-count">{count}</span>
+        </button>
+        {expanded ? (
+          <>
+            {children.map(group)}
+            {filed.directlyIn(id).map(row)}
+          </>
+        ) : null}
+      </div>
+    )
   }
 
   return (
@@ -111,57 +163,13 @@ export default function ComparisonPicker(props: { database: string; onClose: () 
           {databases && models.length && !shown.length ? (
             <p className="rail-note">No model matches “{query}”.</p>
           ) : null}
-          {groups.map((g) => {
-            const expanded = !!q || open.includes(g.id) || g.id === UNSORTED
-            return (
-              <div className="cmp-folder" key={g.id}>
-                {g.id !== UNSORTED ? (
-                  <button
-                    className="cmp-folder-h"
-                    onClick={() =>
-                      setOpen((o) => (o.includes(g.id) ? o.filter((x) => x !== g.id) : [...o, g.id]))
-                    }
-                    aria-expanded={expanded}
-                  >
-                    <span className={`ov-folder-toggle${expanded ? ' open' : ''}`}>
-                      <ChevronIcon />
-                    </span>
-                    <FolderIcon />
-                    {g.name}
-                    <span className="cmp-count">{g.models.length}</span>
-                  </button>
-                ) : folders.length ? (
-                  <div className="cmp-folder-h muted">Unsorted</div>
-                ) : null}
-                {expanded
-                  ? g.models.map((m) => {
-                      const on = linked.includes(m.name)
-                      return (
-                        <button
-                          key={m.name}
-                          className={`cmp-row${on ? ' on' : ''}`}
-                          role="checkbox"
-                          aria-checked={on}
-                          disabled={busy !== null}
-                          onClick={() => void toggle(m.name)}
-                        >
-                          <span className="cmp-check" aria-hidden="true">
-                            {on ? '✓' : ''}
-                          </span>
-                          <span className="cmp-text">
-                            <span className="cmp-name">{m.name}</span>
-                            {units[m.name] ? <span className="cmp-fu">{units[m.name]}</span> : null}
-                          </span>
-                          <span className="cmp-meta">
-                            {fmtInt(m.node_count)} {m.node_count === 1 ? 'process' : 'processes'}
-                          </span>
-                        </button>
-                      )
-                    })
-                  : null}
-              </div>
-            )
-          })}
+          {tree.top.map(group)}
+          {filed.loose.length ? (
+            <div className="cmp-folder">
+              {folders.length ? <div className="cmp-folder-h muted">Unsorted</div> : null}
+              {filed.loose.map(row)}
+            </div>
+          ) : null}
           {err ? <p className="ov-folder-err">{err}</p> : null}
         </div>
         <div className="sheet-foot">

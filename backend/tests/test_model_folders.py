@@ -49,7 +49,8 @@ def test_deleting_a_folder_never_deletes_a_model(client, token, project):
     assert gone.status_code == 200
     assert gone.json()["released"] == [db]
 
-    assert _folders(client, token) == {"folders": [], "of": {}}
+    state = _folders(client, token)
+    assert (state["folders"], state["of"]) == ([], {})
     names = [d["name"] for d in client.get("/api/v1/databases", headers=token).json()]
     assert db in names
 

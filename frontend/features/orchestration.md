@@ -112,7 +112,8 @@ page writes a model.
 - Every model a batch run creates is filed in one folder of the Overview's model list, made with the
   portfolio's name when the run creates the portfolio's first model. Models built for the portfolio before
   and filed nowhere go into it at that moment too. It is an ordinary folder: renamed, it is still the one;
-  a model moved out of it stays out; deleted (its models stay, unfiled), the next run makes it again.
+  moved into another folder too; a model moved out of it stays out; deleted (its models stay), the next run
+  makes it again. Without a noted one, only a top-level folder of the portfolio's name is taken for it.
 - The batch run strip ("Batch run", above the tree): the run working now, else the latest paused one,
   else the latest, with its state, products finished, money spent; "Pause batch run" while it works,
   "Resume batch run" when it is paused ("Review the pilots" instead when its pilots wait for their

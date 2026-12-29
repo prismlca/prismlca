@@ -6,11 +6,12 @@
  * one was moved to its new name when it was renamed. No "View all" — the sidebar beside it is the
  * full list.
  */
-import { useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import type { DatabaseInfo } from '../../lib/api'
 import { useAppSettings } from '../../lib/appSettings'
 import { recentModelsFor } from '../../lib/recentModels'
 import { getFolders, subscribeFolders } from '../../lib/modelFolders'
+import { folderTree, pathLabel } from '../../../../shared/folderTree'
 import { fmtDay, fmtInt } from '../../lib/format'
 import { ModelIcon } from '../../components/icons'
 
@@ -32,7 +33,11 @@ export default function LastModelsCard({
   const rows = recentModelsFor(project, recentModels)
     .filter((r) => models.has(r.db))
     .slice(0, LAST_MODELS_SHOWN)
-  const folderName = (db: string): string => folders.find((f) => f.id === of[db])?.name ?? 'Unsorted'
+  const tree = useMemo(() => folderTree(folders), [folders])
+  const folderName = (db: string): string => {
+    const node = tree.nodes.get(of[db] ?? '')
+    return node ? pathLabel(node) : 'Unsorted'
+  }
 
   return (
     <section className="ov-card" aria-label="Last models">

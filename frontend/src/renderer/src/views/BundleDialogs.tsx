@@ -14,6 +14,7 @@
 import type React from 'react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { api } from '../lib/api'
+import { folderChoices, folderTree } from '../../../shared/folderTree'
 import { assignFolder, getFolders, reloadFolders, subscribeFolders } from '../lib/modelFolders'
 import { bytesFromBase64, deliverBase64, deliverBytes, onDelivery, XLSX_MIME } from '../lib/download'
 import { errMsg } from '../lib/errors'
@@ -500,9 +501,9 @@ export function ImportBundleSheet({
             <span>Folder</span>
             <select value={folder} onChange={(e) => setFolder(e.target.value)}>
               <option value="">— not in a folder —</option>
-              {folders.map((f) => (
+              {folderChoices(folderTree(folders)).map((f) => (
                 <option key={f.id} value={f.id}>
-                  {f.name}
+                  {f.label}
                 </option>
               ))}
             </select>

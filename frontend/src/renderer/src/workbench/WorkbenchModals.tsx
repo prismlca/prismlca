@@ -9,8 +9,10 @@
  */
 import { useEffect } from 'react'
 import Modal from '../components/Modal'
+import { folderChoices, folderTree } from '../../../shared/folderTree'
 import type { DatabaseInfo } from '../lib/api'
 import type { BackgroundChoice } from '../lib/backgroundSources'
+import type { ModelFolder } from '../lib/modelFolders'
 import { useLocationSuggestions } from '../lib/useLocationSuggestions'
 import type { ExchangeFacts } from './exchangeFacts'
 import NewWorkspaceModal from './NewWorkspaceModal'
@@ -29,7 +31,7 @@ export type ModalState =
 export interface WorkbenchModalsProps {
   modal: ModalState
   databases: DatabaseInfo[]
-  folders: { id: string; name: string }[]
+  folders: ModelFolder[]
   unitVocab: string[]
   /** From Settings → Modelling: whether the unit field is restricted to the known vocabulary. */
   restrictUnits: boolean
@@ -76,7 +78,7 @@ export default function WorkbenchModals({
             value: '',
             options: [
               { value: '', label: '— not in a folder —' },
-              ...folders.map((f) => ({ value: f.id, label: f.name }))
+              ...folderChoices(folderTree(folders)).map((f) => ({ value: f.id, label: f.label }))
             ]
           },
           {

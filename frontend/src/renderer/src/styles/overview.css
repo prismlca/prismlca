@@ -59,19 +59,16 @@
   border: none; background: none; color: var(--muted); cursor: pointer; padding: 0; line-height: 0;
   transition: transform .14s ease; }
 .ov-folder-toggle.open { transform: rotate(90deg); }
-/* The buttons hold their place and only fade. Appearing with `display` made the header grow by a
-   pixel and shoved the count 54 px to the left as the pointer crossed it — the row wobbled.
-   `pointer-events` goes with the opacity, or an invisible delete button would sit there
-   waiting for the click that is meant to fold the folder. */
-.ov-folder-acts { display: inline-flex; gap: 2px; opacity: 0; pointer-events: none; transition: opacity .12s; }
-/* Unsorted has no rename and no delete, but it must not therefore put its count 54px further right
-   than every folder above it: the acts strip is laid out even while invisible,
-   so the group that lacks it keeps the space empty instead. `visibility` rather than a width, so the
-   two buttons stay the one place that decides how wide the column is. */
-.ov-folder-acts.placeholder { visibility: hidden; }
+/* The buttons float over the end of the band and only fade, like the ones on a model's card: beside the name
+   they would take eighty pixels from it on every row. `pointer-events` goes with the opacity, or an invisible
+   delete button would sit there waiting for the click that is meant to fold the folder. */
+.ov-folder-acts { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); display: inline-flex;
+  gap: 2px; padding: 2px; border-radius: 7px; background: var(--surface-2); box-shadow: 0 0 0 4px var(--surface-2);
+  opacity: 0; pointer-events: none; transition: opacity .12s; }
 .ov-folder-h:hover .ov-folder-acts,
 .ov-folder-h:focus-within .ov-folder-acts { opacity: 1; pointer-events: auto; }
-@media (hover: none) { .ov-folder-acts { opacity: 1; pointer-events: auto; } }
+/* No hover on a touch screen: always visible, so they may not cover the count. */
+@media (hover: none) { .ov-folder-acts { position: static; transform: none; opacity: 1; pointer-events: auto; } }
 .ov-folder-rename { flex: 1; min-width: 0; font: inherit; font-weight: 600; color: var(--text);
   padding: 1px 6px; border: 1px solid var(--green); border-radius: 5px; background: var(--surface); }
 .ov-folder-rename:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 24%, transparent); }
@@ -424,3 +421,24 @@
 .ov-news-more { height: 1px; }
 /* A folder's model list has the same sentinel: the next cards are added when it scrolls near (FolderModels.tsx). */
 .ov-folder-more { height: 1px; }
+
+/* ---- Folders inside folders ----
+   `--ov-in` is how many folders lie around this one. Bands keep the panel's full width and only their
+   content steps in: the panel is three hundred pixels wide, and the hover and the drop outline read as one
+   row that way. The cards of a nested folder step in less than its name, for the same reason. */
+.ov-folder .ov-folder { margin-top: -6px; border-bottom: none; }
+.ov-folder-h { position: relative; padding-left: calc(14px + var(--ov-in, 0) * 14px); }
+.ov-folder .ov-folder .ov-folder-b,
+.ov-folder .ov-folder > :is(.ov-folder-new, .ov-folder-err) { margin-left: calc(var(--ov-in, 0) * 8px); }
+.ov-folder-h.dragging { opacity: .45; }
+/* The folder to put a new one in stands under the name, across the row. */
+.ov-folder-new { flex-wrap: wrap; }
+.ov-folder-new select { order: 1; flex: 1 0 100%; min-width: 0; font: inherit; font-size: var(--fs-body);
+  color: var(--text); padding: 5px 7px; border: 1px solid var(--border); border-radius: var(--r);
+  background: var(--surface); }
+/* While a folder is dragged out of another, the foot of the list is the way to the top level. It stays in
+   view however long the list is, and keeps its size: a list that moved under the pointer would end the drag. */
+.ov-folder-end { display: flex; flex-direction: column; gap: 8px; }
+.ov-folder-end.leaving { position: sticky; bottom: 0; z-index: 2; border-radius: var(--r);
+  background: var(--surface); outline: 1px dashed var(--border-strong); }
+.ov-folder-end.leaving.over { background: var(--green-soft); outline-color: var(--green); }

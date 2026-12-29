@@ -6,11 +6,22 @@ navigation sits on every page but is described here.
 
 ## Sub-features
 
-- Models panel: "Find a model…" filters by name (and opens the folders that hold a match); folders
-  ("Unsorted" holds the rest) fold open and shut,
-  "Folder" creates one, each folder can be renamed and deleted (only an empty one asks first). A model
-  moves into another folder by dragging its row onto that folder. A folder lays out its first 60 models;
-  the next ones appear as its list is scrolled towards the end, and a new search starts again at the top.
+- Models panel: "Find a model…" filters by name (and opens the folders that hold a match, on every level);
+  folders ("Unsorted" holds the rest) fold open and shut, one path at a time: opening a folder shuts the
+  ones beside it. The number on a folder counts its models with those in its subfolders. A folder lays out
+  its first 60 models; the next ones appear as its list is scrolled towards the end, and a new search starts
+  again at the top.
+- Folders go four levels deep. "Folder" under the list creates one, at the top level or in the folder chosen
+  under "Create it in"; the "+" on a folder ("New subfolder", not on the fourth level) creates one inside it.
+  Two folders beside each other cannot share a name; in different places they can, so fields that offer
+  folders and the Last models card show the path ("Packaging / Bottles").
+- A model moves by dragging its row onto a folder, or onto "Unsorted" to leave its folder. A folder moves,
+  with everything in it, by dragging its heading onto another folder; the foot of the list ("Drop here: top
+  level" while a subfolder is dragged) takes it back out. A shut folder opens when the pointer rests on it.
+  A move into itself or a folder inside it, past the fourth level, or beside a folder of the same name is
+  refused, with the reason under the folder it was dropped on.
+- Deleting a folder always asks first and loses nothing: its subfolders and models move one level up; from a
+  top folder, the models go back to "Unsorted". A subfolder whose name is taken there gets a number.
 - A model row opens the model; its buttons are Model info, Duplicate model, Export model (a save
   dialog) and Delete model (with a confirmation that says it cannot be undone).
 - When part of a model's data cannot follow a rename or a deletion (a locked file, a full disk), the model is
@@ -91,6 +102,33 @@ node scripts/control-prism.mjs drag "css=.ov-folder.loose .ov-model >> has-text=
 node scripts/control-prism.mjs wait text "css=.ov-folder >> has-text=Packaging >> css=.ov-folder-count" 1 --exact
 ```
 
+Subfolders: one by the "+", one by the field, the model into it, a refused move, and the folder in the middle
+deleted, which leaves its model one level up:
+
+```sh
+node scripts/control-prism.mjs hover "css=.ov-folder-h >> has-text=Packaging"
+node scripts/control-prism.mjs click "css=.ov-folder-h >> has-text=Packaging >> role=button:New subfolder"
+node scripts/control-prism.mjs type "placeholder=Subfolder name…" Glass --enter
+node scripts/control-prism.mjs wait visible "css=.ov-folder-h >> has-text=Glass"
+node scripts/control-prism.mjs click "title=New folder — group the models by what they are for"
+node scripts/control-prism.mjs type "placeholder=Folder name…" Returnable
+node scripts/control-prism.mjs select "Create it in" "Packaging / Glass"
+node scripts/control-prism.mjs click "role=button:Create"
+node scripts/control-prism.mjs wait visible "css=.ov-folder-h >> has-text=Returnable"
+node scripts/control-prism.mjs drag "css=.ov-model[draggable] >> has-text=bottle" "css=.ov-folder-h >> has-text=Glass"
+node scripts/control-prism.mjs wait text "css=.ov-folder-h >> has-text=Glass >> css=.ov-folder-count" 1 --exact
+node scripts/control-prism.mjs drag "css=.ov-folder-h >> has-text=Packaging" "css=.ov-folder-h >> has-text=Glass"
+node scripts/control-prism.mjs wait text "css=.ov-folder-err" "cannot be moved into a folder inside it"
+node scripts/control-prism.mjs hover "css=.ov-folder-h >> has-text=Glass"
+node scripts/control-prism.mjs click "css=.ov-folder-h >> has-text=Glass >> role=button:Delete folder"
+node scripts/control-prism.mjs click "css=.modal-backdrop >> role=button:Delete folder"
+node scripts/control-prism.mjs wait hidden "css=.ov-folder-h >> has-text=Glass"
+node scripts/control-prism.mjs wait text "css=.ov-folder-h >> has-text=Packaging >> css=.ov-folder-count" 1 --exact
+node scripts/control-prism.mjs drag "css=.ov-folder-h >> has-text=Returnable" "title=New folder — group the models by what they are for"
+node scripts/control-prism.mjs click "css=.ov-folder-h >> has-text=Packaging"
+node scripts/control-prism.mjs wait visible "css=.ov-folder-h >> has-text=Returnable"
+```
+
 Model info from a model row is an undo step like the one from the Model page: once the sheet closes, the
 toolbar's Undo names the edit, and Undo takes back that edit:
 
@@ -121,8 +159,9 @@ node scripts/control-prism.mjs wait app-ready --timeout 120000
 - A model row is one button named by everything in it ("bottle Model info Duplicate model … 1
   foreground process"); scope its own buttons inside it, as above. The Last models card's rows are
   buttons too: `"role=region:Last models >> role=button:/^bottle/"`.
-- A folder's "Rename folder" and "Delete folder" show only while the pointer is over its heading:
-  `hover` the heading first. Rename opens a text field with "Rename the folder" (✓) and "Discard the
+- A folder's "New subfolder", "Rename folder" and "Delete folder" show only while the pointer is over its
+  heading (`"css=.ov-folder-h >> has-text=…"`): `hover` the heading first. A folder's `.ov-folder` holds its
+  subfolders' too, so aim at the heading. Rename opens a text field with "Rename the folder" (✓) and "Discard the
   new name" (✕).
 - Workspace box: `"New workspace"`, `"Delete workspace"`, `"Back up this workspace"`,
   `"Restore a workspace backup"`, and the switcher `"role=combobox:/^Switch workspace/"`.

@@ -14,7 +14,7 @@ const NOTE = '/api/v1/orchestration/portfolios/'
 function world(start: {
   name?: string
   noted?: string | null
-  folders?: Array<{ id: string; name: string }>
+  folders?: Array<{ id: string; name: string; parent?: string }>
   of?: Record<string, string>
   models?: string[]
 }) {
@@ -35,7 +35,7 @@ function world(start: {
     },
     'GET /api/v1/databases/folders': () => ({ folders: [...state.folders], of: { ...state.of } }),
     'POST /api/v1/databases/folders': (b) => {
-      if (state.folders.some((f) => f.name.toLowerCase() === b.name.toLowerCase()))
+      if (state.folders.some((f) => !f.parent && f.name.toLowerCase() === b.name.toLowerCase()))
         throw new Refusal(409, `A folder named '${b.name}' already exists.`, 'folder_exists')
       const folder = { id: `f-${state.folders.length + 1}`, name: b.name }
       state.folders.push(folder)
@@ -85,6 +85,30 @@ describe('the portfolio’s folder', () => {
     expect(created(seen)).toBe(0)
     expect(state.noted).toBe('f-7')
     expect(state.of).toEqual({ 'Soap bar': 'f-7' })
+  })
+
+  it('is never a folder inside another that happens to have the name', async () => {
+    const mine = [
+      { id: 'f-1', name: 'Clients' },
+      { id: 'f-2', name: 'Drugstore', parent: 'f-1' }
+    ]
+    const { api, state } = world({ folders: mine })
+    await fileInPortfolioFolder(api, 'p-1', 'Soap bar', running)
+    expect(state.folders).toEqual([...mine, { id: 'f-3', name: 'Drugstore' }])
+    expect(state.of).toEqual({ 'Soap bar': 'f-3' })
+  })
+
+  it('stays the noted one after a person moved it into another folder', async () => {
+    const { api, state, seen } = world({
+      noted: 'f-2',
+      folders: [
+        { id: 'f-1', name: 'Clients' },
+        { id: 'f-2', name: 'Drugstore', parent: 'f-1' }
+      ]
+    })
+    await fileInPortfolioFolder(api, 'p-1', 'Soap bar', running)
+    expect(created(seen)).toBe(0)
+    expect(state.of).toEqual({ 'Soap bar': 'f-2' })
   })
 
   it('made new, takes in the portfolio’s earlier models that sit in no folder — and only those', async () => {
