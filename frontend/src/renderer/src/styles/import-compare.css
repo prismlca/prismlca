@@ -126,3 +126,5 @@
 .imp-foot-meta .imp-progress { max-width: none; }
 .imp-foot-meta .imp-busy-inline { font-size: var(--fs-sec); color: var(--muted); }
 .imp-foot-warn { color: var(--wait); font-weight: 600; }
+/* A folder inside another steps in by one chevron per level, and so do its models. */
+.cmp-folder .cmp-folder { padding-left: 18px; }

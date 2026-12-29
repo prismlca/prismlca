@@ -10,6 +10,7 @@
  * only while the mode is switched on — switching it off stops the run before anything else is written.
  * What the agent itself writes goes through the chat's own tools, not through here.
  */
+import type { TreeFolder } from '../../shared/folderTree'
 import type { AiIpcDeps } from '../ipc/shared'
 
 export type Transport = AiIpcDeps['apiRequest']
@@ -150,7 +151,8 @@ export const createModel = (api: Transport, name: string, birth: string, turn: s
 // -- the portfolio's folder in the model list ---------------------------------------------------------
 
 export interface ModelFolders {
-  folders: Array<{ id: string; name: string }>
+  /** `parent`: the folder around it, absent at the top. */
+  folders: TreeFolder[]
   /** Which model sits in which folder; a model in none is not in the map. */
   of: Record<string, string>
 }
@@ -158,7 +160,7 @@ export interface ModelFolders {
 export const modelFolders = (api: Transport): Promise<ModelFolders> =>
   call(api, 'GET', '/api/v1/databases/folders')
 
-export const createFolder = (api: Transport, name: string): Promise<{ id: string; name: string }> =>
+export const createFolder = (api: Transport, name: string): Promise<TreeFolder> =>
   call(api, 'POST', '/api/v1/databases/folders', { name })
 
 export const fileModel = (api: Transport, database: string, folderId: string): Promise<unknown> =>

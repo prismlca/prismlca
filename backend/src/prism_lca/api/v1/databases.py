@@ -48,11 +48,19 @@ class DeleteForegroundRequest(BaseModel):
 
 class FolderRequest(BaseModel):
     name: str
+    #: The folder to create it in; null / "" creates it at the top.
+    parent: str | None = None
 
 
 class FolderRenameRequest(BaseModel):
     id: str
     name: str
+
+
+class FolderMoveRequest(BaseModel):
+    id: str
+    #: null / "" moves the folder to the top.
+    parent: str | None = None
 
 
 class FolderDeleteRequest(BaseModel):
@@ -75,7 +83,7 @@ async def list_folders() -> dict:
 # switched (engine/workspace_gate.py) — in the thread pool, not on the event loop.
 @router.post("/folders", summary="Create a model folder")
 def create_folder(body: FolderRequest) -> dict:
-    return model_folders.create(body.name)
+    return model_folders.create(body.name, body.parent or None)
 
 
 @router.post("/folders/rename", summary="Rename a model folder")
@@ -83,7 +91,12 @@ def rename_folder(body: FolderRenameRequest) -> dict:
     return model_folders.rename(body.id, body.name)
 
 
-@router.post("/folders/delete", summary="Delete a folder (the models in it survive, unfiled)")
+@router.post("/folders/move", summary="Move a folder, with everything in it, into another or to the top")
+def move_folder(body: FolderMoveRequest) -> dict:
+    return model_folders.move(body.id, body.parent or None)
+
+
+@router.post("/folders/delete", summary="Delete a folder (what is in it survives, one level up)")
 def delete_folder(body: FolderDeleteRequest) -> dict:
     return model_folders.delete(body.id)
 

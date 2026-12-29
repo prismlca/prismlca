@@ -17,7 +17,8 @@ const STYLES = join(__dirname, '../styles')
 
 /** Properties a component sets inline on the element, so no sheet declares them. */
 const SET_INLINE: Record<string, string> = {
-  '--at': 'components/EffortScale.tsx: the position of each step on the scale, 0..1'
+  '--at': 'components/EffortScale.tsx: the position of each step on the scale, 0..1',
+  '--ov-in': 'views/overview/FolderGroup.tsx: how many folders lie around this one'
 }
 
 /** A sheet's text with its comments blanked, so a name mentioned in prose is neither a read nor a

@@ -3,6 +3,8 @@ import { installPrism } from '../test/render'
 import type { RouteReply } from '../test/prism'
 
 const ROUTE = 'GET /api/v1/databases/folders'
+/** The rest of the store after a read whose answer names no number of levels. */
+const READ = { maxDepth: 0, status: 'ready' }
 const PACKAGING = { folders: [{ id: 'f1', name: 'Packaging' }], of: { 'PET bottle': 'f1' } }
 const DOWN = { status: 503, body: { detail: 'busy' } }
 
@@ -23,7 +25,13 @@ describe('model folder store', () => {
     const store = await freshStore([PACKAGING])
     expect(store.getFolders().status).toBe('loading')
     await store.reloadFolders()
-    expect(store.getFolders()).toEqual({ ...PACKAGING, status: 'ready' })
+    expect(store.getFolders()).toEqual({ ...PACKAGING, ...READ })
+  })
+
+  it('takes the number of levels from the backend', async () => {
+    const store = await freshStore([{ ...PACKAGING, max_depth: 4 }])
+    await store.reloadFolders()
+    expect(store.getFolders().maxDepth).toBe(4)
   })
 
   it('tries a failed read once more after a pause', async () => {
@@ -31,7 +39,7 @@ describe('model folder store', () => {
     const read = store.reloadFolders()
     await vi.advanceTimersByTimeAsync(store.FOLDER_RETRY_MS)
     await read
-    expect(store.getFolders()).toEqual({ ...PACKAGING, status: 'ready' })
+    expect(store.getFolders()).toEqual({ ...PACKAGING, ...READ })
   })
 
   it('keeps the last good state when a later read fails twice', async () => {
@@ -42,7 +50,7 @@ describe('model folder store', () => {
     const read = store.reloadFolders()
     await vi.advanceTimersByTimeAsync(store.FOLDER_RETRY_MS)
     await read
-    expect(store.getFolders()).toEqual({ ...PACKAGING, status: 'ready' })
+    expect(store.getFolders()).toEqual({ ...PACKAGING, ...READ })
     expect(seen).not.toHaveBeenCalled() // nothing moved, so nobody redraws
   })
 
@@ -51,12 +59,12 @@ describe('model folder store', () => {
     const read = store.reloadFolders()
     await vi.advanceTimersByTimeAsync(store.FOLDER_RETRY_MS)
     await read
-    expect(store.getFolders()).toEqual({ folders: [], of: {}, status: 'failed' })
+    expect(store.getFolders()).toEqual({ folders: [], of: {}, maxDepth: 0, status: 'failed' })
 
     const again = store.reloadFolders()
     expect(store.getFolders().status).toBe('loading') // asked again: on its way, not failed
     await again
-    expect(store.getFolders()).toEqual({ ...PACKAGING, status: 'ready' })
+    expect(store.getFolders()).toEqual({ ...PACKAGING, ...READ })
   })
 })
 
@@ -94,11 +102,11 @@ describe('model folder store across a workspace switch', () => {
     const stillInA = store.reloadFolders()
     switchTo()
     const inB = store.resetFolders()
-    expect(store.getFolders()).toEqual({ folders: [], of: {}, status: 'loading' })
+    expect(store.getFolders()).toEqual({ folders: [], of: {}, maxDepth: 0, status: 'loading' })
     await inB
     releaseA()
     await stillInA
-    expect(store.getFolders()).toEqual({ ...BOTTLES, status: 'ready' })
+    expect(store.getFolders()).toEqual({ ...BOTTLES, ...READ })
   })
 
   it('does not keep the old workspace’s folders when the new one’s cannot be read', async () => {
@@ -107,6 +115,6 @@ describe('model folder store across a workspace switch', () => {
     const inB = store.resetFolders()
     await vi.advanceTimersByTimeAsync(store.FOLDER_RETRY_MS)
     await inB
-    expect(store.getFolders()).toEqual({ folders: [], of: {}, status: 'failed' })
+    expect(store.getFolders()).toEqual({ folders: [], of: {}, maxDepth: 0, status: 'failed' })
   })
 })

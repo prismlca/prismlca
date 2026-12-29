@@ -6,8 +6,9 @@
  * The folder is an ordinary one of the core (engine/model_folders.py in the backend): it is made when a run
  * creates the portfolio's first model, and from then on it is the person's as much as the run's — renamed, it
  * is still the one; a model moved out of it stays out; deleting it loses no model, and the next run makes it
- * again. The orchestration only notes which folder it is. A folder that already carries the portfolio's name
- * is taken instead of making a second one.
+ * again. The orchestration only notes which folder it is. A top folder that already carries the portfolio's
+ * name is taken instead of making a second one; one inside another folder is not, however it is called: names
+ * repeat there, and it is somebody's "Shampoo", not this portfolio.
  *
  * When the folder is made, the models built for the portfolio before and filed nowhere go into it too, so a
  * portfolio from before this rule does not end up half inside and half outside. Which folder it is, is noted
@@ -17,7 +18,16 @@
  * Where a model sits changes nothing a model is. So nothing that goes wrong here ends a product's build: the
  * model stays where it was created and the run goes on.
  */
-import { call, CoreError, createFolder, fileModel, modelFolders, type Transport } from './coreCalls'
+import type { TreeFolder } from '../../shared/folderTree'
+import {
+  call,
+  CoreError,
+  createFolder,
+  fileModel,
+  modelFolders,
+  type ModelFolders,
+  type Transport
+} from './coreCalls'
 
 const R = '/api/v1/orchestration'
 const enc = encodeURIComponent
@@ -36,9 +46,11 @@ const noted = (api: Transport, portfolioId: string): Promise<Noted> =>
 const note = (api: Transport, portfolioId: string, folderId: string): Promise<unknown> =>
   call(api, 'POST', `${R}/portfolios/${enc(portfolioId)}/folder`, { folder_id: folderId })
 
-/** Folder names are unique case aside (the core refuses a second one). */
-const sameName = (a: string, b: string): boolean =>
-  a.trim().normalize('NFKC').toLowerCase() === b.trim().normalize('NFKC').toLowerCase()
+const plain = (name: string): string => name.trim().normalize('NFKC').toLowerCase()
+
+/** The top folder of that name. There is at most one: the core refuses a second beside it, case aside. */
+const topFolderNamed = (list: ModelFolders, name: string): TreeFolder | undefined =>
+  list.folders.find((f) => !f.parent && plain(f.name) === plain(name))
 
 /** Portfolios whose earlier models are not all in their folder yet: the run was stopped, or a request failed,
  *  in the middle. Kept while the app runs; what a restart leaves filed nowhere stays there until a person
@@ -51,14 +63,14 @@ async function folderOf(api: Transport, portfolioId: string, halted: () => boole
   const list = await modelFolders(api)
   let id = list.folders.find((f) => f.id === known.folder_id)?.id
   if (!id) {
-    let folder = list.folders.find((f) => sameName(f.name, known.name))
+    let folder = topFolderNamed(list, known.name)
     if (!folder) {
       try {
         folder = await createFolder(api, known.name)
       } catch (e) {
         // Made in the meantime, by a person or by a run of another window: that one is it.
         if (!(e instanceof CoreError && e.code === 'folder_exists')) throw e
-        folder = (await modelFolders(api)).folders.find((f) => sameName(f.name, known.name))
+        folder = topFolderNamed(await modelFolders(api), known.name)
         if (!folder) throw e
       }
     }

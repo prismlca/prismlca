@@ -16,7 +16,13 @@ const fg = (name: string, node_count = 3): DatabaseInfo => ({
 })
 const day = (d: number): string => new Date(Date.UTC(2026, 8, d, 12)).toISOString()
 
-const FOLDERS = { folders: [{ id: 'f1', name: 'Packaging' }], of: { 'PET bottle': 'f1' } }
+const FOLDERS = {
+  folders: [
+    { id: 'f2', name: 'Bottles', parent: 'f1' },
+    { id: 'f1', name: 'Packaging' }
+  ],
+  of: { 'PET bottle': 'f1', 'Glass bottle': 'f2' }
+}
 
 describe('Last models card', () => {
   beforeEach(async () => {
@@ -58,6 +64,12 @@ describe('Last models card', () => {
     renderWithPrism(<LastModelsCard project="p" databases={[fg('PET bottle', 12)]} onOpenModel={() => {}} />)
     expect(screen.getByText('Packaging · 12 processes')).toBeInTheDocument()
     expect(screen.getByText('Opened Sep 24, 2026')).toBeInTheDocument()
+  })
+
+  it('shows a subfolder with its path, since its name alone may exist twice', () => {
+    setAS({ recentModels: [{ project: 'p', db: 'Glass bottle', openedAt: day(1) }] })
+    renderWithPrism(<LastModelsCard project="p" databases={[fg('Glass bottle', 1)]} onOpenModel={() => {}} />)
+    expect(screen.getByText('Packaging / Bottles · 1 process')).toBeInTheDocument()
   })
 
   it('names no folder while the folders are not read yet — "Unsorted" would be a claim', async () => {

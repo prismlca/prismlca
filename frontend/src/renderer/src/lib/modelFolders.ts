@@ -11,12 +11,11 @@
  * cannot go stale in half the UI while the other half is right.
  */
 import { api } from './api'
+import type { TreeFolder } from '../../../shared/folderTree'
 import { nameMap } from './nameMap'
 
-export interface ModelFolder {
-  id: string
-  name: string
-}
+/** One folder; `parent` is the one around it. The tree they make: shared/folderTree.ts. */
+export type ModelFolder = TreeFolder
 
 /**
  * Whether the two lists below say anything yet. Before the first read has come back they are empty
@@ -34,6 +33,8 @@ export interface FolderState {
   folders: ModelFolder[]
   /** model name → folder id (a `nameMap`). A model that is in none is simply absent. */
   of: Record<string, string>
+  /** How many levels of folders the backend allows; 0 until it has said so. */
+  maxDepth: number
   status: FolderStatus
 }
 
@@ -41,7 +42,9 @@ export interface FolderState {
  *  (just after start, mostly), and asking again at once would meet it just as busy. */
 export const FOLDER_RETRY_MS = 1500
 
-let snapshot: FolderState = { folders: [], of: nameMap(), status: 'loading' }
+const unread = (): FolderState => ({ folders: [], of: nameMap(), maxDepth: 0, status: 'loading' })
+
+let snapshot: FolderState = unread()
 const subscribers = new Set<() => void>()
 
 function publish(next: FolderState): void {
@@ -58,7 +61,12 @@ export function subscribeFolders(fn: () => void): () => void {
   return () => subscribers.delete(fn)
 }
 
-const readFolders = (): Promise<Partial<FolderState>> => api('GET', '/api/v1/databases/folders')
+interface FoldersReply {
+  folders?: ModelFolder[]
+  of?: Record<string, string>
+  max_depth?: number
+}
+const readFolders = (): Promise<FoldersReply> => api('GET', '/api/v1/databases/folders')
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
 
 /** Which workspace the reads belong to: a read started before the last switch answers for the
@@ -79,7 +87,12 @@ export async function reloadFolders(): Promise<FolderState> {
     .catch(() => null)
   if (generation !== workspaceGeneration) return snapshot // the workspace changed while this was out
   if (next)
-    publish({ folders: next.folders ?? [], of: nameMap(Object.entries(next.of ?? {})), status: 'ready' })
+    publish({
+      folders: next.folders ?? [],
+      of: nameMap(Object.entries(next.of ?? {})),
+      maxDepth: next.max_depth ?? 0,
+      status: 'ready'
+    })
   // Another read may have succeeded meanwhile; its state stands, and so does any good one before.
   else if (snapshot.status !== 'ready') publish({ ...snapshot, status: 'failed' })
   return snapshot
@@ -94,12 +107,13 @@ export async function reloadFolders(): Promise<FolderState> {
  */
 export function resetFolders(): Promise<FolderState> {
   workspaceGeneration++
-  publish({ folders: [], of: nameMap(), status: 'loading' })
+  publish(unread())
   return reloadFolders()
 }
 
-export async function createFolder(name: string): Promise<ModelFolder> {
-  const made = await api<ModelFolder>('POST', '/api/v1/databases/folders', { name })
+/** `parent = null` creates it at the top. */
+export async function createFolder(name: string, parent: string | null = null): Promise<ModelFolder> {
+  const made = await api<ModelFolder>('POST', '/api/v1/databases/folders', { name, parent })
   await reloadFolders()
   return made
 }
@@ -109,7 +123,14 @@ export async function renameFolder(id: string, name: string): Promise<void> {
   await reloadFolders()
 }
 
-/** Deletes the folder, NOT the models in it — they come back unfiled. */
+/** Moves the folder with everything in it; `parent = null` moves it to the top. The backend refuses, with the
+ *  reason, a move into itself, one that would go too deep and one beside a folder of the same name. */
+export async function moveFolder(id: string, parent: string | null): Promise<void> {
+  await api('POST', '/api/v1/databases/folders/move', { id, parent })
+  await reloadFolders()
+}
+
+/** Deletes the folder, NOT what is in it: subfolders and models move one level up. */
 export async function deleteFolder(id: string): Promise<void> {
   await api('POST', '/api/v1/databases/folders/delete', { id })
   await reloadFolders()
