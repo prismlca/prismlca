@@ -245,7 +245,7 @@ export default function ImportSheet({ portfolioId, sourceId, onClose, onImported
             <span className="btn">Choose a file…</span>
           </label>
         ) : preview ? (
-          <ImportPreview preview={preview} />
+          <ImportPreview portfolioId={portfolioId} preview={preview} />
         ) : mapping && choosing ? (
           <SuggestColumns
             columns={inspection.columns}

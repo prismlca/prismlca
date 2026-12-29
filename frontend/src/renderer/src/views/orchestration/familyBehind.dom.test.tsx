@@ -79,7 +79,7 @@ const table = (since: ProductRow['family_since']): void => {
 
 describe('a family set before the name or category changed', () => {
   it('is named in the import preview, in all and at the product', () => {
-    render(<ImportPreview preview={preview(1)} />)
+    render(<ImportPreview portfolioId="p" preview={preview(1)} />)
     expect(screen.getByLabelText('Families kept').textContent).toContain(
       'One product gets a new name or category and keeps its family.'
     )
@@ -87,7 +87,7 @@ describe('a family set before the name or category changed', () => {
   })
 
   it('goes unmentioned when no product with a family changes its name or category', () => {
-    render(<ImportPreview preview={preview(0)} />)
+    render(<ImportPreview portfolioId="p" preview={preview(0)} />)
     expect(screen.queryByLabelText('Families kept')).toBeNull()
   })
 

@@ -211,7 +211,7 @@ class Reader:
         name = _require_model(self.bd, database)
         own = self._own(name)
         upstream = self._upstream(name, [link for links in own["links"].values() for link in links])
-        parts = {**self._own_parts(name, own, project=True), "upstream": _digest(upstream)}
+        parts = self._parts(name, own, upstream)
         model_hash = _digest(parts)
         methods_hash = _methods_digest(self.bd, methods) if methods is not None else None
         # The biosphere even where the workspace has none yet: once imported it is part of every hash.
@@ -224,6 +224,21 @@ class Reader:
             "fingerprint": _digest({"schema": SCHEMA, "model": model_hash, "methods": methods_hash}),
             "parts": parts,
         }, sorted(reads)
+
+    def _parts(self, name: str, own: dict, upstream: dict) -> dict[str, str]:
+        return {**self._own_parts(name, own, project=True), "upstream": _digest(upstream)}
+
+    def model_state(self, database: str) -> tuple[str, str]:
+        """The model hash, and a digest of what a person modelled: the model's own content and the processes it
+        reaches in databases that can change. The second stays the same under another background or other project
+        parameters: it says whether the model changed, not whether its results would."""
+        name = _require_model(self.bd, database)
+        own = self._own(name)
+        upstream = self._upstream(name, [link for links in own["links"].values() for link in links])
+        parts = self._parts(name, own, upstream)
+        modelled = {**parts, "parameters": _digest(self._parameters(name, project=False)),
+                    "upstream": {db: linked["processes"] for db, linked in upstream["linked"].items()}}
+        return _digest(parts), _digest({"schema": SCHEMA, **modelled})
 
     def model_hash_and_reads(self, database: str) -> tuple[str, list[str]]:
         result, reads = self.compute(database)
@@ -240,6 +255,20 @@ class Reader:
             under = {key: tag_map[key] for key in under_prefix.get(database, [])}
             self._model_tags[database] = TagStore().model_items(database, under) if under else {}
         return self._model_tags[database]
+
+    def store_shares(self, database: str) -> dict[str, Any]:
+        """What the stores kept in one file for the workspace hold of the model, as their ``snapshot_database`` gives
+        it, from files read once for every model (engine/restore_point.py)."""
+        tag_map, under_prefix = self._files.tags()
+        under = {key: tag_map[key] for key in under_prefix.get(database, [])}
+        return {"tags": TagStore().snapshot_database(database, under) if under else {},
+                "tag_groups": self._files.tag_groups_by_model().get(database, []),
+                "parameter_groups": self._files.parameter_groups_by_model().get(database, []),
+                "scenarios": self._files.scenarios_by_model().get(database, [])}
+
+    def background_release(self, name: str) -> dict:
+        """What identifies the background ``name`` in a fingerprint: its release and activity count."""
+        return self._identity("background", name)
 
     # -- the model itself
     def _own(self, name: str) -> dict:

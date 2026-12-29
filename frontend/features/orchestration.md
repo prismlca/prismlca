@@ -16,7 +16,7 @@ page writes a model.
   request.
   "Remove…" next to "Orchestration data of this workspace" (shown while there is some) deletes
   `prism_meta/orchestration/` after a confirmation, nothing else. Above it the line "Orchestration data: …"
-  says what the data takes (backups, product lists, records) with "Free … MB" (or "Nothing to free"), which
+  says what the data takes (backups, product lists, records and, of those, saved versions) with "Free … MB" (or "Nothing to free"), which
   deletes what the keeping rules let go: backups older than 30 days that are not their model's newest,
   originals of older deliveries, uploads never imported; never a backup of a run that has not ended, so it
   works during a run. Below it a note says the data belongs to the workspace and moves with it: back up the
@@ -226,6 +226,20 @@ page writes a model.
   here": the products placed directly in the open node, 100 a page, each with its units, its result per unit sold, or
   why it is not in the sum. "Export XLSX" and "Export CSV" hold sales figures, which the results export never does.
   Without a delivery that has a "Units sold" column the tab says how to bring one in.
+- Versions tab ("Versions"): the whole portfolio kept under a name, saved by hand only. "Save version …" (off until a
+  model is finished) asks for "Version name" (suggested: the next number with the year, "v2_2026") and "Version note",
+  says how many finished models it keeps, and shows how many are read while it saves; until then nothing in the workspace
+  can be changed. "Saved versions": name with note, saved, products, models, size (what deleting it gives back), each with
+  "Open version <name>", "Compare version <name>", "Rename version <name>" and "Delete version <name>" (asks first).
+  Open ("Version <name>") shows the portfolio as it was, under a strip that says so: "Products of the version" with
+  "Search the version" and "Family in the version", each with "Open <product> as it was" — results and what they were
+  calculated for, product data, assumptions, knowledge entries, and "Model as it was": every process with its exchanges
+  and formulas, the processes of other changeable databases it reached, the parameters. "All products" and "All
+  versions" lead back. Compare ("Compare versions"): "Version to compare", "Compare with" (Today or another version),
+  "What changed" in numbers, "Differences per product" (changed data, model, state, background, each indicator before →
+  after), "Search the comparison", "Show products without a change too"; "Read today again" reads today's side anew.
+- "Version reminder": one line with "Save version …" in the import's preview and above a work order's Start, only while
+  the portfolio has finished models and one changed since the last version. It stops nothing.
 - The product table's "Review" column shows the priority in its colour, "Own score" the worker's. Where the
   table has little room (a product open beside it at 1600 px), "Brand", "Key" and "Size" fold into a line under
   the product's name, so "Model", "Review" and "Own score" stay in view. The
@@ -403,6 +417,14 @@ node scripts/control-prism.mjs click "role=tab:Assortment"
 node scripts/control-prism.mjs wait visible "role=region:Assortment"
 ```
 
+Save a version and open it (needs a finished model; "Save version …" is off without one):
+
+```sh
+node scripts/control-prism.mjs click "role=tab:Versions"
+node scripts/control-prism.mjs click "role=button:/^Save version/"
+node scripts/control-prism.mjs wait visible "role=dialog:Save version"
+```
+
 A work order (needs products with a model, so a batch run before it; the dry run itself costs nothing):
 
 ```sh
@@ -560,6 +582,13 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   the column and a result that can be put per piece for certain: units sold in "Tsd", a model of one wash load where the
   data do not say how many a pack holds, a pack that changed its size, or a result for another system boundary than
   the profile's leave it out, with the reason. No AI model sees the tab's figures, the sums included.
+- A version never changes and is part of nothing that is freed; only deleting it, its portfolio or all orchestration
+  data removes it. Sales figures and private columns are not in it; a column made private later leaves the product data in
+  every version too, and the version says which. A batch run that works refuses saving. Its model is not one of the
+  workspace: it is shown as tables, not on the canvas.
+- A comparison states a difference only where both results are of the model as it stood and have the same reference,
+  unit, method factors, functional unit, system boundary and life-cycle stages; else the cell says what is missing.
+  Another background is named and does not prevent a difference.
 - What a model has seen of the knowledge base is recorded when it is published: the entries its worker was shown,
   each at its version, under the product data and the family of that moment. An entry stays open for the model
   until then, or until a re-check's worker has answered it applied, already followed or not applicable; a

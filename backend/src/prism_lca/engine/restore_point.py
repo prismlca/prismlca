@@ -30,7 +30,7 @@ from typing import Any
 
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.guardrails import is_read_only
-from prism_lca.engine.model_fingerprint import content_digest
+from prism_lca.engine.model_fingerprint import Reader, content_digest
 from prism_lca.errors import PrismError
 
 FORMAT = "prismlca-restore-point"
@@ -136,17 +136,20 @@ def _parameters(database: str, exchange_ids: dict[int, int]) -> dict:
     }
 
 
-def _stores(database: str) -> dict:
+def _stores(database: str, reader: Reader | None) -> dict:
     from prism_lca.engine._store import per_model_stores
 
-    return {s.name: s.snapshot(database) for s in per_model_stores() if s.name in CONTENT_STORES}
+    shared = reader.store_shares(database) if reader else {}
+    return {s.name: shared[s.name] if s.name in shared else s.snapshot(database)
+            for s in per_model_stores() if s.name in CONTENT_STORES}
 
 
-def capture(database: str) -> dict:
+def capture(database: str, reader: Reader | None = None) -> dict:
     """The restore point of model ``database`` as it is now, as JSON-ready data.
 
     Reads only and takes no lock: a caller that needs one consistent state holds ``lca._LCA_LOCK`` and then
-    ``commands.PROJECT_LOCK`` (or the workspace reservation's ``still()``), as for a fingerprint."""
+    ``commands.PROJECT_LOCK`` (or the workspace reservation's ``still()``), as for a fingerprint. ``reader``: of a
+    pass over many models, so the files they share are parsed once."""
     bd = get_bd()
     from bw2data.backends import ActivityDataset as AD
     from bw2data.backends import ExchangeDataset as ED
@@ -161,11 +164,11 @@ def capture(database: str) -> dict:
         "schema": SCHEMA,
         "model": database,
         "birth": bd.databases[database].get(BIRTH_KEY),
-        "content": content_digest(database),
+        "content": reader.content_digest(database) if reader else content_digest(database),
         "activities": activities,
         "exchanges": exchanges,
         "parameters": _parameters(database, positions),
-        "stores": _stores(database),
+        "stores": _stores(database, reader),
     }
     return encode(point)
 

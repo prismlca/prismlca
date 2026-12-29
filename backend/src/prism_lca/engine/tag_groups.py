@@ -375,6 +375,11 @@ class TagGroupStore(JsonFileStore):
             if data["models"].pop(database, None) is not None:
                 self._save(data)
 
+    def stored_by_model(self) -> dict[str, list[dict]]:
+        """Every model's groups as stored, for a pass over many models (engine/store_files.py)."""
+        with self._held():
+            return self._load()["models"]
+
     def snapshot_database(self, database: str) -> list[dict]:
         """The model's groups as stored — without the completion from its tags, which a restore of the
         tags beside it brings back anyway."""

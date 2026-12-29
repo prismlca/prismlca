@@ -1,9 +1,9 @@
-"""The tag, scenario and parameter-group files as a pass over many models reads them: parsed once, again only when
-a file changed, and grouped by model.
+"""The tag, scenario, parameter-group and tag-group files as a pass over many models reads them: parsed once, again
+only when a file changed, and grouped by model.
 
-Responsible for sharing one parse of those three files between the reads of one pass over the models. The model
+Responsible for sharing one parse of those files between the reads of one pass over the models. The model
 index compares its models in short holds, and in every hold the fingerprint reader (engine/model_fingerprint.py)
-and the stamps (engine/fingerprint_witness.py) need all three, grouped by model. When every one of ten thousand
+and the stamps (engine/fingerprint_witness.py) need the first three, grouped by model. When every one of ten thousand
 models carries tags, the tag file is nine megabytes and takes a sixth of a second to parse — read twice per hold,
 that is more than the hold itself.
 
@@ -21,6 +21,7 @@ from typing import Any
 
 from prism_lca.engine import parameter_groups
 from prism_lca.engine.scenarios import ScenarioStore
+from prism_lca.engine.tag_groups import TagGroupStore
 from prism_lca.engine.tags import TagStore
 
 
@@ -54,7 +55,7 @@ def _by_database(entries: Iterable[dict]) -> dict[str | None, list[dict]]:
 
 
 class StoreFiles:
-    """The three files of the active workspace for one pass over many models (see the module docstring)."""
+    """The files of the active workspace for one pass over many models (see the module docstring)."""
 
     def __init__(self) -> None:
         self._parsed: dict[str, tuple[tuple[str, list], Any]] = {}
@@ -73,6 +74,12 @@ class StoreFiles:
         """Every model's parameter groups, each as ``parameter_groups.list_groups`` gives them."""
         return self._read("parameter_groups", parameter_groups._path(), parameter_groups.list_all,
                           parameter_groups.by_database)
+
+    def tag_groups_by_model(self) -> dict[str, list[dict]]:
+        """Every model's tag groups as stored. The caller holds the project lock: reading the file may split an old
+        one (tag_groups.py)."""
+        store = TagGroupStore()
+        return self._read("tag_groups", store._path(), store.stored_by_model, lambda data: data)
 
     def _read(self, name: str, path: Path, load: Callable[[], Any], group: Callable[[Any], Any]) -> Any:
         # The mark before the read: a file replaced in between is read new and kept under the old mark, which the

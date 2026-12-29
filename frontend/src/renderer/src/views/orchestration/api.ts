@@ -27,6 +27,8 @@ export interface Portfolio {
   family_behind?: number
   classification: Record<Classification, number>
   sources: SourceInfo[]
+  /** How many versions of it are saved. */
+  versions?: number
 }
 
 export interface Quantity {
@@ -287,6 +289,8 @@ export interface StorageSummary {
   backups: { bytes: number; count: number; freed: number }
   sources: { bytes: number; count: number }
   pending: { bytes: number; count: number }
+  /** Saved versions of the portfolios: part of the database's bytes, never freed here. */
+  versions: { bytes: number; count: number }
   free: { bytes: number; backups: number; originals: number; pending: number; leftovers: number }
   rules: { backup_days: number; originals_per_source: number; pending_hours: number }
 }

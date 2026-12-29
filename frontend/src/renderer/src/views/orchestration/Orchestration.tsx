@@ -1,7 +1,7 @@
 /**
  * The orchestration page: a workspace's portfolios — product lists brought in from a file, sorted into
  * a tree and into product families — with their batch runs, the review queue and results of the models
- * those built, the footprint of everything sold, the profile and the fixed rules a portfolio will be modelled by, and the knowledge its
+ * those built, the footprint of everything sold, its saved versions, the profile and the fixed rules a portfolio will be modelled by, and the knowledge its
  * batch runs have gathered. Experimental, behind its switch (Settings → General); nothing here writes a
  * model.
  */
@@ -21,10 +21,21 @@ import { knowledgeApi } from './knowledgeApi'
 import { reviewApi } from './reviewApi'
 import RulesTab from './RulesTab'
 import RunsTab from './RunsTab'
+import VersionsTab from './VersionsTab'
 import WorkOrdersTab from './WorkOrdersTab'
+import { savedVersions } from './versionText'
 import type { WorkOrderSeed } from './workOrderApi'
 
-type Tab = 'products' | 'orders' | 'runs' | 'review' | 'results' | 'assortment' | 'profile' | 'knowledge'
+type Tab =
+  | 'products'
+  | 'orders'
+  | 'runs'
+  | 'review'
+  | 'results'
+  | 'assortment'
+  | 'versions'
+  | 'profile'
+  | 'knowledge'
 
 /** The portfolio last open, kept while the app runs so another page and back lands on it again. */
 let lastOpen: string | null = null
@@ -119,7 +130,7 @@ export default function Orchestration({
       title: `Delete the portfolio “${p.name}”?`,
       message:
         `Its ${p.products} products, their tree, families, profile and rules are deleted, along with the ` +
-        'files imported into it. No model is touched.',
+        `files imported into it${savedVersions(p.versions)}. No model is touched.`,
       confirmLabel: 'Delete portfolio',
       danger: true,
       onConfirm: () => {
@@ -251,6 +262,7 @@ export default function Orchestration({
                 ['review', waiting ? `Review queue (${waiting})` : 'Review queue'],
                 ['results', 'Results'],
                 ['assortment', 'Assortment'],
+                ['versions', 'Versions'],
                 ['profile', 'Profile'],
                 ['knowledge', conflicts ? `Knowledge (${conflicts})` : 'Knowledge']
               ] as const
@@ -296,6 +308,8 @@ export default function Orchestration({
             <ResultsTab key={open.id} portfolioId={open.id} onGoToChat={onGoToChat} />
           ) : tab === 'assortment' ? (
             <AssortmentTab key={open.id} portfolioId={open.id} onGoToChat={onGoToChat} />
+          ) : tab === 'versions' ? (
+            <VersionsTab key={open.id} portfolioId={open.id} onConfirm={setConfirm} />
           ) : tab === 'profile' ? (
             <ProfileTab key={open.id} portfolioId={open.id} />
           ) : (

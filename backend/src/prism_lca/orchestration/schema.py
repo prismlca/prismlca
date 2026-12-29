@@ -743,6 +743,59 @@ MIGRATIONS: list[str] = [
       PRIMARY KEY (product_id, item)
     );
     """,
+    # 18 — versions of a portfolio: its whole state under a name, saved by a person (versions.py). A model's content
+    # stands once per content, whichever versions hold it.
+    """
+    CREATE TABLE portfolio_version (
+      id TEXT PRIMARY KEY,
+      portfolio_id TEXT NOT NULL REFERENCES portfolio(id),
+      name TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      program TEXT NOT NULL,                -- the version of PrismLCA that saved it
+      profile_revision_id TEXT,             -- the portfolio's profile and rules then
+      rule_revision_id TEXT,
+      methods TEXT NOT NULL,                -- JSON: the indicators' keys in the order they were shown
+      lead TEXT,                            -- the lead indicator's key
+      counts TEXT NOT NULL                  -- JSON: products by the state they stood at
+    );
+    CREATE UNIQUE INDEX portfolio_version_name ON portfolio_version(portfolio_id, lower(name));
+
+    CREATE TABLE portfolio_version_model (  -- a model's content (engine/model_archive.py)
+      key TEXT PRIMARY KEY,
+      data BLOB NOT NULL
+    );
+
+    CREATE TABLE portfolio_version_item (   -- a product as it stood; never changed but by a column withdrawn later
+      version_id TEXT NOT NULL REFERENCES portfolio_version(id),
+      product_id TEXT NOT NULL REFERENCES product(id),
+      revision_id TEXT,                     -- its product data then: referred to, so a withdrawn column goes here too
+      delivery TEXT NOT NULL,
+      family TEXT,
+      place TEXT,                           -- JSON: its path in the tree
+      state TEXT NOT NULL,                  -- in the words of the results table
+      stale_reason TEXT,
+      why_empty TEXT,                       -- why it has no result
+      model TEXT,
+      model_key TEXT REFERENCES portfolio_version_model(key),
+      content TEXT,                         -- a digest of what was modelled
+      calculated TEXT,                      -- 'current', 'earlier' (changed since) or 'unknown'
+      built_revision_id TEXT,               -- the product data the model was built on
+      profile_revision_id TEXT,             -- what its results were calculated against
+      rule_revision_id TEXT,
+      background TEXT,                      -- JSON: the background database, and its release when that is certain
+      accepted_at TEXT,
+      reference TEXT,                       -- JSON
+      results TEXT NOT NULL,                -- JSON: by indicator key: score, unit, origin, method_hash
+      assumptions TEXT NOT NULL,            -- JSON
+      knowledge TEXT NOT NULL,              -- JSON: [{id, version}]
+      withdrawn TEXT,                       -- JSON: the columns taken out of its product data since
+      PRIMARY KEY (version_id, product_id)
+    );
+    CREATE INDEX portfolio_version_item_model ON portfolio_version_item(model_key);
+    CREATE INDEX portfolio_version_item_revision ON portfolio_version_item(revision_id);
+    CREATE INDEX portfolio_version_item_built ON portfolio_version_item(built_revision_id);
+    """,
 ]
 
 VERSION = len(MIGRATIONS)
