@@ -6,6 +6,7 @@
  * of this file. The rest holds the ordinary promises: a round trip, defaults that do not surprise,
  * unknown keys kept, and a one-time seed that never overwrites a newer value.
  */
+import { RECENT_MODELS_CAP } from '../shared/startPage'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -581,9 +582,13 @@ describe('the start page settings', () => {
     expect(s.getSettings().recentModels).toEqual([])
   })
 
-  it('dedupes by project and model, sorts newest first and keeps ten', () => {
+  it('dedupes by project and model, sorts newest first and keeps the newest up to the cap', () => {
     const day = (d: number): string => new Date(Date.UTC(2026, 8, d)).toISOString()
-    const many = Array.from({ length: 14 }, (_, i) => ({ project: 'p', db: `m${i}`, openedAt: day(i + 1) }))
+    const many = Array.from({ length: RECENT_MODELS_CAP + 4 }, (_, i) => ({
+      project: 'p',
+      db: `m${i}`,
+      openedAt: day(i + 1)
+    }))
     writeFileSync(
       FILE,
       JSON.stringify({
@@ -591,18 +596,18 @@ describe('the start page settings', () => {
         recentModels: [
           ...many,
           // The same model opened again later — one entry, the newer stamp.
-          { project: 'p', db: 'm0', openedAt: day(20) },
+          { project: 'p', db: 'm0', openedAt: day(60) },
           // Same name in another project is another model.
-          { project: 'q', db: 'm0', openedAt: day(19) }
+          { project: 'q', db: 'm0', openedAt: day(59) }
         ]
       })
     )
     s.resetSettingsCache()
     const got = s.getSettings().recentModels
-    expect(got).toHaveLength(10)
-    expect(got[0]).toEqual({ project: 'p', db: 'm0', openedAt: day(20) })
-    expect(got[1]).toEqual({ project: 'q', db: 'm0', openedAt: day(19) })
-    expect(got[2].db).toBe('m13')
+    expect(got).toHaveLength(RECENT_MODELS_CAP)
+    expect(got[0]).toEqual({ project: 'p', db: 'm0', openedAt: day(60) })
+    expect(got[1]).toEqual({ project: 'q', db: 'm0', openedAt: day(59) })
+    expect(got[2].db).toBe(`m${RECENT_MODELS_CAP + 3}`)
     expect(got.filter((r) => r.project === 'p' && r.db === 'm0')).toHaveLength(1)
   })
 })
