@@ -28,6 +28,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from prism_lca.errors import PrismError
+from prism_lca.orchestration import version_rows
 from prism_lca.orchestration.normalize import (
     CONFIDENTIAL,
     CONTENT,
@@ -295,7 +296,8 @@ def _old_keys(conn: sqlite3.Connection, rows: list[sqlite3.Row], hidden: set[str
 
 def withdraw(conn: sqlite3.Connection, source_id: str, hidden: set[str],
              previous: dict | None) -> tuple[set[str], dict[str, list[str]]]:
-    """Take the columns' values out of every stored revision of the source's products. Returns the products that had
+    """Take the columns' values out of every stored revision of the source's products, and so out of the portfolio's
+    versions, which refer to them (version_rows.py). Returns the products that had
     any, and of them those whose current data lost a real field, with the fields: their models rest on it. ``previous``
     is the mapping of the last delivery."""
     touched: set[str] = set()
@@ -309,7 +311,10 @@ def withdraw(conn: sqlite3.Connection, source_id: str, hidden: set[str],
     for r in rows:
         before, provenance = json.loads(r["normalized"]), json.loads(r["provenance"])
         fields, provenance = _cleared(before, provenance, hidden, keys[r["product_id"]])
-        raw = {k: v for k, v in json.loads(r["raw"]).items() if k not in hidden}
+        cells = json.loads(r["raw"])
+        raw = {k: v for k, v in cells.items() if k not in hidden}
+        if held := sorted(k for k in hidden if cells.get(k) not in (None, "")):
+            version_rows.withdrawn(conn, r["id"], held, before.get("category_hints") != fields.get("category_hints"))
         if fields != before or keys[r["product_id"]] != r["external_key"]:
             touched.add(r["product_id"])
             gone = sorted(k for k in before if k not in ("extra", UNREAD) and before[k] != fields.get(k))

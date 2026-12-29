@@ -3,28 +3,10 @@
  * that came back, products missing from this delivery, and the rows that cannot be imported. Products
  * that did not change are only counted.
  */
-import type { FieldChange, Preview } from './api'
+import type { Preview } from './api'
 import OtherContents from './OtherContents'
-
-function show(v: unknown): string {
-  if (v === null || v === undefined || v === '') return '—'
-  if (Array.isArray(v)) return v.join(' › ')
-  if (typeof v === 'object' && v && 'value' in v) {
-    const q = v as { value: number; unit: string }
-    return `${Number(q.value.toPrecision(6))} ${q.unit}`
-  }
-  return String(v)
-}
-
-function changeText(c: FieldChange): string {
-  const field =
-    c.field === 'category_hints'
-      ? 'category'
-      : c.field.startsWith('unread.')
-        ? `${c.field.slice(7)} (not read)`
-        : c.field.replace(/^extra\./, '')
-  return `${field}: ${show(c.before)} → ${show(c.after)}`
-}
+import { changeText } from './productFields'
+import VersionReminder from './VersionReminder'
 
 function Section({
   title,
@@ -51,7 +33,13 @@ function Section({
   )
 }
 
-export default function ImportPreview({ preview }: { preview: Preview }): JSX.Element {
+export default function ImportPreview({
+  portfolioId,
+  preview
+}: {
+  portfolioId: string
+  preview: Preview
+}): JSX.Element {
   const s = preview.stats
   return (
     <div className="orch-preview">
@@ -69,6 +57,7 @@ export default function ImportPreview({ preview }: { preview: Preview }): JSX.El
         ) : null}
         .
       </p>
+      <VersionReminder portfolioId={portfolioId} />
       {preview.counted?.length ? <OtherContents counted={preview.counted} /> : null}
       {s.sales ? (
         <p className="hint-sm" aria-label="Sales figures">

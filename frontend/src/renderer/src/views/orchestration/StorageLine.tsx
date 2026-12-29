@@ -48,7 +48,8 @@ export default function StorageLine(): JSX.Element | null {
       <div className="settings-field">
         <span>
           Orchestration data: {mb(s.total_bytes)} (backups {mb(s.backups.bytes)}, product lists{' '}
-          {mb(s.sources.bytes)}, records {mb(s.database.bytes)})
+          {mb(s.sources.bytes)}, records {mb(s.database.bytes)}
+          {s.versions.count ? `, of which versions ${mb(s.versions.bytes)}` : ''})
         </span>
         <button className="btn sm" disabled={busy || !s.free.bytes} onClick={free}>
           {s.free.bytes ? `Free ${mb(s.free.bytes)}` : 'Nothing to free'}
@@ -57,6 +58,7 @@ export default function StorageLine(): JSX.Element | null {
       <p className="settings-hint">
         Backups are kept {s.rules.backup_days} days, and each model’s newest for as long as it is the newest;
         of each product list the files of its last {s.rules.originals_per_source} deliveries.
+        {s.versions.count ? ' Saved versions stay until you delete them on the Versions tab.' : ''}
         {note ? ` ${note}` : ''}
       </p>
       <p className="settings-hint">

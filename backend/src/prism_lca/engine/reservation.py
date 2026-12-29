@@ -49,6 +49,8 @@ class _Held:
     token: str
     label: str
     since: float
+    #: What the holder does, when it is no batch run (:func:`acquire`).
+    doing: str | None = None
     #: Chats the run works in: deleting one would take away what the run resumes from.
     chats: set[str] = field(default_factory=set)
     #: Models the run has handed to the person (taken over): their writes pass while the run goes on.
@@ -59,7 +61,10 @@ _lock = threading.Lock()
 _held: _Held | None = None
 
 
-def _reserved_error(label: str, what: str) -> PrismError:
+def _reserved_error(label: str, what: str, doing: str | None = None) -> PrismError:
+    if doing:
+        return PrismError(f"{doing}, so {what} has to wait a moment.", code="workspace_reserved", situational=True,
+                          status_code=423)
     return PrismError(
         f"The batch run “{label}” is building models in this workspace, so {what} has to wait until it "
         "ends. Stop the run, or take it over in its chat, to do it now.",
@@ -79,8 +84,10 @@ def _stale_error() -> PrismError:
     )
 
 
-def acquire(label: str) -> dict:
-    """Reserve the active workspace for a run. Returns ``{token, label, since}``.
+def acquire(label: str, doing: str | None = None) -> dict:
+    """Reserve the active workspace for a run. Returns ``{token, label, since}``. ``doing``: what holds it when that
+    is no batch run but a short piece of work of the program itself, as the start of a sentence ("PrismLCA is
+    saving a version of this portfolio"); a refused write then says that instead of naming a run to stop.
 
     Waits for the writes already in flight (lock order: LCA lock, then project lock — the order every
     other writer takes them in) and is refused while a background import writes or another run holds
@@ -94,6 +101,8 @@ def acquire(label: str) -> dict:
     with lca._LCA_LOCK, PROJECT_LOCK:
         ecoinvent.assert_no_import_running("starting a batch run")
         with _lock:
+            if _held is not None and _held.doing:
+                raise _reserved_error(_held.label, "this", _held.doing)
             if _held is not None:
                 raise PrismError(
                     f"The batch run “{_held.label}” already holds this workspace. Only one run can build "
@@ -102,7 +111,7 @@ def acquire(label: str) -> dict:
                     situational=True,
                     status_code=409,
                 )
-            _held = _Held(token=secrets.token_urlsafe(24), label=label, since=time.time())
+            _held = _Held(token=secrets.token_urlsafe(24), label=label, since=time.time(), doing=doing)
             return {"token": _held.token, "label": _held.label, "since": _held.since}
 
 
@@ -183,7 +192,7 @@ def assert_may_write(
         targets = {str(d) for d in named or () if d}
         if targets and targets <= handed:
             return
-    raise _reserved_error(held.label, what)
+    raise _reserved_error(held.label, what, held.doing)
 
 
 def assert_may_delete_chat(chat_id: str) -> None:
@@ -192,7 +201,7 @@ def assert_may_delete_chat(chat_id: str) -> None:
         held = _held
         owned = held is not None and str(chat_id) in held.chats
     if owned and _current_is_holder() is not True:
-        raise _reserved_error(held.label, "deleting its chat")
+        raise _reserved_error(held.label, "deleting its chat", held.doing)
 
 
 def owner_tag() -> str | None:

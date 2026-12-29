@@ -231,7 +231,7 @@ describe('importing a product list', () => {
     fireEvent.change(screen.getByLabelText('Field for Bezeichnung'), { target: { value: 'name' } })
     fireEvent.click(screen.getByRole('button', { name: 'Show changes' }))
     await screen.findByText(/3 rows read/)
-    expect(screen.getByText('volume: 0.25 l → 0.3 l')).toBeTruthy()
+    expect(screen.getByText('Volume: 0.25 l → 0.3 l')).toBeTruthy()
     expect(screen.getByText(/Missing products are kept and marked/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Import' }))

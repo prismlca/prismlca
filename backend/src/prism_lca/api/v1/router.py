@@ -42,6 +42,7 @@ from prism_lca.orchestration import reference_routes as orchestration_references
 from prism_lca.orchestration import review_routes as orchestration_review
 from prism_lca.orchestration import router as orchestration
 from prism_lca.orchestration import run_routes as orchestration_runs
+from prism_lca.orchestration import version_routes as orchestration_versions
 from prism_lca.orchestration import work_order_routes as orchestration_work_orders
 
 api_router = APIRouter()
@@ -95,3 +96,4 @@ api_router.include_router(orchestration_knowledge.router)
 api_router.include_router(orchestration_review.router)
 api_router.include_router(orchestration_references.router)
 api_router.include_router(orchestration_assortment.router)
+api_router.include_router(orchestration_versions.router)

@@ -17,6 +17,9 @@ in the database. The newest is the one a re-import with a corrected mapping open
 before it let a person look at the deliveries a bad one replaced. A file is named by its hash and shared by every
 snapshot that imported the same bytes, so it stays while any snapshot still needs it.
 
+**Versions** a person saved (versions.py) stand in the database and are never freed here; the summary says what part of
+it they are.
+
 **Pending uploads** nobody imported go after a day (importer.py).
 
 **When.** Each time a work order starts a run (:func:`tidy`, bounded to ``AUTO_LIMIT`` files of each kind, so a start
@@ -38,7 +41,7 @@ from pathlib import Path
 
 from prism_lca import _log
 from prism_lca.engine._store import now_iso
-from prism_lca.orchestration import backups, importer, store
+from prism_lca.orchestration import backups, importer, store, version_rows
 from prism_lca.orchestration.runs import FINAL
 
 #: How many snapshots of each source keep their original file (why three: see the module docstring).
@@ -186,9 +189,10 @@ def summary() -> dict:
             if conn is None:
                 return {"exists": False, "total_bytes": 0, "database": {"bytes": 0},
                         "backups": {"bytes": 0, "count": 0, "freed": 0}, "sources": {"bytes": 0, "count": 0},
-                        "pending": {"bytes": 0, "count": 0}, "free": _nothing(), "rules": rules}
+                        "pending": {"bytes": 0, "count": 0}, "versions": {"bytes": 0, "count": 0}, "free": _nothing(), "rules": rules}
             kept, freed = conn.execute("SELECT COUNT(*) - COUNT(freed_at), COUNT(freed_at) FROM backup").fetchone()
             plan = _plan(conn, base, None)
+            versions = version_rows.stored_bytes(conn)
         database = sum(_size(base / f"{store.DB_NAME}{suffix}") for suffix in ("", "-wal", "-shm"))
         backup_bytes = sum(_size(Path(e.path)) for e in _files(backups.folder(base)))
         originals = [Path(e.path) for e in _files(importer.sources_dir(base))]
@@ -206,6 +210,7 @@ def summary() -> dict:
         "backups": {"bytes": backup_bytes, "count": kept, "freed": freed},
         "sources": {"bytes": sources_bytes, "count": _lists(originals)},
         "pending": {"bytes": pending_bytes, "count": _lists(pending)},
+        "versions": versions,  # part of the database's bytes
         "free": would,
         "rules": rules,
     }

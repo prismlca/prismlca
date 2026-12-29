@@ -24,6 +24,7 @@ import { usePrecheckRun } from './precheckRun'
 import { workOrderText } from './runPreview'
 import WorkTargets from './WorkTargets'
 import { useProposalEstimate } from './useProposalEstimate'
+import VersionReminder from './VersionReminder'
 import { useWorkOrderDraft } from './useWorkOrderDraft'
 import { workOrderApi, type WorkOrder, type WorkOrderRow, type WorkOrderSeed } from './workOrderApi'
 import { OUTCOME_LABEL, verdictLabels } from './workOrderText'
@@ -335,6 +336,9 @@ export default function WorkOrdersTab({
                   </>
                 )}
               </div>
+              {draftState && order.dry_run_current && order.targets_total ? (
+                <VersionReminder portfolioId={portfolioId} />
+              ) : null}
               <PrecheckBar
                 key={order.id}
                 order={order}

@@ -262,9 +262,10 @@ class TagStore(JsonFileStore):
             if key.startswith(prefix) and self.split_code(key[len(prefix):])[0] in codes
         }
 
-    def snapshot_database(self, database: str) -> dict[str, list[dict]]:
-        """The model's tags by code part (a process code, or an input's code with its exchange uid)."""
-        data = self._load()
+    def snapshot_database(self, database: str, data: dict[str, list[dict]] | None = None) -> dict[str, list[dict]]:
+        """The model's tags by code part (a process code, or an input's code with its exchange uid). ``data``: the
+        store's map, or the part of it under the model's name, when the caller has read the file already."""
+        data = self._load() if data is None else data
         return {code: data[key] for key, code in self._own_codes(data, database).items()}
 
     def restore_database(self, database: str, tags: dict[str, list[dict]]) -> None:

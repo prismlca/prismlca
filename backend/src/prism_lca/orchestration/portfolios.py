@@ -21,6 +21,7 @@ from prism_lca.orchestration import (
     references,
     store,
     tree,
+    version_rows,
 )
 from prism_lca.orchestration.normalize import diff
 
@@ -127,6 +128,7 @@ def _delete_rows(folder: Path, portfolio_id: str) -> set[str]:
     """Delete the portfolio's rows; the hashes of the originals the remaining imports refer to."""
     with store.writing(folder) as conn:
         check_portfolio(conn, portfolio_id)
+        version_rows.delete_of_portfolio(conn, portfolio_id)
         products = "SELECT id FROM product WHERE portfolio_id = ?"
         sources = "SELECT id FROM source WHERE portfolio_id = ?"
         # The runs first: their rows name the products. The models they built stay — they are the
@@ -223,6 +225,8 @@ def listing() -> dict:
                 "family_behind": family_behind.count(conn, p["id"]),
                 "classification": {k: counts.get(k, 0) for k in ("pending", "proposed", "confirmed", "unclassifiable")},
                 "sources": sources,
+                "versions": conn.execute("SELECT COUNT(*) FROM portfolio_version WHERE portfolio_id = ?",
+                                         (p["id"],)).fetchone()[0],
             })
         return {"exists": True, "portfolios": out}
 

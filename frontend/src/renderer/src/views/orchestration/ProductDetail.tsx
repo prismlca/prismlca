@@ -4,32 +4,15 @@
  */
 import { useEffect, useState } from 'react'
 
-import { PRODUCT_FIELDS } from '../../../../shared/orchestration'
-import { localTime, orch, quantityText, type ProductDetail as Detail, type Quantity } from './api'
+import { localTime, orch, type ProductDetail as Detail } from './api'
 import { readWith } from './numberFormat'
+import { fieldLabel, fieldRows, fieldText as show } from './productFields'
 import ProductReview from './ProductReview'
 import { STATE_LABEL, sinceText } from './ProductTable'
 import type { Scores } from './reviewApi'
 
 const amount = (f: { value: number; unit: string | null }): string =>
   `${f.value.toLocaleString('en')}${f.unit ? ` ${f.unit}` : ''}`
-
-const LABEL = new Map<string, string>(PRODUCT_FIELDS.map((f) => [f.id, f.label]))
-
-function fieldLabel(key: string): string {
-  if (key === 'category_hints') return 'Category'
-  if (key.startsWith('extra.')) return key.slice(6)
-  // A delivered cell the import could not read, apart from the field's value.
-  if (key.startsWith('unread.')) return `${fieldLabel(key.slice(7))} (not read)`
-  return LABEL.get(key) ?? key
-}
-
-function show(value: unknown): string {
-  if (value === null || value === undefined || value === '') return '—'
-  if (Array.isArray(value)) return value.join(' › ')
-  if (typeof value === 'object' && 'value' in (value as object)) return quantityText(value as Quantity)
-  return String(value)
-}
 
 interface Props {
   portfolioId: string
@@ -74,13 +57,7 @@ export default function ProductDetail(props: Props): JSX.Element {
     )
 
   // Unread cell texts are not data: each shows as a missing row below, with what the cell said.
-  const fields = Object.entries(p.fields).flatMap(([k, v]) =>
-    k === 'unread'
-      ? []
-      : k === 'extra' && v && typeof v === 'object'
-        ? Object.entries(v as Record<string, unknown>).map(([label, x]) => [`extra.${label}`, x] as const)
-        : [[k, v] as const]
-  )
+  const fields = fieldRows(p.fields)
   const secret = p.confidential
   const hidden: [string, string][] = [
     ...(secret?.revenue ? [['Sales revenue', amount(secret.revenue)] as [string, string]] : []),
