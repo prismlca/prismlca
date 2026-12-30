@@ -7,6 +7,7 @@
 import type { Classification, ProductRow } from './api'
 import { quantityText } from './api'
 import Pager from './Pager'
+import PilotChip from './PilotChip'
 import type { ProductScore } from './reviewApi'
 import { MODEL_STATE_LABEL } from './runApi'
 import { LightChip } from './ScoreReasons'
@@ -94,6 +95,7 @@ export default function ProductTable(p: Props): JSX.Element {
               </td>
               <td className="orch-name" title={r.name ?? ''}>
                 {r.name ?? <i>no name</i>}
+                <PilotChip pilot={r.pilot} />
                 {r.delivery === 'missing' ? (
                   <span className="orch-chip warn" title="Not in the latest delivery of its list">
                     missing

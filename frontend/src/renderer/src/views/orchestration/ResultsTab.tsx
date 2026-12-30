@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { deliverBase64 } from '../../lib/download'
 import FamilyReferences from './FamilyReferences'
 import Pager from './Pager'
+import PilotChip from './PilotChip'
 import { MODEL_STATE_LABEL } from './runApi'
 import { methodName, resultText, reviewApi, type ResultsTable, type Spread } from './reviewApi'
 import { LightChip } from './ScoreReasons'
@@ -210,6 +211,7 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
                       ) : (
                         name
                       )}
+                      <PilotChip pilot={r.pilot} />
                     </td>
                     <td>{r.family ?? ''}</td>
                     <td>{MODEL_STATE_LABEL[r.state.replace(/ /g, '_')] ?? r.state}</td>

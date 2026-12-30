@@ -44,6 +44,7 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-chip { display: inline-block; margin-left: 6px; font-size: var(--fs-label); font-weight: 600; padding: 1px 6px; border-radius: var(--r-sm);
   background: var(--surface-3); color: var(--muted); vertical-align: 1px; }
 .orch-chip.warn, .orch-chip.changed { background: var(--gold-soft); color: var(--wait); }
+.orch-chip.pilot { background: var(--navy-soft); color: var(--navy); }
 .orch-chip.gone { background: color-mix(in srgb, var(--bad) 14%, var(--surface)); color: var(--bad); }
 
 .orch-body { display: flex; gap: 12px; flex: 1; min-height: 0; }

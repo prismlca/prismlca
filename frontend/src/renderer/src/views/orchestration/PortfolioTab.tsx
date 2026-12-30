@@ -44,6 +44,7 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
   const [state, setState] = useState<Classification | ''>('')
   const [missingOnly, setMissingOnly] = useState(false)
   const [behindOnly, setBehindOnly] = useState(false)
+  const [pilotsOnly, setPilotsOnly] = useState(false)
   const [rows, setRows] = useState<ProductRow[]>([])
   const [total, setTotal] = useState(0)
   const [offset, setOffset] = useState(0)
@@ -69,9 +70,10 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
       q: q.trim(),
       classification: state || null,
       delivery: missingOnly ? 'missing' : null,
-      family_behind: behindOnly || null
+      family_behind: behindOnly || null,
+      pilots: pilotsOnly || null
     }),
-    [node, q, state, missingOnly, behindOnly]
+    [node, q, state, missingOnly, behindOnly, pilotsOnly]
   )
 
   /** One page of the filter's products; a page past the end (products went away) falls back to the last. */
@@ -255,6 +257,13 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
                 onChange={(e) => setMissingOnly(e.target.checked)}
               />
               Missing only
+            </label>
+            <label
+              className="orch-toggle"
+              title="Products whose model was built as the pilot of its family: its followers learned from it, so it is the one to check first."
+            >
+              <input type="checkbox" checked={pilotsOnly} onChange={(e) => setPilotsOnly(e.target.checked)} />
+              Pilots only
             </label>
             {portfolio.family_behind || behindOnly ? (
               <label

@@ -18,6 +18,7 @@ from prism_lca.orchestration import (
     confidential,
     family_behind,
     knowledge_precheck,
+    pilot_marks,
     references,
     store,
     tree,
@@ -222,9 +223,11 @@ def contains_pattern(q: str) -> str:
 
 def products(portfolio_id: str, *, node: str | None = None, q: str | None = None,
              classification: str | None = None, delivery: str | None = None, sort: str = "name",
-             offset: int = 0, limit: int = 200, ids_only: bool = False, behind: bool = False) -> dict:
+             offset: int = 0, limit: int = 200, ids_only: bool = False, behind: bool = False,
+             pilots: bool = False) -> dict:
     """One page of products. ``node`` = a node and its subtree, or "none" for products without a place.
     ``behind``: only products whose name or category changed since their family was set (family_behind.py).
+    ``pilots``: only products whose model was built as its family's pilot (pilot_marks.py).
     ``ids_only``: the ids of every matching product instead (at most :data:`MAX_IDS`) — what "select all
     matching" checks, so a selection is never only the rows that happen to be loaded."""
     limit = max(1, min(MAX_PAGE, limit))
@@ -246,6 +249,10 @@ def products(portfolio_id: str, *, node: str | None = None, q: str | None = None
             args.append(delivery)
         if behind:
             where.append(family_behind.BEHIND)
+        marks = pilot_marks.of_portfolio(conn, portfolio_id) if pilots or not ids_only else {}
+        if pilots:
+            where.append("p.id IN (SELECT value FROM json_each(?))")
+            args.append(json.dumps(list(marks)))
         if q and q.strip():
             needle = contains_pattern(q)
             where.append(
@@ -272,7 +279,7 @@ def products(portfolio_id: str, *, node: str | None = None, q: str | None = None
             f"ORDER BY {order}, p.external_key LIMIT ? OFFSET ?",
             [*args, limit, max(0, offset)],
         ).fetchall()
-        return {"total": total, "offset": offset, "products": [_row(r) for r in rows]}
+        return {"total": total, "offset": offset, "products": [_row(r) | {"pilot": marks.get(r["id"])} for r in rows]}
 
 
 def _row(r: sqlite3.Row) -> dict:
