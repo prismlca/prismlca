@@ -21,10 +21,12 @@ type Shown = { view: string } | { compare: string; other: string } | null
 
 export default function VersionsTab({
   portfolioId,
-  onConfirm
+  onConfirm,
+  onOpenModel
 }: {
   portfolioId: string
   onConfirm: (spec: ConfirmSpec) => void
+  onOpenModel: (database: string) => void
 }): JSX.Element {
   const [list, setList] = useState<VersionList | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -70,6 +72,7 @@ export default function VersionsTab({
         versionId={shown.view}
         onBack={back}
         onCompare={() => setShown({ compare: shown.view, other: TODAY })}
+        onOpenModel={onOpenModel}
       />
     )
   if (shown)

@@ -5,7 +5,7 @@ import { renderWithPrism } from '../../test/render'
 import type { ConfirmSpec } from '../ConfirmDialog'
 import VersionReminder from './VersionReminder'
 import VersionsTab from './VersionsTab'
-import { changesOf, differenceText, nextName, savedVersions } from './versionText'
+import { changesOf, copyName, differenceText, nextName, savedVersions } from './versionText'
 import type { ComparedResult, ComparedRow } from './versionsApi'
 
 /** The Versions tab: saving, looking at a version that is not today, and comparing without a false difference. */
@@ -134,9 +134,12 @@ const ROUTES = {
 describe('the Versions tab', () => {
   it('saves a version under the suggested name and lists it', async () => {
     const saved = vi.fn(() => ({ ...V1, id: 'v2', name: 'v2_2026', unreadable: [] }))
-    renderWithPrism(<VersionsTab portfolioId="p" onConfirm={() => undefined} />, {
-      routes: { ...ROUTES, [`POST ${BASE}/portfolios/p/versions`]: saved }
-    })
+    renderWithPrism(
+      <VersionsTab portfolioId="p" onConfirm={() => undefined} onOpenModel={() => undefined} />,
+      {
+        routes: { ...ROUTES, [`POST ${BASE}/portfolios/p/versions`]: saved }
+      }
+    )
     const table = await screen.findByRole('table', { name: 'Saved versions' })
     expect(within(table).getByText('Before the new list')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /Save version/ }))
@@ -150,14 +153,20 @@ describe('the Versions tab', () => {
 
   it('asks before it deletes one', async () => {
     const asked: ConfirmSpec[] = []
-    renderWithPrism(<VersionsTab portfolioId="p" onConfirm={(s) => asked.push(s)} />, { routes: ROUTES })
+    renderWithPrism(
+      <VersionsTab portfolioId="p" onConfirm={(s) => asked.push(s)} onOpenModel={() => undefined} />,
+      { routes: ROUTES }
+    )
     fireEvent.click(await screen.findByRole('button', { name: 'Delete version v1_2026' }))
     expect(asked[0].title).toBe('Delete the version “v1_2026”?')
     expect(asked[0].danger).toBe(true)
   })
 
   it('shows a version as an earlier state, down to the model', async () => {
-    renderWithPrism(<VersionsTab portfolioId="p" onConfirm={() => undefined} />, { routes: ROUTES })
+    renderWithPrism(
+      <VersionsTab portfolioId="p" onConfirm={() => undefined} onOpenModel={() => undefined} />,
+      { routes: ROUTES }
+    )
     fireEvent.click(await screen.findByRole('button', { name: 'Open version v1_2026' }))
     expect(await screen.findByText(/Read-only: shows the portfolio as it was then/)).toBeTruthy()
     expect(screen.getByLabelText('Columns made private since').textContent).toContain('Buyer note')
@@ -170,8 +179,47 @@ describe('the Versions tab', () => {
     expect(screen.getByText(/Read-only/)).toBeTruthy()
   })
 
+  it('opens a model of then as a copy, tried again under the same id, and shows it', async () => {
+    const asked: { name: string; birth: string }[] = []
+    const answers = [{ error: 'A model named ‘m-mild (v1_2026)’ already exists.' }, { database: 'mild then' }]
+    const opened = vi.fn()
+    renderWithPrism(<VersionsTab portfolioId="p" onConfirm={() => undefined} onOpenModel={opened} />, {
+      routes: ROUTES,
+      overrides: {
+        orchestration: {
+          openVersionCopy: async (r: { name: string; birth: string }) => {
+            asked.push(r)
+            return answers[asked.length - 1]
+          }
+        }
+      }
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Open version v1_2026' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Shampoo Mild as it was' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Open as a copy' }))
+    const dialog = screen.getByRole('dialog', { name: 'Open as a copy' })
+    expect(within(dialog).getByText(/Calculated again, results can differ/)).toBeTruthy()
+    const name = within(dialog).getByLabelText('Name of the copy') as HTMLInputElement
+    expect(name.value).toBe('m-mild (v1_2026)')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open copy' }))
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('already exists')
+    expect(opened).not.toHaveBeenCalled()
+    fireEvent.change(name, { target: { value: ' mild then ' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open copy' }))
+    await waitFor(() => expect(opened).toHaveBeenCalledWith('mild then'))
+    expect(asked[1]).toMatchObject({
+      versionId: 'v1',
+      productId: 'p',
+      name: 'mild then',
+      birth: asked[0].birth
+    })
+  })
+
   it('compares with today and says why a difference is missing', async () => {
-    renderWithPrism(<VersionsTab portfolioId="p" onConfirm={() => undefined} />, { routes: ROUTES })
+    renderWithPrism(
+      <VersionsTab portfolioId="p" onConfirm={() => undefined} onOpenModel={() => undefined} />,
+      { routes: ROUTES }
+    )
     fireEvent.click(await screen.findByRole('button', { name: 'Compare version v1_2026' }))
     const table = await screen.findByRole('table', { name: 'Differences per product' })
     expect(within(table).getByText('+0.25 (+50 %)')).toBeTruthy()
@@ -216,6 +264,11 @@ describe('the wording', () => {
   it('suggests the next number with the year', () => {
     expect(nextName([], 2026)).toBe('v1_2026')
     expect(nextName(['V3 before spring', 'autumn', 'v2_2025'], 2027)).toBe('v4_2027')
+  })
+
+  it('suggests a name for a copy that a model can have', () => {
+    expect(copyName('Shampoo', 'v1_2026')).toBe('Shampoo (v1_2026)')
+    expect(copyName('Shampoo', 'spring 1/2')).toBe('Shampoo (spring 1-2)')
   })
 
   it('names what else a deleted portfolio takes with it', () => {

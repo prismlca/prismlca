@@ -16,11 +16,13 @@ const PAGE = 100
 export default function VersionView({
   versionId,
   onBack,
-  onCompare
+  onCompare,
+  onOpenModel
 }: {
   versionId: string
   onBack: () => void
   onCompare: () => void
+  onOpenModel: (database: string) => void
 }): JSX.Element {
   const [t, setT] = useState<VersionTable | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -83,7 +85,7 @@ export default function VersionView({
         </div>
       ) : null}
       {productId ? (
-        <VersionProduct versionId={versionId} productId={productId} />
+        <VersionProduct versionId={versionId} productId={productId} onOpenModel={onOpenModel} />
       ) : (
         <section className="orch-board-section" aria-label="Products of the version">
           {t.withdrawn.length ? (

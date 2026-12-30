@@ -143,7 +143,7 @@ def _rename_parameters(old: str, new: str) -> None:
         for row in rows
         if row["group"] == _group_name(old, row["code"])
     }
-    _clear_leftovers(new, set(groups.values()))
+    clear_leftovers(new, set(groups.values()))
 
     DatabaseParameter.update(database=new).where(DatabaseParameter.database == old).execute()
     if rows:
@@ -165,7 +165,7 @@ def _rename_parameters(old: str, new: str) -> None:
             Group.update(order=renamed).where(Group.id == group_id).execute()
 
 
-def _clear_leftovers(new: str, group_names: set[str]) -> None:
+def clear_leftovers(new: str, group_names: set[str]) -> None:
     """Drop parameter groups still named after ``new`` that no parameter row uses.
 
     bw2data keeps a database's ``Group`` rows when it deletes the database, and our activity groups carry
@@ -176,6 +176,12 @@ def _clear_leftovers(new: str, group_names: set[str]) -> None:
     from bw2data.parameters import ActivityParameter, DatabaseParameter, Group, GroupDependency
 
     names = list(group_names)
+    if "project" in names:
+        raise PrismError(
+            "The name 'project' is reserved for the parameters of the workspace.",
+            code="invalid_name",
+            hint="Choose another name.",
+        )
     if (
         DatabaseParameter.select().where(DatabaseParameter.database == new).exists()
         or ActivityParameter.select().where(ActivityParameter.database == new).exists()

@@ -1,5 +1,6 @@
 """Routes of a portfolio's versions: saving one (versions.py), looking at it (version_view.py) and comparing it
-(version_compare.py). None of them writes a model."""
+(version_compare.py). None of them writes a model: opening a stored one as a copy is the core's
+(``/databases/foreground/from-archive``), which gets it from here packed."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Query
@@ -58,6 +59,12 @@ def version_table(
 @router.get("/versions/{version_id}/products/{product_id}", summary="A product as a version holds it, with its model")
 def version_product(version_id: str, product_id: str) -> dict:
     return version_view.product(version_id, product_id)
+
+
+@router.get("/versions/{version_id}/products/{product_id}/model",
+            summary="The stored model of a product, packed, for the core to write a copy from")
+def version_model(version_id: str, product_id: str) -> dict:
+    return version_view.packed_model(version_id, product_id)
 
 
 @router.get("/versions/{version_id}/compare", summary="Compare a version with another, or with today")

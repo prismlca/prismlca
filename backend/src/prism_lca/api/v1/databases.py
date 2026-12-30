@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import Base64Bytes, BaseModel, Field
 
 from prism_lca.api import edit_lane
 from prism_lca.api.v1.deps import require_token
@@ -12,6 +12,7 @@ from prism_lca.engine import (
     lca,
     model_cascade,
     model_folders,
+    model_from_archive,
     model_names,
     model_scope,
 )
@@ -33,6 +34,14 @@ class DuplicateForegroundRequest(BaseModel):
     #: As for a new model (CreateForegroundRequest): the copy is found by it later, and a copy whose
     #: copying was cut off is told apart as half made (``pending`` at ``/born``).
     birth: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
+
+
+class FromArchiveRequest(BaseModel):
+    #: A stored model, packed (engine/model_archive.py).
+    archive: Base64Bytes
+    name: str
+    #: Asked again with the same id, the copy that is there already is the answer.
+    birth: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
 
 
 class RenameForegroundRequest(BaseModel):
@@ -162,6 +171,24 @@ def duplicate_foreground(request: Request, body: DuplicateForegroundRequest) -> 
         database=body.name, related=body.source,
     )
     return info
+
+
+# A plain `def` in the shared pool, like a restore: it takes the calculation lock first.
+@router.post("/foreground/from-archive", summary="Open a stored model as a new writable database")
+def create_from_archive(request: Request, body: FromArchiveRequest) -> dict:
+    model_scope.assert_no_new_model("copy a model")
+    model_names.assert_allowed(body.name)
+    with lca._LCA_LOCK, commands.project_guard():
+        commands.assert_expected_project()
+        made = model_from_archive.create(body.archive, body.name, body.birth)
+    if made["created"]:
+        name, source = made["database"], made["source"]
+        request.app.state.search.invalidate(name)  # the index is keyed by name, see rename
+        request.app.state.command_bus.note(
+            "user", "open_archived_model", f"Open an earlier state of '{source}' as the new model '{name}'",
+            database=name, related=source,
+        )
+    return made
 
 
 # `def`, not `async def`: a rename rewrites rows in both SQLite files and moves every per-model store,

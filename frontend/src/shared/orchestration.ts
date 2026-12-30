@@ -504,5 +504,16 @@ export type PlanSuggestion =
   | { none: string }
   | { error: string }
 
+/** A model of a saved version to be opened as a model of its own. `birth`: one id per wish, so asking again finds the
+ *  copy that was made. */
+export interface CopyRequest {
+  versionId: string
+  productId: string
+  name: string
+  birth: string
+}
+
+export type OpenedCopy = { database: string } | { error: string }
+
 /** What putting a backup back came to: the binding's state after it, or why it did not happen. */
 export type RestoreOutcome = { bindingState: string } | { error: string }

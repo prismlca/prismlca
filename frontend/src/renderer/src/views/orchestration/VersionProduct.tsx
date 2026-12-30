@@ -1,13 +1,14 @@
 /**
  * One product as a version holds it: its results and what they were calculated against, its data, the assumptions and
- * knowledge its model used, and the model as tables. A model of then cannot be opened on the canvas: it is not a model
- * of the workspace.
+ * knowledge its model used, and the model as tables. A model of then is no model of the workspace; to see it on the
+ * canvas it is opened as a copy (OpenCopy.tsx).
  */
 import { useEffect, useState } from 'react'
 
 import { localTime } from './api'
 import { fieldLabel, fieldRows, fieldText } from './productFields'
 import { resultText } from './reviewApi'
+import OpenCopy from './OpenCopy'
 import VersionModel from './VersionModel'
 import { versionsApi, type VersionProduct as Stored } from './versionsApi'
 import { indicatorName, referenceText, stateText } from './versionText'
@@ -50,13 +51,17 @@ const fieldsOf = (fields: Record<string, unknown>): (readonly [string, string])[
 
 export default function VersionProduct({
   versionId,
-  productId
+  productId,
+  onOpenModel
 }: {
   versionId: string
   productId: string
+  /** Show a model that has just been made on the canvas. */
+  onOpenModel: (database: string) => void
 }): JSX.Element {
   const [p, setP] = useState<Stored | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [copying, setCopying] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -169,12 +174,22 @@ export default function VersionProduct({
         </section>
       ) : null}
       {p.content ? (
-        <VersionModel content={p.content} />
+        <VersionModel content={p.content} onOpenCopy={() => setCopying(true)} />
       ) : (
         <p className="empty">
           {p.model ? 'The content of the model could not be read when the version was saved.' : p.why_empty}
         </p>
       )}
+      {copying && p.content ? (
+        <OpenCopy
+          versionId={versionId}
+          versionName={p.version.name}
+          productId={productId}
+          model={p.content.model}
+          onClose={() => setCopying(false)}
+          onOpened={onOpenModel}
+        />
+      ) : null}
     </>
   )
 }

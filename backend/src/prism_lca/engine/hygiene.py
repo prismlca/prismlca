@@ -25,6 +25,8 @@ left, because a file that exists cannot be prevented any more.
 * **Exchanges without a uid.** Imported models and library datasets were written without the
   ``prism_uid`` the editor addresses an exchange by; the importers set it now, and
   :func:`backfill_exchange_uids` gives one, once, to what earlier versions left.
+* **Half a model.** A stored model being opened as a copy when the program ended is not whole;
+  :func:`drop_unfinished_copies` removes it (engine/model_from_archive.py).
 """
 
 from __future__ import annotations
@@ -127,9 +129,21 @@ def backfill_exchange_uids() -> int:
     return given
 
 
+def drop_unfinished_copies() -> list[str]:
+    """Copies of stored models a crash left half written, see ``model_from_archive.drop_unfinished``."""
+    from prism_lca.engine import lca, model_from_archive
+    from prism_lca.engine.commands import PROJECT_LOCK
+
+    if not model_from_archive.unfinished():
+        return []
+    # The locks a copy holds from its first write to its last: what is unfinished under them, nobody is writing.
+    with lca._LCA_LOCK, PROJECT_LOCK:
+        return model_from_archive.drop_unfinished()
+
+
 def run() -> None:
     """Every sweep, each failing on its own: hygiene must never keep the app from starting."""
-    for step in (retire_search_indices, prune_attachments, backfill_exchange_uids):
+    for step in (drop_unfinished_copies, retire_search_indices, prune_attachments, backfill_exchange_uids):
         try:
             step()
         except Exception as exc:  # noqa: BLE001 - housekeeping, not the model

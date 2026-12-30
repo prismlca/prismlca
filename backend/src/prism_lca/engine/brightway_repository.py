@@ -7,7 +7,7 @@ import logging
 from functools import partial
 
 from prism_lca import _log
-from prism_lca.engine import workspace_gate
+from prism_lca.engine import reference_rank, workspace_gate
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.guardrails import is_read_only, set_read_only
 from prism_lca.engine.library import is_library
@@ -416,6 +416,7 @@ class BrightwayRepository(LcaRepository):
             for k, v in dict(act).items():
                 if k not in ("database", "code", "id", "name", "unit", "location", "exchanges"):
                     new[k] = v
+            reference_rank.follow_codes(new, code_map)
             new["type"] = act.get("type") or "process"
             # Where it came from, for whatever later compares the copy with its original: the codes are new.
             new[COPIED_FROM] = act.key[1]

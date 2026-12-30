@@ -100,11 +100,11 @@ def load() -> list[dict]:
 # --------------------------------------------------------------------------- #
 # The timeline
 # --------------------------------------------------------------------------- #
-#: Actions that put a **new** model under a name. All three carry the new name in ``database``, and
-#: the latter two carry the model they came from in ``related`` (which is what a copied model's provenance line
+#: Actions that put a **new** model under a name. All carry the new name in ``database``, and
+#: all but the first carry the model they came from in ``related`` (which is what a copied model's provenance line
 #: is made of). ``import_model`` is deliberately absent: it writes activities into a database that
 #: already exists, so it is not a birth.
-BIRTHS = ("create_model", "duplicate_model", "import_bundle")
+BIRTHS = ("create_model", "duplicate_model", "import_bundle", "open_archived_model")
 #: Action that moves a model from one name to another. Carries the new name in ``database`` and,
 #: since Phase 2, the old one in ``previous_name``.
 RENAME = "rename_model"

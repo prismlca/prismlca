@@ -1623,7 +1623,7 @@ export default function Workbench(): JSX.Element {
         ) : view === 'lcia' ? (
           <Lcia methods={methods} tab={lciaTab} />
         ) : view === 'orchestration' ? (
-          <Orchestration project={project} onGoToChat={goToChat} />
+          <Orchestration project={project} onGoToChat={goToChat} onOpenModel={openFreshModel} />
         ) : null}
         {/* Report is outside the chain too, and for a stronger reason than the results views: a write
             run it forgets is a run the user pays for twice (see seenReport). */}
