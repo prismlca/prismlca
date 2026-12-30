@@ -79,7 +79,7 @@ describe('zero-data-retention routing', () => {
 
   it('enforces retention for a vendor whose exception is unticked', async () => {
     setZeroDataRetention(true, { anthropic: false, openai: true, google: true })
-    expect((await chatBody('anthropic/claude-opus-5.5')).provider).toEqual({
+    expect((await chatBody('anthropic/claude-opus-5.6')).provider).toEqual({
       data_collection: 'deny',
       zdr: true
     })

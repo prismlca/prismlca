@@ -3,6 +3,7 @@
  * of a pilot and of a follower side by side, the run's budget and how many products it builds at once. None
  * of these reaches a model already built: a change here never outdates one (backend basis.py, RUN_ONLY).
  */
+import { successorOf } from '../../../../shared/retiredModels'
 import type { ProfileBody } from './api'
 import { Row } from './ProfileRow'
 
@@ -46,6 +47,12 @@ export default function BudgetFields({ draft, offered, edit, apply }: Props): JS
       />
     </Row>
   )
+  // The model a run takes for the role: a profile keeps the id it was saved with, and a retired one runs as its
+  // successor. An id the provider does not offer runs on the default.
+  const effective = (stored: string | undefined): string => {
+    const id = successorOf(stored ?? '', offered)
+    return offered.some((m) => m.id === id) ? id : ''
+  }
   return (
     <>
       <h4>Models and budget</h4>
@@ -54,7 +61,7 @@ export default function BudgetFields({ draft, offered, edit, apply }: Props): JS
           <select
             className="orch-select"
             aria-label={`${r.label} model`}
-            value={offered.some((m) => m.id === draft.roles[r.key]) ? draft.roles[r.key] : ''}
+            value={effective(draft.roles[r.key])}
             onChange={(e) => void apply({ ...draft, roles: { ...draft.roles, [r.key]: e.target.value } })}
           >
             <option value="">Default</option>

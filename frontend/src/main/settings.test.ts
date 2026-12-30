@@ -18,7 +18,7 @@ vi.mock('electron', () => ({ app: { getPath: () => userData } }))
 
 const s = await import('./settings')
 const { planToolOn, sanitisePlanToolOverrides } = await import('../shared/aiDefaults')
-const { RETIRED_BY_SCHEMA, successorOf } = await import('./ai/retiredModels')
+const { RETIRED_BY_SCHEMA, successorOf } = await import('../shared/retiredModels')
 const { getModels } = await import('./ai/models')
 const FILE = join(userData, 'settings.json')
 
@@ -165,7 +165,7 @@ describe('the app settings store', () => {
         schema: 2,
         model: 'stealth/ox-alpha',
         researchModel: 'stealth/ox-alpha',
-        reviewModel: 'anthropic/claude-sonnet-5.5',
+        reviewModel: 'anthropic/claude-sonnet-5.6',
         writerModel: ''
       })
     )
@@ -174,7 +174,7 @@ describe('the app settings store', () => {
     expect(after.model).toBe('z-ai/glm-5.3-flash')
     expect(after.researchModel).toBe('z-ai/glm-5.3-flash')
     // Every other choice is left exactly as it was — a migration touches the one id it is about.
-    expect(after.reviewModel).toBe('anthropic/claude-sonnet-5.5')
+    expect(after.reviewModel).toBe('anthropic/claude-sonnet-5.6')
     expect(after.writerModel).toBe('')
     // …and it is written back, so it runs once per installation rather than once per read.
     expect(JSON.parse(readFileSync(FILE, 'utf-8')).model).toBe('z-ai/glm-5.3-flash')
@@ -844,6 +844,35 @@ describe('schema 9: a role set to Gemini 3.8 Flash moves to Gemini Helium', () =
       model: 'openai/gpt-6.3-astra',
       researchModel: 'google/gemini-helium'
     })
+  })
+})
+
+describe('schema 11: a role set to Claude Sonnet 5.5 or Opus 5.5 moves to the 5.6 revision', () => {
+  it.each([
+    ['openrouter', 'anthropic/claude-sonnet-5', 'anthropic/claude-opus-5', '.'],
+    ['anthropic', 'claude-sonnet-5', 'claude-opus-5', '-']
+  ])('moves the %s ids with their effort and checklist choice', (provider, sonnet, opus, sep) => {
+    const [oldSonnet, newSonnet] = [`${sonnet}${sep}5`, `${sonnet}${sep}6`]
+    const [oldOpus, newOpus] = [`${opus}${sep}5`, `${opus}${sep}6`]
+    writeFileSync(
+      FILE,
+      JSON.stringify({
+        schema: 10,
+        provider,
+        model: oldSonnet,
+        reviewModel: oldOpus,
+        reasoningEffort: { [oldSonnet]: 'high' },
+        planToolByModel: { [oldOpus]: true }
+      })
+    )
+    s.resetSettingsCache()
+    const got = s.getSettings()
+    expect(got).toMatchObject({ provider, model: newSonnet, reviewModel: newOpus })
+    expect(got.reasoningEffort[newSonnet]).toBe('high')
+    // No level was chosen for Opus: it stays on the API's default.
+    expect(got.reasoningEffort[newOpus]).toBeUndefined()
+    expect(got.planToolByModel[newOpus]).toBe(true)
+    expect(JSON.parse(readFileSync(FILE, 'utf-8'))).toMatchObject({ schema: currentSchema() })
   })
 })
 

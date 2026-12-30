@@ -9,7 +9,7 @@
  *
  *     PRISM_ANTHROPIC_LIVE=1 ANTHROPIC_API_KEY=… npx vitest run src/main/ai/providers/anthropic.live.test.ts
  *
- * PRISM_ANTHROPIC_LIVE_MODEL picks another model (claude-sonnet-5-5 costs twenty times as much).
+ * PRISM_ANTHROPIC_LIVE_MODEL picks another model (claude-sonnet-5-6 costs twenty times as much).
  */
 import { describe, expect, it, vi } from 'vitest'
 

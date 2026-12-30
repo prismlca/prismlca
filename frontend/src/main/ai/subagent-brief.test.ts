@@ -112,8 +112,8 @@ describe('researchBom brief', () => {
     try {
       expect(await effortOf(undefined)).toBe('high') // the provider's research default, Haiku
       expect(await effortOf('claude-haiku-5-5')).toBe('high')
-      expect(await effortOf('claude-sonnet-5-5')).toBe('high')
-      expect(await effortOf('claude-opus-5-5')).toBe('low')
+      expect(await effortOf('claude-sonnet-5-6')).toBe('high')
+      expect(await effortOf('claude-opus-5-6')).toBe('low')
       expect(await effortOf('claude-haiku-9-9')).toBe('low')
       chat.seen.length = 0
       await researchWeb({ question: 'How much does a 0.5 l PET bottle weigh?', allowUnsourced: true })

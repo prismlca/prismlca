@@ -92,7 +92,7 @@ describe('the one-time lift of stored choices', () => {
   it('lifts a lower stored level wherever it is, and says so once per model', () => {
     const { efforts, notice } = liftChatEffortFloors(
       { 'openai/gpt-6-luna': 'medium', 'gpt-6-luna': 'none', 'z-ai/glm-5.3': 'low' },
-      'anthropic/claude-sonnet-5.5',
+      'anthropic/claude-sonnet-5.6',
       models
     )
     expect(efforts).toEqual({ 'openai/gpt-6-luna': 'high', 'gpt-6-luna': 'high', 'z-ai/glm-5.3': 'low' })

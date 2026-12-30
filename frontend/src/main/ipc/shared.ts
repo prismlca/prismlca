@@ -7,7 +7,7 @@ import type { BrowserWindow } from 'electron'
 
 import { getModels, isDirectOnlyId, modelBelongsTo } from '../ai/models'
 import { getActiveProvider } from '../ai/providers/state'
-import { successorOf } from '../ai/retiredModels'
+import { successorOf } from '../../shared/retiredModels'
 
 export interface AiIpcDeps {
   apiRequest: (
@@ -34,7 +34,7 @@ export type RunControllers = Map<string, AbortController>
  *  travelling to an API that answers 404 for it. The choice itself stays stored for the switch
  *  back. OpenRouter keeps today's permissive reading: any non-empty id passes through.
  *
- *  A choice of a retired catalogue row reads as its successor (ai/retiredModels.ts). settings.json is
+ *  A choice of a retired catalogue row reads as its successor (shared/retiredModels.ts). settings.json is
  *  migrated once, but choices live elsewhere too — an orchestration profile, a run frozen with one — and
  *  without this an OpenRouter id would pass through here and fall to the default in `findModel`. */
 export const modelForActive = (stored: string | undefined): string => {

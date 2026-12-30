@@ -111,7 +111,7 @@ describe('the second reader', () => {
     ]
     await converse(
       base('Transport is the largest contributor at {{hotspots.1.share_text}}.', {
-        reviewModel: 'anthropic/claude-sonnet-5.5'
+        reviewModel: 'anthropic/claude-sonnet-5.6'
       })
     )
     const [first, answer, second] = chat.seen

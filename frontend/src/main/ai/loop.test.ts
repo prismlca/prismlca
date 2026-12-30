@@ -467,7 +467,7 @@ describe('markCacheBreakpoints', () => {
 describe('runAgent — prompt caching', () => {
   it('marks the system prompt as cacheable for Anthropic models', async () => {
     chat.rounds = [{ text: 'hi' }]
-    await runAgent(request({ model: 'anthropic/claude-sonnet-5.5' }), deps().deps)
+    await runAgent(request({ model: 'anthropic/claude-sonnet-5.6' }), deps().deps)
     const system = chat.seen[0].messages[0]
     expect(Array.isArray(system.content)).toBe(true)
     expect((system.content as Array<Record<string, unknown>>)[0].cache_control).toEqual({ type: 'ephemeral' })
@@ -482,7 +482,7 @@ describe('runAgent — prompt caching', () => {
       },
       { text: 'done' }
     ]
-    await runAgent(request({ model: 'anthropic/claude-sonnet-5.5' }), deps().deps)
+    await runAgent(request({ model: 'anthropic/claude-sonnet-5.6' }), deps().deps)
     // Every request carries exactly the three breakpoints, never an accumulating pile of them.
     for (const { messages: sent } of chat.seen) expect(bps(sent)).toBeLessThanOrEqual(3)
     // …and by the last round the rolling one sits on a later message than in the first.
@@ -509,7 +509,7 @@ describe('runAgent — prompt caching', () => {
       { text: 'done' }
     ]
     const d = deps({ apiRaw: async () => ({ status: 200, body: huge }) })
-    await runAgent(request({ model: 'anthropic/claude-sonnet-5.5' }), d.deps)
+    await runAgent(request({ model: 'anthropic/claude-sonnet-5.6' }), d.deps)
     const last = chat.seen.at(-1)!.messages
     // A stub left over from compaction must never be the thing a breakpoint hangs on.
     for (const m of last) {
@@ -534,7 +534,7 @@ describe('runAgent — prompt caching', () => {
       { calls: [{ id: 'b', name: 'get_model_graph', arguments: '{"database":"demo-model"}' }] },
       { text: 'done' }
     ]
-    await runAgent(request({ model: 'anthropic/claude-sonnet-5.5' }), deps().deps)
+    await runAgent(request({ model: 'anthropic/claude-sonnet-5.6' }), deps().deps)
     expect(chat.seen.map((c) => c.cacheTail)).toEqual([true, true, true])
     // Explicit ones stay within three, so the tail keeps Anthropic's limit of four.
     for (const { messages: sent } of chat.seen) expect(bps(sent)).toBeLessThanOrEqual(3)
@@ -1118,7 +1118,7 @@ describe('durable: the plan tool and the transcript', () => {
       expect(JSON.stringify(chat.seen[0].messages[0].content).includes('Task plan')).toBe(offered)
       return offered
     }
-    const sonnet = 'anthropic/claude-sonnet-5.5'
+    const sonnet = 'anthropic/claude-sonnet-5.6'
     expect(await offers({ model: sonnet })).toBe(false)
     expect(await offers({ model: sonnet, planToolOverrides: { [sonnet]: true } })).toBe(true)
     expect(await offers({ planToolOverrides: { 'z-ai/glm-5.3': false } })).toBe(false)

@@ -51,7 +51,8 @@ import { DEFAULT_DISPLAY, sanitiseDisplay } from '../shared/displayDefaults'
 import { sanitiseRecentModels } from '../shared/startPage'
 import { getModels } from './ai/models'
 import { liftChatEffortFloors } from './ai/chatEffort'
-import { RETIRED_BY_SCHEMA, moveRetiredChoices } from './ai/retiredModels'
+import { moveRetiredChoices } from './ai/retiredModels'
+import { RETIRED_BY_SCHEMA } from '../shared/retiredModels'
 
 /** Bumped only for a change that cannot be read additively. A new setting is a new key.
  *
@@ -93,19 +94,22 @@ import { RETIRED_BY_SCHEMA, moveRetiredChoices } from './ai/retiredModels'
  * Kimi K3, the first DeepSeek V4.1 Flash snapshot, and Gemini 4 Argon, which Google retires into Carbon).
  * A role set to one of them would otherwise fall back to its default without a word; the choice moves to
  * the successor instead, with the effort and checklist settings stored for the old id
- * (ai/retiredModels.ts).
+ * (shared/retiredModels.ts).
  *
  * Schema 9: the same move for Gemini 3.8 Flash, which gives way to Gemini 4 Hydrogen — the price of both
  * from 2027-01-01. Since schema 10 the table sends it straight to Gemini Helium.
  *
  * Schema 10: the same move for Gemini 4 Hydrogen, which gives way to its successor Gemini Helium at the
- * same price. A file from before schema 9 passes both groups; its Flash choice lands on Helium at once. */
+ * same price. A file from before schema 9 passes both groups; its Flash choice lands on Helium at once.
+ *
+ * Schema 11: the same move for Claude Sonnet 5.5 and Opus 5.5, which give way to the 5.6 revisions at the same
+ * prices. */
 //: The stealth model OpenRouter retired on 2026-08-26, and the id it told us to move to. Kept as
 //: named constants because the migration below and any future note about them should not drift apart.
 const RETIRED_STEALTH_ID = 'stealth/ox-alpha'
 const STEALTH_SUCCESSOR_ID = 'z-ai/glm-5.3-flash'
 
-const SCHEMA = 10
+const SCHEMA = 11
 
 // The shape lives in shared/ipc.ts — the renderer's store shows the same fields, and two copies
 // of this interface had to be kept in step by hand. Re-exported because this module owns the file

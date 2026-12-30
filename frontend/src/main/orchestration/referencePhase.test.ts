@@ -25,7 +25,7 @@ const run = (over: Partial<RunRecord> = {}): RunRecord =>
     id: 'run-1',
     portfolio_id: 'pf-1',
     phase: 'pilots',
-    research: { on: true, model: 'anthropic/claude-sonnet-5-5' },
+    research: { on: true, model: 'anthropic/claude-sonnet-5-6' },
     tasks: [
       task('Shampoo'),
       task('Shampoo'),

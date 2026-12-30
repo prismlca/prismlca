@@ -10,6 +10,7 @@ import {
 } from '../../shared/aiDefaults'
 import { billedBy, labKey } from '../../shared/labKey'
 import { priceFor, priceOn, unreportedWriteFactor } from './directModels'
+import { RETIRED_MODELS } from '../../shared/retiredModels'
 import { isSlow, MIN_STUDIES, RUN_TIMES, slowdown, type RunTimeMeasurement } from './measuredPace'
 import { DEFAULT_MODEL_ID, findModel, getModels, isDirectOnlyId, modelBelongsTo } from './models'
 import { providerDefaults } from './roleDefaults'
@@ -159,16 +160,16 @@ describe('provider-aware model resolution', () => {
 
   it('never lets an id cross to the wrong API — it degrades to the active provider’s default', () => {
     // A stored Sonnet-5 choice under the OpenAI provider is not an error, it is inactive there.
-    expect(findModel('anthropic/claude-sonnet-5.5', 'openai').id).toBe(DEFAULT_OPENAI_MODEL_ID)
+    expect(findModel('anthropic/claude-sonnet-5.6', 'openai').id).toBe(DEFAULT_OPENAI_MODEL_ID)
     expect(findModel('gpt-6.2-sol', 'openrouter').id).toBe(DEFAULT_MODEL_ID)
     expect(findModel('gpt-6.2-sol', 'openai').id).toBe('gpt-6.2-sol')
     // The same model under two ids: OpenRouter's prefixed row and Google's bare one never mix.
     expect(findModel('google/gemini-4-neon', 'google').id).toBe(DEFAULT_GOOGLE_MODEL_ID)
     expect(findModel('gemini-4-neon', 'openrouter').id).toBe(DEFAULT_MODEL_ID)
     expect(findModel('gemini-4-neon', 'google').id).toBe('gemini-4-neon')
-    expect(findModel('anthropic/claude-sonnet-5.5', 'anthropic').id).toBe(DEFAULT_ANTHROPIC_MODEL_ID)
-    expect(findModel('claude-opus-5-5', 'openrouter').id).toBe(DEFAULT_MODEL_ID)
-    expect(findModel('claude-opus-5-5', 'anthropic').id).toBe('claude-opus-5-5')
+    expect(findModel('anthropic/claude-sonnet-5.6', 'anthropic').id).toBe(DEFAULT_ANTHROPIC_MODEL_ID)
+    expect(findModel('claude-opus-5-6', 'openrouter').id).toBe(DEFAULT_MODEL_ID)
+    expect(findModel('claude-opus-5-6', 'anthropic').id).toBe('claude-opus-5-6')
     // Mistral hosts Z.ai's GLM under ids of its own; OpenRouter's GLM row is not one of them.
     expect(findModel('z-ai/glm-5.3', 'mistral').id).toBe(DEFAULT_MISTRAL_MODEL_ID)
     expect(findModel('zai-glm-5-4', 'mistral').id).toBe('zai-glm-5-4')
@@ -191,7 +192,7 @@ describe('provider-aware model resolution', () => {
   it('answers membership the way Settings sanitizes stored choices', () => {
     expect(modelBelongsTo('gpt-6-luna', 'openai')).toBe(true)
     expect(modelBelongsTo('gpt-6-luna', 'openrouter')).toBe(false)
-    expect(modelBelongsTo('anthropic/claude-sonnet-5.5', 'openrouter')).toBe(true)
+    expect(modelBelongsTo('anthropic/claude-sonnet-5.6', 'openrouter')).toBe(true)
     expect(modelBelongsTo('', 'openai')).toBe(false)
   })
 
@@ -200,7 +201,7 @@ describe('provider-aware model resolution', () => {
       (['openrouter', 'anthropic', 'google', 'mistral', 'openai'] as const).map(
         (p) => providerDefaults(p).review
       )
-    ).toEqual(['z-ai/glm-5.3', 'claude-sonnet-5-5', 'gemini-4-neon', 'zai-glm-5-4', 'gpt-6.2-sol'])
+    ).toEqual(['z-ai/glm-5.3', 'claude-sonnet-5-6', 'gemini-4-neon', 'zai-glm-5-4', 'gpt-6.2-sol'])
     for (const p of ['openrouter', 'anthropic', 'google', 'mistral', 'openai'] as const)
       expect(providerDefaults(p).review).toBe(defaultReviewModelFor(p))
   })
@@ -294,6 +295,23 @@ describe('reasoning effort per row', () => {
     expect(direct.defaultEffort).toBe(dflt)
   })
 
+  // Anthropic's effort page and OpenRouter's listing: medium for every model but Fable. `max` is documented
+  // and not offered on any of them.
+  it.each([
+    ['claude-sonnet-5-6', 'anthropic/claude-sonnet-5.6', 'medium'],
+    ['claude-opus-5-6', 'anthropic/claude-opus-5.6', 'medium'],
+    ['claude-fable-5-2', 'anthropic/claude-fable-5.2', 'high'],
+    ['claude-haiku-5-5', 'anthropic/claude-haiku-5.5', 'medium']
+  ] as const)('%s offers one set of levels on both routes and names its default', (id, or, dflt) => {
+    const direct = findModel(id, 'anthropic')
+    const routed = findModel(or, 'openrouter')
+    expect([direct.id, routed.id]).toEqual([id, or])
+    expect(direct.reasoningEfforts).toEqual(['low', 'medium', 'high', 'xhigh'])
+    expect(routed.reasoningEfforts).toEqual(direct.reasoningEfforts)
+    expect([direct.defaultEffort, routed.defaultEffort]).toEqual([dflt, dflt])
+    expect(routed.intelligence).toBe(direct.intelligence)
+  })
+
   // Every level of the vocabulary sent to every Mistral row on 2026-12-03: these are the ones it took.
   it.each([
     ['mistral-large-4-0', ['low', 'medium', 'high'], 'high'],
@@ -313,7 +331,7 @@ describe('reasoning effort per row', () => {
       AI_MODELS.filter((m) => m.researchEffort)
         .map((m) => `${m.id}:${m.researchEffort}`)
         .sort()
-    ).toEqual(['claude-haiku-5-5:high', 'claude-sonnet-5-5:high'])
+    ).toEqual(['claude-haiku-5-5:high', 'claude-sonnet-5-6:high'])
   })
 
   it('puts the chat floor on GPT-6 Luna alone, on both routes, and leaves it the cheap roles', () => {
@@ -348,7 +366,8 @@ describe('the pace word in a descriptor', () => {
     )
     for (const [id, t] of Object.entries(RUN_TIMES)) {
       expect(AI_MODELS.map((m) => m.id)).toContain(id)
-      expect(defaultChats, id).toContain(t.reference)
+      // A default that has since retired still stands for the runs made against it.
+      expect(defaultChats, id).toContain(RETIRED_MODELS[t.reference] ?? t.reference)
       expect(t.studies.length, id).toBeGreaterThanOrEqual(MIN_STUDIES)
       expect(t.minutes, id).toHaveLength(t.studies.length)
       expect(t.referenceMinutes, id).toHaveLength(t.studies.length)

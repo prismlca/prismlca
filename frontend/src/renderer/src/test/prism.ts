@@ -75,7 +75,7 @@ export interface PrismFixture {
 
 const DEFAULT_SETTINGS: Record<string, unknown> = {
   provider: 'openrouter',
-  model: 'anthropic/claude-sonnet-5.5',
+  model: 'anthropic/claude-sonnet-5.6',
   writerModel: '',
   researchModel: '',
   maxCostUsd: 2,

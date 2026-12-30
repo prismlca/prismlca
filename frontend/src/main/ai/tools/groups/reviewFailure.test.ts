@@ -87,7 +87,7 @@ describe('a review without a result is not run again on an unchanged model', () 
   it('runs again with another review model', async () => {
     const { state, call } = chat('chat-3')
     await call()
-    state.reviewModel = 'claude-sonnet-5-5'
+    state.reviewModel = 'claude-sonnet-5-6'
     await call()
     expect(state.reviews).toBe(2)
   })

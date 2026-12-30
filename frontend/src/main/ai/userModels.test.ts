@@ -12,7 +12,7 @@ import type { AiModel } from './models'
  * refusals, not the happy path. Every limit traces to a finding of an adversarial review of the
  * custom-model design.
  */
-const BUILTIN = new Set(['z-ai/glm-5.3', 'anthropic/claude-opus-5.5'])
+const BUILTIN = new Set(['z-ai/glm-5.3', 'anthropic/claude-opus-5.6'])
 const dir = mkdtempSync(join(tmpdir(), 'prism-usermodels-'))
 
 let n = 0

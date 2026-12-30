@@ -31,7 +31,7 @@ import {
  */
 const MODELS = [
   {
-    id: 'anthropic/claude-sonnet-5.5',
+    id: 'anthropic/claude-sonnet-5.6',
     label: 'Sonnet 5 (Claude)',
     descriptor: 'balanced',
     selectable: true,
@@ -253,11 +253,11 @@ describe('Settings → Reset AI settings puts the AI pages back to their default
     })
     const chat = await screen.findByRole('combobox', { name: 'Chat model' })
     // A model whose catalogue row has the plan tool off: unticked, and ticking it stores the exception.
-    await user.selectOptions(chat, 'anthropic/claude-sonnet-5.5')
+    await user.selectOptions(chat, 'anthropic/claude-sonnet-5.6')
     const box = await screen.findByRole('checkbox', { name: 'Task plan beside the chat' })
     expect(box).not.toBeChecked()
     await user.click(box)
-    expect(prism.settings.planToolByModel).toEqual({ 'anthropic/claude-sonnet-5.5': true })
+    expect(prism.settings.planToolByModel).toEqual({ 'anthropic/claude-sonnet-5.6': true })
     // Back to the catalogue's choice: the exception goes, nothing is stored.
     await user.click(box)
     expect(prism.settings.planToolByModel).toEqual({})

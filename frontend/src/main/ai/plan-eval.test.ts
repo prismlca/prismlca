@@ -239,7 +239,7 @@ const RUNS: RunSpec[] = [
   { key: 'b-glm-noplan', model: 'z-ai/glm-5.3-flash', planTool: false, maxCostUsd: 3 },
   {
     key: 'c-sonnet',
-    model: 'anthropic/claude-sonnet-5.5',
+    model: 'anthropic/claude-sonnet-5.6',
     planTool: null,
     // Sonnet gets the rest of the budget, less one round's margin — the breaker checks AFTER a round.
     maxCostUsd: (left) => Math.max(0.5, Math.min(14, left - 1))
