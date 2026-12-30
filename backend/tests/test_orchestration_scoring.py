@@ -174,6 +174,11 @@ def test_a_declared_count_is_a_basis_of_its_own_and_leaves_the_amount_estimated(
     count = {"value": 20.0, "unit": "Wl", "kind": "count"}
     assert scoring.per_quantity(0.8, count, {"amount": 1, "unit": "unit"}) == (0.04, "Wl")
     assert scoring.per_quantity(0.8, count, {"amount": 2, "unit": "piece"}) == (0.02, "Wl")
+    assert scoring.per_quantity(0.8, count, {"amount": 1, "unit": "WL"}) == (0.8, "Wl")
+    # A piece is the whole pack, also where the content is counted in pieces: 0.8 for a pack of 20 is 0.04 each.
+    pieces = {"value": 20.0, "unit": "piece", "kind": "count"}
+    assert scoring.per_quantity(0.8, pieces, {"amount": 1, "unit": "piece"}) == (0.04, "piece")
+    assert scoring.per_quantity(0.8, {**pieces, "unit": "St"}, {"amount": 1, "unit": "St"}) == (0.04, "St")
     # Only a quantity marked as a count is one: an unknown unit is never taken for a basis.
     assert scoring.per_quantity(0.8, {"value": 20.0, "unit": "Wl"}, {"amount": 1, "unit": "unit"}) == (None, None)
     # A model of a mass stays per kg, whatever the data count.

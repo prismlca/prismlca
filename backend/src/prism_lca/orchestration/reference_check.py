@@ -49,15 +49,6 @@ def unit_factor(source: str, target: str) -> float | None:
 _BASIS_WORD = {"kg": "net mass", "l": "volume", "m²": "area", "m": "length"}
 
 
-#: How a model or a product list writes one product as sold.
-PIECE_UNITS = frozenset({"", "unit", "units", "piece", "pieces", "pc", "pcs", "pce", "item", "items", "ea", "each",
-                         "stück", "stücke", "stueck", "stk", "st"})
-
-
-def is_piece(unit: str | None) -> bool:
-    return str(unit or "").strip().rstrip(".").casefold() in PIECE_UNITS
-
-
 def per_piece(score: float, reference: dict, quantities: dict[str, Any]) -> tuple[float | None, str]:
     """The model's result for one piece as sold: a model of a mass, volume, area or length (1 kg, 250 ml, 1 meter) is
     scaled by the product data's quantity in the same basis, one of the unit the product data count the content in
@@ -76,7 +67,7 @@ def per_piece(score: float, reference: dict, quantities: dict[str, Any]) -> tupl
         return per * quantities[basis], ""
     pieces = amount if isinstance(amount, int | float) and not isinstance(amount, bool) and amount > 0 else 1.0
     count = quantities.get("count")
-    if count and not is_piece(unit) and scoring.basis_key(unit) == scoring.basis_key(count["unit"]):
+    if count and not scoring.is_piece(unit) and scoring.basis_key(unit) == scoring.basis_key(count["unit"]):
         return score / float(pieces) * count["value"], ""
     return score / float(pieces), ""
 

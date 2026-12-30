@@ -7,6 +7,7 @@
  *
  * Text a model reads, so English, and tested on a model before it changed.
  */
+import { asSold } from './asSold'
 import { auditOfTurn, graph, parameters, referenceCandidates, type Transport } from './coreCalls'
 import { familyCheckBlock } from './familyCheck'
 import { copyStartBlock, precedentBlock } from './precedentBriefing'
@@ -73,7 +74,7 @@ function profileBlock(rev: number, p: Profile): string {
     `Method settings (binding): Purpose: ${p.purpose || '(not stated)'}. Background: ${p.background?.database || '(not set)'}. ` +
       `Methods: ${list(p.methods)}.`,
     `Functional unit: ${fu.primary || '(not set)'}${fu.secondary ? ` (also report ${fu.secondary})` : ''}. ` +
-      `System boundary: ${p.boundary || '(not set)'}.`,
+      `${[asSold(fu.primary), `System boundary: ${p.boundary || '(not set)'}.`].filter(Boolean).join(' ')}`,
     `Life-cycle stages, tag them with these values only: ${list(p.stages)}.`,
     `Electricity: ${p.electricity || '(not set)'}. Country of sale: ${p.country_of_sale || '(not set)'}. ` +
       `Web research: ${p.web_research ? 'on' : 'off'}.`,

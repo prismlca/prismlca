@@ -415,6 +415,15 @@ def basis_key(basis: str) -> str:
     return basis if basis.strip() in CASED_UNITS else basis.casefold()
 
 
+#: How a model or a product list writes one product as sold.
+PIECE_UNITS = frozenset({"", "unit", "units", "piece", "pieces", "pc", "pcs", "pce", "item", "items", "ea", "each",
+                         "stück", "stücke", "stueck", "stk", "st"})
+
+
+def is_piece(unit: str | None) -> bool:
+    return str(unit or "").strip().rstrip(".").casefold() in PIECE_UNITS
+
+
 def per_quantity(score_value: Any, quantity: dict | None, reference: dict | None = None) -> tuple[float | None, str | None]:
     """A result per kg, l, m² or m of product, or per counted unit.
 
@@ -436,9 +445,11 @@ def per_quantity(score_value: Any, quantity: dict | None, reference: dict | None
         return float(score_value) / (float(amount) * factor), basis
     if not quantity:
         return None, None
-    if quantity.get("kind") == "count" and unit and basis_key(unit) == basis_key(str(quantity.get("unit") or "")):
+    if (quantity.get("kind") == "count" and not is_piece(unit)
+            and basis_key(unit) == basis_key(str(quantity.get("unit") or ""))):
         # A model of the counted unit itself (1 Wl) is already per that unit: divided by its own amount, never by
-        # the pack's count again.
+        # the pack's count again. A piece is the product as sold, also where the content is counted in pieces
+        # (reference_check.py ``per_piece``).
         if not isinstance(amount, (int, float)) or isinstance(amount, bool) or amount <= 0:
             return None, None
         return float(score_value) / float(amount), quantity["unit"]
