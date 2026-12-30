@@ -141,7 +141,7 @@ input.props-amt:focus { outline: none; border-color: var(--green); }
 
 /* Confirmation window */
 .confirm-modal { width: min(420px, 92vw); }
-.confirm-msg { font-size: var(--fs-body); color: var(--text); line-height: 1.5; margin: 0 0 6px; }
+.confirm-msg { font-size: var(--fs-body); color: var(--text); line-height: 1.5; margin: 0 0 6px; white-space: pre-line; }
 
 
 /* Flow-properties sheet: the body scrolls (the table no longer does on its own), and the table's top

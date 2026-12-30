@@ -32,7 +32,7 @@ describe('frameSettings', () => {
   it('names each setting the person made, in the profile’s own words, each under its tag', () => {
     expect(lines(PROFILE, [{ id: 'R1', text: 'Packaging always has its own process.' }, ''])).toEqual([
       '- [S1] Goal of the study, word for word the same in every model of the run: “Screening footprints of the range, as an overview.”',
-      '- [S2] Functional unit: 1 piece as sold; also reported 100 ml',
+      '- [S2] Functional unit: 1 piece as sold; also reported 100 ml; “As sold” means the whole article this product’s data describes: every item its content counts, with the packaging; a pack of 20 items is one piece.',
       '- [S3] System boundary: cradle-to-grave',
       '- [S4] Life-cycle stages: materials, packaging',
       '- [S5] Background database: background 3.x',
@@ -43,6 +43,12 @@ describe('frameSettings', () => {
       "- [S10] Distribution: 500 km by lorry, where the product's data says nothing",
       '- [S11] Fixed rule R1: Packaging always has its own process.'
     ])
+  })
+
+  it('explains “as sold” only for one whole article, never against the profile’s own words', () => {
+    const own = '1 kg of product as sold, excluding packaging'
+    expect(lines({ functional_unit: { primary: own } })[0]).toBe(`- [S1] Functional unit: ${own}`)
+    expect(lines({ functional_unit: { primary: '1 diaper' } })[0]).toBe('- [S1] Functional unit: 1 diaper')
   })
 
   it('numbers only the settings that were made, so a tag means what this profile set', () => {

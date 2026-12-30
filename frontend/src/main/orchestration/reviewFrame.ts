@@ -22,6 +22,7 @@
  * Text a model reads, so English, and tested on a model before it changed — with the case where the
  * model breaks a setting, which must stay a finding.
  */
+import { asSold } from './asSold'
 import { allowedSources } from './briefing'
 import type { Briefing, Profile } from './runRecords'
 
@@ -63,7 +64,9 @@ export function frameSettings(p: Profile, rules: Briefing['rules']['rules'] = []
     [
       'Functional unit',
       'Functional unit',
-      [fu.primary, fu.secondary ? `also reported ${fu.secondary}` : ''].filter(Boolean).join('; ')
+      [fu.primary, fu.secondary ? `also reported ${fu.secondary}` : '', asSold(fu.primary)]
+        .filter(Boolean)
+        .join('; ')
     ],
     ['System boundary', 'System boundary', p.boundary ?? ''],
     ['Life-cycle stages', 'Life-cycle stages', (p.stages ?? []).join(', ')],

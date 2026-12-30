@@ -30,11 +30,11 @@ function whyText(pilots: NonNullable<RunPreview['pilots']>): string {
     if (why) byReason.set(why, [...(byReason.get(why) ?? []), x.product ?? 'a product'])
   }
   if (!byReason.size) return ''
-  if (pilots.length === 1) return ` Why this one: ${[...byReason.keys()][0]}.`
+  if (pilots.length === 1) return `\n\nWhy this one: ${[...byReason.keys()][0]}.`
   const each = [...byReason].map(
     ([why, names]) => `${names.length > 2 ? `${names.length} pilots` : names.join(' and ')}: ${why}`
   )
-  return ` Why these: ${each.join('; ')}.`
+  return `\n\nWhy these: ${each.join('; ')}.`
 }
 
 /** Which products the run builds first, and when the rest follow (pilots.py in the backend). */
@@ -134,14 +134,21 @@ function leftOutText(p: RunPreview): string {
   )
 }
 
+/** Each subject as a paragraph of its own (the dialog keeps the breaks): for a large list one run of text is unreadable. */
+const paragraphs = (...parts: string[]): string =>
+  parts
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .join('\n\n')
+
 export function previewText(p: RunPreview, provider?: string): string {
-  return (
-    moneyText(p, 'built') +
-    leftOutText(p) +
-    pilotText(p) +
-    researchText(p) +
-    FILED_TEXT +
-    (provider ? sentText(provider) : '')
+  return paragraphs(
+    moneyText(p, 'built'),
+    leftOutText(p),
+    pilotText(p),
+    researchText(p),
+    FILED_TEXT,
+    provider ? sentText(provider) : ''
   )
 }
 
@@ -168,7 +175,11 @@ export function workOrderText(p: WorkOrderPreview, provider?: string): string {
     ? ` ${p.ending === 1 ? 'One target ends' : `${p.ending} targets end`} at once: skipped, already as planned, ` +
       'waiting for your decision, or held by another run.'
     : ''
-  return `${ai}${planned}${ending} ${moneyText(p, 'changed')}${provider ? workOrderSentText(provider) : ''}`
+  return paragraphs(
+    `${ai}${planned}${ending}`,
+    moneyText(p, 'changed'),
+    provider ? workOrderSentText(provider) : ''
+  )
 }
 
 /** A product's cap as the sentence names it: the profile's, or the default where the profile sets none. */

@@ -90,7 +90,7 @@ page writes a model.
   answered" per entry ("applied", "already followed", "does not apply", "unclear, still open", "unclear, contradicts K-…", with the reason). A
   batch run that builds models proposes this draft when it ends and an entry is open for one of its portfolio's
   models; the profile without the knowledge base as a source refuses it.
-- "Build models" first asks: how many products are built at a time, each product's cap (named as the default
+- "Build models" first asks, each subject in a paragraph of its own: how many products are built at a time, each product's cap (named as the default
   where the profile leaves it at 0, and a follower's as a pilot's where it has none of its own), the budget, and
   how far over its budget the run can end at most ("At worst it ends $x over its budget, as long as no
   request costs more than $y"), and which pilots it builds first ("It builds one pilot first (…) and then

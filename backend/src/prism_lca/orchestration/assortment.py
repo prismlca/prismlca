@@ -118,7 +118,7 @@ def _per_sold(score: float, e: dict, unit: str, now: dict) -> tuple[float | None
     ref_unit = str(reference.get("unit") or "").strip()
     count = now.get("count")
     counted = bool(count) and scoring.basis_key(count["unit"]) == scoring.basis_key(ref_unit)
-    if not (reference_check.is_piece(ref_unit) or scoring.reference_basis(ref_unit) or counted):
+    if not (scoring.is_piece(ref_unit) or scoring.reference_basis(ref_unit) or counted):
         return None, None, (f"The model is for {reference['amount']:g} {ref_unit}, and the product data do not say how "
                             "many a piece holds.")
     per, why = reference_check.per_piece(score, reference, now)
@@ -142,7 +142,7 @@ def _line(e: dict, facts: dict, figures: dict, last: dict | None, key: str | Non
     if current:
         column = last["units"]["column"]
         line |= {"units": sold["value"], "sales_unit": _sales_unit(sold, column), "delivery": last["units"]["file"]}
-        if reference_check.is_piece(line["sales_unit"]):
+        if scoring.is_piece(line["sales_unit"]):
             line["pieces"] = max(sold["value"], 0.0)  # more returned than sold is nothing sold
     v = e["values"].get(key) if key else None
     now = facts["quantities"]
