@@ -381,6 +381,8 @@ export const attempts = {
       state: string
       created: boolean
       adapts?: { marker: string; target: AssumptionTarget; statement: string }
+      /** The range the record ended up with: the worker's, the knowledge entry's or the replaced one's. */
+      range?: { low: number; high: number; range_basis?: string | null }
     }>(api, 'POST', `${R}/attempts/${enc(attemptId)}/assumptions`, body),
   rendered: (api: Transport, assumptionId: string) =>
     call<{ rendered: boolean }>(api, 'POST', `${R}/assumptions/${enc(assumptionId)}/rendered`),

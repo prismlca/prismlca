@@ -211,7 +211,8 @@ page writes a model.
   <product> has its priority" (opens the reasons, "Why this priority": a reason that counts open findings or
   assumptions lists them under it, a list named after the reason — "Review findings left open" (each with its
   grade, "F1 · Blocking", heaviest first; "Worth a look" and "Run settings" are listed but add no points),
-  "Assumptions";
+  "Assumptions", each labelled with how far its plausible range moves the lead result ("moves it up to 3%", the range
+  beside it) or, without a calculated range, with its input's share of it);
   then the worker's summary, in its own words), the lead result, the worker's own score, "Open the model
   <product>", "Accept <product>", "Select <product> for accepting".
 - Results tab: "Spread per family" (median, lowest and highest of the lead indicator, per piece as built,

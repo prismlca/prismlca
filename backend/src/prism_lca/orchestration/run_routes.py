@@ -137,6 +137,10 @@ class AssumeBody(BaseModel):
     statement: str = Field(min_length=1, max_length=2000)
     value: float | None = None
     unit: str | None = Field(default=None, max_length=40)
+    #: The plausible range of value, in its unit, with where the bounds come from (assumption_range.py).
+    low: float | None = None
+    high: float | None = None
+    range_basis: str | None = Field(default=None, max_length=500)
     basis: str = Field(default="", max_length=2000)
     knowledge_id: str | None = Field(default=None, max_length=60)
     adapts: str | None = Field(default=None, max_length=20)  # the marker of an inherited assumption
@@ -339,7 +343,8 @@ def book(attempt_id: str, body: LedgerBody) -> dict:
 
 @router.post("/attempts/{attempt_id}/assumptions", summary="Record an assumption (pending until in the model)")
 def assume(attempt_id: str, body: AssumeBody) -> dict:
-    extra = body.model_dump(include={"value", "unit", "basis", "knowledge_id", "adapts"}, exclude_none=True)
+    extra = body.model_dump(include={"value", "unit", "low", "high", "range_basis", "basis", "knowledge_id", "adapts"},
+                            exclude_none=True)
     return worker_notes.add_assumption(attempt_id, body.target, body.statement, extra)
 
 

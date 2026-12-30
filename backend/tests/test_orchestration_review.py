@@ -151,7 +151,7 @@ def test_published_models_keep_their_results_and_the_queue_scores_them(client, p
     assert scores[by_name["Shampoo 2"]]["light"] == "green"
 
     q = _queue(client, pid)
-    assert q["thresholds"] == {"red": 75, "yellow": 25} and q["lead"] == GWP
+    assert q["thresholds"] == {"red": 60, "yellow": 25} and q["lead"] == GWP
     assert q["groups"]["red"] == []
     # Confident but odd needs a priority of 50 too: Shampoo 9 (40) and Shampoo 8 (35) stay out, though sure of
     # themselves.

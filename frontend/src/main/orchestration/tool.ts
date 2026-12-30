@@ -117,12 +117,16 @@ Actions:
   accepted models) with their assumptions and the entries they used; with database, how that one is
   built. Examples to learn from, not templates: this product's own data wins.
 - rules: the fixed rules again, with their ids.
-- assume {target, statement, value?, unit?, basis, knowledge_id?, adapts?, drop?}: an assumption for THIS
-  product, also where it departs from an entry that holds for the others. knowledge_id names an entry
+- assume {target, statement, value?, unit?, low?, high?, range_basis?, basis, knowledge_id?, adapts?, drop?}: an
+  assumption for THIS product, also where it departs from an entry that holds for the others. knowledge_id names an entry
   the assumption rests on, never one it departs from: naming it records that your model uses it. It
   is written into the model as a marked block in the comment of the exchange or process, or in the
   description of the parameter — you do not write it there yourself, and editing that comment or
-  description keeps the block. target is {kind: "exchange", database, code, exchange: <the exchange's
+  description keeps the block. low and high: the plausible range of value for this product, in its unit,
+  as far as you can give a reason for both bounds (the product data, a source, similar products), and
+  range_basis says in a few words what that reason is; the range need not be symmetric. Leave all three out
+  when there is no such reason, and for a choice without a number. Record one quantity per call: a recipe
+  of several shares is one assumption for each. target is {kind: "exchange", database, code, exchange: <the exchange's
   uid>}, {kind: "process", database, code} or {kind: "parameter", database, name}. Record it after the
   exchange, process or parameter exists. To change an assumption — yours or one your model inherited —
   name its marker: adapts: "<marker>" records it again (new wording or value; the old block goes;
@@ -385,6 +389,10 @@ export function orchestrationTool(deps: ToolDeps): Tool {
             value: { type: 'number' },
             unit: { type: 'string' },
             basis: { type: 'string' },
+            range_basis: {
+              type: 'string',
+              description: 'assume, with low and high: where the two bounds come from, in a few words.'
+            },
             knowledge_id: { type: 'string' },
             question: { type: 'string' },
             affects: { type: 'string' },

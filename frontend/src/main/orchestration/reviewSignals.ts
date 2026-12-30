@@ -13,7 +13,8 @@
  * A parameter of the model gets its share from one
  * sensitivity run over the assumed parameters: the lead result's relative change per relative change of the
  * parameter, the larger side — for a parameter that scales one input, that input's share. Anything neither
- * can place stays unknown, and the backend counts it in full.
+ * can place stays unknown, and the backend counts it in full. An assumption with a plausible range is measured on
+ * that range as well (assumedRange.ts).
  */
 import {
   contribution as analyse,
@@ -23,6 +24,7 @@ import {
   type ReviewEvidence,
   type Transport
 } from './coreCalls'
+import { movesOf } from './assumedRange'
 import { modelMarkers } from './assumptions'
 import { isStanding, type Assumption } from './runRecords'
 
@@ -44,7 +46,8 @@ export interface ReviewSignals {
   reference: { code: string; amount: number; unit: string; name: string }
   results: Array<{ method: string[]; score: number | null; unit: string }>
   lead: string[] | null
-  assumptions: Array<{ id: string; share: number | null; share_basis: string }>
+  /** `move`: how far the plausible range moves the lead result, where it could be calculated. */
+  assumptions: Array<{ id: string; share: number | null; share_basis: string; move?: number }>
   deviations: string[]
 }
 
@@ -170,6 +173,7 @@ export async function collectSignals(
   const standing = await standingAssumptions(api, database, all)
   let contribution: Contribution | null = null
   let elastic = new Map<string, number>()
+  let moves = new Map<string, number>()
   if (lead && ref?.code) {
     // A share that cannot be measured stays unknown and counts in full.
     if (standing.some((a) => a.target.kind !== 'parameter'))
@@ -187,6 +191,12 @@ export async function collectSignals(
         elastic = elasticities(
           await tornado<Tornado>(api, database, ref.code, lead, names, STEP).catch(() => null)
         )
+      const held = new Map(
+        own.flatMap((p) =>
+          typeof p.amount === 'number' ? [[p.name, { value: p.amount, unit: p.unit }] as const] : []
+        )
+      )
+      moves = await movesOf(api, database, ref.code, lead, standing, held)
     }
   }
   const findings = measured.review?.findings ?? []
@@ -201,7 +211,10 @@ export async function collectSignals(
     reference: { code: ref?.code ?? '', amount: 1, unit: ref?.unit ?? '', name: ref?.name ?? '' },
     results: (measured.results ?? []).map((r) => ({ method: r.method, score: r.score, unit: r.unit ?? '' })),
     lead,
-    assumptions: sharesOf(contribution, database, standing, elastic),
+    assumptions: sharesOf(contribution, database, standing, elastic).map((a) => {
+      const move = moves.get(a.id)
+      return move === undefined ? a : { ...a, move }
+    }),
     // The profile gate refuses what deviates; a flagged, justified deviation has no record yet.
     deviations: []
   }

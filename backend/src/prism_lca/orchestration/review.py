@@ -84,7 +84,8 @@ def method_key(method: Any) -> str:
 def clean_signals(conn: sqlite3.Connection, raw: Any, binding_id: str | None = None) -> dict:
     """The signals as they are kept: known fields with their types, sizes bounded. Each assumption is checked
     against the records (it must be one of them) and marked ``sourced`` when it rests on a knowledge entry
-    that is not an estimate — the half weight of the priority's A."""
+    that is not an estimate — the half weight of the priority's A. One whose range was measured (``move``) keeps the
+    range with it, for a person to read."""
     raw = raw if isinstance(raw, dict) else {}
     out: dict[str, Any] = {}
     h = raw.get("health") if isinstance(raw.get("health"), dict) else {}
@@ -112,13 +113,16 @@ def clean_signals(conn: sqlite3.Connection, raw: Any, binding_id: str | None = N
         if row is None:
             continue
         target, body = _load(row["target"]) or {}, _load(row["body"]) or {}
-        share = _num(a.get("share"))
+        share, move = _num(a.get("share")), _num(a.get("move"))
+        ranged = move is not None and _num(body.get("low")) is not None and _num(body.get("high")) is not None
         assumptions.append({
             "id": row["id"],
             "input": "|".join(str(target.get(k) or "") for k in ("kind", "code", "exchange", "name")),
             "share": share,
             "share_basis": str(a.get("share_basis") or "")[:40],
             "sourced": _sourced(conn, body.get("knowledge_id"), binding_id),
+            **({"move": abs(move), "low": body["low"], "high": body["high"],
+                "unit": str(body.get("unit") or "")[:40]} if ranged else {}),
         })
     out["assumptions"] = assumptions
     return out
@@ -525,7 +529,8 @@ def _score_all(entries: list[dict], refs: dict, limits: dict) -> None:
         for pid in sorted(partners.get(e["product_id"], ())):
             other = by_product[pid]
             opq = other.get("per_quantity") if other["kind"] == "published" else None
-            if pq and opq and scoring.basis_key(opq["basis"]) == scoring.basis_key(pq["basis"]):
+            if pq and opq and scoring.basis_key(opq["basis"]) == scoring.basis_key(pq["basis"]) \
+                    and scoring.packed_alike(quantities, other.get("quantities") or {}):
                 line = scoring.near_duplicate_points(pq["value"], opq["value"], other["name"] or other["key"],
                                                      pq["basis"])
                 if line:

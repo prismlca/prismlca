@@ -11,9 +11,11 @@ H  health: 25 per error (at most 50) + 4 per warning (at most 16)
 R  findings of the last AI review left open, by the reviewer's grade: 25 per "Blocking" (at most 50)
    + 2 per "Should fix" (at most 10); "Worth a look", doubts about the run's settings and the finding about the
    literature range (C counts that) 0; a finding whose grade is not known counts as "Should fix". What was fixed or rejected counts nothing
-A  assumptions by weight: sum over the inputs they touch of min(1, |share|) × 40 × q (at most 40);
-   share = the input's part of the lead method's result (1 when it is not known), q = 1 for an estimate,
-   0.5 when it rests on a knowledge entry with a source; several assumptions on one input count once
+A  assumptions, at most 40, in two parts added up. Those whose plausible range was calculated: a point per percent
+   the range moves the lead result, several combined as the root of their squares. All others — no range, no number,
+   a range that could not be calculated — count in full: min(1, |share|) × 40 × q each, share = the input's part of
+   the lead method's result (1 when it is not known), q = 1 for an estimate, 0.5 when it rests on a knowledge entry
+   with a source. Several assumptions on one input count once
 M  the product data gives neither net mass nor volume ....... 15 (a gross weight, an area, a length or a count
    alone does not count)
 D  a deviation from the profile the worker flagged ......... 5 each (at most 15)
@@ -25,7 +27,8 @@ C  off a reference value (reference_check.py): the distance outside it as a fact
    the larger of them, as one result off both its family's median and its anchor is one finding; a literature range
    from a single study counts with fewer points, and one built only from bounds (studies with a wider or narrower
    boundary) is open on the side no study bounds, so it counts only in the direction the studies are sure of
-X  near-duplicate differs from its partner by more than 30 % (per kg, l, m², m or counted unit) ... 15
+X  near-duplicate differs from its partner by more than 30 % (per kg, l, m², m or counted unit), both packed alike
+   as far as their gross weights tell: a bottle and its refill pouch differ by nature ... 15
 L  how the run went: 5 per failed gate round, 10 when the cost cap stopped an attempt, 25 when the worker discarded
    the copy it started as (precedents.py): its reason may say the product is in the wrong family, so the model is
    yellow on its own and a person reads the reason
@@ -48,12 +51,12 @@ from typing import Any
 from prism_lca.orchestration.normalize import CASED_UNITS, unit_key
 from prism_lca.orchestration.normalize import UNITS as IMPORT_UNITS
 
-#: The thresholds a portfolio starts with. A model built on estimates whose review left findings open reaches
-#: 50 with nothing odd about it (A at 40, R at 10): that is yellow. Red starts above it, so it takes something
-#: heavier — a failed gate, a blocking finding or an outlier on top. No component but the gates turns a model red
-#: alone: health reaches 66 at most, the review findings 60, an outlier or a reference value 50. One open blocking
-#: finding alone reaches yellow, so such a model is never among the green ones accepted together.
-DEFAULT_THRESHOLDS = {"red": 75, "yellow": 25}
+#: The thresholds a portfolio starts with. A model whose assumptions count in full and whose review left lesser
+#: findings open reaches 50 with nothing odd about it (A at 40, R at 10): that is yellow. Red starts above it, so it
+#: takes something heavier on top: a blocking finding, an outlier. Failed gates turn a model red alone; so do two health
+#: errors with three warnings, and two blocking findings with five lesser ones. One open blocking finding alone reaches yellow, so
+#: such a model is never among the green ones accepted together.
+DEFAULT_THRESHOLDS = {"red": 60, "yellow": 25}
 #: A family needs this many models with a comparable result before a gross outlier — another sign, a zero, a
 #: factor of ten — means anything. With two the median is their average, which the larger one dominates: the
 #: smaller would be flagged whichever of them is wrong. From three on the middle models set it, not an extreme one.
@@ -63,6 +66,9 @@ FAMILY_MIN_GROSS = 3
 FAMILY_MIN_MODERATE = 6
 #: Near-duplicates whose results per kg, l, m², m or counted unit differ by more than this share are worth a look.
 NEAR_DUPLICATE_SPREAD = 0.30
+#: Near-duplicates are packed alike when their gross weights per content differ by at most this share. A bottle
+#: and a refill pouch of the same liquid are further apart than that.
+PACKED_ALIKE = 0.05
 
 
 #: Items a reason lists at most (open findings, assumptions); the detail counts them all.
@@ -147,51 +153,68 @@ def blocking_open(signals: dict) -> bool:
 def assumption_points(assumptions: list[dict]) -> dict | None:
     """``assumptions``: one entry per assumption with ``input`` (what it touches), ``share`` (that input's
     part of the lead result, None when unknown) and ``sourced`` (it rests on a knowledge entry that is not an
-    estimate); ``statement``, where the caller read it, is listed with its share."""
+    estimate); ``move`` where its plausible range was calculated: the larger relative change of the lead result over
+    it. ``statement``, where the caller read it, is listed with its weight."""
     by_input: dict[str, dict] = {}
     for a in assumptions:
-        key = str(a.get("input") or a.get("id") or "")
-        share = a.get("share")
-        share = 1.0 if share is None or not isinstance(share, (int, float)) or not math.isfinite(share) else share
-        weight = min(1.0, abs(float(share)))
-        q = 0.5 if a.get("sourced") else 1.0
-        cur = by_input.get(key)
-        # Several assumptions on one input count once, at the weightier of them.
-        if cur is None or weight * q > cur["weight"] * cur["q"]:
-            by_input[key] = {"weight": weight, "q": q, "known": a.get("share") is not None}
+        one = by_input.setdefault(str(a.get("input") or a.get("id") or ""), {"move": None, "whole": None, "share": 0.0})
+        move, share = _finite(a.get("move")), _finite(a.get("share"))
+        if move is not None:
+            one["move"] = max(one["move"] or 0.0, abs(move))
+            continue
+        weight = (min(1.0, abs(share)) if share is not None else 1.0) * 40 * (0.5 if a.get("sourced") else 1.0)
+        if one["whole"] is None or weight > one["whole"]:
+            one["whole"], one["share"] = weight, share
     if not by_input:
         return None
-    total = sum(v["weight"] * 40 * v["q"] for v in by_input.values())
-    points = min(40, round(total))
+    # An input counts once. An assumption without a calculated range on it keeps the whole input out of the combined
+    # ranges: what is known of one of its assumptions says nothing about the other.
+    ranged = [v for v in by_input.values() if v["whole"] is None]
+    whole = [v for v in by_input.values() if v["whole"] is not None]
+    together = math.hypot(*(v["move"] for v in ranged))
+    points = round(min(40.0, 100 * min(1.0, together) + sum(max(v["whole"], min(40.0, 100 * (v["move"] or 0.0)))
+                                                           for v in whole)))
     if not points:
         return None
-    unknown = sum(1 for v in by_input.values() if not v["known"])
-    heavy = sorted(by_input.values(), key=lambda v: -v["weight"] * v["q"])[0]
-    detail = f"{len(assumptions)} assumption(s) on {len(by_input)} input(s); the weightiest carries " \
-             f"{heavy['weight']:.0%} of the lead result"
-    if unknown:
-        detail += f"; {unknown} input(s) without a known share, counted in full"
-    return _line("assumptions", points, detail + ".", _assumption_items(assumptions))
+    parts = [f"{len(assumptions)} assumption(s) on {len(by_input)} input(s)"]
+    if ranged:
+        parts.append(f"the plausible ranges of {len(ranged)} move the lead result by {together:.0%}, combined "
+                     "as the root of their squares")
+    if whole:
+        heavy = max(1.0 if v["share"] is None else min(1.0, abs(v["share"])) for v in whole)
+        parts.append(f"{len(whole)} without a calculated range, the weightiest carrying {heavy:.0%} of the lead result")
+    if unknown := sum(1 for v in whole if v["share"] is None):
+        parts.append(f"{unknown} input(s) without a known share, counted in full")
+    return _line("assumptions", points, "; ".join(parts) + ".", _assumption_items(assumptions))
+
+
+def _finite(value: Any) -> float | None:
+    ok = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    return float(value) if ok else None
 
 
 def _assumption_items(assumptions: list[dict]) -> list[dict]:
-    """Each assumption as a person reads it: its input's share of the lead result, then what it assumes —
-    weightiest first."""
-    def share(a: dict) -> float | None:
-        s = a.get("share")
-        return abs(float(s)) if isinstance(s, (int, float)) and math.isfinite(s) else None
+    """Each assumption as a person reads it: how far its range moves the lead result, or its input's share of it,
+    then what it assumes — weightiest first."""
+    def weight(a: dict) -> float:
+        move, share = _finite(a.get("move")), _finite(a.get("share"))
+        return min(40.0, 100 * abs(move)) if move is not None else 40 * (1.0 if share is None else min(1.0, abs(share)))
 
     items = []
-    for a in sorted(assumptions, key=lambda a: -(share(a) if share(a) is not None else 1.0)):
-        s = share(a)
+    for a in sorted(assumptions, key=lambda a: -weight(a)):
+        move, share = _finite(a.get("move")), _finite(a.get("share"))
         parts = str(a.get("input") or "").split("|")
         name = parts[3] if len(parts) == 4 and parts[0] == "parameter" else ""
         text = str(a.get("statement") or "").strip() or name or str(a.get("id") or "")
         if name and text != name:
             text = f"{name}: {text}"
+        if move is not None and _finite(a.get("low")) is not None and _finite(a.get("high")) is not None:
+            text += f" (plausible: {a['low']:g} to {a['high']:g}{' ' + a['unit'] if a.get('unit') else ''})"
         if a.get("sourced"):
             text += " (rests on a knowledge entry with a source)"
-        items.append({"label": f"{min(1.0, s):.0%}" if s is not None else "share unknown", "text": text})
+        label = f"moves it up to {abs(move):.0%}" if move is not None else (
+            f"{min(1.0, abs(share)):.0%}" if share is not None else "share unknown")
+        items.append({"label": label, "text": text})
     return items
 
 
@@ -266,6 +289,16 @@ def outlier_points(value: float | None, median: float | None, members: int, basi
     return _line("outlier", points, f"Lead result per {basis} is {10 ** ratio:.1f}× "
                                     f"{'above' if abs(value) > abs(median) else 'below'} the family's median "
                                     f"({_num(value)} against {_num(median)}, {members} models).")
+
+
+def packed_alike(one: dict, other: dict) -> bool:
+    """Whether two products' packaging weighs about the same per content, from their quantities (review.py
+    ``quantities_in``): gross weight per kg, else per l. True where the data cannot tell."""
+    unit = next((u for u in ("kg", "l") if one.get(u) and other.get(u)), None)
+    if unit is None or not one.get("gross_kg") or not other.get("gross_kg"):
+        return True
+    a, b = one["gross_kg"] / one[unit], other["gross_kg"] / other[unit]
+    return abs(a - b) <= PACKED_ALIKE * min(a, b)
 
 
 def near_duplicate_points(value: float | None, partner: float | None, partner_name: str, basis: str) -> dict | None:

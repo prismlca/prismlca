@@ -245,6 +245,17 @@ export const tornado = <T>(
     params
   })
 
+/** The lead result with one parameter at each of `values`, beside the result the model has (`origin`). */
+export const curve = <T>(
+  api: Transport,
+  db: string,
+  code: string,
+  method: string[],
+  param: string,
+  values: number[]
+): Promise<T> =>
+  call(api, 'POST', '/api/v1/calc/sensitivity/curve', { database: db, code, method, param, values })
+
 export const study = (api: Transport, db: string): Promise<Record<string, unknown>> =>
   call(api, 'GET', `/api/v1/study?database=${enc(db)}`)
 
