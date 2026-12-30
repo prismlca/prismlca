@@ -42,11 +42,24 @@ const sentence = (s: string): string => (/[.!?…]$/.test(s) ? s : `${s}.`)
 /** The block for one assumption: one line, starting with its marker. */
 export function assumptionBlock(
   id: string,
-  a: { statement: string; value?: number | null; unit?: string; basis?: string; knowledge_id?: string }
+  a: {
+    statement: string
+    value?: number | null
+    unit?: string
+    basis?: string
+    knowledge_id?: string
+    range?: { low: number; high: number; range_basis?: string | null }
+  }
 ): string {
   const parts = [`[${id}] ${sentence(oneLine(a.statement))}`]
   if (typeof a.value === 'number' && Number.isFinite(a.value))
     parts.push(`Value: ${a.value}${a.unit ? ` ${oneLine(a.unit)}` : ''}.`)
+  if (a.range) {
+    const why = oneLine(a.range.range_basis)
+    parts.push(
+      `Plausible: ${a.range.low} to ${a.range.high}${a.unit ? ` ${oneLine(a.unit)}` : ''}${why ? ` (${why})` : ''}.`
+    )
+  }
   if (a.basis) parts.push(`Basis: ${sentence(oneLine(a.basis))}`)
   if (a.knowledge_id) parts.push(`Knowledge: ${sentence(oneLine(a.knowledge_id))}`)
   return parts.join(' ')
@@ -226,8 +239,14 @@ export async function renderAssumption(
     basis,
     knowledge_id: oneLine(args.knowledge_id) || undefined
   }
-  const row = await attempts.assume(deps.api, deps.attemptId, { target, statement, ...extra, adapts })
-  const block = assumptionBlock(row.id, { statement, ...extra })
+  const range = {
+    low: typeof args.low === 'number' ? args.low : undefined,
+    high: typeof args.high === 'number' ? args.high : undefined,
+    range_basis: oneLine(args.range_basis) || undefined
+  }
+  const record = { target, statement, ...extra, ...range, adapts }
+  const row = await attempts.assume(deps.api, deps.attemptId, record)
+  const block = assumptionBlock(row.id, { statement, ...extra, range: row.range })
   // Adapting: the replaced line goes where the new block is written, or from its own target.
   const old = row.adapts
   const text = old && sameTarget(old.target, target) ? stripMarker(before.text, old.marker) : before.text

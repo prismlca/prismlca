@@ -30,7 +30,14 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import decisions, knowledge, range_sources, store, worker_knowledge
+from prism_lca.orchestration import (
+    assumption_range,
+    decisions,
+    knowledge,
+    range_sources,
+    store,
+    worker_knowledge,
+)
 from prism_lca.orchestration.runs import event
 
 TARGET_KINDS = ("exchange", "process", "parameter")
@@ -139,6 +146,8 @@ def add_assumption(attempt_id: str, target: Any, statement: Any, body: dict) -> 
     after a drop, or a chain that ends in one, it simply stands again."""
     clean = clean_target(target)
     text = _text(statement, "statement")
+    if why := assumption_range.problem(body):
+        raise _bad(why)
     key = hashlib.sha256(json.dumps([attempt_id, clean, text], sort_keys=True).encode()).hexdigest()
     with store.writing() as conn:
         attempt = _running_attempt(conn, attempt_id)
@@ -151,14 +160,20 @@ def add_assumption(attempt_id: str, target: Any, statement: Any, body: dict) -> 
             if not json.loads(holder["body"]).get("dropped") and body.get("adapts") != now:
                 raise _bad(f"[{row['id']}] was already replaced by [{now}]: adapts: \"{now}\" replaces that one.")
         adapts = None
+        # The same call made again with a corrected basis keeps the range it had.
+        replaces: dict | None = json.loads(row["body"]) if row is not None else None
         if body.get("adapts"):
             named = _named(conn, attempt["task_id"], body["adapts"])
+            replaces = json.loads(named["body"])
             if row is not None and named["id"] == row["id"]:
                 body = {k: v for k, v in body.items() if k != "adapts"}
             else:
                 _replaceable(named, row["id"] if row is not None else None)
                 adapts = _named_out(named)
-        extra = {"adapts": adapts} if adapts else {}
+        body = assumption_range.settled(conn, body, replaces)
+        extra: dict[str, Any] = {"adapts": adapts} if adapts else {}
+        if body.get("low") is not None:
+            extra["range"] = {k: body.get(k) for k in assumption_range.FIELDS}
         stored = json.dumps(body, ensure_ascii=False)
         if row is not None and row["body"] == stored:
             # The same call again: what it used stays at the version it used then.

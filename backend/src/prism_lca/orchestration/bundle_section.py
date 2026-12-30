@@ -28,7 +28,7 @@ NAME = "orchestration_assumptions"
 SCHEMA = 1
 
 #: What an assumption's record carries of its body: how it settled an earlier one stays behind.
-_ASSUMPTION_FIELDS = ("value", "unit", "basis", "knowledge_id")
+_ASSUMPTION_FIELDS = ("value", "unit", "low", "high", "range_basis", "basis", "knowledge_id")
 #: What a knowledge entry carries at the version the model used: its content, not who wrote it.
 _KNOWLEDGE_FIELDS = ("topic", "statement", "basis", "scope", "key", "value", "unit", "low", "high", "estimated")
 
