@@ -11,6 +11,9 @@ navigation sits on every page but is described here.
   ones beside it. The number on a folder counts its models with those in its subfolders. A folder lays out
   its first 60 models; the next ones appear as its list is scrolled towards the end, and a new search starts
   again at the top.
+- Model cards are equally wide on every folder level; only the folder headings step in. The cards lie on a tinted
+  block with a line at the left edge. Models that follow subfolders have the name of their folder repeated above
+  them (`.ov-folder-under`).
 - Folders go four levels deep. "Folder" under the list creates one, at the top level or in the folder chosen
   under "Create it in"; the "+" on a folder ("New subfolder", not on the fourth level) creates one inside it.
   Two folders beside each other cannot share a name; in different places they can, so fields that offer

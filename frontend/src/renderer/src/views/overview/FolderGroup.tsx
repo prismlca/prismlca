@@ -44,10 +44,11 @@ export default function FolderGroup({
   if (query && count === 0) return null
   const expanded = list.isOpen(id)
   const models = filed.directlyIn(id)
+  const children = node.children.filter((child) => !query || filed.countIn(child.folder.id))
   const adding = list.addingIn === id
   return (
     <div
-      className={`ov-folder${drag.over === id ? ' over' : ''}`}
+      className={`ov-folder${expanded && !children.length ? ' block' : ''}${drag.over === id ? ' over' : ''}`}
       style={{ '--ov-in': node.level - 1 } as CSSProperties}
       data-drop={id}
     >
@@ -75,11 +76,12 @@ export default function FolderGroup({
           {adding ? (
             <NewFolder onCreate={(next) => list.onCreate(next, id)} onClose={() => list.onAdd(null)} />
           ) : null}
-          {node.children.map((child) => (
+          {children.map((child) => (
             <FolderGroup key={child.folder.id} node={child} list={list} />
           ))}
-          {models.length || !(node.children.length || adding) ? (
+          {models.length || !(children.length || adding) ? (
             <FolderModels
+              under={children.length ? name : undefined}
               models={models}
               snippets={list.snippets}
               dragging={drag.dragged?.kind === 'model' ? drag.dragged.name : null}

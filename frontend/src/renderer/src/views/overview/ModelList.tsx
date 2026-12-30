@@ -171,7 +171,7 @@ export default function ModelList({
           {/* Always last, and there even when empty: it is where a model is dropped to leave its folder. */}
           {query && filed.loose.length === 0 ? null : (
             <div
-              className={`ov-folder loose${dragged?.kind === 'model' && drag.over === OUTSIDE ? ' over' : ''}`}
+              className={`ov-folder loose${isOpen(UNSORTED_ID) ? ' block' : ''}${dragged?.kind === 'model' && drag.over === OUTSIDE ? ' over' : ''}`}
               data-drop={OUTSIDE}
             >
               <FolderBand

@@ -88,6 +88,28 @@ describe('folders inside folders', () => {
     expect(cards()).toEqual(['Glass bottle', 'PET bottle'])
   })
 
+  it('puts the models of a folder in a block that names it, also below its subfolders', async () => {
+    const { user } = await show()
+    const blocks = (): string[] =>
+      [...document.querySelectorAll('.ov-folder.block > .ov-folder-h .ov-folder-name, .ov-folder-under')].map(
+        (n) => n.textContent ?? ''
+      )
+    for (const name of ['Packaging', 'Bottles']) await user.click(band(name))
+    // Glass is shut: "Bottles" and "Packaging" name the models that would read as Glass's own.
+    expect(blocks()).toEqual(['Bottles', 'Packaging'])
+    for (const name of ['Glass', 'Deep']) await user.click(band(name))
+    expect(blocks()).toEqual(['Deep', 'Glass', 'Bottles', 'Packaging'])
+    await user.click(band('Unsorted'))
+    expect(blocks()).toEqual(['Unsorted'])
+  })
+
+  it('names a folder once when a search hides its subfolders', async () => {
+    await show({ query: 'carton' })
+    expect(bands()).toEqual(['1 Packaging 1'])
+    expect(document.querySelector('.ov-folder-under')).toBeNull()
+    expect(band('Packaging').parentElement).toHaveClass('block')
+  })
+
   it('"+" makes a subfolder, on every level but the last', async () => {
     const { user, posted } = await show()
     for (const name of ['Packaging', 'Bottles', 'Glass']) await user.click(band(name))
