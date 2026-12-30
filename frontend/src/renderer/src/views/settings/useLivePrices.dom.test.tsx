@@ -14,9 +14,9 @@ import { useLivePrices } from './useLivePrices'
 const MODELS = [
   { id: 'z-ai/glm-5.3', label: 'GLM 5.3 (Z.AI)', descriptor: 'open weight', selectable: true, pricing: null },
   {
-    id: 'claude-sonnet-5-5',
+    id: 'claude-sonnet-5-6',
     provider: 'anthropic',
-    label: 'Sonnet 5.5 (Claude)',
+    label: 'Sonnet 5.6 (Claude)',
     descriptor: 'balanced',
     selectable: true,
     pricing: { input: 3, output: 15 },
@@ -102,7 +102,7 @@ describe('the Models table and OpenRouter prices', () => {
       overrides: { ai: { models: async () => MODELS, openrouterPrices: prices } }
     })
     act(() => setAS({ provider: 'anthropic' }))
-    await screen.findByText('Sonnet 5.5 (Claude)')
+    await screen.findByText('Sonnet 5.6 (Claude)')
     expect(prices).not.toHaveBeenCalled()
   })
 
@@ -153,7 +153,7 @@ describe('the Models table and OpenRouter prices', () => {
     })
     await screen.findByText('GLM 5.3 (Z.AI)')
     act(() => setAS({ provider: 'anthropic' }))
-    const row = (await screen.findByText('Sonnet 5.5 (Claude)')).closest('tr')!
+    const row = (await screen.findByText('Sonnet 5.6 (Claude)')).closest('tr')!
     expect(within(row).queryByText('…')).toBeNull()
   })
 })

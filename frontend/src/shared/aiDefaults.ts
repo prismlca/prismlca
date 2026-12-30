@@ -37,10 +37,13 @@ export const DEFAULT_OPENAI_MODEL_ID = 'gpt-6.2-sol'
  *  2026-12-21. */
 export const DEFAULT_GOOGLE_MODEL_ID = 'gemini-helium'
 
-/** Chat default under the direct-Anthropic provider: Claude Sonnet 5.5, Anthropic's middle tier — the
- *  same class as the OpenAI default (6.2 Sol) at the same list price. Opus 5.5 and Fable 5.2 stay one
- *  click away in the picker. Id verified against Anthropic's Models API on 2026-11-08. */
-export const DEFAULT_ANTHROPIC_MODEL_ID = 'claude-sonnet-5-5'
+/** Chat default under the direct-Anthropic provider: Claude Sonnet 5.6, Anthropic's middle tier — the
+ *  same class as the OpenAI default (6.2 Sol) at the same list price. It took over from Sonnet 5.5 at that
+ *  model's price and rates seven points higher; unmeasured in our runs. Opus 5.6 rates higher still, at twice
+ *  the price, and Anthropic keeps its requests for 30 days, which is no default to choose for someone; it
+ *  and Fable 5.2 stay one click away in the picker. Id verified against Anthropic's model docs on
+ *  2026-12-30. */
+export const DEFAULT_ANTHROPIC_MODEL_ID = 'claude-sonnet-5-6'
 
 /** Chat default under the direct-Mistral provider: Z.ai's GLM 5.4, which Mistral hosts on its own servers.
  *  The highest-rated model on Mistral's list (37 against Mistral Large 4's 24 in the 2026-12-21 pull; GLM
@@ -74,7 +77,7 @@ export function defaultChatModelFor(p: AiProviderId): string {
  * setup reviews its own work; the review answer then calls it a self-review, and Settings says so.
  */
 export function defaultReviewModelFor(p: AiProviderId): string {
-  if (p === 'anthropic') return 'claude-sonnet-5-5'
+  if (p === 'anthropic') return 'claude-sonnet-5-6'
   if (p === 'openai') return 'gpt-6.2-sol'
   if (p === 'google') return 'gemini-4-neon'
   if (p === 'mistral') return 'zai-glm-5-4'
@@ -116,7 +119,7 @@ export const GOOGLE_PRICES_CHECKED = '2026-12-21'
 
 /** The same date for the hand-maintained Anthropic list prices (platform.claude.com/docs/en/about-claude/pricing),
  *  under the same rule: bump it in the same commit as any Anthropic price. */
-export const ANTHROPIC_PRICES_CHECKED = '2026-12-13'
+export const ANTHROPIC_PRICES_CHECKED = '2026-12-30'
 
 /** The same date for the hand-maintained Mistral list prices (docs.mistral.ai/inference/pricing, standard
  *  tier) and its EU surcharge, under the same rule: bump it in the same commit as any Mistral price. */
@@ -134,7 +137,7 @@ export const MISTRAL_PRICES_CHECKED = '2026-12-03'
  * **Bump both in the same commit as the column in `main/ai/openrouterModels.ts` and `directModels.ts`**, and move the whole column
  * at once — `backend/local/aa_ratings/` (local, gitignored) pulls it and prints the drift.
  */
-export const AA_RATINGS_PULLED = '2026-12-21'
+export const AA_RATINGS_PULLED = '2026-12-30'
 export const AA_INDEX_VERSION = '5.1'
 
 export const DEFAULT_MAX_ROUNDS = 150
@@ -331,9 +334,9 @@ export const DEFAULT_ZERO_DATA_RETENTION = true
  * while keeping first-party Anthropic, OpenAI and Google endpoints available".
  *
  * ON by default, because OFF is not free: measured against `/api/v1/endpoints/zdr` on 2026-09-10
- * for Fable 5.1 and again on 2026-11-12 for its successor, `anthropic/claude-fable-5.2` has **no**
- * zero-retention endpoint at all (a "Covered Model", kept 30 days on every surface), so strict ZDR
- * would take the strongest model in the catalogue out of the picker on first launch. The Anthropic and OpenAI
+ * for Fable 5.1, on 2026-11-12 for its successor and on 2026-12-30 for Opus 5.6, `anthropic/claude-fable-5.2`
+ * and `anthropic/claude-opus-5.6` have **no** zero-retention endpoint at all ("Covered Models", kept 30 days on
+ * every surface), so strict ZDR would take the two strongest models in the catalogue out of use on first launch. The Anthropic and OpenAI
  * models PrismLCA offers are first-party or Azure/Bedrock/Vertex — vendors with contractual retention
  * terms, not the long tail these settings exist to guard against.
  *

@@ -10,9 +10,9 @@ describe('usage ledger migration', () => {
   it('carries an old cost-only ledger over instead of discarding it', () => {
     // Before token counts existed an entry was a bare USD number.
     const out = migrate({
-      '2026-06': { 'anthropic/claude-sonnet-5.5': 1.25, 'deepseek/deepseek-v4.1-flash': 0.01 }
+      '2026-06': { 'anthropic/claude-sonnet-5.6': 1.25, 'deepseek/deepseek-v4.1-flash': 0.01 }
     })
-    expect(out['2026-06']['anthropic/claude-sonnet-5.5']).toEqual({
+    expect(out['2026-06']['anthropic/claude-sonnet-5.6']).toEqual({
       cost: 1.25,
       prompt: 0,
       cached: 0,

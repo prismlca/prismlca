@@ -26,7 +26,7 @@ const ROUTES = {
 /** Enough of the catalogue to pick from. The real shape comes from main/ai/models.ts + live pricing. */
 const MODELS = [
   {
-    id: 'anthropic/claude-sonnet-5.5',
+    id: 'anthropic/claude-sonnet-5.6',
     label: 'Sonnet 5 (Claude)',
     descriptor: 'balanced (default)',
     selectable: true
@@ -144,7 +144,7 @@ describe('Settings → AI', () => {
     // …and the stored Sonnet-5 choice is NOT rewritten — the setting survives, and the picker falls
     // back to the row that names the model actually in force. The paragraph that used to spell this
     // out under every one of the six pickers is gone: the row says it already.
-    expect(prism.settings.model).toBe('anthropic/claude-sonnet-5.5')
+    expect(prism.settings.model).toBe('anthropic/claude-sonnet-5.6')
     expect(chatNow).toHaveTextContent(/Default \(GPT-6\.2 Sol/)
     expect((chatNow as HTMLSelectElement).value).toBe('')
     expect(screen.queryByText(/belongs to the other provider/i)).toBeNull()
@@ -159,7 +159,7 @@ describe('Settings → AI', () => {
           models: async () => MODELS,
           usage: async () => ({
             '2026-08': {
-              'anthropic/claude-sonnet-5.5': { cost: 1.5, prompt: 10, cached: 0, calls: 2 },
+              'anthropic/claude-sonnet-5.6': { cost: 1.5, prompt: 10, cached: 0, calls: 2 },
               'gpt-6-luna': { cost: 0.2, prompt: 5, cached: 0, calls: 1 }
             }
           })
@@ -193,7 +193,7 @@ describe('Settings → AI', () => {
           models: async () => MODELS,
           usage: async () => ({
             '2026-09': {
-              'anthropic/claude-sonnet-5.5': {
+              'anthropic/claude-sonnet-5.6': {
                 cost: 1.0,
                 prompt: 100,
                 cached: 0,

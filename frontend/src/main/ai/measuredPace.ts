@@ -31,7 +31,8 @@ export interface RunTimeMeasurement {
   studies: string[]
   /** Wall time per study on this model, in minutes. */
   minutes: number[]
-  /** The default chat model it was measured against: some provider's `providerDefaults(p).chat`. */
+  /** The default chat model it was measured against: some provider's `providerDefaults(p).chat` on the day of
+   *  the runs. It keeps that id when the default moves on — its successor was not the one timed. */
   reference: string
   /** Wall time per study on the reference model, same order. */
   referenceMinutes: number[]

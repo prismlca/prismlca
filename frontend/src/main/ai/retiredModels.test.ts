@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { modelForActive } from '../ipc/shared'
 import { getModels } from './models'
 import { setActiveProvider } from './providers/state'
-import { RETIRED_BY_SCHEMA, RETIRED_MODELS, successorOf } from './retiredModels'
+import { RETIRED_BY_SCHEMA, RETIRED_MODELS, successorOf } from '../../shared/retiredModels'
 
 describe('retired catalogue rows', () => {
   const rows = getModels()
@@ -69,6 +69,11 @@ describe('a retired id stored outside settings.json (an orchestration profile, a
     expect(modelForActive('google/gemini-4-hydrogen')).toBe('google/gemini-helium')
     // A direct id is no OpenRouter choice: its successor is a direct row, which reads as not set here.
     expect(modelForActive('gemini-3.8-flash')).toBe('')
+    expect(modelForActive('anthropic/claude-sonnet-5.5')).toBe('anthropic/claude-sonnet-5.6')
+    expect(modelForActive('anthropic/claude-opus-5.5')).toBe('anthropic/claude-opus-5.6')
+    setActiveProvider('anthropic')
+    expect(modelForActive('claude-sonnet-5-5')).toBe('claude-sonnet-5-6')
+    expect(modelForActive('claude-opus-5-5')).toBe('claude-opus-5-6')
     setActiveProvider('openai')
     expect(modelForActive('gpt-6.1-sol')).toBe('gpt-6.2-sol')
     setActiveProvider('google')

@@ -16,8 +16,8 @@
  *    the start — which the API allows, where a gap between two thinking blocks it does not. A turn's
  *    final answer goes back as its text alone: leaving out the newest thinking is allowed too, and every
  *    later request leaves it out the same way.
- *  - **An edited history degrades instead of failing.** Accounts created after 2026-08-31 get a 400 when
- *    a replayed block's prefix changed — and compaction does exactly that. Every request therefore asks
+ *  - **An edited history degrades instead of failing.** A replayed block whose prefix changed — compaction
+ *    does exactly that — is a 400 on the 5.6 models, and on older ones for some accounts. Every request asks
  *    for `drop_block` (beta `thinking-binding-controls-2026-08-01`): the API drops the invalidated
  *    reasoning and answers; the response lists what it dropped, which is logged.
  *  - **Caching is explicit.** Nothing is cached unless a breakpoint says so: the agent marks the system

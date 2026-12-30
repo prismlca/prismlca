@@ -34,38 +34,47 @@ import type { AiModel } from './models'
  */
 export const OPENROUTER_MODELS: AiModel[] = [
   {
-    // Replaces Sonnet 5, at the same price.
-    id: 'anthropic/claude-sonnet-5.5',
-    label: 'Sonnet 5.5 (Claude)',
-    descriptor: 'strong, mid price',
+    // Replaces Sonnet 5.5 (59 against its 52), at the same price. Five endpoints — Anthropic, AWS, Azure,
+    // Bedrock, Vertex — all paid; Bedrock and Vertex are zero-retention (checked 2026-12-30).
+    id: 'anthropic/claude-sonnet-5.6',
+    label: 'Sonnet 5.6 (Claude)',
+    descriptor: 'top tier, mid price',
     temperature: null,
-    intelligence: 52,
+    intelligence: 59,
     vision: true,
     planTool: false,
-    // A megatoken on all eight OpenRouter endpoints. It matters beyond display: `compactThreshold`
+    // A megatoken on every OpenRouter endpoint. It matters beyond display: `compactThreshold`
     // and the tool-result budget are both derived from this number, so an understated window
     // silently shortens every answer.
     contextTokens: 1000000,
     explicitCache: true,
     // Anthropic's effort levels through OpenRouter; `none` is answered with 400 and `minimal` is sent as low.
-    reasoningEfforts: ['low', 'medium', 'high', 'xhigh']
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+    // One level below Sonnet 5.5's `high`, and still well above it: AA rates 5.6 at medium 49, 5.5 at high 38
+    // (2026-12-30). So nothing is sent in its place.
+    defaultEffort: 'medium'
   },
   {
-    // Replaces Opus 5, and is cheaper than it was ($4/$20 against $5/$25).
-    id: 'anthropic/claude-opus-5.5',
-    label: 'Opus 5.5 (Claude)',
-    descriptor: 'top tier, upper-mid price',
+    // Replaces Opus 5.5 (65 against its 55, the highest score in the catalogue), at the same price. Four
+    // endpoints — Anthropic, AWS, Azure, Vertex — and none of them zero-retention: like Fable 5.2 it is one of
+    // Anthropic's "Covered Models", whose prompts are kept for 30 days wherever they are served. So it answers
+    // only under the Anthropic exception to the ZDR switch (shared/aiDefaults.ts), which Opus 5.5 did not need
+    // (checked 2026-12-30).
+    id: 'anthropic/claude-opus-5.6',
+    label: 'Opus 5.6 (Claude)',
+    descriptor: 'highest intelligence score, upper-mid price',
     temperature: null,
-    intelligence: 55,
+    intelligence: 65,
     vision: true,
     planTool: false,
     contextTokens: 1000000,
     explicitCache: true,
-    // Anthropic's effort levels through OpenRouter; `none` is answered with 400 and `minimal` is sent as low.
-    reasoningEfforts: ['low', 'medium', 'high', 'xhigh']
+    // The levels as for Sonnet 5.6 above; `max` is listed too and not offered, as on the other Claude rows.
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+    defaultEffort: 'medium'
   },
   {
-    // Replaces Fable 5.1 (65 against its 49 on AA's v5 index): the highest score in the catalogue, and
+    // Replaces Fable 5.1 (65 against its 49 on AA's v5 index), and is
     // cheaper than it was ($8/$40 against $10/$50). Four endpoints at that price — Anthropic, Azure, Bedrock,
     // Vertex — plus Anthropic's priority tier ("fast") at twice it, all paid (checked 2026-11-12).
     // None of them is zero-retention: Anthropic lists Fable 5.2 as a "Covered Model", whose prompts
@@ -73,7 +82,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     // exception to the ZDR switch, as Fable 5.1 did (shared/aiDefaults.ts).
     id: 'anthropic/claude-fable-5.2',
     label: 'Fable 5.2 (Claude)',
-    descriptor: 'highest intelligence score, premium price',
+    descriptor: 'top tier, premium price',
     temperature: null,
     intelligence: 62,
     vision: true,
@@ -82,7 +91,8 @@ export const OPENROUTER_MODELS: AiModel[] = [
     explicitCache: true,
     // Anthropic's effort levels through OpenRouter; `none` is answered with 400 and `minimal` is sent as low.
     // OpenRouter also lists `max`; only the OpenAI rows have been checked for it so far, so it is not offered.
-    reasoningEfforts: ['low', 'medium', 'high', 'xhigh']
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+    defaultEffort: 'high'
   },
   {
     // The cheapest price class ($0.10/$0.50, the same as GPT-6 Luna) at 34 — ten points
@@ -101,14 +111,15 @@ export const OPENROUTER_MODELS: AiModel[] = [
     contextTokens: 1000000,
     explicitCache: true,
     // Anthropic's effort levels through OpenRouter; `none` is answered with 400 and `minimal` is sent as low.
-    reasoningEfforts: ['low', 'medium', 'high', 'xhigh']
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+    defaultEffort: 'medium'
   },
   {
     // OpenRouter, not the direct provider: the price arrives live there, and a `provider: 'openai'`
     // entry would have to carry it hand-maintained (see the block at the very top).
     //
     // Replaces GPT-6 Astra (64 against its 57 on AA's v5 index), and cheaper than it was ($8/$40 against
-    // $10/$50) — second only to Fable 5.2, at Fable's price. GPT-6.2 Astra, between the two, is skipped: the
+    // $10/$50) — a point below Fable 5.2, at Fable's price. GPT-6.2 Astra, between the two, is skipped: the
     // same price and two points lower on that index. Three OpenRouter endpoints: OpenAI (standard and its
     // priority tier, both zero-retention) and Bedrock, which is not (checked 2026-12-13).
     id: 'openai/gpt-6.3-astra',
@@ -143,7 +154,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     // AA's "(Xhigh)" row, its top effort.
     intelligence: 59,
     vision: true,
-    // Off by class: the top tier, with Fable 5.2, Opus 5.5, Astra, Carbon and Helium. Unmeasured.
+    // Off by class: the top tier, with Fable 5.2, Opus 5.6, Astra, Carbon and Helium. Unmeasured.
     planTool: false,
     // All five endpoints report 1,048,576.
     contextTokens: 1048576,
@@ -165,7 +176,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     // AA's "(High)" row, its top effort.
     intelligence: 55,
     vision: true,
-    // Off by class: the top tier, with Fable 5.2, Opus 5.5, Astra, Neon and Helium. Unmeasured.
+    // Off by class: the top tier, with Fable 5.2, Opus 5.6, Astra, Neon and Helium. Unmeasured.
     planTool: false,
     // All five endpoints report 1,048,576.
     contextTokens: 1048576,
@@ -186,7 +197,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     // AA's "(Xhigh)" row, its top effort.
     intelligence: 55,
     vision: true,
-    // Off by class: the top tier, with Fable 5.2, Opus 5.5, Astra, Neon and Carbon. Unmeasured.
+    // Off by class: the top tier, with Fable 5.2, Opus 5.6, Astra, Neon and Carbon. Unmeasured.
     planTool: false,
     // All five endpoints report 1,048,576.
     contextTokens: 1048576,
@@ -457,7 +468,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
   {
     // StepFun's flagship (released 2026-11-30), in place of Step 5 Preview, which it beat by eleven points on
     // AA's v5 index with about half the output tokens per task: a mixture of experts of 600B parameters, 27B
-    // active, that reads images and video. 36, between Ergo and GLM 5.4, at $1/$2.70. Two OpenRouter
+    // active, that reads images and video. 37, level with GLM 5.4, at $1/$2.70. Two OpenRouter
     // endpoints at that price: Together, which is zero-retention and on the provider allowlist, and StepFun's
     // own (fp8), which is neither (checked 2026-12-13) — so it runs on Together. The Preview's weights are
     // published under StepFun's own licence; Step 5's are not yet (the Hugging Face repo OpenRouter links to
@@ -469,7 +480,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     // default; only the Preview's card named one (1.0, top_p 0.95). A reasoning model without a stated
     // vendor value → omitted, the catalogue's rule.
     temperature: null,
-    intelligence: 36,
+    intelligence: 37,
     vision: true,
     // On by class: the tier of GLM 5.4 and Ergo. Unmeasured.
     planTool: true,
@@ -519,7 +530,7 @@ export const OPENROUTER_MODELS: AiModel[] = [
     temperature: null,
     intelligence: 47,
     vision: true,
-    // Off by class: the strong tier, with Sol and Sonnet 5.5. Unmeasured.
+    // Off by class: the strong tier, with Sol. Unmeasured.
     planTool: false,
     contextTokens: 1050000,
     // OpenAI's model page and OpenRouter's listing agree: none | low | medium (the default) | high |

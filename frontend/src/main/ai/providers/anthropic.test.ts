@@ -57,7 +57,7 @@ const usage0 = {
 }
 const messageStart = (usage: Record<string, unknown> = usage0, extra: Record<string, unknown> = {}) => ({
   type: 'message_start',
-  message: { id: 'msg_1', type: 'message', model: 'claude-sonnet-5-5', usage, ...extra }
+  message: { id: 'msg_1', type: 'message', model: 'claude-sonnet-5-6', usage, ...extra }
 })
 const blockStart = (index: number, content_block: Record<string, unknown>) => ({
   type: 'content_block_start',
@@ -116,7 +116,7 @@ afterEach(() => {
 async function collect(opts: Partial<Parameters<typeof streamChat>[0]> = {}): Promise<StreamEvent[]> {
   const out: StreamEvent[] = []
   for await (const ev of streamChat({
-    model: 'claude-sonnet-5-5',
+    model: 'claude-sonnet-5-6',
     messages: [{ role: 'user', content: 'hi' }],
     temperature: null,
     ...opts
@@ -252,7 +252,7 @@ describe('the transcript', () => {
   const callMsg = (id: string): ChatMessage =>
     assistantToolTurn(null, [{ id, name: 'get_weather', arguments: '{"city":"Paris"}' }], {
       provider: 'anthropic',
-      model: 'claude-sonnet-5-5',
+      model: 'claude-sonnet-5-6',
       steps: [
         { type: 'thinking', thinking: 'plan', signature: 'SIG' },
         { type: 'tool_use', id, name: 'get_weather', input: { city: 'Paris' }, caller: { type: 'direct' } }
@@ -346,7 +346,7 @@ describe('the transcript', () => {
       [{ id: 'toolu_2', name: 'get_weather', arguments: '{"city":"Paris"}' }],
       {
         provider: 'anthropic',
-        model: 'claude-sonnet-5-5',
+        model: 'claude-sonnet-5-6',
         steps: [
           { type: 'thinking', thinking: '', signature: 'SIG2' },
           { type: 'server_tool_use', id: 'srvtoolu_1', name: 'web_search', input: { query: 'Paris' } },
@@ -1029,7 +1029,7 @@ describe('the stream', () => {
     await expect(
       (async () => {
         for await (const ev of streamChat({
-          model: 'claude-sonnet-5-5',
+          model: 'claude-sonnet-5-6',
           messages: [{ role: 'user', content: 'x' }],
           temperature: null
         }))
@@ -1074,7 +1074,7 @@ describe('the stream', () => {
     await expect(
       (async () => {
         for await (const ev of streamChat({
-          model: 'claude-sonnet-5-5',
+          model: 'claude-sonnet-5-6',
           messages: [{ role: 'user', content: 'x' }],
           temperature: null,
           budget: budget.signal
@@ -1135,7 +1135,7 @@ describe('the stream', () => {
     await expect(
       (async () => {
         for await (const ev of streamChat({
-          model: 'claude-sonnet-5-5',
+          model: 'claude-sonnet-5-6',
           messages: [{ role: 'user', content: 'x' }],
           temperature: null
         }))
@@ -1200,15 +1200,15 @@ describe('the cost', () => {
   }
 
   it('prices uncached input, cache writes, cache reads and output apart', () => {
-    // Sonnet 5.5: $2 in, $2.50 write (1.25×), $0.10 read, $10 out.
-    const c = cost('claude-sonnet-5-5', {
+    // Sonnet 5.6: $2 in, $2.50 write (1.25×), $0.10 read, $10 out.
+    const c = cost('claude-sonnet-5-6', {
       input_tokens: 1_000_000,
       cache_creation_input_tokens: 1_000_000,
       cache_read_input_tokens: 1_000_000,
       output_tokens: 1_000_000
     })
     expect(c).toBeCloseTo(2 + 2.5 + 0.1 + 10, 6)
-    const ev = usageEvent('claude-sonnet-5-5', {
+    const ev = usageEvent('claude-sonnet-5-6', {
       input_tokens: 10,
       cache_creation_input_tokens: 20,
       cache_read_input_tokens: 30,
@@ -1223,7 +1223,7 @@ describe('the cost', () => {
   })
 
   it('bills a one-hour cache write at twice the input price', () => {
-    const c = cost('claude-opus-5-5', {
+    const c = cost('claude-opus-5-6', {
       input_tokens: 0,
       cache_creation_input_tokens: 1_000_000,
       cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 1_000_000 },
@@ -1266,10 +1266,10 @@ describe('the cost', () => {
 
   it('reports the size the conversation was sent at apart from the summed passes it is billed for', () => {
     const searched = { input_tokens: 150_000, output_tokens: 0, server_tool_use: { web_search_requests: 2 } }
-    const ev = usageEvent('claude-sonnet-5-5', searched, 50_000)
+    const ev = usageEvent('claude-sonnet-5-6', searched, 50_000)
     expect(ev.type === 'usage' && ev.usage).toMatchObject({ prompt_tokens: 150_000, context_tokens: 50_000 })
     // One pass: the two are the same figure, and only the one is reported.
-    const plain = usageEvent('claude-sonnet-5-5', { input_tokens: 50_000, output_tokens: 10 }, 50_000)
+    const plain = usageEvent('claude-sonnet-5-6', { input_tokens: 50_000, output_tokens: 10 }, 50_000)
     expect(plain.type === 'usage' && plain.usage.prompt_tokens).toBe(50_000)
     expect(plain.type === 'usage' && 'context_tokens' in plain.usage).toBe(false)
   })
@@ -1285,7 +1285,7 @@ describe('the cost', () => {
   })
 
   it('reports no cost for a usage without token counts, rather than a zero', () => {
-    expect(cost('claude-sonnet-5-5', {})).toBeUndefined()
+    expect(cost('claude-sonnet-5-6', {})).toBeUndefined()
   })
 
   /** A reply that `message_start` opened and that ends before `message_delta` brings the closing counts. */
@@ -1302,7 +1302,7 @@ describe('the cost', () => {
     blockStart(1, { type: 'text', text: '' }),
     blockDelta(1, { type: 'text_delta', text: 'w'.repeat(200) })
   ]
-  // Sonnet 5.5: $2 in, $0.10 cache read, $10 out; 400 characters streamed are 100 output tokens.
+  // Sonnet 5.6: $2 in, $0.10 cache read, $10 out; 400 characters streamed are 100 output tokens.
   const soFar = (1_000 * 2 + 9_000 * 0.1 + 100 * 10) / 1e6
 
   it('books a reply cut off mid-stream with the prompt message_start stated and the output that arrived', async () => {
@@ -1310,7 +1310,7 @@ describe('the cost', () => {
     const events: StreamEvent[] = []
     await expect(
       (async () => {
-        for await (const ev of streamChat({ model: 'claude-sonnet-5-5', messages: [], temperature: null }))
+        for await (const ev of streamChat({ model: 'claude-sonnet-5-6', messages: [], temperature: null }))
           events.push(ev)
       })()
     ).rejects.toMatchObject({ code: 'network' })
@@ -1325,7 +1325,7 @@ describe('the cost', () => {
     const stop = new AbortController()
     const events: StreamEvent[] = []
     for await (const ev of streamChat({
-      model: 'claude-sonnet-5-5',
+      model: 'claude-sonnet-5-6',
       messages: [],
       temperature: null,
       signal: stop.signal
@@ -1353,7 +1353,7 @@ describe('the cost', () => {
     const events: StreamEvent[] = []
     await expect(
       (async () => {
-        for await (const ev of streamChat({ model: 'claude-sonnet-5-5', messages: [], temperature: null }))
+        for await (const ev of streamChat({ model: 'claude-sonnet-5-6', messages: [], temperature: null }))
           events.push(ev)
       })()
     ).rejects.toMatchObject({ code: 'network' })
@@ -1369,7 +1369,7 @@ describe('the cost', () => {
     const events: StreamEvent[] = []
     await expect(
       (async () => {
-        for await (const ev of streamChat({ model: 'claude-sonnet-5-5', messages: [], temperature: null }))
+        for await (const ev of streamChat({ model: 'claude-sonnet-5-6', messages: [], temperature: null }))
           events.push(ev)
       })()
     ).rejects.toBeTruthy()

@@ -147,7 +147,8 @@ export const DIRECT_MODELS: AiModel[] = [
   // 128K output, effort low–max, web search, image and PDF input on all four) and its pricing page; on
   // 2026-12-13 against its models overview and pricing page again: still the four newest generally
   // available models (Claude Mythos 5.2 is Fable 5.2 for verified organisations only), at unchanged
-  // prices. Served through the Messages API
+  // prices; and on 2026-12-30 again for Sonnet 5.6 and Opus 5.6, which replace 5.5 — both
+  // at their predecessor's price, the other prices unchanged. Served through the Messages API
   // (providers/anthropic.ts). Thinking is adaptive and always on for these models, and the 2026-10-21 API
   // version rejects sampling parameters — so temperature stays null, as on their OpenRouter rows.
   //
@@ -155,60 +156,69 @@ export const DIRECT_MODELS: AiModel[] = [
   // 0.05×, Haiku 0.1× of input); cache writes cost ANTHROPIC_CACHE_WRITE_FACTOR × input. Haiku 5.5 is the
   // one row priced by prompt length (`longPrompt`). `intelligence`, `planTool` and the effort
   // levels are their OpenRouter rows' — the same models, the same readings; Anthropic's `max` is not
-  // offered, since only the OpenAI rows have been checked for it so far.
+  // offered, since only the OpenAI rows have been checked for it so far. `defaultEffort` is what Anthropic's
+  // effort page names: medium for all but Fable. Sonnet 5.5 ran at high without a choice; nothing is sent in
+  // its place on 5.6, which AA rates at medium well above 5.5 at high (49 against 38, 2026-12-30).
   //
   // Research legs on Sonnet and Haiku run at `high` (`researchEffort`), not the `low` every other row gets. At
   // low both ended a leg after one or two searches and reported a part as "no mass found". Measured on three
   // bills of materials and four web questions, Haiku at high searched about twice as often (a median of three
   // to five searches per leg), opened pages, worked masses out from dimensions and density where none was
   // published, and returned twice the findings — at about twice the cost (at most 2.8× for one call) and a
-  // minute instead of twenty seconds per call. Sonnet searched more too, at 1.4 to 3.8 times the cost. Opus is
-  // unmeasured and keeps `low`; so do the OpenRouter routes to the same models.
+  // minute instead of twenty seconds per call. Sonnet searched more too, at 1.4 to 3.8 times the cost. That was
+  // Sonnet 5.5; 5.6 takes the setting over unmeasured. Opus is unmeasured and keeps `low`; so do the
+  // OpenRouter routes to the same models.
   {
-    id: 'claude-sonnet-5-5',
+    id: 'claude-sonnet-5-6',
     provider: 'anthropic',
     pricing: { input: 2, cachedInput: 0.1, output: 10 },
-    label: 'Claude Sonnet 5.5 (Anthropic)',
-    descriptor: 'strong, mid price (default)',
+    label: 'Claude Sonnet 5.6 (Anthropic)',
+    descriptor: 'top tier, mid price (default)',
     temperature: null,
-    intelligence: 52,
+    intelligence: 59,
     vision: true,
     planTool: false,
     contextTokens: 1000000,
     explicitCache: true,
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+    defaultEffort: 'medium',
     researchEffort: 'high'
   },
   {
-    id: 'claude-opus-5-5',
+    // Anthropic requires 30-day retention for Opus 5.6 and Fable 5.2 (its "Covered Models"); the other rows
+    // fall under its standard terms. PRIVACY.md says so. An organisation with a zero-retention agreement
+    // that does not extend to them gets a 400. Opus 5.5, which it replaces at the same price, was no such
+    // model.
+    id: 'claude-opus-5-6',
     provider: 'anthropic',
     pricing: { input: 4, cachedInput: 0.2, output: 20 },
-    label: 'Claude Opus 5.5 (Anthropic)',
-    descriptor: 'top tier, upper-mid price',
+    label: 'Claude Opus 5.6 (Anthropic)',
+    descriptor: 'highest intelligence score, upper-mid price',
     temperature: null,
-    intelligence: 55,
+    intelligence: 65,
     vision: true,
     planTool: false,
     contextTokens: 1000000,
     explicitCache: true,
-    reasoningEfforts: ['low', 'medium', 'high', 'xhigh']
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+    defaultEffort: 'medium'
   },
   {
-    // Anthropic keeps every Fable 5.2 request for 30 days for safety review (a "Covered Model"); the
-    // other three rows fall under its standard terms. PRIVACY.md says so. Replaces Fable 5.1, and is
+    // Kept for 30 days, like Opus 5.6 above. Replaces Fable 5.1, and is
     // cheaper than it was ($8/$40 against $10/$50; cache reads still 0.025× of input).
     id: 'claude-fable-5-2',
     provider: 'anthropic',
     pricing: { input: 8, cachedInput: 0.2, output: 40 },
     label: 'Claude Fable 5.2 (Anthropic)',
-    descriptor: 'highest intelligence score, priciest',
+    descriptor: 'top tier, priciest',
     temperature: null,
     intelligence: 62,
     vision: true,
     planTool: false,
     contextTokens: 1000000,
     explicitCache: true,
-    reasoningEfforts: ['low', 'medium', 'high', 'xhigh']
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+    defaultEffort: 'high'
   },
   {
     id: 'claude-haiku-5-5',
@@ -224,6 +234,7 @@ export const DIRECT_MODELS: AiModel[] = [
     contextTokens: 1000000,
     explicitCache: true,
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+    defaultEffort: 'medium',
     researchEffort: 'high'
   },
 

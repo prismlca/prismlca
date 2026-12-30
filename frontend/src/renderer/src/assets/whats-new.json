@@ -1,5 +1,10 @@
 [
   {
+    "date": "2026-12-30",
+    "title": "Claude Sonnet 5.6 and Opus 5.6",
+    "details": "Sonnet 5.6 and Opus 5.6 replace the 5.5 models in Settings → AI → Models, on OpenRouter and with Anthropic directly, at the same prices and with much higher ratings; a role set to 5.5 moves along. Without a level of your own, Sonnet now thinks at medium effort instead of high. Anthropic keeps requests to Opus 5.6 for 30 days, as it does for Fable 5.2, so choose Sonnet if that rules it out for your data."
+  },
+  {
     "date": "2026-12-29",
     "title": "Switch models with a search",
     "details": "The model field in the toolbar is now a quick switcher: click it or press Ctrl+K, type part of a name or folder, and press Enter. Before you type, it lists the models in the same folder and the five you opened last. The search covers every model of the workspace, and “Show all on the Overview” takes you to the full list."

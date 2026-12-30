@@ -17,7 +17,7 @@ const onJump = vi.fn()
 
 const CATALOGUE = [
   {
-    id: 'anthropic/claude-sonnet-5.5',
+    id: 'anthropic/claude-sonnet-5.6',
     provider: 'openrouter',
     label: 'Planner',
     descriptor: '',

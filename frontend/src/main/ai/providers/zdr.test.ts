@@ -51,6 +51,7 @@ describe('zdrForModel', () => {
   it('exempts the three vendors when their boxes are ticked', () => {
     on(true, true)
     expect(zdrForModel('anthropic/claude-fable-5.2')).toBe(false)
+    expect(zdrForModel('anthropic/claude-opus-5.6')).toBe(false)
     expect(zdrForModel('openai/gpt-6.2-sol')).toBe(false)
     expect(zdrForModel('google/gemini-4-neon')).toBe(false)
     expect(zdrForModel('google/gemini-helium')).toBe(false)
@@ -59,16 +60,16 @@ describe('zdrForModel', () => {
   it('makes Google strict on its own when its box is unticked', () => {
     on(true, true, false)
     expect(zdrForModel('google/gemini-4-neon')).toBe(true)
-    expect(zdrForModel('anthropic/claude-opus-5.5')).toBe(false)
+    expect(zdrForModel('anthropic/claude-opus-5.6')).toBe(false)
     expect(zdrForModel('openai/gpt-6.3-astra')).toBe(false)
   })
 
   it('exempts them independently', () => {
     on(true, false)
-    expect(zdrForModel('anthropic/claude-opus-5.5')).toBe(false)
+    expect(zdrForModel('anthropic/claude-opus-5.6')).toBe(false)
     expect(zdrForModel('openai/gpt-6.3-astra')).toBe(true)
     on(false, true)
-    expect(zdrForModel('anthropic/claude-opus-5.5')).toBe(true)
+    expect(zdrForModel('anthropic/claude-opus-5.6')).toBe(true)
     expect(zdrForModel('openai/gpt-6.3-astra')).toBe(false)
   })
 

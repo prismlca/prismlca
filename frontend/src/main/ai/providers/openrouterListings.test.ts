@@ -218,11 +218,11 @@ describe('what a lookup that went wrong may show', () => {
     const m = await load()
     m.setZeroDataRetention(true, { anthropic: true, openai: true, google: true })
     m.setProviderAllowlist(null)
-    const out = await m.fetchOpenRouterPricing(['z-ai/glm-5.3', 'anthropic/claude-sonnet-5.5'], 'k')
+    const out = await m.fetchOpenRouterPricing(['z-ai/glm-5.3', 'anthropic/claude-sonnet-5.6'], 'k')
     // Not the cheapest host anywhere — that one may keep data and never see this request.
     expect(out['z-ai/glm-5.3']).toBeUndefined()
     // An exempted vendor needs no ZDR listing and is priced as usual.
-    expect(out['anthropic/claude-sonnet-5.5']).toBeDefined()
+    expect(out['anthropic/claude-sonnet-5.6']).toBeDefined()
   })
 
   it('stops waiting at the deadline and answers with what came back', async () => {

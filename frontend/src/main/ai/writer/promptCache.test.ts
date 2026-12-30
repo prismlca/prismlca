@@ -72,7 +72,7 @@ describe('one shape for every call of a chapter', () => {
 
   it('asks for the moving breakpoint on every call of a model that needs breakpoints, and only there', async () => {
     chat.rounds = [{ calls: [lookup('t1')] }, { text: 'Done.' }]
-    await writeSection({ brief, model: 'anthropic/claude-sonnet-5.5', api: backend().api })
+    await writeSection({ brief, model: 'anthropic/claude-sonnet-5.6', api: backend().api })
     expect(sent).toHaveLength(2)
     for (const c of sent) expect(c.cacheTail).toBe(true)
     sent.length = 0

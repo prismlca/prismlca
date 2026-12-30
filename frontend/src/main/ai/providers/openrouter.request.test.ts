@@ -15,7 +15,7 @@ import { assistantToolTurn, type ChatMessage, type StreamChatOpts } from './type
  * searches billed despite a cap of 1).
  */
 const base: StreamChatOpts = {
-  model: 'anthropic/claude-sonnet-5.5',
+  model: 'anthropic/claude-sonnet-5.6',
   messages: [{ role: 'user', content: 'hi' }],
   temperature: null,
   maxTokens: 20_000
@@ -319,7 +319,7 @@ describe('reasoning blocks across a tool round', () => {
               role: 'assistant',
               content: null,
               tool_calls: [call],
-              replay: { provider: 'openrouter', model: 'anthropic/claude-sonnet-5.5', steps }
+              replay: { provider: 'openrouter', model: 'anthropic/claude-sonnet-5.6', steps }
             },
             { role: 'tool', tool_call_id: 'c1', content: 'ok' }
           ]
@@ -329,7 +329,7 @@ describe('reasoning blocks across a tool round', () => {
     ).messages as Array<Record<string, unknown>>
 
   it('go back unchanged on their assistant message, to the model that wrote them', () => {
-    expect(msgs('anthropic/claude-sonnet-5.5')[1].reasoning_details).toEqual(steps)
+    expect(msgs('anthropic/claude-sonnet-5.6')[1].reasoning_details).toEqual(steps)
   })
 
   it('stay out when the conversation moved to another model', () => {

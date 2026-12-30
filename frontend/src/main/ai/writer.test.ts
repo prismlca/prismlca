@@ -139,7 +139,7 @@ describe('writeSection', () => {
     // Anthropic caches nothing without the marker: nine chapters on Sonnet 5.5 read 0 of 1.02 M prompt
     // tokens from the cache. Everyone else caches on their own and would reject the part.
     sent.length = 0
-    await writeSection({ brief, model: 'anthropic/claude-sonnet-5.5' })
+    await writeSection({ brief, model: 'anthropic/claude-sonnet-5.6' })
     const system = sent[0].messages.find((m) => m.role === 'system')
     expect(system?.content).toEqual([
       { type: 'text', text: expect.any(String), cache_control: { type: 'ephemeral' } }
