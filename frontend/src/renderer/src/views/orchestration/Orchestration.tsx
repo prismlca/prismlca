@@ -42,11 +42,14 @@ let lastOpen: string | null = null
 
 export default function Orchestration({
   project,
-  onGoToChat
+  onGoToChat,
+  onOpenModel
 }: {
   project: string
   /** Open a model with one of its chats: a batch run's product, live. */
   onGoToChat: (database: string, chatId: string) => void
+  /** Show a model that has just been made: the copy of one from a saved version. */
+  onOpenModel: (database: string) => void
 }): JSX.Element {
   const enabled = useAppSettings().orchestrationEnabled === true
   const [portfolios, setPortfolios] = useState<Portfolio[] | null>(null)
@@ -309,7 +312,12 @@ export default function Orchestration({
           ) : tab === 'assortment' ? (
             <AssortmentTab key={open.id} portfolioId={open.id} onGoToChat={onGoToChat} />
           ) : tab === 'versions' ? (
-            <VersionsTab key={open.id} portfolioId={open.id} onConfirm={setConfirm} />
+            <VersionsTab
+              key={open.id}
+              portfolioId={open.id}
+              onConfirm={setConfirm}
+              onOpenModel={onOpenModel}
+            />
           ) : tab === 'profile' ? (
             <ProfileTab key={open.id} portfolioId={open.id} />
           ) : (

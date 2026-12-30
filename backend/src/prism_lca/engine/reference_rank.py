@@ -28,6 +28,14 @@ from typing import Any
 REF_QUANTITY_KEY = "prism_ref_quantity"
 
 
+def follow_codes(node, codes: dict[str, str]) -> None:
+    """In a copied process that is the reference quantity, name the copy of the process it divides: ``codes`` maps
+    the original's codes to the copy's."""
+    quantity = node.get(REF_QUANTITY_KEY)
+    if quantity and quantity.get("of") in codes:
+        node[REF_QUANTITY_KEY] = {**quantity, "of": codes[quantity["of"]]}
+
+
 def rank(marked: bool, inputs: int, name: Any, code: str) -> tuple:
     """The sort key of a candidate reference process; the lowest comes first."""
     return (not marked, -inputs, str(name or "").lower(), code)

@@ -8,6 +8,7 @@ none. Two things are the product's own and follow it: its key, and that a column
 (versions.py)."""
 from __future__ import annotations
 
+import base64
 import json
 import sqlite3
 from typing import Any
@@ -97,6 +98,19 @@ def product(version_id: str, product_id: str) -> dict:
     item["content"] = model_archive.table(model_archive.unpack(packed["data"]), (item["reference"] or {}).get("code")) \
         if packed else None
     return {**item, "version": head(v), "method_keys": _load(v["methods"])}
+
+
+def packed_model(version_id: str, product_id: str) -> dict:
+    """The stored model of one product as it is kept, packed: what a copy of it is written from
+    (engine/model_from_archive.py)."""
+    with store.reading() as conn:
+        check_version(conn, version_id)
+        row = conn.execute(
+            "SELECT i.model, m.data FROM portfolio_version_item i LEFT JOIN portfolio_version_model m ON "
+            "m.key = i.model_key WHERE i.version_id = ? AND i.product_id = ?", (version_id, product_id)).fetchone()
+    if row is None or row["data"] is None:
+        raise PrismError("This version holds no model of that product.", code="version_no_model", status_code=404)
+    return {"model": row["model"], "archive": base64.b64encode(row["data"]).decode("ascii")}
 
 
 def _knowledge(conn: sqlite3.Connection, used: dict) -> dict:

@@ -38,6 +38,9 @@ ALLOWED: dict[tuple[str, str, str], str] = {
         "the library carries no tags; the process's tags move onto the consuming inputs",
     ("engine/brightway_repository.py", "BrightwayRepository.duplicate_foreground_database", "new_uid"):
         "activity codes and exchange uids; input tags re-keyed under the new uids",
+    ("engine/model_from_archive.py", "_Ids.__init__", "new_uid"):
+        "process codes, exchange uids, parameter-group and scenario ids; input tags re-keyed under the new uids",
+    ("engine/model_from_archive.py", "_Ids.group", "new_uid"): "a parameter group somebody else named",
     ("engine/commands.py", "ImportModelCommand.execute", "new_uid"): "sheet import; the tags column is written",
     ("engine/bundle_tags.py", "apply_row_tags", "new_uid"): "bundle import; the row's tags are written",
     ("engine/bundle.py", "_write_graph_rows", "new_uid"): "bundle import; one uid per row, kept by the command for redo",

@@ -500,3 +500,32 @@ def test_a_workspace_without_the_mode_gets_no_file(client, project):
     assert client.get(f"{API}/versions/none", headers=H).status_code == 404
     assert client.get(f"{API}/versions/progress", headers=H).status_code == 200
     assert not store.exists()
+
+
+# -- opening a model of then --------------------------------------------------------------------------------------
+def test_a_model_of_then_opens_as_an_ordinary_model_and_outlives_the_version(client, token, built):
+    pid, ids, _ = built
+    saved = _save(client, pid)
+    _change(client, token, MILD)
+    now = model_fingerprint.compute(MILD)
+    stored = _ok(client.get(f"{API}/versions/{saved['id']}/products/{ids['Shampoo Mild']}/model", headers=H))
+    assert stored["model"] == MILD
+    name = f"{MILD} (v1_2026)"
+    _ok(client.post("/api/v1/databases/foreground/from-archive", headers=H,
+                    json={"archive": stored["archive"], "name": name, "birth": "open-1"}))
+    params = {p["name"]: p["amount"] for p in model_archive.Archivist().capture(name)["point"]["parameters"]["database"]}
+    assert params["a"] == 1.0
+    with store.reading() as conn:  # no product is bound to it
+        assert conn.execute("SELECT COUNT(*) FROM binding WHERE database = ?", (name,)).fetchone()[0] == 0
+    assert model_fingerprint.compute(MILD) == now
+    _ok(client.post(f"{API}/versions/{saved['id']}/delete", headers=H))
+    assert name in get_bd().databases
+    none = client.get(f"{API}/versions/{saved['id']}/products/{ids['Shampoo Mild']}/model", headers=H)
+    assert none.status_code == 404
+
+
+def test_a_product_without_a_model_has_none_to_open(client, built):
+    pid, ids, _ = built
+    saved = _save(client, pid)
+    r = client.get(f"{API}/versions/{saved['id']}/products/{ids['Hand soap']}/model", headers=H)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "version_no_model"

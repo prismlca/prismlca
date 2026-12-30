@@ -9,6 +9,10 @@ export function nextName(names: string[], year = new Date().getFullYear()): stri
   return `v${Math.max(0, ...used) + 1}_${year}`
 }
 
+/** The name a model of a version is suggested to be opened under. A model's name holds no slash; a version's may. */
+export const copyName = (model: string, version: string): string =>
+  `${model} (${version.replace(/\//g, '-')})`
+
 /** The end of the sentence that deleting a portfolio says about its versions. */
 export const savedVersions = (count: number | undefined): string =>
   !count ? '' : count === 1 ? ' and its saved version' : ` and its ${count} saved versions`

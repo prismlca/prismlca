@@ -57,7 +57,8 @@ def _conflict(message: str, code: str, hint: str | None = None) -> PrismError:
     return PrismError(message, code=code, status_code=409, hint=hint)
 
 
-def _existing(keys: Iterable[tuple[str, str]]) -> set[tuple[str, str]]:
+def existing(keys: Iterable[tuple[str, str]]) -> set[tuple[str, str]]:
+    """Those of ``keys`` (database, code) that are datasets of the workspace now."""
     from bw2data.backends import ActivityDataset as AD
 
     by_db: dict[str, set[str]] = {}
@@ -88,7 +89,7 @@ def check(database: str, point: dict, *, expect_content: str | None, force: bool
         raise _conflict(f"'{database}' changed since this restore was planned.", "restore_precondition",
                         "Look at the model again and restore once more if it is still wanted.")
     outside = {(e["input_database"], e["input_code"]) for e in point["exchanges"] if e["input_database"] != database}
-    missing = sorted(outside - _existing(outside))
+    missing = sorted(outside - existing(outside))
     if missing:
         shown = ", ".join(f"{db}/{code}" for db, code in missing[:3])
         raise _conflict(f"The backup links to {len(missing)} dataset(s) that no longer exist ({shown}).",
@@ -186,7 +187,9 @@ def _after(database: str) -> None:
     lca.invalidate_lca_cache(model_change=True, databases=[database])
 
 
-def _put(database: str, point: dict) -> None:
+def write_content(database: str, point: dict) -> None:
+    """Everything ``database`` holds becomes what ``point`` (decoded) holds, amounts as stored. No checks: they are the
+    caller's (:func:`check`, or model_from_archive.py for a new model)."""
     ids = _replace_inventory(database, point)
     _replace_parameters(database, point, ids)
     _replace_stores(database, point)
@@ -205,7 +208,7 @@ def _put_or_back(database: str, put: Any, before: dict, expected: str | None, do
         return now
     except Exception as exc:
         try:
-            _put(database, before)
+            write_content(database, before)
         except Exception as again:  # noqa: BLE001 - the first failure is the one reported
             _log.swallowed(again, "model_restore: putting the state before back")
             raise PrismError(
@@ -259,5 +262,5 @@ def restore(database: str, data: Any, *, expect_content: str | None, force: bool
     # empty parameter group), which the digest leaves out.
     if before["content"] == point["content"] and before["stores"] == point["stores"]:
         return {"model": database, "content": point["content"], "before": before["content"], "changed": False}
-    now = _put_or_back(database, lambda: _put(database, point), before, point["content"])
+    now = _put_or_back(database, lambda: write_content(database, point), before, point["content"])
     return {"model": database, "content": now, "before": before["content"], "changed": True}

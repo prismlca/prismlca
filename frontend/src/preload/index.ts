@@ -31,8 +31,10 @@ import type {
   ClassifyProgress,
   ClassifyResult,
   FilterSuggestion,
+  CopyRequest,
   MappingAdvice,
   MappingColumnSample,
+  OpenedCopy,
   PilotSummary,
   PlanSuggestion,
   PrecheckEstimate,
@@ -262,6 +264,9 @@ const api = {
       ipcRenderer.invoke('orchestration:work-order:follow-up', orderId, seen) as Promise<RunStart>,
     restoreBackup: (backupId: string) =>
       ipcRenderer.invoke('orchestration:work-order:restore', backupId) as Promise<RestoreOutcome>,
+    /** A model of a saved version as a model of its own (main/orchestration/versionIpc.ts). */
+    openVersionCopy: (request: CopyRequest) =>
+      ipcRenderer.invoke('orchestration:version:open-copy', request) as Promise<OpenedCopy>,
     /** The pre-check of a knowledge re-check (main/orchestration/precheck.ts): what it would cost, and the
      *  requests, on a click. */
     estimatePrecheck: (orderId: string) =>

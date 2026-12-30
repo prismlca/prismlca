@@ -432,3 +432,12 @@ export const restoreModel = (
     },
     { 'X-Prism-Turn': turn }
   )
+
+/** Write a stored model (engine/model_archive.py) as a new model. A person's action. */
+export const modelFromArchive = (
+  api: Transport,
+  archive: string,
+  name: string,
+  birth: string
+): Promise<{ database: string; created: boolean }> =>
+  call(api, 'POST', '/api/v1/databases/foreground/from-archive', { archive, name, birth })

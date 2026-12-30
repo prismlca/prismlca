@@ -243,8 +243,10 @@ page writes a model.
   Open ("Version <name>") shows the portfolio as it was, under a strip that says so: "Products of the version" with
   "Search the version" and "Family in the version", each with "Open <product> as it was" — results and what they were
   calculated for, product data, assumptions, knowledge entries, and "Model as it was": every process with its exchanges
-  and formulas, the processes of other changeable databases it reached, the parameters. "All products" and "All
-  versions" lead back. Compare ("Compare versions"): "Version to compare", "Compare with" (Today or another version),
+  and formulas, the processes of other changeable databases it reached, the parameters. There "Open as a copy"
+  ("Name of the copy", suggested "<model> (<version>)", then "Open copy") makes a new model with the content and amounts
+  of then, bound to no product, and opens it on the canvas; the version and the model of today stay as they are. It is
+  refused, with the dataset named, when one the model draws on is gone. "All products" and "All versions" lead back. Compare ("Compare versions"): "Version to compare", "Compare with" (Today or another version),
   "What changed" in numbers, "Differences per product" (changed data, model, state, background, each indicator before →
   after), "Search the comparison", "Show products without a change too"; "Read today again" reads today's side anew.
 - "Version reminder": one line with "Save version …" in the import's preview and above a work order's Start, only while
@@ -440,6 +442,15 @@ Save a version and open it (needs a finished model; "Save version …" is off wi
 node scripts/control-prism.mjs click "role=tab:Versions"
 node scripts/control-prism.mjs click "role=button:/^Save version/"
 node scripts/control-prism.mjs wait visible "role=dialog:Save version"
+```
+
+Open a model of a saved version as a copy (with one saved version and one product; else name them in full):
+
+```sh
+node scripts/control-prism.mjs click "role=button:/^Open version/"
+node scripts/control-prism.mjs click "role=button:/as it was$/"
+node scripts/control-prism.mjs click "role=button:Open as a copy"
+node scripts/control-prism.mjs click "role=button:Open copy"
 ```
 
 A work order (needs products with a model, so a batch run before it; the dry run itself costs nothing):

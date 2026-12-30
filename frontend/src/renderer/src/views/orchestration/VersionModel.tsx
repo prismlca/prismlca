@@ -55,10 +55,22 @@ function Process({ p, model, open }: { p: StoredProcess; model: string; open: bo
   )
 }
 
-export default function VersionModel({ content }: { content: StoredModel }): JSX.Element {
+export default function VersionModel({
+  content,
+  onOpenCopy
+}: {
+  content: StoredModel
+  onOpenCopy: () => void
+}): JSX.Element {
   return (
     <section className="orch-board-section" aria-label="Model as it was">
-      <h4>Model · {content.model}</h4>
+      <div className="orch-version-actions">
+        <h4>Model · {content.model}</h4>
+        <span className="spacer" />
+        <button className="btn sm" title="Make a new model with this content" onClick={onOpenCopy}>
+          Open as a copy
+        </button>
+      </div>
       {content.research ? (
         <p className="hint-sm">
           Its research log is kept too: {content.research.toLocaleString('en')}{' '}
