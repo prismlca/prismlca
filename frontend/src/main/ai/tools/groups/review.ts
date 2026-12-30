@@ -10,6 +10,7 @@ import { linkedHotspots, needsALook } from '../advice/hotspots'
 import { unopenedHotspots } from '../advice/opened'
 import { previousReviewOf, previousReviewSection } from './reviewHistory'
 import { modelFingerprint, notRunAgain, reviewFailed, reviewSucceeded } from './reviewFailure'
+import { hotspotsSection } from './reviewHotspots'
 import { indicatorsSection, pickedMethods } from './reviewIndicators'
 import { searchesSection } from './reviewSearches'
 import { healthBesideResearch, researchSection } from './reviewResearch'
@@ -245,7 +246,9 @@ export const reviewTools: Tool[] = [
       // Compact, and shortened comment by comment when long — every cut named under GAPS (reviewProcesses.ts).
       const processes = activities ? processesSection(activities, db) : null
       const parameters = params ? paramsSection(params) : null
-      cuts.push(...(processes?.gaps ?? []), ...(parameters?.gaps ?? []))
+      // Biggest first, and the smallest shares give way when it is long (reviewHotspots.ts).
+      const contributors = hotspots ? hotspotsSection(hotspots, db, activities) : null
+      cuts.push(...(processes?.gaps ?? []), ...(parameters?.gaps ?? []), ...(contributors?.gaps ?? []))
       const capped = (label: string, value: unknown, max: number): string => {
         const text = JSON.stringify(value)
         if (text.length > max) cuts.push(`${label}: cut at ${max.toLocaleString('en-US')} characters`)
@@ -262,14 +265,7 @@ export const reviewTools: Tool[] = [
         // quantity, and it is the part it is asked to challenge.
         processes?.text || `PROCESSES (with exchanges): ${activities ? '(none)' : '(missing)'}`,
         parameters?.text ?? '',
-        `HOTSPOTS: ${hotspots ? capped('hotspots', hotspots, 8_000) : '(not analysed)'}`,
-        // Absence below a cutoff is not absence. Saying so is the difference between "the packaging
-        // is missing" and "the packaging is under 1 % — worth a look at the mass estimate".
-        hotspots
-          ? 'HOW TO READ THE HOTSPOTS: computed with a 1 % cutoff and a depth limit, and truncated ' +
-            'above. Something not listed there is BELOW the cutoff, not absent from the model — check ' +
-            'it against the process list before reporting it as missing.'
-          : '',
+        contributors?.text || `HOTSPOTS: ${hotspots ? '(none)' : '(not analysed)'}`,
         indicators,
         researched,
         // What the provider's web search found inside the assistant's replies (reviewSearches.ts).
