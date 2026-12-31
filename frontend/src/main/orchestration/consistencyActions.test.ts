@@ -62,6 +62,20 @@ describe('a correction of a knowledge entry', () => {
     expect(out.note).toContain('A "stale" one had been published or accepted')
   })
 
+  it('sends what shows the entry wrong beyond the work order apart from the entry', async () => {
+    const sent: unknown[] = []
+    const tool = toolWith({
+      [`POST ${R}/K-0008/replace`]: (body: unknown) => (sent.push(body), { entry, affected: [] })
+    })
+    const call = { action: 'knowledge_replace', id: 'K-0008', version: 1, reason: 'r', statement: 'PET.' }
+    await tool.run({ ...call, beyond_order: 'The producer says so of the range.' }, ctx)
+    await tool.run(call, ctx)
+    expect(sent).toMatchObject([
+      { entry: { statement: 'PET.' }, reason: 'r', beyond_order: 'The producer says so of the range.' },
+      { entry: { statement: 'PET.' }, reason: 'r', beyond_order: '' }
+    ])
+  })
+
   it('says so when no other model used it, and passes a refusal on as it came', async () => {
     const tool = toolWith({ [`POST ${R}/K-0008/replace`]: () => ({ entry, affected: [] }) })
     const out = JSON.parse(

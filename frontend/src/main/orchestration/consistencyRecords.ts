@@ -83,13 +83,15 @@ export const knowledge = {
     version: number,
     entry: Record<string, unknown>,
     reason: string,
-    reading: Reading
+    reading: Reading,
+    /** In a work order: what shows the entry wrong for products the order does not cover (order_knowledge.py). */
+    beyondOrder: string
   ) =>
     call<{ entry: KnowledgeEntry; affected: Array<{ database: string; state: string }> } | Refused>(
       api,
       'POST',
       `${R}/attempts/${enc(attemptId)}/knowledge/${enc(id)}/replace`,
-      { version, entry, reason, ...reading }
+      { version, entry, reason, beyond_order: beyondOrder, ...reading }
     ),
   apply: (api: Transport, attemptId: string, id: string, version: number, how: string) =>
     call<{ applied: { id: string; version: number } } | Refused>(

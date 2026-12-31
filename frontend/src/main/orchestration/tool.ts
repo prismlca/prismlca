@@ -414,6 +414,11 @@ export function orchestrationTool(deps: ToolDeps): Tool {
               description: 'need_decision: the open decision need it is the same choice as.'
             },
             reason: { type: 'string' },
+            beyond_order: {
+              type: 'string',
+              description:
+                'knowledge_replace, when it asks for it: what shows the entry wrong for products your work order does not cover.'
+            },
             database: { type: 'string', description: 'precedents: the released model to read.' },
             adapts: {
               type: 'string',

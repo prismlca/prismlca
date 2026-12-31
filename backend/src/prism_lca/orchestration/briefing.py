@@ -28,6 +28,7 @@ from prism_lca.orchestration import (
     family_report,
     knowledge,
     model_past,
+    order_knowledge,
     photos,
     pilot_revision,
     product_doubts,
@@ -184,7 +185,7 @@ def work_order_of(task_id: str) -> dict | None:
         if conn is None:
             return None
         row = conn.execute(
-            "SELECT t.strategy, t.product_id, t.binding_id, wo.title, wo.intent, wo.plan, wo.origin, wt.question, "
+            "SELECT t.strategy, t.product_id, t.binding_id, wo.id AS order_id, wo.title, wo.intent, wo.plan, wo.origin, wt.question, "
             "wt.detail, wt.ops, wt.entries FROM task t JOIN run r ON r.id = t.run_id JOIN work_order wo ON wo.id = r.work_order_id "
             "LEFT JOIN work_target wt ON wt.work_order_id = wo.id AND wt.product_id = t.product_id "
             "WHERE t.id = ?", (task_id,)).fetchone()
@@ -192,6 +193,7 @@ def work_order_of(task_id: str) -> dict | None:
             return None
         was, before = _before_order(conn, task_id, row["binding_id"])
         earlier = _earlier_orders(conn, task_id, row["binding_id"])
+        covers = order_knowledge.covered(conn, row["order_id"], row["product_id"])
         diff: list[dict] = []
         if row["origin"] == "resync" and row["binding_id"]:
             built = conn.execute("SELECT pr.normalized FROM binding b JOIN product_revision pr "
@@ -208,7 +210,7 @@ def work_order_of(task_id: str) -> dict | None:
     handed_in = was is not None and was["state"] in HANDED_IN
     return {"title": row["title"], "intent": row["intent"], "origin": row["origin"], "plan": _json(row["plan"]),
             "question": _json(row["question"]), "found": _json(row["detail"]), "ops": _json(row["ops"]) or [],
-            "product_changes": diff, "handed_in": handed_in,
+            "product_changes": diff, "handed_in": handed_in, "covers": covers,
             # A knowledge re-check: the entries its start froze for this model, each to be answered in the finish.
             "knowledge": (_json(row["entries"]) or []) if row["origin"] == "knowledge" else None,
             # For any other order: the entries the model uses that changed since, which a worker told only that its model

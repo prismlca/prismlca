@@ -62,6 +62,8 @@ export interface WorkOrderBrief {
   }> | null
   ops: WorkOrderOp[]
   product_changes: Array<{ field: string; before: unknown; after: unknown }>
+  /** The products the order covers: how many, and the first others than this one (order_knowledge.py). */
+  covers?: { count: number; others: string[] }
   /** Whether a run had handed the model in for review before this order (waiting, accepted or outdated since). */
   handed_in?: boolean
   edited?: WorkOrderEdited | null
@@ -185,6 +187,21 @@ function recheckBlock(w: WorkOrderBrief, model: string): string {
   ].join('\n')
 }
 
+/** Whom the order is for. Its words often say "these products", which without the list reads as the whole family. */
+function coverLines(c: NonNullable<WorkOrderBrief['covers']>): string[] {
+  if (c.count <= 1)
+    return [
+      'The order covers this product only. Whether what it says holds for other products too, only its own words or',
+      'other evidence can tell.'
+    ]
+  const more = c.count - 1 - c.others.length
+  return [
+    `The order covers ${c.count} products a person selected: this one, ${c.others.map((n) => JSON.stringify(n)).join(', ')}` +
+      `${more > 0 ? ` and ${more} more` : ''}. Each has a worker of its own. What the order says is known for these;`,
+    'whether it holds for other products too, only its own words or other evidence can tell.'
+  ]
+}
+
 /** `<work_order>`: the change this attempt makes to the model, and what the run found out about it. */
 export function workOrderBlock(w: WorkOrderBrief, model: string): string {
   if (w.origin === 'knowledge') return recheckBlock(w, model)
@@ -192,7 +209,8 @@ export function workOrderBlock(w: WorkOrderBrief, model: string): string {
     `<work_order origin="${w.origin}">`,
     `The model “${model}” exists and was built before: this attempt changes it, it does not rebuild it.`,
     'It was backed up before this attempt, so a person can put it back.',
-    `What to change: ${w.intent || w.title}`
+    `What to change: ${w.intent || w.title}`,
+    ...(w.covers ? coverLines(w.covers) : [])
   ]
   if (w.product_changes.length) {
     lines.push('The product data changed since the model was built (field: before → after):')

@@ -12,7 +12,14 @@ import sqlite3
 from typing import Any
 
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import claims, knowledge, knowledge_seen, range_sources, store
+from prism_lca.orchestration import (
+    claims,
+    knowledge,
+    knowledge_seen,
+    order_knowledge,
+    range_sources,
+    store,
+)
 from prism_lca.orchestration.knowledge_reach import with_reach
 from prism_lca.orchestration.runs import event
 
@@ -136,13 +143,19 @@ def write(attempt_id: str, raw: dict, distinct_from: list[str], shown: dict[str,
 
 
 def replace(attempt_id: str, kid: str, version: Any, raw: dict, reason: Any, shown: dict[str, int],
-            room: int = knowledge.UNREAD_CHARS) -> dict:
+            room: int = knowledge.UNREAD_CHARS, beyond_order: str = "") -> dict:
+    """``beyond_order``: what shows the entry wrong for products the worker's work order does not cover
+    (order_knowledge.py)."""
     with store.writing() as conn:
         ctx = _context(conn, attempt_id)
         if refused := _read_only(conn, ctx) or _cites_range(conn, ctx, raw):
             return refused
+        # Asked before the worker is made to read what its correction would stand beside: it may leave it.
+        if question := order_knowledge.asked(conn, ctx, kid, beyond_order):
+            return _refused(conn, ctx, question)
         try:
-            out = knowledge.replace(conn, kid, version, _without_family(raw), reason, _author(ctx),
+            out = knowledge.replace(conn, kid, version, _without_family(raw),
+                                    order_knowledge.with_grounds(str(reason or ""), beyond_order), _author(ctx),
                                     portfolio_id=ctx["portfolio_id"], shown=shown, room=room)
         except knowledge.Refusal as r:
             return _refused(conn, ctx, r)
@@ -151,7 +164,8 @@ def replace(attempt_id: str, kid: str, version: Any, raw: dict, reason: Any, sho
         # one, it read as a model the worker had to see to. Its binding is being built, so nothing made it stale.
         out["affected"] = [m for m in out["affected"] if m["binding_id"] != ctx["binding_id"]]
         event(conn, ctx["run_id"], ctx["task_id"], "knowledge_replaced",
-              {"id": kid, "version": out["entry"]["version"], "affected": len(out["affected"])})
+              {"id": kid, "version": out["entry"]["version"], "affected": len(out["affected"]),
+               "outside": len(order_knowledge.outside(conn, ctx["run_id"], out["affected"]))})
         out["entry"] = _reach(conn, ctx, [out["entry"]])[0]
     return out
 

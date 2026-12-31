@@ -105,6 +105,16 @@ describe('an AI worker changing a model for a work order', () => {
     expect(block).toContain('Change only what the work order asks for.')
   })
 
+  it('is told which products the order covers, and that it says nothing of others by itself', () => {
+    const covers = (count: number, others: string[]): string =>
+      workOrderBlock({ ...order, covers: { count, others } }, 'm-mild')
+    expect(covers(1, [])).toContain('The order covers this product only.')
+    expect(covers(3, ['Shampoo Kids', 'Shampoo\nNew'])).toContain(
+      'covers 3 products a person selected: this one, "Shampoo Kids", "Shampoo\\nNew". Each has'
+    )
+    expect(covers(40, ['Shampoo Kids'])).toContain('this one, "Shampoo Kids" and 38 more.')
+  })
+
   it('quotes changed product data and names an unread cell as such, each change on one line', () => {
     const block = workOrderBlock(
       {

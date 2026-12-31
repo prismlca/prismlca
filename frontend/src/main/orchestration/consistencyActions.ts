@@ -101,7 +101,7 @@ export async function consistencyAction(
       if (!text(args.id) || v === null)
         return 'knowledge_replace needs id and version: the entry and the version you read.'
       if (!text(args.reason)) return 'knowledge_replace needs a reason: why the entry as it stands is wrong.'
-      const { id: _id, version: _v, reason: _r, ...rest } = args
+      const { id: _id, version: _v, reason: _r, beyond_order: _b, ...rest } = args
       const out = await knowledge.replace(
         deps.api,
         deps.attemptId,
@@ -109,7 +109,8 @@ export async function consistencyAction(
         v,
         entryOf(rest),
         text(args.reason),
-        reading
+        reading,
+        text(args.beyond_order).slice(0, 2000)
       )
       if ('refused' in out) return asJson(out)
       deps.wroteEntry?.()

@@ -138,18 +138,21 @@ describe('a family set before the name or category changed', () => {
       family_behind: 2,
       counts: { verdict: {}, outcome: {} }
     }
-    renderWithPrism(<WorkOrdersTab portfolioId="pf" onOpenRuns={() => {}} onConfirm={() => {}} />, {
-      routes: {
-        [`GET ${B}/portfolios/pf/work-orders`]: [{ ...order, run_state: null, targets: 0 }],
-        [`GET ${B}/work-orders/wo1`]: order,
-        [`GET ${B}/portfolios/pf/selection`]: {
-          counts: { match: 0, no: 0, unknown: 0 },
-          matches: [],
-          unknown: []
-        }
-      },
-      overrides: { orchestration: { estimateProposals: async () => null } }
-    })
+    renderWithPrism(
+      <WorkOrdersTab portfolioId="pf" onOpenRuns={() => {}} onOpenEntry={() => {}} onConfirm={() => {}} />,
+      {
+        routes: {
+          [`GET ${B}/portfolios/pf/work-orders`]: [{ ...order, run_state: null, targets: 0 }],
+          [`GET ${B}/work-orders/wo1`]: order,
+          [`GET ${B}/portfolios/pf/selection`]: {
+            counts: { match: 0, no: 0, unknown: 0 },
+            matches: [],
+            unknown: []
+          }
+        },
+        overrides: { orchestration: { estimateProposals: async () => null } }
+      }
+    )
     fireEvent.click(await screen.findByRole('button', { name: 'Open the work order Product data updated' }))
     expect((await screen.findByLabelText('Families to check')).textContent).toContain(
       '2 products of this portfolio with changed data have a new name or category'
