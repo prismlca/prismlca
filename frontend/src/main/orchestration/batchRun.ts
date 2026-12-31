@@ -169,6 +169,13 @@ export class BatchRun {
     return h.handOverError ?? true
   }
 
+  /** Try a product again that stopped before a worker began on it: queued, and heard by a worker without work. */
+  async retry(taskId: string): Promise<void> {
+    await tasks.retry(this.api, taskId)
+    this.wake()
+    this.notifySoon()
+  }
+
   /** Decide on families while the run works: under its own hold on the workspace, and heard by a worker that found
    *  nothing to do. */
   async release(decisions: ReleaseDecision[]): Promise<{ state: string }> {

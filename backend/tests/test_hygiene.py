@@ -136,7 +136,7 @@ def test_a_fresh_upload_survives_a_prune_it_did_not_cause(client, token, project
 
 def test_a_project_with_nothing_to_migrate_gets_no_marker_file(client, token, project):
     del project
-    from prism_lca.engine import params as _p
+    from prism_lca.engine import param_migration as _p
 
     _fg(client, token)  # creating a model is what triggers the (guarded) migration
     assert _p.migrate_project_to_models() is False

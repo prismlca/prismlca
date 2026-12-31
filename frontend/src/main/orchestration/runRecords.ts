@@ -284,6 +284,8 @@ export const tasks = {
     ).moved,
   takeOver: (api: Transport, taskId: string) =>
     call<TaskRecord>(api, 'POST', `${R}/tasks/${enc(taskId)}/take-over`),
+  /** Back to its run's queue: a product that stopped before a worker began on it. */
+  retry: (api: Transport, taskId: string) => call<TaskRecord>(api, 'POST', `${R}/tasks/${enc(taskId)}/retry`),
   briefing: (api: Transport, taskId: string) =>
     call<Briefing>(api, 'GET', `${R}/tasks/${enc(taskId)}/briefing`),
   /** The datasets opened by those who built the task's model before (backend model_past.py `opened`). */

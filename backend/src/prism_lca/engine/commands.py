@@ -25,6 +25,7 @@ from prism_lca.engine import (
     model,
     model_names,
     model_scope,
+    model_writes,
     param_references,
     params,
     tag_references,
@@ -356,21 +357,6 @@ def _relink(consumers: list[dict], from_key: tuple, to_activity) -> None:
         edge.save()
 
 
-@contextmanager
-def _one_transaction() -> Iterator[None]:
-    """Many rows, one commit — in the inventory database and in the parameter database alike.
-
-    Saved on its own, each exchange is its own SQLite commit (several milliseconds on a journaled disk),
-    and a copied formula adds its parameter row: an ecoinvent power plant has some 90 exchanges, 85 of
-    them formulas, and a copy with its suppliers writes thirty of those. Nested, it becomes a savepoint.
-    """
-    from bw2data.backends import sqlite3_lci_db
-    from bw2data.parameters import parameters
-
-    with sqlite3_lci_db.atomic(), parameters.db.atomic():
-        yield
-
-
 def _copy_exchanges(src, new, uids: dict[str, str] | None = None) -> list[tuple[str | None, str]]:
     """Copy every exchange of ``src`` onto ``new`` COMPLETELY — amount/type plus formula,
     uncertainty, pedigree, comment, properties (via exchange_extra_fields). Production edges
@@ -389,7 +375,7 @@ def _copy_exchanges(src, new, uids: dict[str, str] | None = None) -> list[tuple[
     from bw2data.backends import ExchangeDataset
     from bw2data.backends.utils import dict_as_exchangedataset
 
-    with _one_transaction():
+    with model_writes.one_transaction():
         has_formula = False
         pairs: list[tuple[str | None, str]] = []
         seen: dict[str, int] = {}
@@ -880,7 +866,7 @@ class CopyToForegroundCommand(Command):
         # Re-pointed in place rather than swapped as `_relink` does: the exchange row stays, and with it a
         # copied formula's entry in the copy's parameter group, which a new row would not have. Through the
         # rows, for the reason `_copy_exchanges` gives.
-        with _one_transaction():
+        with model_writes.one_transaction():
             rows = ExchangeDataset.select().where(
                 (ExchangeDataset.output_database == new.key[0])
                 & (ExchangeDataset.output_code == new.key[1])
@@ -901,7 +887,7 @@ class CopyToForegroundCommand(Command):
 
     def _drop_copies(self, store) -> None:
         """Remove every process this command made — the supplier copies, then the copy — and their tags."""
-        with _one_transaction():
+        with model_writes.one_transaction():
             from prism_lca.engine.tag_scope import drop_keys
 
             drop_keys(store, self._written_tags)

@@ -53,7 +53,7 @@ class ScenarioStore(JsonFileStore):
     def _migrate(self, raw: dict) -> tuple[dict[str, dict], bool]:
         """Upgrade the legacy name-keyed format ({name: {description, overrides}}) to id-keyed
         ({id: {id, name, description, overrides, database?}}). Idempotent. The per-model
-        ``database`` tag is added later by params.migrate_project_to_models()."""
+        ``database`` tag is added later by param_migration.migrate_project_to_models()."""
         if all(isinstance(v, dict) and v.get("id") == k for k, v in raw.items()):
             return raw, False
         out: dict[str, dict] = {}

@@ -325,6 +325,7 @@ export function makePrism(routes: Routes = {}, overrides: PrismOverrides = {}): 
       estimateProposals: async () => ({ error: 'not in tests' }),
       openVersionCopy: async () => ({ error: 'not in tests' }),
       takeOverTask: async () => ({}),
+      retryTask: async () => ({}),
       previewResearch: async () => ({ error: 'not in tests' }),
       research: async () => ({ error: 'not in tests' }),
       onRunChanged: () => () => undefined,

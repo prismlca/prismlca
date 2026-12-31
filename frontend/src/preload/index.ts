@@ -250,6 +250,8 @@ const api = {
       ipcRenderer.invoke('orchestration:run:cancel-for-new', runId) as Promise<RunLeft>,
     takeOverTask: (runId: string, taskId: string) =>
       ipcRenderer.invoke('orchestration:run:take-over', runId, taskId) as Promise<{ error?: string }>,
+    retryTask: (runId: string, taskId: string) =>
+      ipcRenderer.invoke('orchestration:run:retry-task', runId, taskId) as Promise<{ error?: string }>,
     activeRun: () => ipcRenderer.invoke('orchestration:run:active') as Promise<string | null>,
     liveRun: () => ipcRenderer.invoke('orchestration:run:live') as Promise<RunLive | null>,
     onRunChanged: (fn: (runId: string) => void) => {

@@ -221,7 +221,7 @@ def restore_database(database: str, groups: list[dict]) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Legacy (project-global) migration helpers — used once by params.migrate_project_to_models()
+# Legacy (project-global) migration helpers — used once by param_migration.migrate_project_to_models()
 # --------------------------------------------------------------------------- #
 def _legacy_flat() -> list[dict]:
     """Groups from the old project-global format (no ``database`` field)."""

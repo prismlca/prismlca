@@ -25,6 +25,7 @@ from prism_lca.orchestration import (
     product_doubts,
     run_health,
     runs,
+    task_retry,
     worker_notes,
 )
 from prism_lca.orchestration.deps import DEPENDENCIES
@@ -256,6 +257,11 @@ def take_over(task_id: str) -> dict:
     out = runs.take_over(task_id)
     maintenance.ended(task_id)
     return out
+
+
+@router.post("/tasks/{task_id}/retry", summary="Try a product again that stopped before a worker began on it")
+def retry_task(task_id: str) -> dict:
+    return task_retry.retry(task_id)
 
 
 @router.get("/tasks/{task_id}/briefing", summary="What the task's next attempt is briefed with")

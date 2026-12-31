@@ -3,7 +3,7 @@
  * role (a pilot built first in its family, or a follower after the family's release, with how its model
  * started), its state, its model, the attempts and money spent, and the note that says why it needs
  * attention. A product with a model opens it with its chat; one that has not ended can be taken over, which
- * ends it for the run and leaves its model to you.
+ * ends it for the run and leaves its model to you; one that stopped before any attempt can be tried again.
  */
 import { useEffect, useState } from 'react'
 
@@ -50,6 +50,9 @@ const TAKEABLE = new Set([
   'needs_attention'
 ])
 
+/** Whether a product stopped before a worker began on it (backend orchestration/task_retry.py). */
+const neverBegun = (t: RunTask): boolean => t.state === 'needs_attention' && t.attempts === 0
+
 interface Props {
   runId: string
   /** The run's tasks per state, for the filter buttons. */
@@ -60,9 +63,19 @@ interface Props {
   ended: boolean
   onOpen: (database: string, chatId: string) => void
   onTakeOver: (taskId: string, product: string) => void
+  /** Try a product again that stopped before any attempt; absent where the run offers none. */
+  onRetry?: (task: RunTask) => void
 }
 
-export default function RunTasks({ runId, counts, version, ended, onOpen, onTakeOver }: Props): JSX.Element {
+export default function RunTasks({
+  runId,
+  counts,
+  version,
+  ended,
+  onOpen,
+  onTakeOver,
+  onRetry
+}: Props): JSX.Element {
   const [show, setShow] = useState<TaskShow>('all')
   const [q, setQ] = useState('')
   const [offset, setOffset] = useState(0)
@@ -122,7 +135,13 @@ export default function RunTasks({ runId, counts, version, ended, onOpen, onTake
       </div>
       {error ? <p className="wb-error">{error}</p> : null}
       <div className="orch-card-table">
-        <RunTaskTable tasks={page?.tasks ?? []} ended={ended} onOpen={onOpen} onTakeOver={onTakeOver} />
+        <RunTaskTable
+          tasks={page?.tasks ?? []}
+          ended={ended}
+          onOpen={onOpen}
+          onTakeOver={onTakeOver}
+          onRetry={onRetry}
+        />
       </div>
       {page && !page.tasks.length ? <p className="empty">No product here.</p> : null}
       <Pager offset={offset} limit={PAGE} total={page?.total ?? 0} what="products" onPage={setOffset} />
@@ -134,8 +153,9 @@ function RunTaskTable({
   tasks,
   ended,
   onOpen,
-  onTakeOver
-}: Pick<Props, 'ended' | 'onOpen' | 'onTakeOver'> & { tasks: RunTask[] }): JSX.Element {
+  onTakeOver,
+  onRetry
+}: Pick<Props, 'ended' | 'onOpen' | 'onTakeOver' | 'onRetry'> & { tasks: RunTask[] }): JSX.Element {
   // Most runs end without a note: the column is there only when one of the products has one.
   const notes = tasks.some((t) => t.note)
   return (
@@ -202,6 +222,20 @@ function RunTaskTable({
                 </td>
               ) : null}
               <td>
+                {onRetry && neverBegun(t) ? (
+                  <button
+                    className="link-btn"
+                    aria-label={`Try ${name} again`}
+                    title={
+                      ended
+                        ? 'This run has ended: build this product in a new run'
+                        : 'Put this product back in the queue of this run; a paused run takes it after Resume'
+                    }
+                    onClick={() => onRetry(t)}
+                  >
+                    Try again
+                  </button>
+                ) : null}{' '}
                 {!ended && TAKEABLE.has(t.state) ? (
                   <button
                     className="link-btn"

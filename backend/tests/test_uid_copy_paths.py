@@ -36,6 +36,8 @@ ALLOWED: dict[tuple[str, str, str], str] = {
     ("engine/commands.py", "MoveToLibraryCommand.__init__", "new_uid"): "activity code",
     ("engine/commands.py", "MoveToLibraryCommand.execute", "_copy_exchanges"):
         "the library carries no tags; the process's tags move onto the consuming inputs",
+    ("engine/brightway_repository.py", "BrightwayRepository._copy_rows", "new_uid"):
+        "model copy; an input's tag is set again under the copy's uid (test_exchange_tags.py)",
     ("engine/brightway_repository.py", "BrightwayRepository.duplicate_foreground_database", "new_uid"):
         "activity codes and exchange uids; input tags re-keyed under the new uids",
     ("engine/model_from_archive.py", "_Ids.__init__", "new_uid"):

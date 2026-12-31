@@ -204,9 +204,9 @@ def _workspace_opened(request: Request, name: str) -> None:
         # per-model readers see none of them until it has run. Startup only ever migrates the project
         # it starts in; switching to another old project has to do it too.
         try:
-            from prism_lca.engine import params as _params
+            from prism_lca.engine import param_migration
 
-            _params.migrate_project_to_models()
+            param_migration.migrate_project_to_models()
         except Exception as exc:  # noqa: BLE001 - never let a migration block a project switch
             _log.swallowed(exc, "activate_project")
 

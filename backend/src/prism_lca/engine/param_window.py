@@ -50,6 +50,8 @@ import json
 import logging
 import os
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -647,6 +649,25 @@ def open_databases() -> set[str]:
     """The models a window of this process holds open right now."""
     with _LOCK:
         return {str(f.get("database") or "") for f in _frames}
+
+
+@contextmanager
+def at_baseline(database: str) -> Iterator[None]:
+    """``PROJECT_LOCK``, with this model at its own values: for whoever reads a model to keep what it reads. A copy
+    taken inside a window would have a scenario's values as its baseline, and nothing would say so.
+
+    Waits for the calculation only when a window of this model is open. One that opens later writes nothing before the
+    lock is free (``params.apply_values``)."""
+    from prism_lca.engine import commands
+    from prism_lca.engine.lca import _LCA_LOCK
+
+    with commands.PROJECT_LOCK:
+        if database not in open_databases():
+            yield
+            return
+    # Never while holding the project lock: the calculation needs it to put the baseline back.
+    with _LCA_LOCK, commands.PROJECT_LOCK:
+        yield
 
 
 def unresolved(database: str) -> dict | None:
