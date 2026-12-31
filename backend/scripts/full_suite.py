@@ -79,7 +79,9 @@ def start_pytest(
     file, and every process holding it holds the lock). On POSIX the run gets a process group of its own,
     shared by its workers, for :func:`stop`."""
     return subprocess.Popen(
-        [sys.executable, "-m", "pytest", "-q", *args],
+        # -P: without the current folder on the path, like the `pytest` command CI runs; a test file that imports
+        # `tests.…` loads only with it.
+        [sys.executable, "-P", "-m", "pytest", "-q", *args],
         cwd=BACKEND,
         env={**os.environ, "TMPDIR": str(temp), "TEMP": str(temp), "TMP": str(temp)},
         stdout=output,
