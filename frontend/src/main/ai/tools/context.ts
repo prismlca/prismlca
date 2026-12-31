@@ -23,7 +23,7 @@ import type { ScoredRecord } from './advice/scored'
 import type { RangeCheck } from './groups/reviewRange'
 import type { WebRecord } from '../providers/types'
 import type { LegOutcome } from '../bomBalance'
-import type { Interaction, ReviewAside, ReviewFrame } from '../unattended'
+import type { Interaction, ReviewAside, ReviewFrame, ReviewPast } from '../unattended'
 
 /** What a model is told about where a model stands before it changes it (`ToolCtx.modelStanding`). */
 export interface ModelStanding {
@@ -245,6 +245,9 @@ export interface ToolCtx {
    *  section of the review dossier, and its tags, logged with the review. Absent in a chat and in an MCP
    *  session. */
   reviewFrame?: ReviewFrame
+  /** What an unattended run knows of the model from before this chat (unattended.ts). Absent in a chat and in an MCP
+   *  session. */
+  reviewPast?: ReviewPast
   /** What an unattended run's reviewer is also asked, apart from the model (unattended.ts). Absent in a chat and in
    *  an MCP session. */
   reviewAside?: () => Promise<ReviewAside | null>

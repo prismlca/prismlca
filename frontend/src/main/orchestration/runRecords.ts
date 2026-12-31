@@ -160,6 +160,8 @@ export interface Briefing {
   start?: TaskStart | null
   /** For an AI worker that changes an existing model: its work order (briefing.py `work_order_of`). */
   work_order?: WorkOrderBrief | null
+  /** The settings that model was built under (backend model_past.py `built_under`); null for any other task. */
+  built_under?: { profile: Profile; rules: Briefing['rules']['rules'] } | null
   /** Why the model this task takes up is outdated, when it is (briefing.py `_outdated`). */
   outdated?: string | null
   /** For a pilot a person sent back before its family's release (backend pilot_revision.py `briefed`). */
@@ -281,6 +283,13 @@ export const tasks = {
     call<TaskRecord>(api, 'POST', `${R}/tasks/${enc(taskId)}/take-over`),
   briefing: (api: Transport, taskId: string) =>
     call<Briefing>(api, 'GET', `${R}/tasks/${enc(taskId)}/briefing`),
+  /** The datasets opened by those who built the task's model before (backend model_past.py `opened`). */
+  openedBefore: (api: Transport, taskId: string) =>
+    call<{ datasets: Array<{ database: string; code: string }>; whole: boolean }>(
+      api,
+      'GET',
+      `${R}/tasks/${enc(taskId)}/opened`
+    ),
   knowledge: async (api: Transport, taskId: string, query?: string, family?: string) => {
     const q = new URLSearchParams()
     if (query) q.set('query', query)

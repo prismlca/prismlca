@@ -13,7 +13,7 @@ import { copiedTextsFirst } from './copiedTexts'
 import { EntryObjections } from './entryObjections'
 import { reviewFrame } from './reviewFrame'
 import { rangeCheck } from './reviewReference'
-import type { Profile } from './runRecords'
+import { tasks, type Briefing, type Profile } from './runRecords'
 import { orchestrationTool, type ToolDeps } from './tool'
 
 const RULES = `- **Unattended run.** Nobody answers during this run: there is no ask_user, no confirmation card,
@@ -81,14 +81,27 @@ function splitAfterFirstRule(rules: string): [string, string] {
  * literature range (reviewReference.ts), and what a copied model's worker reads through before its first review
  * (copiedTexts.ts). A work order hands in no profile: it changes a model that may have
  * been built under an earlier one, and is to leave alone what it was not sent for — a reviewer told to hold
- * today's settings against that model would send the worker after the rest.
+ * today's settings against that model would send the worker after the rest. Its reviews are told the settings the
+ * model was built under instead (`builtUnder`): without any, the reviewer takes them for this model's own choices, and
+ * the goal, word for word the same in every model, was the gravest finding of nearly every work order.
+ *
+ * Every review also knows what was read and reviewed before this chat (`reviewPast`).
  *
  * A pilot's reviews are also asked about the knowledge entries it wrote (`pilot`; entryObjections.ts).
  */
-export function batchPolicy(deps: ToolDeps, profile: Profile | null, pilot = false): UnattendedPolicy {
-  const frame = profile ? reviewFrame(profile, deps.rules.rules) : null
+export function batchPolicy(
+  deps: ToolDeps,
+  profile: Profile | null,
+  pilot = false,
+  builtUnder: Briefing['built_under'] = null
+): UnattendedPolicy {
+  const frame = profile
+    ? reviewFrame(profile, deps.rules.rules)
+    : builtUnder
+      ? reviewFrame(builtUnder.profile, builtUnder.rules)
+      : null
   const objections =
-    frame && pilot && deps.knowledge && !deps.recheck
+    profile && frame && pilot && deps.knowledge && !deps.recheck
       ? new EntryObjections(deps.api, deps, frame.tags)
       : undefined
   return {
@@ -96,9 +109,10 @@ export function batchPolicy(deps: ToolDeps, profile: Profile | null, pilot = fal
     tools: { orchestration: orchestrationTool({ ...deps, objections }) },
     beforeReview: copiedTextsFirst(deps.api, deps.taskId),
     ...(objections ? { reviewAside: () => objections.aside() } : {}),
-    ...(profile && frame
+    reviewPast: { opened: () => tasks.openedBefore(deps.api, deps.taskId) },
+    ...(frame ? { reviewFrame: frame } : {}),
+    ...(profile
       ? {
-          reviewFrame: frame,
           reviewReference: rangeCheck(
             deps.api,
             deps.taskId,

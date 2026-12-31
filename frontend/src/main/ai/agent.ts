@@ -50,6 +50,7 @@ import {
 } from './transcriptCarry'
 import { capToolResult } from './resultBudget'
 import { createToolSession, type ToolSessionOpts } from './execute'
+import { reviewHooks } from './reviewHooks'
 import { UNATTENDED_OFF, refuseIrreversible, type Interaction, type UnattendedPolicy } from './unattended'
 import { NOT_IN_CHAT } from './modelScope'
 import { loadTurnContext } from './turnContext'
@@ -682,10 +683,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
   if (req.skills) ctx.skills = req.skills
   ctx.interaction = req.interaction
   ctx.conversationChars = compactThreshold(model.contextTokens)
-  ctx.reviewFrame = unattended ? req.policy?.reviewFrame : undefined
-  ctx.reviewAside = unattended ? req.policy?.reviewAside : undefined
-  ctx.reviewReference = unattended ? req.policy?.reviewReference : undefined
-  ctx.beforeReview = unattended ? req.policy?.beforeReview : undefined
+  Object.assign(ctx, reviewHooks(unattended ? req.policy : undefined))
   ctx.reviewModel = reviewerModel(req.reviewModel)
   // The provider's web lookups this chat's carried rounds and this turn's recorded, for the review dossier.
   ctx.webLookups = () => messages.flatMap((m) => (m.web ? [m.web] : []))

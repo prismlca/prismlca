@@ -8,9 +8,11 @@
  * that the points reported as fixed really were. An open point is asked for again: the report and the batch
  * gate read only the latest review, so one the next review leaves out would drop from the limitations — and a
  * builder that answers a finding in its outcome, as a batch worker is told to, has written it nowhere else.
- * Only the same chat's review counts: in another chat,
+ * In a chat only its own review counts: in another chat,
  * "rejected, because …" was never part of the conversation, and a reviewer anchored on an older
- * stranger's findings argues points nobody here raised.
+ * stranger's findings argues points nobody here raised. In a batch run the model's last review counts, whichever
+ * chat ran it: a work order opens a new chat on a model that was reviewed and answered when it was built, its
+ * worker is to change one thing, and a reviewer who starts from zero raises every settled point again.
  */
 import { capText } from '../format'
 
@@ -28,18 +30,23 @@ export interface LoggedReview {
   resolutions?: Array<{ id?: string; finding?: string; resolution?: string; reason?: string }>
 }
 
-/** The latest review in the log that this chat ran, or null — also for a log that is not a list. */
-export function previousReviewOf(log: unknown, chatId: string | undefined): LoggedReview | null {
+/** The latest review in the log that this chat ran — with `anyChat`, else the latest of all — or null, also for a
+ *  log that is not a list. */
+export function previousReviewOf(
+  log: unknown,
+  chatId: string | undefined,
+  anyChat = false
+): LoggedReview | null {
   if (!chatId || !Array.isArray(log)) return null
-  for (let i = log.length - 1; i >= 0; i--) {
-    const r = log[i] as LoggedReview | null
-    if (r && r.chat === chatId && typeof r.review === 'string' && r.review.trim()) return r
-  }
-  return null
+  const written = (log as Array<LoggedReview | null>).filter(
+    (r): r is LoggedReview => typeof r?.review === 'string' && !!r.review.trim()
+  )
+  return written.filter((r) => r.chat === chatId).at(-1) ?? (anyChat ? (written.at(-1) ?? null) : null)
 }
 
-/** The dossier section: the earlier findings, their recorded outcomes, and how to treat them. */
-export function previousReviewSection(r: LoggedReview): string {
+/** The dossier section: the earlier findings, their recorded outcomes, and how to treat them. `before`: it
+ *  was run in another chat, before the present one took the model up. */
+export function previousReviewSection(r: LoggedReview, before = false): string {
   const changed =
     r.stale === true
       ? ' Edits have been made since (to this model or another one).'
@@ -54,7 +61,10 @@ export function previousReviewSection(r: LoggedReview): string {
         `- ${x.id ? `${x.id} ` : ''}${x.resolution ?? 'open'}: ${x.finding}${x.reason ? ` — ${x.reason}` : ''}`
     )
   return [
-    `PREVIOUS REVIEW (run earlier in this chat on this model).${changed}${cut} Its findings:`,
+    before
+      ? `PREVIOUS REVIEW (of this model, before the present assistant took it up to change it).${cut} The ` +
+        'outcomes are those of whoever worked on it then; the model may have changed since. Its findings:'
+      : `PREVIOUS REVIEW (run earlier in this chat on this model).${changed}${cut} Its findings:`,
     capText(String(r.review ?? '').trim(), 6_000),
     outcomes.length
       ? `The assistant's recorded outcome per finding:\n${capText(outcomes.join('\n'), 4_000)}`

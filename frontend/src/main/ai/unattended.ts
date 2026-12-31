@@ -39,6 +39,16 @@ export interface ReviewAside {
   take: (text: string, cut: boolean) => Promise<{ review: string; reviewDone: boolean; answer?: string }>
 }
 
+/**
+ * What a review is told about the model from before this chat: it may be a copy of a model another chat built, or one
+ * that was built and reviewed long ago. `opened`: the datasets its earlier builders opened; `whole` false when that
+ * record has a hole, and then no dataset can be said to be unread. With it, the model's last review counts as the
+ * previous one where this chat has run none.
+ */
+export interface ReviewPast {
+  opened: () => Promise<{ datasets: Array<{ database: string; code: string }>; whole: boolean }>
+}
+
 /** What a caller of an unattended run hands in. */
 export interface UnattendedPolicy {
   /** The rules for working without anyone to ask — they replace the chat's question and confirmation
@@ -49,6 +59,8 @@ export interface UnattendedPolicy {
   /** What a review inside the run is told was settled from outside for the model under review. Absent =
    *  nothing was; a chat never has one. */
   reviewFrame?: ReviewFrame
+  /** What the model brings along from before this chat. Absent = a review knows this chat only. */
+  reviewPast?: ReviewPast
   /** What the reviewer is also asked, apart from the model; null when there is nothing to ask. Absent = never. */
   reviewAside?: () => Promise<ReviewAside | null>
   /** A second look at a model whose result lies far outside the range published studies give for its kind of

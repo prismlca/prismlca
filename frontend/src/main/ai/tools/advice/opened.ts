@@ -35,9 +35,9 @@ type DatasetRef = { database: string; code: string }
  */
 export async function openedOrThrow(
   ctx: ToolCtx,
-  candidates: DatasetRef[]
+  candidates: DatasetRef[],
+  read: Set<string> | undefined = ctx.inspected
 ): Promise<Set<string> | undefined> {
-  const read = ctx.inspected
   if (!read || !read.size) return read
   const open = new Map<string, DatasetRef>()
   for (const c of candidates) {
@@ -74,17 +74,32 @@ export async function openedDatasets(
 }
 
 /**
- * The biggest linked datasets of a result that are not opened in the sense above (see hotspots.ts).
- * `unsure` says what to do when the producers behind them cannot be asked for: "remind" lists every
- * dataset not read itself, "throw" passes the failure on.
+ * The biggest linked datasets of a result that are not opened in the sense above (see hotspots.ts), for a
+ * reminder in this chat: when the producers behind them cannot be asked for, every one not read itself.
  */
 export async function unopenedHotspots(
   ctx: ToolCtx,
   tree: any,
-  foregroundDb: string,
-  unsure: 'remind' | 'throw' = 'remind'
+  foregroundDb: string
 ): Promise<LinkedHotspot[]> {
   const big = needsALook(linkedHotspots(tree, foregroundDb))
-  const opened = await (unsure === 'throw' ? openedOrThrow : openedDatasets)(ctx, big)
-  return unopenedLinkedHotspots(tree, foregroundDb, opened)
+  return unopenedLinkedHotspots(tree, foregroundDb, await openedDatasets(ctx, big))
+}
+
+/**
+ * The same as a statement of fact for the reviewer: datasets nobody who built the model opened. In a batch run
+ * the model may be older than the chat — a copy, or one a work order changes — and what was read then counts
+ * (`ctx.reviewPast`). Where that record has a hole, nothing is said: a dataset missing from it may have been
+ * read all the same. Throws when that record or the producers behind the datasets cannot be asked for: the
+ * review then names a missing part.
+ */
+export async function neverOpened(ctx: ToolCtx, tree: any, foregroundDb: string): Promise<LinkedHotspot[]> {
+  const big = needsALook(linkedHotspots(tree, foregroundDb))
+  let read = ctx.inspected
+  if (read && big.length && ctx.reviewPast) {
+    const past = await ctx.reviewPast.opened()
+    if (!past.whole) return []
+    read = new Set([...read, ...past.datasets.map((d) => inspectedKey(d.database, d.code))])
+  }
+  return unopenedLinkedHotspots(tree, foregroundDb, await openedOrThrow(ctx, big, read))
 }

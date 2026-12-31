@@ -190,3 +190,33 @@ describe('review_model in a batch run', () => {
     expect(posted[0]).not.toHaveProperty('frame_tags')
   })
 })
+
+describe('a work order’s reviews', () => {
+  const deps = {
+    api: async () => ({ status: 200, body: { datasets: [], whole: true } }),
+    taskId: 't-1',
+    attemptId: 'a-1',
+    rules: { rev: 2, rules: ['A rule made after the model was built.'], skills: [] },
+    family: null,
+    knowledge: true,
+    sharePrecedents: true
+  } as Parameters<typeof batchPolicy>[0]
+
+  it('are told the settings the model was built under, never those of the order’s own run', () => {
+    const rules = [{ id: 'R1', text: 'Packaging always has its own process.' }]
+    const policy = batchPolicy(deps, null, true, { profile: PROFILE, rules })
+    expect(policy.reviewFrame).toEqual(reviewFrame(PROFILE, rules))
+    expect(policy.reviewFrame?.text).not.toContain('after the model was built')
+    // What only a run that builds asks of its reviewer stays with that run.
+    expect(policy.reviewAside).toBeUndefined()
+    expect(policy.reviewReference).toBeUndefined()
+  })
+
+  it('are told nothing of settings when the model’s record names none', () => {
+    expect(batchPolicy(deps, null, true, null).reviewFrame).toBeUndefined()
+  })
+
+  it('ask the backend what was opened before', async () => {
+    expect(await batchPolicy(deps, null).reviewPast?.opened()).toEqual({ datasets: [], whole: true })
+  })
+})

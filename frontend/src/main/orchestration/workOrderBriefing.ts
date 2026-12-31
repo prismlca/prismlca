@@ -9,6 +9,7 @@
  * Text a model reads, so English, and tested on a model before it changed.
  */
 import { entryLine } from './knowledgeLines'
+import type { ChangedEntry } from './revisionBriefing'
 
 const MAX_ITEMS = 30
 
@@ -66,6 +67,8 @@ export interface WorkOrderBrief {
   edited?: WorkOrderEdited | null
   /** A knowledge re-check: the entries its start froze for this model, each answered in the finish. */
   knowledge?: Array<Record<string, unknown>> | null
+  /** Any other order: the entries the model uses that changed since it used them (revisionBriefing.ts). */
+  changed_entries?: ChangedEntry[]
 }
 
 const show = (v: unknown): string =>

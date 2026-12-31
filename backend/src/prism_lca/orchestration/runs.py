@@ -23,6 +23,7 @@ from prism_lca.orchestration import (
     knowledge_conflicts,
     knowledge_seen,
     ledger,
+    model_past,
     pilot_release,
     pilot_revision,
     pilots,
@@ -591,10 +592,13 @@ def end_attempt(attempt_id: str, outcome: str, cost_usd: float) -> dict:
     """The attempt's turn is over: how it ended and what it cost. The task and the run hold the attempt's
     requests already, as they were booked (ledger.py); only what its own total says beyond them is added."""
     cost = max(0.0, float(cost_usd or 0))
+    # Read before the write: a transcript may hold megabytes.
+    read = model_past.read_by(attempt_id)
     with store.writing() as conn:
         row = _attempt(conn, attempt_id)
         if row["state"] != "running":
             return {"ended": False, "finish_status": row["finish_status"]}
+        model_past.keep_opened(conn, attempt_id, row["turn_id"], read)
         booked = ledger.booked_for(conn, attempt_id)
         extra = max(0.0, cost - booked)
         conn.execute("UPDATE attempt SET state = 'ended', outcome = ?, cost_usd = ?, ended_at = ? WHERE id = ?",

@@ -241,7 +241,8 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
     const recheck = b.work_order?.origin === 'knowledge' ? (b.work_order.knowledge ?? []) : null
     if (recheck) shown.briefed(recheck)
     // So are the changed entries of a pilot sent back, whose worker may still correct them.
-    const changed = b.revision?.entries ?? []
+    // A work order's worker is handed them too, and may answer them.
+    const changed = b.revision?.entries ?? b.work_order?.changed_entries ?? []
     if (knowledgeOn) shown.briefed(changed)
     const usage = attemptUsage({ api, attemptId: attempt.id, monthly: env.monthly, onBooked: env.booked })
     const ctx = headlessContext({
@@ -285,7 +286,8 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
             : {})
         },
         b.work_order ? null : profile,
-        b.role !== 'follower'
+        b.role !== 'follower',
+        b.built_under
       ),
       skills,
       preferredBackground: profile.background?.database || undefined

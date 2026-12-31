@@ -21,6 +21,7 @@ from prism_lca.orchestration import (
     knowledge_conflicts,
     ledger,
     maintenance,
+    model_past,
     product_doubts,
     run_health,
     runs,
@@ -318,6 +319,11 @@ def bind(task_id: str, body: BindBody) -> dict:
 @router.get("/tasks/{task_id}/binding", summary="The task's binding, if it has one")
 def get_binding(task_id: str) -> dict:
     return {"binding": bindings.binding_of_task(task_id)}
+
+
+@router.get("/tasks/{task_id}/opened", summary="The datasets opened by those who built the task's model before")
+def opened_before(task_id: str) -> dict:
+    return model_past.opened(task_id)
 
 
 @router.get("/tasks/{task_id}/assumptions", summary="The assumptions the task's attempts recorded")
