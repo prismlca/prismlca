@@ -6,9 +6,9 @@ import base64
 import hashlib
 
 import pytest
+from test_orchestration_import import API, H
 
 from prism_lca.orchestration import photos, store
-from tests.test_orchestration_import import API, H
 
 SRC = {"source_sha256": "a" * 64, "source_type": "image/webp"}
 
