@@ -54,6 +54,8 @@ export interface AssortmentRow {
   share: number | null
   per_money: Ratio[]
   per_quantity: Ratio[]
+  /** Why it has no ratio per kg or l: the delivered quantity is confirmed wrong. */
+  quantity_doubt?: string | null
   /** Why the product is not in the sum. */
   why: string | null
 }

@@ -296,7 +296,9 @@ export default function AssortmentTab({ portfolioId, onGoToChat }: Props): JSX.E
                           {r.per_piece === null ? '—' : `${resultText(r.per_piece)} ${v.unit ?? ''}`}
                         </td>
                         <td className="orch-num">{ratioText(r.per_money, v.unit)}</td>
-                        <td className="orch-num">{ratioText(r.per_quantity, v.unit)}</td>
+                        <td className="orch-num" title={r.quantity_doubt ?? undefined}>
+                          {r.quantity_doubt ? 'size in doubt' : ratioText(r.per_quantity, v.unit)}
+                        </td>
                         <td>{stateText(r.state)}</td>
                       </tr>
                     )

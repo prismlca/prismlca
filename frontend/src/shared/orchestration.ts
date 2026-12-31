@@ -301,6 +301,8 @@ export interface PilotSummary {
       /** The pilot's result per kg, l or counted unit, with its checks against the references. */
       built?: {
         per_quantity: { value: number; basis: string } | null
+        /** Why there is none, when the delivered quantity is confirmed wrong. */
+        quantity_doubt?: string | null
         lead_result?: { score: number | null; unit: string } | null
         checks: Partial<
           Record<'supplier' | 'anchor' | 'literature', { kind: string; state: string; detail: string }>

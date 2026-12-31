@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 
 import { localTime, orch, type ProductDetail as Detail } from './api'
+import DoubtNotes from './DoubtNotes'
 import { readWith } from './numberFormat'
 import { fieldLabel, fieldRows, fieldText as show } from './productFields'
 import ProductReview from './ProductReview'
@@ -104,6 +105,7 @@ export default function ProductDetail(props: Props): JSX.Element {
       />
 
       <div className="subj-subhead">Data</div>
+      <DoubtNotes doubts={p.doubts} />
       <table className="orch-kv">
         <tbody>
           {fields.map(([k, v]) => {

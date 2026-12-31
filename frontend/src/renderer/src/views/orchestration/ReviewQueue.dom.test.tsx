@@ -231,7 +231,10 @@ describe('the review queue', () => {
     fireEvent.click(within(group).getByRole('checkbox', { name: 'Save the answer to D-1 as knowledge' }))
     fireEvent.click(send)
     await waitFor(() =>
-      expect(answer).toHaveBeenCalledWith({ answer: 'PP', save_as_knowledge: true }, expect.any(String))
+      expect(answer).toHaveBeenCalledWith(
+        { answer: 'PP', save_as_knowledge: true, verdicts: [] },
+        expect.any(String)
+      )
     )
     expect(await screen.findByText('D-1 answered for 2 products, saved as K-0009.')).toBeTruthy()
   })

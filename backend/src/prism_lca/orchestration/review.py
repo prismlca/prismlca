@@ -37,6 +37,7 @@ from prism_lca.orchestration import (
     confidential,
     family_behind,
     pilot_marks,
+    product_doubts,
     reference_check,
     references,
     scoring,
@@ -44,14 +45,8 @@ from prism_lca.orchestration import (
     store,
 )
 from prism_lca.orchestration import profile as profiles
-from prism_lca.orchestration.normalize import (
-    CONTENT_TARGET,
-    MEASURED_BASES,
-    UNITS,
-    unit_key,
-    unit_kind,
-)
 from prism_lca.orchestration.portfolios import check_portfolio
+from prism_lca.orchestration.quantities import measured_only
 
 #: Share of each family's yellow and green models in the sample, at least one.
 SAMPLE_SHARE = 0.05
@@ -230,31 +225,6 @@ _PRODUCTS = (
 )
 
 
-def quantities_in(data: dict | None) -> dict[str, Any]:
-    """The product's net mass (kg), volume (l), area (m²) and length (m), as far as its data gave them, keyed by
-    their base unit, its gross mass (``gross_kg``) and its declared count (``count``: value and unit). Results
-    are put per the first of the measured ones (normalize.py ``MEASURED_BASES``), else per counted unit, never
-    per gross mass: that holds the packaging too.
-
-    A count kept in a unit that is a measured one by now ("5 Liter", imported before the word was read) is that
-    quantity here too, so the product compares the same before its next import as after it."""
-    out: dict[str, Any] = {}
-    for field, base in (*MEASURED_BASES, ("mass_gross", "kg")):
-        q = (data or {}).get(field)
-        if isinstance(q, dict) and _num(q.get("value")) and q.get("unit") == base:
-            out["gross_kg" if field == "mass_gross" else base] = float(q["value"])
-    count = (data or {}).get("count")
-    if isinstance(count, dict) and _num(count.get("value")) and isinstance(count.get("unit"), str) \
-            and count["unit"]:
-        kind = unit_kind(count["unit"])
-        if kind:
-            base = dict(MEASURED_BASES)[CONTENT_TARGET[kind]]
-            out.setdefault(base, float(count["value"]) * UNITS[kind][unit_key(count["unit"])])
-            return out
-        out["count"] = {"value": float(count["value"]), "unit": count["unit"]}
-    return out
-
-
 class _Portfolio:
     """What the products of one portfolio stand at, read in a few queries over the whole portfolio rather than
     several per product: the live bindings, each product's latest task, the published attempts' finish, the
@@ -277,6 +247,9 @@ class _Portfolio:
         published = [b for b in self.bindings.values() if b["state"] in PUBLISHED and b["signals"]]
         self._finishes = dict(self._many(conn, "SELECT id, finish FROM attempt WHERE id IN ({})",
                                          [b["attempt_id"] for b in published if b["attempt_id"]]))
+        self._started = dict(self._many(conn, "SELECT id, started_at FROM attempt WHERE id IN ({})",
+                                        [b["attempt_id"] for b in published if b["attempt_id"]]))
+        self._doubts = product_doubts.Doubts(conn, portfolio_id, only)
         self._facts: dict[str, tuple[int, bool]] = {}
         for a in self._many(conn, "SELECT task_id, outcome, gate_report FROM attempt WHERE task_id IN ({})",
                             [b["task_id"] for b in published if b["task_id"]]):
@@ -339,29 +312,19 @@ class _Portfolio:
         (precedents.py)."""
         return self._discarded.get(binding_id)
 
-    def quantities(self, revision_id: str | None) -> dict[str, Any]:
-        """The quantities of a product revision, as :func:`quantities_in` reads them."""
-        return quantities_in(_load(self._revisions.get(revision_id)) if revision_id else None)
+    def content(self, binding: sqlite3.Row) -> dict[str, Any]:
+        """The quantities of the product data a model was built from, without those a person confirmed as wrong
+        (``quantities``), all of them as delivered, the one its results are put per, what was left out and why, and the
+        doubts about these data (product_doubts.py)."""
+        fields = _load(self._revisions.get(binding["product_revision_id"]))
+        usable, delivered, withheld = self._doubts.usable(binding["product_id"], fields)
+        return {"quantities": usable, "delivered_quantities": delivered, "withheld": withheld,
+                "quantity": product_doubts.basis_quantity(usable, delivered),
+                "doubts": self._doubts.on(binding["product_id"], fields, self._started.get(binding["attempt_id"]))}
 
     def results(self, model: str, fingerprint: str | None) -> dict[str, dict]:
         """The model's results under exactly this fingerprint, by method key (like :func:`results_of`)."""
         return dict(self._results.get((model, fingerprint), {})) if fingerprint else {}
-
-
-def quantity_of(quantities: dict[str, Any]) -> dict | None:
-    """The quantity a result is put per: the mass, without one the volume, then the area, then the length, without
-    any of them the declared count."""
-    for _, unit in MEASURED_BASES:
-        if unit in quantities:
-            return {"value": quantities[unit], "unit": unit}
-    count = quantities.get("count")
-    return {"value": count["value"], "unit": count["unit"], "kind": "count"} if count else None
-
-
-def _measured_only(quantities: dict[str, Any]) -> dict | None:
-    """The area or length the product data give, for M's reason, when they give neither mass nor volume."""
-    unit = next((u for u in ("m²", "m") if u in quantities), None)
-    return {"value": quantities[unit], "unit": unit} if unit else None
 
 
 def _lead_method(profile_body: dict, entries: list[dict]) -> list[str] | None:
@@ -454,8 +417,7 @@ def _entries(conn: sqlite3.Connection, portfolio_id: str, known: _Portfolio,
                      self_score=finish.get("self_score"), self_reason=finish.get("self_reason"),
                      summary=finish.get("summary"), chat_id=known.chats.get(binding["task_id"]),
                      task_id=binding["task_id"], fingerprint=binding["fingerprint"],
-                     quantities=known.quantities(binding["product_revision_id"]),
-                     results=known.results(binding["database"], binding["fingerprint"]))
+                     results=known.results(binding["database"], binding["fingerprint"]), **known.content(binding))
         elif task is not None and task["state"] in ("needs_attention", "failed"):
             e.update(kind="attention", task_id=task["id"], chat_id=task["chat_id"], note=task["note"],
                      task_state=task["state"], run_title=task["run_title"])
@@ -464,9 +426,6 @@ def _entries(conn: sqlite3.Connection, portfolio_id: str, known: _Portfolio,
             e.update(kind="deferred", task_id=task["id"], chat_id=task["chat_id"], summary=finish.get("summary"),
                      self_score=finish.get("self_score"), self_reason=finish.get("self_reason"))
         entries.append(e)
-    for e in entries:
-        if "quantities" in e:
-            e["quantity"] = quantity_of(e["quantities"])
     return entries
 
 
@@ -482,7 +441,8 @@ def _with_statements(conn: sqlite3.Connection, entries: list[dict]) -> None:
 
 
 def _per_quantity_all(entries: list[dict], lead: list[str] | None) -> None:
-    """Each published model's lead result, and that result per kg, l, m², m or counted unit."""
+    """Each published model's lead result, and that result per kg, l, m², m or counted unit — or why there is none,
+    when the quantity it would be put per is confirmed wrong."""
     lead_key = method_key(lead) if lead else None
     for e in entries:
         if e["kind"] != "published":
@@ -492,6 +452,8 @@ def _per_quantity_all(entries: list[dict], lead: list[str] | None) -> None:
         per, basis = scoring.per_quantity(result.get("score") if result else None, e.get("quantity"),
                                           (e.get("signals") or {}).get("reference"))
         e["per_quantity"] = {"value": per, "basis": basis} if per is not None else None
+        e["quantity_doubt"] = (f"Its result is not put per quantity: {e['withheld']}."
+                               if per is None and result and e.get("withheld") and not e.get("quantity") else None)
 
 
 def _score_all(entries: list[dict], refs: dict, limits: dict) -> None:
@@ -511,12 +473,13 @@ def _score_all(entries: list[dict], refs: dict, limits: dict) -> None:
     for e in published:
         s = e["signals"]
         quantities = e.get("quantities") or {}
+        delivered = e.get("delivered_quantities") or {}
         lines = [
             scoring.health_points(s),
             scoring.review_points(s),
             scoring.assumption_points(s.get("assumptions") or []),
-            scoring.quantity_points("kg" in quantities or "l" in quantities, bool(quantities.get("gross_kg")),
-                                    quantities.get("count"), _measured_only(quantities)),
+            scoring.quantity_points("kg" in delivered or "l" in delivered, bool(delivered.get("gross_kg")),
+                                    delivered.get("count"), measured_only(delivered)),
             scoring.deviation_points(s),
             scoring.run_points(e["gate_rounds"], e["capped"], e.get("discarded_copy")),
         ]
@@ -555,7 +518,7 @@ def _item(e: dict) -> dict:
     keys = ("product_id", "key", "name", "family", "binding_id", "model", "state", "kind", "priority", "light",
             "reasons", "self_score", "self_reason", "summary", "stale_reason", "chat_id", "task_id", "note",
             "lead_result", "per_quantity", "reference_check", "accepted_at", "task_state", "run_title",
-            "after_build", "family_behind", "pilot")
+            "after_build", "family_behind", "pilot", "quantity_doubt", "doubts")
     return {k: e.get(k) for k in keys}
 
 
@@ -581,6 +544,7 @@ def queue(portfolio_id: str, *, group: str | None = None, offset: int = 0, limit
         pilots = _pilot_runs(conn, portfolio_id)
         sellers = _best_sellers(conn, portfolio_id, ev["entries"])
         marks = pilot_marks.of_portfolio(conn, portfolio_id)
+        doubts = [d for d in product_doubts.listing(conn, portfolio_id) if d["state"] == product_doubts.SUSPECTED]
     entries = ev["entries"]
     for e in entries:
         e["pilot"] = marks.get(e["product_id"])
@@ -639,7 +603,8 @@ def queue(portfolio_id: str, *, group: str | None = None, offset: int = 0, limit
     }
     green = [e["binding_id"] for e in waiting if e["light"] == "green"]
     counts = {k: len(v) for k, v in groups.items()} | {"decisions": len(decisions), "pilots": len(pilots),
-                                                       "waiting": len(everything), "green": len(green)}
+                                                       "waiting": len(everything), "green": len(green),
+                                                       "doubts": len(doubts)}
     pages = {k: v[offset:offset + limit] if k == group else ([] if group else v[:limit]) for k, v in groups.items()}
     return {
         "thresholds": ev["thresholds"], "lead": ev["lead"], "groups": pages, "decisions": decisions,
@@ -701,7 +666,7 @@ def scores(portfolio_id: str, ids: list[str] | None = None) -> dict:
                                     "self_score": e.get("self_score"), "reasons": e.get("reasons") or [],
                                     "lead_result": e.get("lead_result"), "per_quantity": e.get("per_quantity"),
                                     "binding_id": e.get("binding_id"), "state": e.get("state"),
-                                    "after_build": e.get("after_build"),
+                                    "after_build": e.get("after_build"), "quantity_doubt": e.get("quantity_doubt"),
                                     "supplier": supplier, "reference_check": e.get("reference_check")}
     methods = computed or ([ev["lead"]] if ev["lead"] else [])
     return {"scores": out, "thresholds": ev["thresholds"], "lead": ev["lead"], "methods": methods}

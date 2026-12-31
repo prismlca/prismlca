@@ -29,7 +29,7 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import knowledge, store
+from prism_lca.orchestration import knowledge, product_doubts, store
 from prism_lca.orchestration.portfolios import check_portfolio
 from prism_lca.orchestration.runs import FINAL, event
 
@@ -147,20 +147,26 @@ def open_groups(conn: sqlite3.Connection, portfolio_id: str) -> list[dict]:
                 f"LEFT JOIN product_revision rv ON rv.id = p.current_revision_id WHERE p.id IN ({','.join('?' * len(part))})",
                 part):
             products[p["id"]] = {"id": p["id"], "key": p["external_key"], "name": p["name"]}
+    # The delivered values the waiting workers doubt: whoever answers can judge them along with it.
+    doubts = [d for d in product_doubts.listing(conn, portfolio_id) if d["state"] == product_doubts.SUSPECTED] \
+        if groups else []
     out = []
     for gid, g in groups.items():
         g["runs"] = len(g["runs"])
         g["options"] = g["options"][:10]
         g["product_count"] = len(members[gid])
         g["products"] = [products[pid] for pid in members[gid] if pid in products]
+        g["doubts"] = [] if "report" in g else [d for d in doubts if d["product_id"] in members[gid]]
         out.append(g)
     out.sort(key=lambda g: -g["product_count"])
     return out
 
 
 # -- answering -----------------------------------------------------------------------------------------
-def answer(portfolio_id: str, group_id: str, text: Any, by: str, save_as_knowledge: bool) -> dict:
-    """Answer every open need of the group; each asking task goes on as the module says."""
+def answer(portfolio_id: str, group_id: str, text: Any, by: str, save_as_knowledge: bool,
+           verdicts: list[dict] | None = None) -> dict:
+    """Answer every open need of the group; each asking task goes on as the module says. ``verdicts`` (``id``,
+    ``verdict``, ``right_value``) judge delivered values its workers doubt, with the answer or not at all."""
     answer_text = str(text or "").strip()[:MAX_ANSWER]
     if not answer_text:
         raise PrismError("Write the answer.", code="decision_invalid")
@@ -173,6 +179,8 @@ def answer(portfolio_id: str, group_id: str, text: Any, by: str, save_as_knowled
         if is_family_report(needs[0]):
             raise PrismError("This report is answered by moving its products to a family or keeping them, not by "
                              "a text.", code="decision_family_report", status_code=409)
+        for v in verdicts or []:
+            product_doubts.judge(conn, portfolio_id, v["id"], v["verdict"], v["right_value"], by)
         became = "once"
         entry = None
         if save_as_knowledge:

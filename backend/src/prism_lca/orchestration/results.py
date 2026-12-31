@@ -200,7 +200,8 @@ def _families(g: dict) -> list[dict]:
     fams: dict[str | None, dict] = {}
     for e in g["entries"]:
         f = fams.setdefault(e["family"], {"family": e["family"], "products": 0, "with_result": 0,
-                                          "per_piece": [], "per_kg": [], "per_l": [], "per_count": {}, "unit": None})
+                                          "per_piece": [], "per_kg": [], "per_l": [], "per_count": {}, "unit": None,
+                                          "doubtful": 0})
         f["products"] += 1
         v = e["values"].get(lead) if lead else None
         if v and isinstance(v.get("score"), (int, float)):
@@ -208,6 +209,7 @@ def _families(g: dict) -> list[dict]:
             f["per_piece"].append(float(v["score"]))
             f["unit"] = f["unit"] or v.get("unit")
             per, basis = scoring.per_quantity(v["score"], e.get("quantity"), (e.get("signals") or {}).get("reference"))
+            f["doubtful"] += per is None and bool(e.get("quantity_doubt"))
             if per is not None and basis in ("kg", "l"):
                 f["per_kg" if basis == "kg" else "per_l"].append(per)
             elif per is not None and basis:  # m², m or a counted unit: one spread per unit, compared without case

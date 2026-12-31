@@ -7,6 +7,7 @@
  */
 import { api } from '../../lib/api'
 import type { PilotMark } from './api'
+import type { Judgement, ListedDoubt, ProductDoubt } from './doubtsApi'
 
 const BASE = '/api/v1/orchestration'
 const pf = (id: string): string => `${BASE}/portfolios/${encodeURIComponent(id)}`
@@ -107,6 +108,10 @@ export interface ReviewItem {
   lead_result: { score: number | null; unit: string } | null
   /** Per kg, l, m² or m of product, or per counted unit (Wl, St) where the data declare only a count. */
   per_quantity: { value: number; basis: string } | null
+  /** Why there is none, when the delivered quantity is confirmed wrong. */
+  quantity_doubt?: string | null
+  /** What was said of the delivered values the model was built from. */
+  doubts?: ProductDoubt[]
   supplier?: SupplierValue | null
   reference_check?: ReferenceChecks | null
   accepted_at: string | null
@@ -136,6 +141,8 @@ export interface DecisionGroup {
   product_count: number
   needs: string[]
   runs: number
+  /** Delivered values of the waiting products a worker takes for wrong, not judged yet. */
+  doubts?: ListedDoubt[]
   /** Set when the workers reported their products in the wrong family (backend family_report.py): answered by
    *  moving or keeping them, never by a text. `to` is the family they named; null when none fits. */
   report?: { from: string; to: string | null; reasons: Array<{ product_id: string; reason: string }> }
@@ -152,7 +159,8 @@ export interface ReviewQueue {
   pilots: Array<{ run_id: string; title: string; updated_at: string }>
   /** The green models waiting for review: what "Accept all green" accepts (never one back without a run). */
   green_waiting: string[]
-  counts: Record<QueueGroup | 'decisions' | 'pilots' | 'waiting' | 'green', number>
+  /** `doubts`: delivered values in doubt nobody has judged yet. */
+  counts: Record<QueueGroup | 'decisions' | 'pilots' | 'waiting' | 'green', number> & { doubts?: number }
 }
 
 export interface ProductScore {
@@ -228,6 +236,8 @@ export interface FamilySpread {
   per_l: Spread | null
   /** Per m², m or counted unit (Wl, St), one spread per unit, the most used first. */
   per_count?: (Spread & { unit: string })[]
+  /** Models left out of the spreads per quantity: the delivered quantity is confirmed wrong. */
+  doubtful?: number
 }
 
 export interface ResultsTable {
@@ -305,11 +315,17 @@ export const reviewApi = {
     }
     return out
   },
-  answer: (portfolioId: string, groupId: string, answer: string, saveAsKnowledge: boolean) =>
+  answer: (
+    portfolioId: string,
+    groupId: string,
+    answer: string,
+    saveAsKnowledge: boolean,
+    verdicts: Judgement[] = []
+  ) =>
     api<{ answered: string[]; became: string; knowledge: { id: string } | null }>(
       'POST',
       `${pf(portfolioId)}/decisions/${encodeURIComponent(groupId)}/answer`,
-      { answer, save_as_knowledge: saveAsKnowledge }
+      { answer, save_as_knowledge: saveAsKnowledge, verdicts }
     ),
   answerFamily: (portfolioId: string, groupId: string, action: 'move' | 'keep', family = '') =>
     api<{ answered: string[]; family: string; tasks: Array<{ task_id: string; to: string }> }>(

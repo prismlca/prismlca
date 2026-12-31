@@ -33,6 +33,7 @@ from typing import Any
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import (
     confidential,
+    product_doubts,
     reference_check,
     results,
     review,
@@ -56,6 +57,7 @@ REASONS = {
     "size_changed": "Its pack size changed since the model was built.",
     "not_convertible": "Its result cannot be put per piece sold.",
     "other_unit": "Its result is in another unit than the others.",
+    "doubtful": "A delivered quantity it needs is confirmed wrong.",
 }
 _IN_HEADER = re.compile(r"[(\[]\s*([^()\[\]]+?)\s*[)\]]")
 #: A year, a quarter or a half-year: what a header's brackets hold besides a unit.
@@ -95,7 +97,7 @@ def _money(figure: dict | None, units: dict, last: dict) -> dict | None:
     return {"value": figure["value"], "unit": "EUR" if figure["unit"] == "€" else figure["unit"]}
 
 
-def _per_sold(score: float, e: dict, unit: str, now: dict) -> tuple[float | None, float | None, str]:
+def _per_sold(score: float, e: dict, unit: str, now: dict, delivered: dict) -> tuple[float | None, float | None, str]:
     """The result per unit sold and how many base units (kg, l, …) or pieces a figure of 1 stands for; without the
     first, why."""
     reference = (e.get("signals") or {}).get("reference") or {}
@@ -106,7 +108,7 @@ def _per_sold(score: float, e: dict, unit: str, now: dict) -> tuple[float | None
         if same and same[1] == basis:  # a model of 1 kg, sold by the kg: no pack in between
             per, _basis = scoring.per_quantity(score, None, reference)
         else:
-            piece, _one, why = _per_sold(score, e, "", now)
+            piece, _one, why = _per_sold(score, e, "", now, delivered)
             if piece is None:
                 return None, None, why
             per = piece / now[basis] if now.get(basis) else None
@@ -121,7 +123,7 @@ def _per_sold(score: float, e: dict, unit: str, now: dict) -> tuple[float | None
     if not (scoring.is_piece(ref_unit) or scoring.reference_basis(ref_unit) or counted):
         return None, None, (f"The model is for {reference['amount']:g} {ref_unit}, and the product data do not say how "
                             "many a piece holds.")
-    per, why = reference_check.per_piece(score, reference, now)
+    per, why = reference_check.per_piece(score, reference, now, delivered)
     return per, 1.0, "" if per is not None else why[:1].upper() + why[1:] + "."
 
 
@@ -132,7 +134,7 @@ def _line(e: dict, facts: dict, figures: dict, last: dict | None, key: str | Non
         "product_id": e["product_id"], "key": e["key"], "name": e["name"], "family": e["family"],
         "node_id": facts["node_id"], "model": e.get("model"), "chat_id": e.get("chat_id"), "state": results.state(e),
         "origin": None, "units": None, "sales_unit": "", "pieces": None, "per_piece": None, "footprint": None,
-        "money": None, "quantity": None, "delivery": None, "reason": None, "why": None}
+        "money": None, "quantity": None, "quantity_doubt": None, "delivery": None, "reason": None, "why": None}
 
     def out(reason: str, why: str = "") -> dict:
         return line | {"reason": reason, "why": why or REASONS[reason]}
@@ -157,12 +159,14 @@ def _line(e: dict, facts: dict, figures: dict, last: dict | None, key: str | Non
     line["origin"] = v["origin"]
     if boundaries.get(e.get("profile_revision"), boundary) != boundary:
         return out("boundary")
-    if _resized(e.get("quantities") or {}, now):
+    if _resized(e.get("delivered_quantities") or {}, facts["delivered"]):
         return out("size_changed")
     same = reference_check.unit_factor(v.get("unit") or "", unit or "") if v.get("unit") != unit else 1.0
     if same is None:
         return out("other_unit", f"Its result is in {v.get('unit') or 'no unit'}, not in {unit}.")
-    per, base, why = _per_sold(float(v["score"]) * same, e, line["sales_unit"], now)
+    per, base, why = _per_sold(float(v["score"]) * same, e, line["sales_unit"], now, facts["delivered"])
+    if per is None and facts["withheld"]:
+        return out("doubtful", f"{why[:-1]}: {facts['withheld']}.")
     if per is None:
         return out("not_convertible", why)
     amount = max(sold["value"], 0.0)
@@ -170,7 +174,9 @@ def _line(e: dict, facts: dict, figures: dict, last: dict | None, key: str | Non
     if line["pieces"] is None:
         line["quantity"] = {"value": amount * base, "unit": scoring.reference_basis(line["sales_unit"])[1]}
     else:
-        size = review.quantity_of(now)
+        size = product_doubts.basis_quantity(now, facts["delivered"])
+        if size is None and facts["withheld"]:
+            line["quantity_doubt"] = f"Not put per kg or l: {facts['withheld']}."
         if size and size["unit"] in ("kg", "l") and size.get("kind") != "count":
             line["quantity"] = {"value": amount * size["value"], "unit": size["unit"]}
     return line
@@ -246,16 +252,17 @@ class Assortment:
 
     @staticmethod
     def _facts(conn: sqlite3.Connection, portfolio_id: str) -> tuple[dict[str, dict], int]:
-        """Each product of the last delivery of its list: its list, its place and its content as delivered last; and
-        how many products are no longer in their list."""
-        out, delisted = {}, 0
+        """Each product of the last delivery of its list: its list, its place and its content as delivered last, with
+        and without the quantities confirmed as wrong; and how many products are no longer in their list."""
+        out, delisted, doubts = {}, 0, product_doubts.Doubts(conn, portfolio_id)
         for r in conn.execute("SELECT p.id, p.source_id, p.node_id, p.delivery, r.normalized FROM product p LEFT JOIN "
                               "product_revision r ON r.id = p.current_revision_id WHERE p.portfolio_id = ?", (portfolio_id,)):
             if r["delivery"] == "missing":
                 delisted += 1
                 continue
-            out[r["id"]] = {"source_id": r["source_id"], "node_id": r["node_id"],
-                            "quantities": review.quantities_in(json.loads(r["normalized"]) if r["normalized"] else None)}
+            usable, delivered, withheld = doubts.usable(r["id"], json.loads(r["normalized"]) if r["normalized"] else None)
+            out[r["id"]] = {"source_id": r["source_id"], "node_id": r["node_id"], "quantities": usable,
+                            "delivered": delivered, "withheld": withheld}
         return out, delisted
 
     @staticmethod

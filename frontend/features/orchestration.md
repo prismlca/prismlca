@@ -194,7 +194,8 @@ page writes a model.
   all <n> families".
 - While a run works, each model it builds has its chat driven by the run (see chat.md: "Take over"). Those
   chats put no "Assistant finished in …" row above the views; a chat taken over does again.
-- Review queue tab ("Review queue (n)": models waiting for review, decisions to answer, pilots to release):
+- Review queue tab ("Review queue (n)": models waiting for review, decisions to answer, pilots to release, delivered
+  values nobody has judged):
   "Review thresholds" ("Yellow from", "Red from"; a value applies when its field is left, and outdates no
   model); "Accept selected (n)" and "Accept all green (n)" (asks first, "Accept n" — for one green model
   "Accept the one green model?" and "Accept"; a long list says
@@ -203,7 +204,12 @@ page writes a model.
   ("Review the pilots" opens the run board), "Decisions" (each a group "Decision D-1" with what waits, the
   options as buttons, "Answer to D-1", "Save the answer to D-1 as knowledge", "Answer D-1"; a report of
   products in the wrong family is a group "Family report D-1" instead, with each worker's reason, "Move D-1 to
-  <family>", "Other family for D-1" with "Move D-1 to the other family", and "Keep D-1 in <family>"), "Needs a look"
+  <family>", "Other family for D-1" with "Move D-1 to the other family", and "Keep D-1 in <family>"; where a waiting worker takes a delivered value for
+  wrong, "Answer D-1" stays off until each such value is judged: "Wrong: the volume of <product>" with "Right value
+  for the volume of <product>", "Right as delivered: …" or "Not sure: …"), "Delivered values in doubt" (all of
+  the portfolio with the same three buttons, which count at once here — one an open decision asks about names that
+  decision instead —, and "Export the values to correct as XLSX" /
+  "… as CSV" for whoever keeps the product data; the product data themselves never change here), "Needs a look"
   (red, and products the checks gave up on — such a row says it cannot be accepted as it stands and how to try
   again; "confident but odd" when the worker trusted it), "Confident but
   odd", "Off their references" (models off their anchor, supplier value or literature range, furthest first),
@@ -221,7 +227,8 @@ page writes a model.
   <product>", "Accept <product>", "Select <product> for accepting".
 - Results tab: "Spread per family" (median, lowest and highest of the lead indicator, per piece as built,
   per kg, per l and "Per other unit" — per m² or m where the data declare the content as an area or a length,
-  per wash load or piece where they declare it only as a count, one spread per unit) and "Results per product" (each indicator; a product without a result says why; 100
+  per wash load or piece where they declare it only as a count, one spread per unit; a model whose delivered quantity
+  is confirmed wrong is in none of these, and its family says "<n> not per kg, l or other unit") and "Results per product" (each indicator; a product without a result says why; 100
   products a page, flowing with the page rather than scrolling inside it, "Search results" by name, "Family"
   with "Every family"), "Export layout" ("One row per
   product and indicator" or "One row per product", a column per indicator — refused, with the long layout as the
@@ -238,7 +245,7 @@ page writes a model.
   left out and why, and the file, column and day the units come from. "Contributions": the nodes of the product tree
   below the open one, the largest first, each with "Open <node>"; "Place in the assortment" leads back up. "Products
   here": the products placed directly in the open node, 100 a page, each with its units, its result per unit sold, or
-  why it is not in the sum. "Export XLSX" and "Export CSV" hold sales figures, which the results export never does.
+  why it is not in the sum; "size in doubt" instead of a ratio where the delivered quantity is confirmed wrong. "Export XLSX" and "Export CSV" hold sales figures, which the results export never does.
   Without a delivery that has a "Units sold" column the tab says how to bring one in.
 - Versions tab ("Versions"): the whole portfolio kept under a name, saved by hand only. "Save version …" (off until a
   model is finished) asks for "Version name" (suggested: the next number with the year, "v2_2026") and "Version note",
@@ -505,6 +512,8 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   `"role=button:/^Accept selected/"`, `"role=button:/^Why .* has its priority$/"`,
   `"role=button:Send outdated models back to review"`, `"role=button:/^Send .* back to review$/"`; decisions by their id,
   `"role=group:/^Decision D-/ >> role=button:/^Answer D-/"`, `"role=group:/^Family report D-/ >> role=button:/^Keep D-/"`.
+- Delivered values in doubt are named by field and product: `"role=button:/^Wrong: the volume of /"`; one doubt is
+  `"role=group:/^Delivered value V-/"`. In a decision a judgement waits for "Answer D-…", in the list it counts at once.
 - Work orders are named by their title, targets by their product: `"role=button:/^Open the work order /"`,
   `"role=button:/^Restore the model of /"`, `"role=combobox:/^Candidate for /"`. "Start" runs the order's
   targets as a batch run; one that goes to the AI worker costs money, a plan's steps do not. With such a target

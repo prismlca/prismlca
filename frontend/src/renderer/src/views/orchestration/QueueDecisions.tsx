@@ -49,9 +49,9 @@ export default function QueueDecisions({ decisions, portfolioId, busy, run, say 
               key={g.group_id}
               group={g}
               busy={busy}
-              onAnswer={(id, text, save) =>
+              onAnswer={(id, text, save, verdicts) =>
                 run(async () => {
-                  const res = await reviewApi.answer(portfolioId, id, text, save)
+                  const res = await reviewApi.answer(portfolioId, id, text, save, verdicts)
                   say([
                     `${id} answered for ${res.answered.length} product${res.answered.length === 1 ? '' : 's'}` +
                       (res.knowledge ? `, saved as ${res.knowledge.id}.` : '.')

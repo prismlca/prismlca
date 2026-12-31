@@ -38,6 +38,20 @@ describe('the product block', () => {
     ])
   })
 
+  it('says what was said about delivered values in doubt, and what to use', () => {
+    const doubts = [
+      { field: 'volume', delivered: '1 l', likely: '750 ml', state: 'wrong' as const, right_value: '750 ml' },
+      { field: 'count', delivered: '3', likely: '2', state: 'right' as const, right_value: '' },
+      { field: 'name', delivered: 'Mild', likely: 'Wild', state: 'suspected' as const, right_value: '' }
+    ]
+    const text = productBlock({ id: 'p', key: null, revision: 'r', fields: {}, provenance: {}, doubts }).join(
+      '\n'
+    )
+    expect(text).toContain('It is wrong; the right value is "750 ml": use that. Do not report it again.')
+    expect(text).toContain('It is right as delivered (3): use it.')
+    expect(text).toContain('likely "Wild". No person has judged it yet.')
+  })
+
   it('lists the cells it could not read under the fields, with column, text and why', () => {
     const text = productBlock({
       id: 'p-2',

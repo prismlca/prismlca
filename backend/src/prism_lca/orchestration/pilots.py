@@ -431,7 +431,7 @@ def _with_references(conn: sqlite3.Connection, portfolio_id: str, families: list
         f["anchor_hint"] = ev["family_hints"].get(f["family"]) if f["family"] else None
         for p in f["pilots"]:
             e = by_product.get(p["product_id"]) or {}
-            p["built"] = {"per_quantity": e.get("per_quantity"), "lead_result": e.get("lead_result"),
+            p["built"] = {"per_quantity": e.get("per_quantity"), "quantity_doubt": e.get("quantity_doubt"), "lead_result": e.get("lead_result"),
                           "checks": e.get("reference_check")} if e.get("kind") == "published" else None
             p["blocking"] = [x["finding"] for x in (e.get("signals") or {}).get("review", {}).get("open") or []
                              if x.get("grade") == "blocking"]

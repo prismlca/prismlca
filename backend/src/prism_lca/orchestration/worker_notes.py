@@ -34,6 +34,7 @@ from prism_lca.orchestration import (
     assumption_range,
     decisions,
     knowledge,
+    product_doubts,
     range_sources,
     store,
     worker_knowledge,
@@ -276,3 +277,13 @@ def add_decision_need(attempt_id: str, question: Any, body: dict, same_as: str |
         )
         event(conn, attempt["run_id"], attempt["task_id"], "decision_need", {"id": did, "group": group})
     return {"id": did, "created": True, "group_id": group or did}
+
+
+def add_doubt(attempt_id: str, field: str, likely: str, reason: str) -> dict:
+    """A delivered value the worker takes for wrong (product_doubts.py)."""
+    with store.writing() as conn:
+        attempt = _running_attempt(conn, attempt_id)
+        out = product_doubts.report(conn, attempt, fresh_id(conn, "product_doubt", "V-"), field, likely.strip(),
+                                    reason.strip())
+        event(conn, attempt["run_id"], attempt["task_id"], "product_doubt", {"id": out["id"], "field": out["field"]})
+    return out

@@ -15,7 +15,15 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import accepting, reference_check, references, review, scoring, store
+from prism_lca.orchestration import (
+    accepting,
+    product_doubts,
+    reference_check,
+    references,
+    review,
+    scoring,
+    store,
+)
 from prism_lca.orchestration.deps import DEPENDENCIES
 from prism_lca.orchestration.portfolios import check_portfolio
 
@@ -244,11 +252,12 @@ def task_reference_range(task_id: str, method: str = Query(..., max_length=2000)
         row = references.range_for(conn, task["portfolio_id"], family, fit)
         revision = conn.execute("SELECT normalized FROM product_revision WHERE id = ?",
                                 (task["product_revision_id"],)).fetchone()
+        fields = json.loads(revision["normalized"]) if revision else {}
+        usable, delivered, _why = product_doubts.Doubts(conn, task["portfolio_id"], {task["product_id"]}).usable(
+            task["product_id"], fields)
+        quantity = product_doubts.basis_quantity(usable, delivered)
     if row is None or fit["method"] != references.method_text(method_parts):
         return {"range": None, "family": family}
-    fields = json.loads(revision["normalized"]) if revision else {}
-    q = references.quantity_of(fields)
-    quantity = {"value": q[1], "unit": q[0], "kind": None if q[0] in scoring.BASES else "count"} if q else None
     per, basis = scoring.per_quantity(score, quantity, {"amount": amount, "unit": unit}) if score is not None \
         else (None, None)
     rng = next((r for r in row["ranges"] if basis and scoring.basis_key(r["basis"]) == scoring.basis_key(basis)),

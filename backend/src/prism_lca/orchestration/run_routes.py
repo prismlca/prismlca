@@ -21,6 +21,7 @@ from prism_lca.orchestration import (
     knowledge_conflicts,
     ledger,
     maintenance,
+    product_doubts,
     run_health,
     runs,
     worker_notes,
@@ -159,6 +160,12 @@ class DecisionBody(BaseModel):
     info_needed: str = Field(default="", max_length=2000)
     same_as: str | None = Field(default=None, max_length=40)       # an open need of the family: the same choice
     distinct_from: list[str] = Field(default_factory=list, max_length=10)
+
+
+class DoubtBody(BaseModel):
+    field: str = Field(min_length=1, max_length=200)
+    likely: str = Field(min_length=1, max_length=product_doubts.MAX_LIKELY)
+    reason: str = Field(min_length=1, max_length=product_doubts.MAX_REASON)
 
 
 class WrongFamilyBody(BaseModel):
@@ -363,6 +370,11 @@ def need_decision(attempt_id: str, body: DecisionBody) -> dict:
     return worker_notes.add_decision_need(
         attempt_id, body.question, body.model_dump(exclude={"question", "same_as", "distinct_from"}),
         same_as=body.same_as, distinct_from=body.distinct_from)
+
+
+@router.post("/attempts/{attempt_id}/doubts", summary="Report a delivered value of the product that looks wrong")
+def doubt_data(attempt_id: str, body: DoubtBody) -> dict:
+    return worker_notes.add_doubt(attempt_id, body.field, body.likely, body.reason)
 
 
 @router.post("/tasks/{task_id}/wrong-family", summary="The product belongs to another family: the task waits for a person")

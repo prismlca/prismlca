@@ -467,3 +467,11 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-table td.orch-version-wrap { min-width: 18ch; white-space: normal; overflow-wrap: anywhere; }
 .orch-version-compare td { vertical-align: top; }
 .orch-version-reminder .btn { margin-left: 4px; }
+
+/* Delivered values in doubt: one to judge, and the line beside a model or its data. */
+.orch-doubted { padding: 6px 8px; background: var(--gold-soft); border-radius: var(--r-sm); display: flex; flex-direction: column; gap: 4px; }
+.orch-doubts-head { display: flex; align-items: center; gap: 8px; }
+.orch-doubted-right { display: flex; align-items: center; gap: 6px; }
+.orch-doubt-note { margin: 4px 0 0; }
+.orch-doubt-note.suspected { color: var(--wait); }
+.orch-doubt-note.wrong { color: var(--bad); }

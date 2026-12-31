@@ -1,21 +1,27 @@
 /**
  * A decision several products wait for, asked once: the question, what it affects and why it matters,
  * the products that wait, the answer, and whether the answer becomes a knowledge entry of the family
- * (then later products read it too) or settles only these products.
+ * (then later products read it too) or settles only these products. Where a waiting worker takes a delivered value for
+ * wrong, the answer says of each whether it is: the text alone would leave the figures calculated with it standing.
  */
 import { useState } from 'react'
 
+import type { Judgement } from './doubtsApi'
+import DoubtVerdict from './DoubtVerdict'
 import type { DecisionGroup as Group } from './reviewApi'
 
 interface Props {
   group: Group
   busy?: boolean
-  onAnswer: (groupId: string, answer: string, saveAsKnowledge: boolean) => void
+  onAnswer: (groupId: string, answer: string, saveAsKnowledge: boolean, verdicts: Judgement[]) => void
 }
 
 export default function DecisionGroup({ group: g, busy, onAnswer }: Props): JSX.Element {
   const [answer, setAnswer] = useState('')
   const [save, setSave] = useState(false)
+  const [judged, setJudged] = useState<Record<string, Judgement>>({})
+  const doubts = g.doubts ?? []
+  const unsaid = doubts.some((d) => !judged[d.id])
   const n = g.product_count ?? g.products.length
   return (
     <li className="orch-decision" role="group" aria-label={`Decision ${g.group_id}`}>
@@ -59,6 +65,25 @@ export default function DecisionGroup({ group: g, busy, onAnswer }: Props): JSX.
         maxLength={2000}
         onChange={(e) => setAnswer(e.target.value)}
       />
+      {doubts.length ? (
+        <>
+          <div className="hint-sm">
+            {doubts.length === 1 ? 'A delivered value is' : 'Delivered values are'} in doubt here. Say whether{' '}
+            {doubts.length === 1 ? 'it is' : 'each is'} wrong; the product data stay as delivered.
+          </div>
+          {doubts.map((d) => (
+            <DoubtVerdict
+              key={d.id}
+              doubt={d}
+              verdict={judged[d.id]?.verdict ?? null}
+              busy={busy}
+              onJudge={(verdict, right_value) =>
+                setJudged((cur) => ({ ...cur, [d.id]: { id: d.id, verdict, right_value } }))
+              }
+            />
+          ))}
+        </>
+      ) : null}
       <div className="orch-decision-foot">
         <label className="orch-toggle">
           <input
@@ -73,8 +98,16 @@ export default function DecisionGroup({ group: g, busy, onAnswer }: Props): JSX.
         <button
           className="btn sm primary"
           aria-label={`Answer ${g.group_id}`}
-          disabled={busy || !answer.trim()}
-          onClick={() => onAnswer(g.group_id, answer.trim(), save)}
+          disabled={busy || !answer.trim() || unsaid}
+          title={unsaid ? 'Say of each delivered value in doubt whether it is wrong' : undefined}
+          onClick={() =>
+            onAnswer(
+              g.group_id,
+              answer.trim(),
+              save,
+              doubts.map((d) => judged[d.id])
+            )
+          }
         >
           Answer {n > 1 ? `for all ${n}` : ''}
         </button>

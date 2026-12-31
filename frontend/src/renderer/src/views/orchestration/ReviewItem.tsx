@@ -10,6 +10,7 @@ import { useState } from 'react'
 import PilotChip from './PilotChip'
 import { MODEL_STATE_LABEL } from './runApi'
 import { resultText, type AfterBuild, type ReviewItem as Item } from './reviewApi'
+import DoubtNotes from './DoubtNotes'
 import ReferenceLines from './ReferenceLines'
 import ScoreReasons, { LightChip } from './ScoreReasons'
 
@@ -145,6 +146,7 @@ export default function ReviewItem({
         ) : null}
       </div>
       <ReferenceLines checks={e.reference_check} />
+      <DoubtNotes doubts={e.doubts} why={e.quantity_doubt} />
       {e.stale_reason ? <div className="hint-sm">{e.stale_reason}</div> : null}
       {e.state === 'stale' && e.family_behind ? (
         <div className="hint-sm">

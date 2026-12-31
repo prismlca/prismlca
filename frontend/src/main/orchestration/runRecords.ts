@@ -121,6 +121,15 @@ export interface GateReport {
   gates: Array<{ gate: string; ok: boolean; detail: string }>
 }
 
+/** A delivered value of the product in doubt; `right_value` is a person's, with "wrong". */
+export interface ProductDoubt {
+  field: string
+  delivered: string
+  likely?: string
+  state: 'suspected' | 'wrong' | 'right'
+  right_value: string
+}
+
 export interface Briefing {
   run: { id: string; title: string; settings: Record<string, unknown>; portfolio_id?: string }
   task: { id: string; attempts: number; chat_id: string | null }
@@ -130,6 +139,8 @@ export interface Briefing {
     revision: string | null
     fields: Record<string, unknown>
     provenance: Record<string, unknown>
+    /** What was said about delivered values that look wrong (backend product_doubts.of_task). */
+    doubts?: ProductDoubt[]
   }
   profile: { rev: number; body: Profile }
   rules: {
@@ -393,6 +404,9 @@ export const attempts = {
       `${R}/attempts/${enc(attemptId)}/decisions`,
       body
     ),
+  /** A delivered value that looks wrong (backend product_doubts.report): one doubt per value, however often. */
+  doubt: (api: Transport, attemptId: string, body: { field: string; likely: string; reason: string }) =>
+    call<ProductDoubt & { id: string }>(api, 'POST', `${R}/attempts/${enc(attemptId)}/doubts`, body),
   /** The product belongs to another family (backend family_report.report): with `check`, only whether it may,
    *  and the model to delete first; without, recorded once that model is gone, and the attempt ends waiting. */
   wrongFamily: (
