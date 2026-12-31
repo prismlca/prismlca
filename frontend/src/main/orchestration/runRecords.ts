@@ -143,6 +143,8 @@ export interface Briefing {
     provenance: Record<string, unknown>
     /** What was said about delivered values that look wrong (backend product_doubts.of_task). */
     doubts?: ProductDoubt[]
+    /** Whether a photo of it is saved (backend photos.py). */
+    photo?: boolean
   }
   profile: { rev: number; body: Profile }
   rules: {

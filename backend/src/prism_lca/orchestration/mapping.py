@@ -20,6 +20,7 @@ right end writes them leaf first; a quantity or supplier value column whose cell
 their proposal from a model on request (main/orchestration), and every proposal is confirmed by a person.
 A list that keeps the unit in a column of its own gets that column named at the quantity (``"unit_column": "Einheit"``
 instead of ``unit``) where the file leaves no choice (unit_column.py).
+The address of a product's photo has a column of its own that is no product data (photos.py).
 Sales figures and private columns are kept from every model (confidential.py): any number of columns can be private, and
 none of them ever identifies a product.
 A previous import's mapping is kept for every column whose label is still there.
@@ -45,6 +46,7 @@ from prism_lca.orchestration.normalize import (
     LEAF_FIRST,
     MAX_CATEGORY_LEVELS,
     NUMBER_FORMATS,
+    PHOTO,
     PRIVATE,
     QUANTITY_FIELDS,
     ROOT_FIRST,
@@ -83,6 +85,7 @@ LABELS: dict[str, tuple[str, ...]] = {
     "origin_country": ("country of origin", "origin"),
     "manufacturer": ("manufacturer",),
     "url": ("url", "link"),
+    PHOTO: ("photo", "photo url", "photo link", "image", "image url", "image link", "picture", "picture url"),
     "sales_revenue": ("sales revenue", "revenue"),
     "units_sold": ("units sold",),
 }
@@ -424,6 +427,10 @@ def _validate_key(key: Any, columns: dict[str, dict]) -> list[str]:
         if part in SUPPLIER:
             raise PrismError("A supplier column never identifies a product.", code="mapping_invalid",
                              hint="An article number or GTIN is best; without one, name, brand and size together.")
+        if part == PHOTO:
+            raise PrismError("A photo's address never identifies a product: it changes with every upload.",
+                             code="mapping_invalid",
+                             hint="An article number or GTIN is best; without one, name, brand and size together.")
         if part in CONFIDENTIAL:
             raise PrismError("A sales figure or a private column never identifies a product.", code="mapping_invalid",
                              hint="An article number or GTIN is best; without one, name, brand and size together.")
@@ -445,7 +452,7 @@ def validate(mapping: Any) -> dict:
         if not isinstance(label, str) or not isinstance(spec, dict):
             raise PrismError("The column mapping is malformed.", code="mapping_invalid")
         field = spec.get("field")
-        if field not in FIELDS and field not in SUPPLIER and field not in (EXTRA, IGNORE, *CONFIDENTIAL):
+        if field not in FIELDS and field not in SUPPLIER and field not in (EXTRA, IGNORE, PHOTO, *CONFIDENTIAL):
             raise PrismError(f"'{field}' is not a product field.", code="mapping_invalid")
         clean: dict[str, Any] = {"field": field}
         if field_kind(field) == "count" and spec.get("unit"):

@@ -21,6 +21,7 @@ import { registerSettingsIpc } from '../ipc/settings'
 import type { AiIpcDeps, RunControllers } from '../ipc/shared'
 import { registerRunIpc } from '../orchestration/runIpc'
 import { batchRunning } from '../orchestration/scheduler'
+import { registerPhotoIpc } from '../orchestration/photos/photoIpc'
 import { sortingOutside } from '../orchestration/knowledgeSorting'
 import { precheckRunning } from '../orchestration/precheck'
 import { classifyRunning, registerOrchestrationIpc } from '../orchestration/service'
@@ -72,6 +73,7 @@ export function registerAi(deps: MainDeps): {
   registerImportIpc(ipcDeps)
   // The orchestration mode's model calls; each answers with an error while the mode is switched off.
   registerOrchestrationIpc(ipcDeps)
+  registerPhotoIpc(ipcDeps)
   // Its batch runs drive chats through the same run host as the panel.
   const batch = registerRunIpc(ipcDeps, host)
   // The MCP server for external agents shares the bridge: its sessions ask the user through the

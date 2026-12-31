@@ -40,6 +40,7 @@ from prism_lca.orchestration import (
     confidential,
     family_behind,
     number_format,
+    photos,
     references,
     runs,
     store,
@@ -52,6 +53,7 @@ from prism_lca.orchestration.connectors.file import FileConnector
 from prism_lca.orchestration.normalize import (
     CONFIDENTIAL,
     IGNORE,
+    PHOTO,
     PRIVATE,
     SALES,
     SUPPLIER,
@@ -159,6 +161,8 @@ class Row:
     supplier: dict | None = None
     #: What no model may see (confidential.py), by item: only what this delivery has a column for.
     confidential: dict[str, tuple] = field(default_factory=dict)
+    #: The address of its photo (photos.py), kept apart as well.
+    photo: str | None = None
 
 
 @dataclass
@@ -180,6 +184,8 @@ class Plan:
     kept_family: dict[str, str] = field(default_factory=dict)
     #: Rows whose supplier columns hold a value.
     supplier: int = 0
+    #: Rows with the address of a photo; None when this delivery has no column for one.
+    photos: int | None = None
     #: Products whose sales figures this delivery sets or changes.
     sales: int = 0
     #: The columns this delivery gives sales figures in: ``units`` / ``revenue`` → the column's label.
@@ -226,6 +232,9 @@ def plan(conn: sqlite3.Connection | None, source_id: str | None, connector: File
                        if spec.get("field") != IGNORE}
     present = confidential.items(columns, (c.key for c in connector.detect_schema().columns))
     out.sales_columns = {item: label for item, label in present.items() if item in SALES.values()}
+    delivered = {c.key for c in connector.detect_schema().columns}
+    photo_columns = {label for label, spec in columns.items() if spec["field"] == PHOTO}
+    out.photos = 0 if photo_columns & delivered else None
     by_key: dict[str, list[Row]] = {}
     for record in _records(connector):
         out.rows += 1
@@ -243,12 +252,14 @@ def plan(conn: sqlite3.Connection | None, source_id: str | None, connector: File
         # The raw cells leave the supplier and the confidential columns out: what a customer delivered as a
         # reference or in confidence is no data of the product, and those are what workers are briefed with.
         kept = {k: v for k, v in record.values.items()
-                if (columns.get(k) or {}).get("field") not in (*SUPPLIER, *CONFIDENTIAL)}
+                if (columns.get(k) or {}).get("field") not in (*SUPPLIER, PHOTO, *CONFIDENTIAL)}
         row = Row(record.position, key, norm.fields, norm.provenance, kept, content_hash(norm.fields),
-                  norm.supplier, cells)
+                  norm.supplier, cells, norm.photo)
         by_key.setdefault(key, []).append(row)
         if norm.supplier and norm.supplier.get("value") not in (None, ""):
             out.supplier += 1
+        if norm.photo:
+            out.photos = (out.photos or 0) + 1
         for fname in ("area", "length", "count"):
             if norm.fields.get(fname):
                 _note_other_kind(out.counted, fname, norm, record.position)
@@ -272,9 +283,11 @@ def plan(conn: sqlite3.Connection | None, source_id: str | None, connector: File
         if old["delivery"] == "missing":
             out.reappeared.add(old["id"])
         before = json.loads(old["normalized"]) if old["normalized"] else {}
-        if out.withdrawn:  # an extra field kept from the models from now on is no change of the product
-            before = confidential.without(before, out.withdrawn)
-        if row.hash == (content_hash(before) if out.withdrawn else old["content_hash"]):
+        # An extra field kept from the models from now on, or read as a photo's address, is no change of the product.
+        apart = out.withdrawn | photo_columns
+        if apart:
+            before = confidential.without(before, apart)
+        if row.hash == (content_hash(before) if apart else old["content_hash"]):
             out.unchanged.append((old["id"], row))
         else:
             changes = diff(before, row.fields)
@@ -302,6 +315,7 @@ def stats(p: Plan) -> dict:
         "warnings": len(p.warnings),
         "supplier": p.supplier,
         "sales": p.sales,
+        "photos": p.photos,
     }
 
 
@@ -451,10 +465,15 @@ def commit(portfolio_id: str, upload_id: str, source_id: str | None, label: str 
             conn.execute("UPDATE source SET mapping = ? WHERE id = ?", (kept, source_id))
         result = plan(conn, source_id, connector, settled, previous)
         touched, lost = confidential.withdraw(conn, source_id, result.withdrawn, previous)
-        if touched:
+        now_private = photos.made_private(settled["columns"], previous)
+        # A worker's chat holds the photo as it holds the values of a column.
+        if touched or (now_private and photos.any_saved(conn, source_id)):
             _check_no_worker(conn, portfolio_id, result.withdrawn)
             confidential.fresh_chats(conn, portfolio_id)
         confidential.released(conn, source_id, settled["columns"], previous)
+        if now_private:
+            photos.withdraw(conn, source_id)
+        photos.leave_product_data(conn, source_id, photos.newly_addresses(settled["columns"], previous))
         snapshot_id = str(uuid.uuid4())
         summary = {**stats(result), "invalid_rows": result.invalid[:LIST_LIMIT], "warning_rows": result.warnings[:LIST_LIMIT],
                    "number_formats": {label: spec["number_format"] for label, spec in settled["columns"].items()
@@ -503,6 +522,8 @@ def commit(portfolio_id: str, upload_id: str, source_id: str | None, label: str 
         supplier = _supplier_values(conn, portfolio_id, snapshot_id, result, created)
         for product_id, row in _delivered(result, created):
             confidential.write(conn, product_id, row.confidential, snapshot_id)
+            if result.photos is not None:
+                photos.write_delivered(conn, product_id, row.photo)
         for product_id in result.reappeared:
             conn.execute("UPDATE product SET delivery = 'present' WHERE id = ?", (product_id,))
         for product_id, _key, _name in result.missing:
@@ -515,6 +536,8 @@ def commit(portfolio_id: str, upload_id: str, source_id: str | None, label: str 
             outdated = bindings.outdate(conn, fields)
             resync = propose_resync(conn, portfolio_id)
         _keep_original(connector, base)
+    if now_private:
+        photos.sweep()
     out = {"source_id": source_id, "snapshot_id": snapshot_id, "stats": stats(result)}
     if supplier is not None:
         out["supplier"] = supplier

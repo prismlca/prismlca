@@ -613,6 +613,9 @@ export interface AppSettings {
    *  model stays as it is. It opens no channel of its own: its classification runs through the AI provider,
    *  on a click. */
   orchestrationEnabled: boolean
+  /** May product photos be fetched from the servers a product list names, on a click each time, and does an AI
+   *  worker get the saved photo of its product? Off by default. */
+  productPhotosEnabled: boolean
   experimentalUnlocked: boolean
 }
 

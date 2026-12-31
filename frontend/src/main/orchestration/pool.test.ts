@@ -11,7 +11,12 @@ import { poolWorld } from './test/poolWorld'
  * the others go on; Pause, Stop now and Cancel remaining do what they say; and after a restart nothing
  * starts without a click.
  */
-const settings = { orchestrationEnabled: true, model: '', webSearchEnabled: false }
+const settings = {
+  orchestrationEnabled: true,
+  productPhotosEnabled: true,
+  model: '',
+  webSearchEnabled: false
+}
 vi.mock('../settings', () => ({ getSettings: () => settings }))
 vi.mock('../ipc/shared', () => ({ modelForActive: () => '' }))
 vi.mock('../ai/providers/state', () => ({
@@ -142,6 +147,24 @@ describe('a batch run with several workers', () => {
     for (const chat of turn.started) expect(host.driverOf(chat)).toBeNull()
     // Every request was booked into the run while the turns worked, once.
     expect(w.run.spent).toBeCloseTo(0.9)
+  })
+
+  it('hands a worker the saved photo of its own product, and its reviewer the word that there is one', async () => {
+    const { w, api } = poolWorld({ products: 2, workers: 1, photo: true })
+    const got: [boolean, boolean][] = []
+    turn.script = async (req, _c, ctx) => {
+      const frame = (ctx.policy?.reviewFrame as { text: string } | undefined)?.text ?? ''
+      got.push([req.photo?.data_b64 === '/9j/', frame.includes("the product's photo")])
+      await finish(ctx, req.activeDb!)
+      return answered()
+    }
+    expect(await start(api)).toBeNull()
+    await settled()
+    expect(w.run.state).toBe('done')
+    expect(got).toEqual([
+      [true, true],
+      [false, false]
+    ])
   })
 
   it('holds the budget across workers: an attempt starts only when the others leave room for it', async () => {

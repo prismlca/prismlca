@@ -102,6 +102,7 @@ function legacy(): AppSettings {
     planToolByModel: {},
     // Newer than the move to a file; off until main answers.
     orchestrationEnabled: false,
+    productPhotosEnabled: false,
     experimentalUnlocked: false
   }
 }

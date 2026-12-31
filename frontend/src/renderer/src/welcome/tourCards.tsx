@@ -375,7 +375,7 @@ export const TOUR_CARDS: TourCard[] = [
   {
     id: 'privacy',
     kicker: 'What leaves this computer',
-    title: 'Eight doors out — every one of them opened by you',
+    title: 'Nine doors out — every one of them opened by you',
     body: (
       <>
         <p>
@@ -383,7 +383,7 @@ export const TOUR_CARDS: TourCard[] = [
           the search index behind RAG is built and queried right here.
         </p>
         <p>
-          <b>Eight features</b> reach the internet, and only these eight, each on your say-so. The list beside
+          <b>Nine features</b> reach the internet, and only these nine, each on your say-so. The list beside
           this names every one and what goes where. With no key, PrismLCA&rsquo;s own AI features send
           nothing.
         </p>
@@ -416,6 +416,10 @@ export const TOUR_CARDS: TourCard[] = [
         </div>
         <div className="wt-doors-row">
           <b>Waste statistics</b> → country and material to Eurostat
+        </div>
+        <div className="wt-doors-row">
+          <b>Product photos</b> (experimental) → the servers your own product list names, once you switch it
+          on and agree to each; a batch run then shows a product’s photo to your AI provider
         </div>
         <div className="wt-doors-row">
           <b>News on the start page</b> → prismlca.com, if you allow it

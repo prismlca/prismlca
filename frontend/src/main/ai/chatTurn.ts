@@ -27,6 +27,7 @@ import { queryEurostatEol } from '../eurostat/service'
 import { modelForActive, type AiIpcDeps } from '../ipc/shared'
 import type { UiCallOpts } from '../ipc/uiBridge'
 import { withChatTitle } from '../ipc/chatTitle'
+import type { ProductPhoto } from './productPhoto'
 import { modelStandingReader } from '../orchestration/modelStanding'
 
 const enc = encodeURIComponent
@@ -39,6 +40,8 @@ export interface ChatTurnRequest {
   history: Array<{ role: 'user' | 'assistant'; content: string }>
   userText: string
   attachments?: AttachmentMeta[]
+  /** The photo of a batch run's product (productPhoto.ts). */
+  photo?: ProductPhoto
   maxRounds?: number
   maxCostUsd?: number
   maxTokens?: number
@@ -251,6 +254,7 @@ export async function runChatTurn(
   const result = await runAgent(
     {
       ...req,
+      photosAllowed: () => !!getSettings().productPhotosEnabled,
       maxCostUsd: clampCost(req.maxCostUsd),
       maxRounds: clampRounds(req.maxRounds),
       disabledTools: req.disabledTools ?? getSettings().disabledTools,

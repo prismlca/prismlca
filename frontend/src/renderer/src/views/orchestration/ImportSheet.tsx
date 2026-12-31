@@ -8,7 +8,7 @@ import { useState } from 'react'
 
 import Overlay from '../../components/Overlay'
 import { SparkleIcon } from '../../components/icons'
-import { PRODUCT_FIELDS, isSupplierField } from '../../../../shared/orchestration'
+import { PHOTO_FIELD, PRODUCT_FIELDS, isSupplierField } from '../../../../shared/orchestration'
 import {
   orch,
   readBase64,
@@ -43,7 +43,10 @@ function message(e: unknown): string {
 const IMPORTING = 'Importing…'
 
 /** The fields only one column can feed; categories may have several. */
-const ONE_COLUMN = new Set<string>(PRODUCT_FIELDS.map((f) => f.id).filter((id) => id !== 'category'))
+const ONE_COLUMN = new Set<string>([
+  ...PRODUCT_FIELDS.map((f) => f.id).filter((id) => id !== 'category'),
+  PHOTO_FIELD
+])
 
 export default function ImportSheet({ portfolioId, sourceId, onClose, onImported }: Props): JSX.Element {
   const [inspection, setInspection] = useState<Inspection | null>(null)

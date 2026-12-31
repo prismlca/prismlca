@@ -23,6 +23,7 @@ import { attachSpellcheckMenu, initSpellcheck } from './spellcheck'
 import { applyRootDistrust } from './distrustedRoots'
 import { disableProxyDiscovery } from './networkProxy'
 import { sealFromEnv } from './seal'
+import { admitOnly } from './ipcSenders'
 import { ensureSearchModel } from './searchModel'
 import { createSplash, type Splash } from './splash'
 import { guardWindow } from './windowGuard'
@@ -522,6 +523,8 @@ function startApp(): void {
     onChange: () => sendBridgeState(),
     log: (m) => console.log(`[prism] ${m}`)
   })
+  // Before the first channel is registered: only the app's window may use any of them.
+  admitOnly(ipcMain, () => mainWindow?.webContents)
   ipcMain.handle('prism:bridgeState', () => bridgeState())
   ipcMain.handle('prism:bridgeKeepOpen', () => {
     idle.claim()

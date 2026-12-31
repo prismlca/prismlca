@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto'
 
 import type { AgentEvent } from '../ai/agent'
 import { runChatTurn, type ChatTurnRequest, type ChatTurnResult } from '../ai/chatTurn'
+import { findModel } from '../ai/models'
 import { runWithProvider } from '../ai/providers/state'
 import type { ProviderId } from '../ai/providers/types'
 import type { RunHost } from '../ai/runHost'
@@ -38,6 +39,7 @@ import { runGates } from './gates'
 import { maintenance } from './maintenanceRecords'
 import { KnowledgeShown, type ShownEntry } from './knowledgeShown'
 import { collectSignals, type Measured } from './reviewSignals'
+import { workerPhoto } from './photos/workerPhoto'
 import { provision } from './provision'
 import { providerFault } from './providerFault'
 import { attempts, tasks, type Briefing, type Profile, type TaskRecord } from './runRecords'
@@ -247,6 +249,14 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
     if (knowledgeOn) shown.briefed(changed)
     const copied = b.copied_concerns?.length ? new CopiedConcerns(b.copied_concerns) : undefined
     const usage = attemptUsage({ api, attemptId: attempt.id, monthly: env.monthly, onBooked: env.booked })
+    // Resolved under the run's provider, not the one Settings has switched to since the run started.
+    const roles = await runWithProvider(env.provider, async () => ({
+      model: workerModel(profile, env.provider, b.role),
+      // The profile's review model runs review_model; without one (or one of another provider), Settings'.
+      review: modelForActive(profile.roles?.review) || undefined
+    }))
+    const photo = await workerPhoto(api, b.product)
+    const seesPhoto = !!photo && findModel(roles.model, env.provider).vision
     const ctx = headlessContext({
       // The turn's tools write through this one: a rewritten comment keeps its assumption blocks.
       api: keepingBlocks(api, task.id),
@@ -293,18 +303,13 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
         },
         b.work_order ? null : profile,
         b.role !== 'follower',
-        b.built_under
+        b.built_under,
+        seesPhoto
       ),
       skills,
       preferredBackground: profile.background?.database || undefined
     })
     const web = profile.web_research === true && getSettings().webSearchEnabled
-    // Resolved under the run's provider, not the one Settings has switched to since the run started.
-    const roles = await runWithProvider(env.provider, async () => ({
-      model: workerModel(profile, env.provider, b.role),
-      // The profile's review model runs review_model; without one (or one of another provider), Settings'.
-      review: modelForActive(profile.roles?.review) || undefined
-    }))
     const req: ChatTurnRequest = {
       chatId,
       model: roles.model,
@@ -312,6 +317,7 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
       activeDb: db,
       history,
       userText: text,
+      photo,
       maxCostUsd: left,
       webSearch: web,
       webSearchAllowed: web,

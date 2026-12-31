@@ -191,7 +191,8 @@ describe('welcome tour', () => {
     // The news is the one door that starts shut, and the card says where its switch is.
     expect(text).toMatch(/if you allow it/i)
     expect(text).toMatch(/Settings → General/)
-    expect(text).toMatch(/Eight features/)
+    expect(text).toMatch(/Nine features/)
+    expect(text).toMatch(/Product photos/)
     // The two doors that came with the privacy work: neither opens on its own.
     expect(text).toMatch(/huggingface\.co/)
     expect(text).toMatch(/github\.com/)

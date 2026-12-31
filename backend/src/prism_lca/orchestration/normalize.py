@@ -69,6 +69,9 @@ SUPPLIER = {"supplier_value": "value", "supplier_unit": "unit", "supplier_per": 
             "supplier_source": "source", "supplier_boundary": "boundary"}
 #: The one of them read as a number.
 SUPPLIER_VALUE = "supplier_value"
+#: The mapping target for the address of a product's photo, kept apart too (photos.py): it changes while the product
+#: stays the same.
+PHOTO = "photo_url"
 #: Mapping targets for what no language model may see, kept apart as well (confidential.py): the sales figures, each
 #: with the name it is stored under, and any column a person marks private.
 SALES = {"sales_revenue": "revenue", "units_sold": "units"}
@@ -486,6 +489,8 @@ class Normalized:
     content: dict | None = None
     #: The supplier columns' cells (value, unit, per, source, boundary), None when the mapping maps none.
     supplier: dict | None = None
+    #: The photo column's cell, None when it is empty or the mapping maps none.
+    photo: str | None = None
 
 
 def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict[str, dict]) -> Normalized:
@@ -508,7 +513,7 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
     for label in sorted((set(values) | set(unevaluated) | set(columns)) - holds_units):
         spec = columns.get(label) or {"field": EXTRA}
         field = spec.get("field", EXTRA)
-        if field == IGNORE:
+        if field in (IGNORE, PHOTO):
             continue
         if field in CONFIDENTIAL:  # read by confidential.py, so that nothing here can pass it on
             continue
@@ -590,7 +595,13 @@ def normalize(values: dict[str, Any], unevaluated: frozenset[str], columns: dict
     unread = _unread(provenance)
     if unread:
         fields[UNREAD] = unread
-    return Normalized(fields, provenance, warnings, content, supplier)
+    return Normalized(fields, provenance, warnings, content, supplier, _photo(values, unevaluated, columns))
+
+
+def _photo(values: dict[str, Any], unevaluated: frozenset[str], columns: dict[str, dict]) -> str | None:
+    """The cell of the photo column, as text; None when it is empty, a formula without a result, or not mapped."""
+    label = next((label for label, spec in columns.items() if spec.get("field") == PHOTO), None)
+    return None if label is None or label in unevaluated else clean_text(values.get(label))
 
 
 def _supplier_cell(field: str, value: Any, number_format: str | None) -> Any:

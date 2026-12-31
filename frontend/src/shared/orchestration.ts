@@ -18,6 +18,20 @@ export interface ClassifyResult extends ClassifyProgress {
   error?: string
 }
 
+/** Where fetching product photos stands; sent as it goes (`orchestration:photos:progress`). */
+export interface PhotoFetchProgress {
+  portfolioId: string
+  done: number
+  total: number
+  saved: number
+  failed: number
+}
+
+export interface PhotoFetchResult extends PhotoFetchProgress {
+  /** Why photos are left waiting: switched off, stopped, a server that keeps failing, a batch run at work. */
+  error?: string
+}
+
 /** What a run would cost, said on the button before anyone clicks it. */
 export interface ClassifyEstimate {
   products: number
@@ -500,6 +514,9 @@ export const PRIVATE_FIELD = 'private'
 
 export const isSalesField = (field: string): boolean => SALES_FIELDS.some((f) => f.id === field)
 export const isConfidentialField = (field: string): boolean => field === PRIVATE_FIELD || isSalesField(field)
+
+/** The address of a product's photo (backend orchestration/normalize.py PHOTO): no product data and never a key. */
+export const PHOTO_FIELD = 'photo_url'
 
 /** Besides a field, a column can be kept as a free extra field or left out. */
 export const EXTRA_FIELD = 'extra'

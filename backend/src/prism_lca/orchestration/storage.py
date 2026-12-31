@@ -20,6 +20,8 @@ snapshot that imported the same bytes, so it stays while any snapshot still need
 **Versions** a person saved (versions.py) stand in the database and are never freed here; the summary says what part of
 it they are.
 
+**Photos** saved of the products (photos.py) stay as long as their portfolio and are never freed here either.
+
 **Pending uploads** nobody imported go after a day (importer.py).
 
 **When.** Each time a work order starts a run (:func:`tidy`, bounded to ``AUTO_LIMIT`` files of each kind, so a start
@@ -41,7 +43,7 @@ from pathlib import Path
 
 from prism_lca import _log
 from prism_lca.engine._store import now_iso
-from prism_lca.orchestration import backups, importer, store, version_rows
+from prism_lca.orchestration import backups, importer, photos, store, version_rows
 from prism_lca.orchestration.runs import FINAL
 
 #: How many snapshots of each source keep their original file (why three: see the module docstring).
@@ -189,7 +191,8 @@ def summary() -> dict:
             if conn is None:
                 return {"exists": False, "total_bytes": 0, "database": {"bytes": 0},
                         "backups": {"bytes": 0, "count": 0, "freed": 0}, "sources": {"bytes": 0, "count": 0},
-                        "pending": {"bytes": 0, "count": 0}, "versions": {"bytes": 0, "count": 0}, "free": _nothing(), "rules": rules}
+                        "pending": {"bytes": 0, "count": 0}, "versions": {"bytes": 0, "count": 0}, "photos": {"bytes": 0, "count": 0},
+                        "free": _nothing(), "rules": rules}
             kept, freed = conn.execute("SELECT COUNT(*) - COUNT(freed_at), COUNT(freed_at) FROM backup").fetchone()
             plan = _plan(conn, base, None)
             versions = version_rows.stored_bytes(conn)
@@ -198,6 +201,7 @@ def summary() -> dict:
         originals = [Path(e.path) for e in _files(importer.sources_dir(base))]
         pending = [Path(e.path) for e in _files(importer.sources_dir(base) / "pending")]
         sources_bytes, pending_bytes = sum(_size(p) for p in originals), sum(_size(p) for p in pending)
+        pictures = [_size(Path(e.path)) for e in _files(photos.folder(base))]
         would = _nothing()
         would.update(backups=len(plan.backups), leftovers=len(plan.strays), originals=_lists(plan.originals),
                      pending=_lists(plan.pending))
@@ -205,11 +209,12 @@ def summary() -> dict:
                           + sum(_size(p) for p in [*plan.strays, *plan.originals, *plan.pending]))
     return {
         "exists": True,
-        "total_bytes": database + backup_bytes + sources_bytes + pending_bytes,
+        "total_bytes": database + backup_bytes + sources_bytes + pending_bytes + sum(pictures),
         "database": {"bytes": database},
         "backups": {"bytes": backup_bytes, "count": kept, "freed": freed},
         "sources": {"bytes": sources_bytes, "count": _lists(originals)},
         "pending": {"bytes": pending_bytes, "count": _lists(pending)},
+        "photos": {"bytes": sum(pictures), "count": len(pictures)},
         "versions": versions,  # part of the database's bytes
         "free": would,
         "rules": rules,
