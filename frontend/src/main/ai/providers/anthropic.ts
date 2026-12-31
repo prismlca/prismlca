@@ -45,8 +45,8 @@
 import { clampMaxTokens, type ReasoningEffort } from '../../../shared/aiDefaults'
 import { ANTHROPIC_CACHE_WRITE_FACTOR, ANTHROPIC_WEB_SEARCH_USD_PER_SEARCH, priceFor } from '../directModels'
 import { getModels } from '../models'
-import { contextOverflow } from './contextOverflow'
 import { domainHint } from './domainHint'
+import { retryable, streamError, translateStatus } from './anthropicErrors'
 import { askedBefore, citationsOf, fetchesOf, searchesOf } from './anthropicSearch'
 import { webTools } from './anthropicWebTools'
 import { searchNote } from './searchNote'
@@ -82,113 +82,6 @@ const headers = (key: string): Record<string, string> => ({
 })
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
-
-// --- errors ---------------------------------------------------------------------------------------
-
-function errorOf(body: string): { type: string; message: string } {
-  const candidates = [
-    body,
-    ...body
-      .split('\n')
-      .filter((l) => l.startsWith('data:'))
-      .map((l) => l.slice(5).trim())
-  ]
-  for (const c of candidates) {
-    try {
-      const err = JSON.parse(c)?.error
-      if (isObj(err)) return { type: String(err.type ?? ''), message: String(err.message ?? '') }
-    } catch {
-      /* not this shape */
-    }
-  }
-  return { type: '', message: '' }
-}
-
-/** An empty prepaid balance arrives as a 400, not as a 402 — billing, never worth a retry. */
-const noCredit = (body: string): boolean => /credit balance/i.test(body)
-
-function errorFor(status: number, type: string, message: string): AiProviderError {
-  const detail = message.trim()
-  if (status === 401 || type === 'authentication_error')
-    return new AiProviderError(
-      'Anthropic API key invalid or missing — check platform.claude.com under API keys.',
-      'auth'
-    )
-  if (status === 403 || type === 'permission_error')
-    return new AiProviderError(`Anthropic refused the request${detail ? ` — ${detail}` : ''}.`, 'auth')
-  if (/credit balance/i.test(detail) || type === 'billing_error')
-    return new AiProviderError(
-      'Your Anthropic credit balance is too low — add credits at platform.claude.com under Billing.',
-      'credits'
-    )
-  if (status === 429 || type === 'rate_limit_error')
-    return new AiProviderError(
-      'Anthropic rate limit reached — wait a moment and try again. The key’s limits are listed at ' +
-        'platform.claude.com under Limits.',
-      'rate_limit'
-    )
-  if (status === 413 || type === 'request_too_large')
-    return new AiProviderError(
-      'Request too large for the Anthropic API — fewer or smaller attachments.',
-      'context'
-    )
-  if (status === 400 && contextOverflow(detail))
-    return new AiProviderError("Request too long for this model's context window.", 'context')
-  // An organization's admin can turn either web tool off; every request that carries it is then refused.
-  const tool = status === 400 ? /\bweb[ _-]?(search|fetch)\b[^.]*\bnot enabled\b/i.exec(detail) : null
-  if (tool)
-    return new AiProviderError(
-      `Web ${tool[1].toLowerCase()} is turned off for your Anthropic organization — an admin can switch ` +
-        'it on at platform.claude.com under Settings → Capabilities. Until then, switch web search off ' +
-        'for this chat.',
-      'http'
-    )
-  if (status === 404 || type === 'not_found_error')
-    return new AiProviderError(
-      `${detail || 'Model not found on the Anthropic API.'} — pick another model under Settings → AI.`,
-      'http'
-    )
-  if (status === 529 || type === 'overloaded_error')
-    return new AiProviderError(
-      'Anthropic is overloaded right now — try again in a moment, or pick another model.',
-      'http'
-    )
-  return new AiProviderError(
-    `Anthropic error${status ? ` (HTTP ${status})` : ''}${detail ? ` — ${detail}` : ''}.`,
-    'http'
-  )
-}
-
-function translateStatus(status: number, body: string): AiProviderError {
-  const { type, message } = errorOf(body)
-  return errorFor(status, type, message)
-}
-
-const RETRYABLE = new Set([408, 429, 500, 502, 503, 504, 529])
-
-/** The HTTP status each error type stands for (Anthropic's error docs), for an error that arrives as a
- *  stream event after a 200 — classified and retried like the refused request it would otherwise be. */
-const STATUS_OF: Record<string, number> = {
-  invalid_request_error: 400,
-  authentication_error: 401,
-  billing_error: 402,
-  permission_error: 403,
-  not_found_error: 404,
-  request_too_large: 413,
-  rate_limit_error: 429,
-  api_error: 500,
-  timeout_error: 504,
-  overloaded_error: 529
-}
-
-/** An `error` event inside the stream, as the shared error with its retry verdict. Anthropic documents
- *  the overload as such an event: the request was accepted and then not served. */
-function streamError(type: string, message: string): AiProviderError {
-  const status = STATUS_OF[type] ?? 0
-  const e = errorFor(status, type, message)
-  e.retryable = RETRYABLE.has(status) && !/credit balance/i.test(message)
-  return e
-}
 
 // --- request --------------------------------------------------------------------------------------
 
@@ -596,7 +489,7 @@ export const anthropicTransport: ChatTransport<AnthropicState> = {
   name: 'anthropic',
   unreachable: 'Anthropic unreachable — check your internet connection.',
   translateStatus,
-  retryable: (status, body) => RETRYABLE.has(status) && !noCredit(body),
+  retryable,
 
   buildRequest(opts: StreamChatOpts, key: string) {
     const { system, messages } = toMessages(opts.messages)
