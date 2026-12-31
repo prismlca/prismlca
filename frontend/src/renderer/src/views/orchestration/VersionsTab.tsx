@@ -183,7 +183,7 @@ export default function VersionsTab({
           </table>
         </div>
       ) : (
-        <p className="empty">
+        <p className="orch-empty">
           {list.models
             ? 'No version is saved yet. Save one before the models are brought up to date to a new product list.'
             : 'No version is saved yet. There is something to keep once the first model is finished.'}

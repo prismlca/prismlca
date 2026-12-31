@@ -328,7 +328,7 @@ describe('the results', () => {
       }
     })
     const spread = await screen.findByRole('table', { name: 'Spread per family' })
-    expect(spread.textContent).toContain('1 kg CO2-Eq (1 – 1, n = 1)')
+    expect(spread.textContent).toContain('1 kg CO2-Eq—')
     // Contents declared only as a count are compared per counted unit.
     expect(spread.textContent).toContain('0.05 kg CO2-Eq (0.04 – 0.06, n = 2) per Wl')
     const table = screen.getByRole('table', { name: 'Results per product' })

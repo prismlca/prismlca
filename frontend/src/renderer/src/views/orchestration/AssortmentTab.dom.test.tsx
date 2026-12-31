@@ -2,12 +2,22 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { fireEvent, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { renderWithPrism } from '../../test/render'
 import AssortmentTab from './AssortmentTab'
-import type { Sum } from './assortmentApi'
+import type { AssortmentChart, ChartItem, Sum } from './assortmentApi'
 import { footprintText, leftOutText, percentText } from './assortmentText'
+
+vi.mock('echarts', () => ({
+  init: () => ({
+    setOption: () => {},
+    getDataURL: () => 'data:image/png;base64,fake',
+    resize: () => {},
+    dispose: () => {},
+    on: () => {}
+  })
+}))
 
 /** The Assortment tab: the sum with what it covers, the way down the tree, and why a product is not in it. */
 const sum = (footprint: number | null, more: Partial<Sum> = {}): Sum => ({
@@ -58,11 +68,46 @@ const view = (node: string | null, units: typeof DELIVERY | null) => ({
   delisted: 2,
   deliveries: [{ source_id: 's', label: 'list', units, revenue: units, unread: 0 }]
 })
+const product = (id: string, name: string, footprint: number): ChartItem => ({
+  id,
+  name,
+  kind: 'product',
+  footprint,
+  model: 'm',
+  chat_id: 'c',
+  state: 'accepted'
+})
+const chart = (sold: boolean): AssortmentChart => ({
+  unit: 'kg CO2-Eq',
+  children: [
+    {
+      id: 'hair',
+      name: 'Hair care',
+      kind: 'category',
+      footprint: 600,
+      children: [product('a', 'Mild', 500), product('b', 'Kids', 100)]
+    },
+    { id: 'hands', name: 'Hands', kind: 'category', footprint: 50, children: [product('c', 'Soap', 50)] }
+  ],
+  against_revenue: sold
+    ? {
+        unit: 'EUR',
+        products: 3,
+        rows: [
+          { id: 'hair', name: 'Hair care', footprint: 0.923, revenue: 0.909 },
+          { id: 'hands', name: 'Hands', footprint: 0.077, revenue: 0.091 }
+        ]
+      }
+    : null
+})
 const show = (units: typeof DELIVERY | null = DELIVERY) =>
   renderWithPrism(<AssortmentTab portfolioId="pf" onGoToChat={() => {}} />, {
     routes: {
       'GET /api/v1/orchestration/portfolios/pf/assortment?offset=0&limit=100': view(null, units),
-      'GET /api/v1/orchestration/portfolios/pf/assortment?offset=0&limit=100&node=hair': view('hair', units)
+      'GET /api/v1/orchestration/portfolios/pf/assortment?offset=0&limit=100&node=hair': view('hair', units),
+      'GET /api/v1/orchestration/portfolios/pf/assortment?offset=0&limit=100&each=true': view(null, units),
+      'GET /api/v1/orchestration/portfolios/pf/assortment/chart': (_b: unknown, path: string) =>
+        chart(!path.includes('each=true'))
     }
   })
 
@@ -83,9 +128,27 @@ describe('the Assortment tab', () => {
     expect(await screen.findByRole('table', { name: 'Contributions' })).toBeTruthy()
   })
 
-  it('says how to bring units sold in while there are none, and exports nothing', async () => {
+  it('draws where the sum comes from, its largest products and the revenue beside it', async () => {
+    show()
+    expect(await screen.findByRole('img', { name: 'Treemap of the footprint' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sunburst' }))
+    expect(screen.getByRole('img', { name: 'Sunburst of the footprint' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Largest products' }).textContent).toContain(
+      '2 of 3 products make up 80 % of the footprint.'
+    )
+    const against = screen.getByRole('table', { name: 'Footprint against revenue' })
+    expect(within(against).getByText('90.9 %')).toBeTruthy()
+  })
+
+  it('counts one piece of each while no units are sold, says so, and exports nothing', async () => {
     show(null)
     expect(await screen.findByText(/No units sold yet/)).toBeTruthy()
+    expect(screen.getByText('Footprint of one piece of each')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'One of each' }).getAttribute('aria-pressed')).toBe('true')
+    expect((screen.getByRole('button', { name: 'Units sold' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(await screen.findByRole('img', { name: 'Treemap of the footprint' })).toBeTruthy()
+    expect(screen.queryByRole('table', { name: 'Footprint against revenue' })).toBeNull()
+    expect(within(screen.getByRole('table', { name: 'Contributions' })).queryByText('Per revenue')).toBeNull()
     expect((screen.getByRole('button', { name: 'Export XLSX' }) as HTMLButtonElement).disabled).toBe(true)
   })
 })

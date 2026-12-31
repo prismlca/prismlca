@@ -136,6 +136,8 @@ function RunTaskTable({
   onOpen,
   onTakeOver
 }: Pick<Props, 'ended' | 'onOpen' | 'onTakeOver'> & { tasks: RunTask[] }): JSX.Element {
+  // Most runs end without a note: the column is there only when one of the products has one.
+  const notes = tasks.some((t) => t.note)
   return (
     <table className="orch-table orch-run-tasks" aria-label="Products of the batch run">
       <thead>
@@ -146,7 +148,7 @@ function RunTaskTable({
           <th>Model</th>
           <th className="orch-num">Attempts</th>
           <th className="orch-num">Cost</th>
-          <th>Note</th>
+          {notes ? <th>Note</th> : null}
           <th />
         </tr>
       </thead>
@@ -182,18 +184,23 @@ function RunTaskTable({
                 ) : null}
               </td>
               <td title={t.database ?? ''}>
-                {t.database ?? ''}
                 {t.binding_state && MODEL_STATE_LABEL[t.binding_state] ? (
-                  <span className="orch-chip" title={t.stale_reason ?? undefined}>
+                  <span className={`orch-model ${t.binding_state}`} title={t.stale_reason ?? undefined}>
                     {MODEL_STATE_LABEL[t.binding_state]}
                   </span>
+                ) : null}
+                {/* A model is named after its product; only another name says anything. */}
+                {t.database && t.database !== t.product_name ? (
+                  <span className="orch-run-database">{t.database}</span>
                 ) : null}
               </td>
               <td className="orch-num">{t.attempts}</td>
               <td className="orch-num">{usd(t.cost_usd)}</td>
-              <td className="orch-run-tasknote" title={t.note ?? ''}>
-                {t.note ?? ''}
-              </td>
+              {notes ? (
+                <td className="orch-run-tasknote" title={t.note ?? ''}>
+                  {t.note ?? ''}
+                </td>
+              ) : null}
               <td>
                 {!ended && TAKEABLE.has(t.state) ? (
                   <button

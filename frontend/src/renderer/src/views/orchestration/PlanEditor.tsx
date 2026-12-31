@@ -146,7 +146,7 @@ export default function PlanEditor(p: Props): JSX.Element {
       {!p.disabled ? (
         json === null ? (
           <button
-            className="link-btn"
+            className="link-btn orch-quiet-link"
             onClick={() => setJson(JSON.stringify(p.plan ?? { steps: [] }, null, 2))}
           >
             Edit the plan as JSON

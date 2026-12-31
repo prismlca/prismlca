@@ -35,6 +35,12 @@ export default function FilterEditor({
   useEffect(() => setRound(0), [portfolioId, value])
 
   useEffect(() => {
+    // Nothing written yet is no mistake: the hint under the field says how a filter looks.
+    if (!value.trim()) {
+      setPreview(null)
+      setError(null)
+      return
+    }
     let live = true
     const timer = setTimeout(
       () => {

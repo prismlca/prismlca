@@ -125,7 +125,7 @@ export default function ReviewItem({
         ) : null}
         {waiting && onAccept ? (
           <button
-            className="btn sm primary"
+            className="btn sm orch-accept"
             aria-label={`Accept ${name}`}
             disabled={busy}
             onClick={() => onAccept(e.binding_id!)}
@@ -172,12 +172,15 @@ export default function ReviewItem({
           <ScoreReasons reasons={e.reasons} />
           {e.summary && e.kind === 'published' ? (
             <div className="orch-review-summary">
-              <span className="hint-sm">The worker&apos;s summary, in its own words:</span>
+              <h5>The worker&apos;s summary, in its own words</h5>
               <p className="orch-pilot-summary">{e.summary}</p>
             </div>
           ) : null}
           {e.self_reason ? (
-            <p className="hint-sm">The worker&apos;s reason for its score: {e.self_reason}</p>
+            <div className="orch-review-summary">
+              <h5>The worker&apos;s reason for its score</h5>
+              <p className="orch-pilot-summary">{e.self_reason}</p>
+            </div>
           ) : null}
         </div>
       ) : null}

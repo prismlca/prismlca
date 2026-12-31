@@ -19,7 +19,12 @@ interface Props {
   onFinished: () => void
 }
 
-export default function ClassifyBar({ portfolioId, counts, onConfirmAll, onFinished }: Props): JSX.Element {
+export default function ClassifyBar({
+  portfolioId,
+  counts,
+  onConfirmAll,
+  onFinished
+}: Props): JSX.Element | null {
   const run = useClassifyRun()
   const mine = run.portfolioId === portfolioId
   const busy = run.running && mine
@@ -45,16 +50,23 @@ export default function ClassifyBar({ portfolioId, counts, onConfirmAll, onFinis
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run.finished])
 
+  // Every family is confirmed: nothing to say or to do here, the tree beside it shows them.
+  const settled = !counts.pending && !counts.proposed && !counts.unclassifiable
+  if (settled && !busy && !(mine && run.outcome)) return null
   return (
     <div className="orch-classify">
       <div className="orch-counts" aria-label="Classification">
-        <span className="orch-state pending">{counts.pending} without a family</span>
-        <span
-          className="orch-state proposed"
-          title="Families the model proposed. They are in use as they stand: runs, pilots and knowledge go by them. Confirming them is optional."
-        >
-          {counts.proposed} proposed
-        </span>
+        {counts.pending ? (
+          <span className="orch-state pending">{counts.pending} without a family</span>
+        ) : null}
+        {counts.proposed ? (
+          <span
+            className="orch-state proposed"
+            title="Families the model proposed. They are in use as they stand: runs, pilots and knowledge go by them. Confirming them is optional."
+          >
+            {counts.proposed} proposed
+          </span>
+        ) : null}
         <span className="orch-state confirmed">{counts.confirmed} confirmed</span>
         {counts.unclassifiable ? (
           <span className="orch-state unclassifiable">{counts.unclassifiable} unclassifiable</span>

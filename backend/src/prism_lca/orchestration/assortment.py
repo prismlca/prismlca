@@ -15,6 +15,9 @@ many of the known pieces sold it covers.
 too. **Which sales figure counts** is the one of the last delivery that had the column (confidential.py ``deliveries``).
 The program does not know which period a figure is for; it names the file and the day.
 
+**One piece of each** (``each``) puts one piece in the place of the units sold: the same tree and the same rules for a
+list without sales figures. That sum says what the range is made of, not what was sold, and it holds no sales figure.
+
 **Beside the sum**, two ratios: per currency unit of revenue, over the products that also have a revenue from the same
 delivery, and per kg or l of product sold. Each divides the contributions of exactly the products it has both for.
 
@@ -128,8 +131,9 @@ def _per_sold(score: float, e: dict, unit: str, now: dict, delivered: dict) -> t
 
 
 def _line(e: dict, facts: dict, figures: dict, last: dict | None, key: str | None, unit: str | None, boundary: str,
-          boundaries: dict[int, str]) -> dict:
-    """What one product adds to the sum, or the reason why it adds nothing."""
+          boundaries: dict[int, str], each: bool = False) -> dict:
+    """What one product adds to the sum, or the reason why it adds nothing. ``each`` counts one piece of it, whatever
+    was sold."""
     line: dict[str, Any] = {
         "product_id": e["product_id"], "key": e["key"], "name": e["name"], "family": e["family"],
         "node_id": facts["node_id"], "model": e.get("model"), "chat_id": e.get("chat_id"), "state": results.state(e),
@@ -139,9 +143,11 @@ def _line(e: dict, facts: dict, figures: dict, last: dict | None, key: str | Non
     def out(reason: str, why: str = "") -> dict:
         return line | {"reason": reason, "why": why or REASONS[reason]}
 
-    sold = figures.get("units")
-    current = bool(sold and last and last["units"] and sold["snapshot"] == last["units"]["snapshot"])
-    if current:
+    sold = {"value": 1.0} if each else figures.get("units")
+    if each:
+        line |= {"units": 1.0, "pieces": 1.0}
+    current = each or bool(sold and last and last["units"] and sold["snapshot"] == last["units"]["snapshot"])
+    if current and not each:
         column = last["units"]["column"]
         line |= {"units": sold["value"], "sales_unit": _sales_unit(sold, column), "delivery": last["units"]["file"]}
         if scoring.is_piece(line["sales_unit"]):
@@ -170,7 +176,8 @@ def _line(e: dict, facts: dict, figures: dict, last: dict | None, key: str | Non
     if per is None:
         return out("not_convertible", why)
     amount = max(sold["value"], 0.0)
-    line |= {"per_piece": per, "footprint": per * amount, "money": _money(figures.get("revenue"), sold, last)}
+    line |= {"per_piece": per, "footprint": per * amount,
+             "money": None if each else _money(figures.get("revenue"), sold, last)}
     if line["pieces"] is None:
         line["quantity"] = {"value": amount * base, "unit": scoring.reference_basis(line["sales_unit"])[1]}
     else:
@@ -222,7 +229,8 @@ def _largest_first(item: dict) -> tuple:
 class Assortment:
     """Every listed product of a portfolio with what it adds to the sum of one indicator, by its place in the tree."""
 
-    def __init__(self, conn: sqlite3.Connection, portfolio_id: str, method: str | None = None) -> None:
+    def __init__(self, conn: sqlite3.Connection, portfolio_id: str, method: str | None = None,
+                 each: bool = False) -> None:
         self.name = check_portfolio(conn, portfolio_id)["name"]
         g = results.gather(conn, portfolio_id)
         self.methods: list[str] = g["methods"]
@@ -240,7 +248,7 @@ class Assortment:
         self.unit = units.most_common(1)[0][0] if units else None
         self.lines = [
             _line(e, facts[e["product_id"]], figures.get(e["product_id"], {}), last.get(facts[e["product_id"]]["source_id"]),
-                  self.method, self.unit, boundary, boundaries)
+                  self.method, self.unit, boundary, boundaries, each)
             for e in g["entries"] if e["product_id"] in facts]
         self.nodes = {n["id"]: n for n in tree.listing(conn, portfolio_id)}
         self.children: dict[str | None, list[str]] = {}
@@ -307,21 +315,25 @@ class Assortment:
         return out
 
 
-def read(conn: sqlite3.Connection | None, portfolio_id: str, method: str | None = None) -> Assortment:
+def read(conn: sqlite3.Connection | None, portfolio_id: str, method: str | None = None, each: bool = False) -> Assortment:
     if conn is None:
         raise PrismError("No orchestration data in this workspace.", code="orchestration_not_found", status_code=404)
-    return Assortment(conn, portfolio_id, method)
+    return Assortment(conn, portfolio_id, method, each)
+
+
+def check_node(a: Assortment, node: str | None) -> None:
+    if node not in (None, UNPLACED) and node not in a.nodes:
+        raise PrismError("That node is not in this portfolio's tree.", code="tree_node_missing", status_code=404)
 
 
 def view(portfolio_id: str, *, node: str | None = None, method: str | None = None, offset: int = 0,
-         limit: int = 100) -> dict:
+         limit: int = 100, each: bool = False) -> dict:
     """One node of the tree (None: the whole portfolio): its sum, the nodes right below it, and a page of the products
     placed directly in it. Each product is in exactly one of the two."""
     limit, offset = max(1, min(MAX_PAGE, int(limit))), max(0, int(offset))
     with store.reading() as conn:
-        a = read(conn, portfolio_id, method)
-    if node not in (None, UNPLACED) and node not in a.nodes:
-        raise PrismError("That node is not in this portfolio's tree.", code="tree_node_missing", status_code=404)
+        a = read(conn, portfolio_id, method, each)
+    check_node(a, node)
     whole = summed(a.lines)
     direct = sorted(a.direct.get(node, []), key=_largest_first) if node else []
     total = whole["footprint"] or 0.0

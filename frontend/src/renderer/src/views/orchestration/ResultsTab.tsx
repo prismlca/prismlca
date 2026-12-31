@@ -1,5 +1,5 @@
 /**
- * A portfolio's results: the spread of the lead indicator within each family (per piece as built, and per
+ * A portfolio's results: how far it is and every product by family as a chart (ResultsOverview.tsx), the spread of the lead indicator within each family (per piece as built, and per
  * kg, l, m², m or counted unit of product), then every product with the result of each indicator and where it stands. An
  * accepted model shows what was accepted; one waiting for review what it was published with. A product
  * without a result says why. No ranking across families. The products come a page at a time, searchable and
@@ -15,10 +15,12 @@ import Pager from './Pager'
 import PilotChip from './PilotChip'
 import { MODEL_STATE_LABEL } from './runApi'
 import { methodName, resultText, reviewApi, type ResultsTable, type Spread } from './reviewApi'
+import ResultsOverview from './ResultsOverview'
 import { LightChip } from './ScoreReasons'
 
 function spreadText(s: Spread | null, unit: string): string {
   if (!s) return '—'
+  if (s.n === 1) return `${resultText(s.median)} ${unit}`
   return `${resultText(s.median)} ${unit} (${resultText(s.min)} – ${resultText(s.max)}, n = ${s.n})`
 }
 
@@ -80,6 +82,15 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
       </div>
     )
 
+  if (!t.products)
+    return (
+      <div className="orch-results" role="region" aria-label="Results">
+        <p className="orch-empty">
+          No products yet. Import a product list on the Products tab; what its models come to shows here.
+        </p>
+      </div>
+    )
+
   const lead = methodName(t.lead)
   return (
     <div className="orch-results" role="region" aria-label="Results">
@@ -111,11 +122,11 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
         </div>
       ) : null}
 
+      <ResultsOverview portfolioId={portfolioId} rev={rev} onGoToChat={onGoToChat} />
+
       <section className="orch-board-section" aria-label="Spread per family">
         <h4>Spread per family{lead ? ` · ${lead}` : ''}</h4>
-        <p className="hint-sm">
-          Median, with the lowest and highest. Families are not ranked against each other.
-        </p>
+        <p className="hint-sm">Median, with the lowest and highest where a family has several results.</p>
         <table className="orch-table compact" aria-label="Spread per family">
           <thead>
             <tr>

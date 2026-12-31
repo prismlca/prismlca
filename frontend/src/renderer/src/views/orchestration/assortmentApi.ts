@@ -88,18 +88,65 @@ export interface AssortmentView {
   }[]
 }
 
+interface ChartNode {
+  id: string
+  name: string
+  footprint: number
+}
+
+/** A category or family with everything of the sum below it. */
+export interface ChartBranch extends ChartNode {
+  kind: 'category' | 'family'
+  children: ChartItem[]
+}
+
+export interface ChartLeaf extends ChartNode {
+  kind: 'product'
+  model: string | null
+  chat_id: string | null
+  state: string
+}
+
+export type ChartItem = ChartBranch | ChartLeaf
+
+/** Two shares of the same products: those with a footprint and a revenue. */
+export interface AgainstRevenue {
+  unit: string
+  products: number
+  rows: { id: string; name: string; footprint: number; revenue: number }[]
+}
+
+export interface AssortmentChart {
+  unit: string | null
+  children: ChartItem[]
+  against_revenue: AgainstRevenue | null
+}
+
+/** What is shown: a node (null: the whole portfolio), an indicator (null: the lead one), and whether one piece of
+ *  each product stands in the place of the units sold. */
+export interface Shown {
+  node: string | null
+  method: string | null
+  each: boolean
+}
+
+const asked = (q: Shown): Record<string, string> => ({
+  ...(q.node ? { node: q.node } : {}),
+  ...(q.method ? { method: q.method } : {}),
+  ...(q.each ? { each: 'true' } : {})
+})
+
 const at = (portfolioId: string): string =>
   `/api/v1/orchestration/portfolios/${encodeURIComponent(portfolioId)}/assortment`
 
 export const assortmentApi = {
-  view: (
-    portfolioId: string,
-    q: { node: string | null; method: string | null; offset: number; limit: number }
-  ) => {
-    const params = new URLSearchParams({ offset: String(q.offset), limit: String(q.limit) })
-    if (q.node) params.set('node', q.node)
-    if (q.method) params.set('method', q.method)
+  view: (portfolioId: string, q: Shown & { offset: number; limit: number }) => {
+    const params = new URLSearchParams({ offset: String(q.offset), limit: String(q.limit), ...asked(q) })
     return api<AssortmentView>('GET', `${at(portfolioId)}?${params}`)
+  },
+  chart: (portfolioId: string, q: Shown) => {
+    const params = new URLSearchParams(asked(q)).toString()
+    return api<AssortmentChart>('GET', `${at(portfolioId)}/chart${params ? `?${params}` : ''}`)
   },
   export: (portfolioId: string, format: 'xlsx' | 'csv', method: string | null) => {
     const params = new URLSearchParams({ format })
