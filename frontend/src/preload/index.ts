@@ -33,6 +33,8 @@ import type {
   FilterSuggestion,
   CopyRequest,
   MappingAdvice,
+  PhotoFetchProgress,
+  PhotoFetchResult,
   MappingColumnSample,
   OpenedCopy,
   PilotSummary,
@@ -214,6 +216,15 @@ const api = {
       const listener = (_e: unknown, p: ClassifyProgress): void => fn(p)
       ipcRenderer.on('orchestration:classify-progress', listener)
       return () => ipcRenderer.removeListener('orchestration:classify-progress', listener)
+    },
+    /** Fetch the waiting product photos from the servers named (main/orchestration/photos). */
+    fetchPhotos: (portfolioId: string, hosts: string[]) =>
+      ipcRenderer.invoke('orchestration:photos:fetch', portfolioId, hosts) as Promise<PhotoFetchResult>,
+    stopPhotos: () => ipcRenderer.invoke('orchestration:photos:stop') as Promise<void>,
+    onPhotoProgress: (fn: (p: PhotoFetchProgress) => void) => {
+      const listener = (_e: unknown, p: PhotoFetchProgress): void => fn(p)
+      ipcRenderer.on('orchestration:photos:progress', listener)
+      return () => ipcRenderer.removeListener('orchestration:photos:progress', listener)
     },
     suggestMapping: (portfolioId: string, columns: MappingColumnSample[]) =>
       ipcRenderer.invoke('orchestration:suggest-mapping', portfolioId, columns) as Promise<MappingAdvice>,

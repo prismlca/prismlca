@@ -28,6 +28,7 @@ from prism_lca.orchestration import (
     family_report,
     knowledge,
     model_past,
+    photos,
     pilot_revision,
     product_doubts,
     returning,
@@ -124,6 +125,7 @@ def for_task(task_id: str) -> dict:
         # What was said about delivered values that look wrong: the data themselves stay as delivered.
         out["product"]["doubts"] = product_doubts.of_task(conn, task["portfolio_id"], task["product_id"],
                                                           out["product"]["fields"])
+        out["product"]["photo"] = bool((photos.of_product(conn, task["product_id"]) or {}).get("saved"))
     out["previous_attempt"] = previous_attempt(task_id)
     out["work_order"] = work_order_of(task_id)
     # The precedent's records (its model's structure and results come from the core, in the main process).

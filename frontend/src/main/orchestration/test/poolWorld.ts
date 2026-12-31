@@ -38,6 +38,8 @@ export interface PoolOptions {
   budget?: number
   cap?: number
   dearest?: number
+  /** The first product has a saved photo. */
+  photo?: boolean
 }
 
 export function poolWorld(o: PoolOptions) {
@@ -87,7 +89,14 @@ export function poolWorld(o: PoolOptions) {
   const briefing = (t: PoolTask) => ({
     run: { id: 'run-1', title: 'Build models', settings: {} },
     task: { id: t.id, attempts: tries(t), chat_id: t.chat_id },
-    product: { id: `p-${t.id}`, key: t.name, revision: 'r', fields: { name: t.name }, provenance: {} },
+    product: {
+      id: `p-${t.id}`,
+      key: t.name,
+      revision: 'r',
+      fields: { name: t.name },
+      provenance: {},
+      photo: !!o.photo && t.id === 't-1'
+    },
     profile: {
       rev: 1,
       body: { background: { database: 'bg' }, methods: [['m']], cost_cap_per_product_usd: { pilot: cap } }
@@ -150,6 +159,7 @@ export function poolWorld(o: PoolOptions) {
       }
       return { id: 'run-1', state: b.to }
     },
+    [`GET ${O}/products/p-t-1/photo`]: () => ({ data_b64: '/9j/', current: true }),
     [`GET ${O}/tasks/`]: (_b, path) => {
       const t = taskOf(path)
       if (path.endsWith('/briefing')) return briefing(t)

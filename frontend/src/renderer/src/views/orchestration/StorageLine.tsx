@@ -48,7 +48,8 @@ export default function StorageLine(): JSX.Element | null {
       <div className="settings-field">
         <span>
           Orchestration data: {mb(s.total_bytes)} (backups {mb(s.backups.bytes)}, product lists{' '}
-          {mb(s.sources.bytes)}, records {mb(s.database.bytes)}
+          {mb(s.sources.bytes)}
+          {s.photos?.count ? `, product photos ${mb(s.photos.bytes)}` : ''}, records {mb(s.database.bytes)}
           {s.versions.count ? `, of which versions ${mb(s.versions.bytes)}` : ''})
         </span>
         <button className="btn sm" disabled={busy || !s.free.bytes} onClick={free}>

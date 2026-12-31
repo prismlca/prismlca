@@ -17,6 +17,7 @@ import {
 } from './api'
 import BuildDialog from './BuildDialog'
 import ClassifyBar from './ClassifyBar'
+import PhotoBar from './PhotoBar'
 import ImportSheet from './ImportSheet'
 import ProductDetail from './ProductDetail'
 import ProductTable, { STATE_LABEL } from './ProductTable'
@@ -192,6 +193,9 @@ export default function PortfolioTab({ portfolio, onChanged, onOpenRuns }: Props
           onConfirmAll={() => act(() => orch.confirm(portfolio.id, null))}
           onFinished={() => void refresh()}
         />
+      ) : null}
+      {portfolio.products ? (
+        <PhotoBar portfolioId={portfolio.id} rev={rev} onFinished={() => setRev((r) => r + 1)} />
       ) : null}
       {notice ? (
         <div className="wb-note orch-outcome" onClick={() => setNotice(null)}>

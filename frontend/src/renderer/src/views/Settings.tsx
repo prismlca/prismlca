@@ -424,7 +424,12 @@ export default function Settings({
                   // The news, keep-awake and orchestration switches sit on the General page, so its Reset
                   // covers them (switching orchestration off keeps its data).
                   if (cat === 'display')
-                    setAS({ newsAutoLoad: false, keepAwake: true, orchestrationEnabled: false })
+                    setAS({
+                      newsAutoLoad: false,
+                      keepAwake: true,
+                      orchestrationEnabled: false,
+                      productPhotosEnabled: false
+                    })
                 }}
               >
                 Reset

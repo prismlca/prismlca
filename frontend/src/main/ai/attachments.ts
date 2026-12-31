@@ -20,6 +20,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 
 import type { AttachmentMeta } from '../../shared/ipc'
+import { photoStub } from './productPhoto'
 
 /** Files per message. Beyond this the user is not attaching context, they are uploading a folder. */
 export const MAX_FILES = 10
@@ -218,7 +219,7 @@ const INLINE_RE = /^--- attached file: (.+?) — id "([^"]+)" ---$/
 export function stubForPartText(text: string): string | null {
   const first = text.split('\n', 1)[0]
   const hit = CAPTION_RE.exec(first) ?? INLINE_RE.exec(first)
-  return hit ? attachmentStub(hit[1], hit[2]) : null
+  return hit ? attachmentStub(hit[1], hit[2]) : photoStub(text)
 }
 
 /**

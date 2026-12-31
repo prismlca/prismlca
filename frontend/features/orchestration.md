@@ -23,6 +23,9 @@ page writes a model.
   workspace in the workspace box, restore the backup on the other computer, then switch the mode on there and
   enter the AI provider keys (both stay with each computer). The General page's Reset switches the mode off and keeps the data. Neither the switch
   nor "Remove…" changes a model.
+  "Product photos from the web" (shown while the mode is on, off at first) allows the Products tab to fetch
+  photos; switched off, a fetch in flight stops and
+  AI workers get no photo. On, a worker gets the saved photo of its product beside the briefing. The storage line names what saved photos take.
 - Portfolios: "Create a portfolio" on the empty page, later "Portfolio" (plus); the "Portfolio" dropdown,
   "Rename portfolio", "Delete portfolio" (with a confirmation). Names are unique per workspace.
 - Products tab: the source line ("Import product list", later "Import update"); the classification bar (counts
@@ -48,6 +51,12 @@ page writes a model.
   "Outdated", with what changed in its title). Long lists come in pages, here and in every other table of the
   page: `"role=navigation:/^Pages of /"` with "x–y of N products", "Previous page of products" and "Next
   page of products" (the noun is what the table lists: "targets", "entries", a review group's name).
+- Product photos, on the Products tab when a list gave addresses: the line "Product photos" ("N photos not fetched
+  yet", how many failed before, how many have no https address), "Fetch N photos…" → the question "Fetch product
+  photos?" with every server ("Fetch from <server>", all ticked), then "Fetch N photos"; "Stop" while it runs, the
+  outcome below, and "Why photos failed" with the reason per product. With the switch off the line says so and has
+  no button. The product's panel shows the saved photo ("Photo of <name>") with its server and date, and says when a
+  newer address waits or failed.
 - Work orders tab ("Work orders", region "Work orders"): "New work order", "Check against newer knowledge"; the list ("Work order list", each
   "Open the work order <title>", with its state and how many targets) beside the open order. The open order:
   "Work order title"; "Which products" with "Describe the products in words" + "Propose a filter · model ·
@@ -299,7 +308,9 @@ page writes a model.
   hidden) → mapping table ("Field for <column>" — its last choices, under "Supplier value (scoring only)", take a
   part of the product's supplier value: never a product field, never a key, and "Suggest with AI" sends their
   column without its values; under "No AI sees it", "Sales revenue", "Units sold" and "Private" keep a column from every
-  model, never a key, shown only in the product's panel ("Private data"); "Extra field (AI sees it)" is a column no
+  model, never a key, shown only in the product's panel ("Private data"); "Photo
+  address" takes the web address of the product's photo: no product data and never a key, so a new address marks no
+  model out of date; "Extra field (AI sees it)" is a column no
   field fits, and "Figures AI workers see" below the table names those that hold figures —, "Unit for
   <column>" — a choice for a mass, volume, area or length, typed for "Count of pieces, wash loads"; "Content,
   mixed units" takes no single unit, each value keeps its own; every one of them can take each row's unit from another
@@ -321,7 +332,7 @@ page writes a model.
   is empty "Show changes" waits and the line beside it names the columns),
   "Identify a product by", "Suggest with AI" → "Columns the model gets" ("Send <column>" for each; columns no AI sees
   cannot be ticked, unmapped figures start unticked, and an unticked extra field becomes Private), "Send <n> columns" (one
-  paid request) or "Back" → "Show changes" ("Sales figures": for how many products they are updated, "Private columns",
+  paid request) or "Back" → "Show changes" ("Sales figures": for how many products they are updated, "Photo addresses": for how many products there is one, "Private columns",
   "No longer product data": columns now taken out of earlier deliveries too; new, changed with each
   change — a new text in a cell that could not be read is one, "<field> (not read)" —, back again, missing, cannot
   be imported, warnings; "Families kept" says how many products get a new name or category and keep their
@@ -555,6 +566,9 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
 
 ## Gotchas
 
+- Product photos need the web, so a sealed instance fetches none. A server is asked only at an https address on the
+  standard port, and only when its name leads to the public internet: a photo served from this computer fails with
+  "leads into a private network", which is the thing to prove, not a fault.
 - The import sheet's first step is the platform's file picker: manual. Its later steps are covered by
   `views/orchestration/ImportSheet.dom.test.tsx`; driven by hand, choose a file and the rest is clickable.
 - A list imported through the backend (above) is not seen by an open page until it reloads: leave the page

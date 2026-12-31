@@ -4,7 +4,9 @@
  * renderer for live streaming + tool-status pills.
  */
 import { streamChat } from './client'
-import { attachmentParts, attachmentStub, heading } from './attachments'
+import { dropPhotos, type ProductPhoto } from './productPhoto'
+import { userMessageContent } from './userMessage'
+import { attachmentStub, heading } from './attachments'
 import {
   KEEP_ROUNDS,
   compactMessages,
@@ -332,6 +334,8 @@ export interface AgentRequest {
   /** Files attached to THIS message, already stored in the project (main/ai/attachments.ts). Only
    *  the description crosses IPC; the content is fetched here, once, when the turn is built. */
   attachments?: AttachmentMeta[]
+  photo?: ProductPhoto // a batch run's product, beside its briefing
+  photosAllowed?: () => boolean // asked before every request: false takes the photos out, carried ones too
   maxRounds?: number // configurable tool-round budget (Settings); defaults high
   /** Circuit breaker: stop the run once this much USD was spent (Settings). 0/undefined = off. */
   maxCostUsd?: number
@@ -758,14 +762,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
   ]
     .filter(Boolean)
     .join('\n\n')
-  const userContent: ChatMessage['content'] = attached.length
-    ? [
-        { type: 'text', text: notedText },
-        ...(await attachmentParts(attached, deps.apiRaw, { vision: model.vision }).catch(() => [
-          { type: 'text', text: '[the attached files could not be read]' }
-        ]))
-      ]
-    : notedText
+  const userContent = await userMessageContent(notedText, req.photo, attached, deps.apiRaw, model.vision)
   // A cached transcript may hold image parts from a run on a vision model; the model chosen now may
   // not see, and the transport does not strip them — a 400 for the whole turn.
   const carriedForModel = carried && !model.vision ? withoutImages(carried) : carried
@@ -1150,6 +1147,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
           const runaway = new AbortController()
           charsAtRequest = estimateChars(messages) + toolChars
           telemetry.begin(round, charsAtRequest)
+          if (req.photosAllowed?.() === false) dropPhotos(messages)
           for await (const ev of streamChat({
             model: model.id,
             messages,

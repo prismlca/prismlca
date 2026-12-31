@@ -8,6 +8,7 @@
  */
 import { setMinThroughput, setProviderAllowlist, setZeroDataRetention } from './ai/providers/openrouter'
 import { setActiveProvider } from './ai/providers/state'
+import { photosSwitched } from './orchestration/photos/photoSwitch'
 import { orchestrationSwitched } from './orchestration/runs'
 import type { AppSettings } from './settings'
 import { effectiveAllowlist } from '../shared/providerAllowlist'
@@ -28,6 +29,7 @@ export function applySettings(next: AppSettings): void {
   setActiveProvider(next.provider)
   // Switched off, the orchestration mode's model requests in flight stop where they are.
   orchestrationSwitched(next.orchestrationEnabled)
+  photosSwitched(next.productPhotosEnabled)
   // Before app.whenReady() there is no session to configure; applySpellcheckLanguages skips that
   // case itself, and initSpellcheck() applies the stored choice once the session exists.
   applySpellcheckLanguages(next.spellcheckLanguages)

@@ -8,6 +8,7 @@ import { localTime, orch, type ProductDetail as Detail } from './api'
 import DoubtNotes from './DoubtNotes'
 import { readWith } from './numberFormat'
 import { fieldLabel, fieldRows, fieldText as show } from './productFields'
+import ProductPhoto from './ProductPhoto'
 import ProductReview from './ProductReview'
 import { STATE_LABEL, sinceText } from './ProductTable'
 import type { Scores } from './reviewApi'
@@ -79,6 +80,8 @@ export default function ProductDetail(props: Props): JSX.Element {
         {p.key} · from {p.source}
         {p.delivery === 'missing' ? ' · not in the latest delivery' : ''}
       </div>
+
+      <ProductPhoto productId={p.id} name={p.name ?? p.key} photo={p.photo} />
 
       <div className="subj-subhead">Family</div>
       <p className="orch-detail-family">

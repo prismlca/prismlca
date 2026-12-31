@@ -15,6 +15,7 @@ import {
   LENGTH_UNITS,
   MASS_UNITS,
   MAX_CATEGORY_LEVELS,
+  PHOTO_FIELD,
   PRODUCT_FIELDS,
   VOLUME_UNITS,
   type MappingAdvice,
@@ -52,6 +53,7 @@ export const SYSTEM_MAPPING = [
   '',
   'Fields:',
   ...FIELD_LINES,
+  `- ${PHOTO_FIELD}: the web address of the product's photo, an image file; not the link to its page`,
   `- ${EXTRA_FIELD}: a column worth keeping that fits no field (a price group, a season)`,
   `- ${IGNORE_FIELD}: a column the products do not need (an internal flag, an empty column)`,
   '',
@@ -152,12 +154,18 @@ export function adviceFrom(reply: string, columns: MappingColumnSample[]): Mappi
   const headers = new Set(columns.map((c) => c.key))
   const out: Record<string, MappingColumnSpec> = {}
   const taken = new Set<string>()
+  let photo = false
   for (const [header, raw] of Object.entries(parsed.columns)) {
     if (!headers.has(header) || !raw || typeof raw !== 'object') continue
     const spec = raw as { field?: unknown; unit?: unknown; unit_column?: unknown; level?: unknown }
     const field = typeof spec.field === 'string' ? spec.field : ''
     if (field === EXTRA_FIELD || field === IGNORE_FIELD) {
       out[header] = { field }
+      continue
+    }
+    if (field === PHOTO_FIELD) {
+      out[header] = { field: photo ? EXTRA_FIELD : PHOTO_FIELD }
+      photo = true
       continue
     }
     const known = KNOWN.get(field)

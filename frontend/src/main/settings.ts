@@ -217,6 +217,8 @@ export const DEFAULTS: AppSettings = {
   planToolByModel: {},
   // Off: the orchestration mode is experimental, its page and menu entry appear only once switched on.
   orchestrationEnabled: false,
+  // Off: no product photo is fetched from the servers a list names until somebody switches it on.
+  productPhotosEnabled: false,
   experimentalUnlocked: false
 }
 
@@ -395,6 +397,8 @@ export function getSettings(): AppSettings {
   out.recentModels = sanitiseRecentModels(stored.recentModels)
   // Only a literal true shows the experimental orchestration mode.
   out.orchestrationEnabled = out.orchestrationEnabled === true
+  // Only a literal true lets product photos be fetched.
+  out.productPhotosEnabled = out.productPhotosEnabled === true
   out.experimentalUnlocked = out.experimentalUnlocked === true || out.orchestrationEnabled
   return out
 }

@@ -87,18 +87,21 @@ function splitAfterFirstRule(rules: string): [string, string] {
  *
  * Every review also knows what was read and reviewed before this chat (`reviewPast`).
  *
+ * `photo`: the worker sees a photo of the product, which its reviewer does not and has to know.
+ *
  * A pilot's reviews are also asked about the knowledge entries it wrote (`pilot`; entryObjections.ts).
  */
 export function batchPolicy(
   deps: ToolDeps,
   profile: Profile | null,
   pilot = false,
-  builtUnder: Briefing['built_under'] = null
+  builtUnder: Briefing['built_under'] = null,
+  photo = false
 ): UnattendedPolicy {
   const frame = profile
-    ? reviewFrame(profile, deps.rules.rules)
+    ? reviewFrame(profile, deps.rules.rules, photo)
     : builtUnder
-      ? reviewFrame(builtUnder.profile, builtUnder.rules)
+      ? reviewFrame(builtUnder.profile, builtUnder.rules, photo)
       : null
   const objections =
     profile && frame && pilot && deps.knowledge && !deps.recheck

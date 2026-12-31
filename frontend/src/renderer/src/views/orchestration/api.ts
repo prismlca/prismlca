@@ -1,4 +1,5 @@
 /** The orchestration page's calls to the backend (`/api/v1/orchestration`), typed. */
+import type { ProductPhotoState } from './photosApi'
 import { api } from '../../lib/api'
 import type { MappingColumnSpec, NumberFormat, PathOrder } from '../../../../shared/orchestration'
 import type { ProductDoubt } from './doubtsApi'
@@ -126,6 +127,8 @@ export interface ProductDetail extends ProductRow {
     units?: { value: number; unit: string | null }
     columns: Record<string, string | null>
   }
+  /** Its photo; null when no list ever gave one. */
+  photo?: ProductPhotoState | null
   history: { rev: number; id: string; taken_at: string; file?: string; changes: FieldChange[] }[]
   duplicate: { id: string; key: string; name: string | null } | null
 }
@@ -212,6 +215,8 @@ export interface ImportStats {
   warnings: number
   /** Products whose sales figures the import sets or changes: no change of the product. */
   sales?: number
+  /** Rows with a photo's address; null when the delivery has no column for one. */
+  photos?: number | null
 }
 
 /** The supplier columns of an import: how many values it took, and the ones it did not with their reason. */
@@ -321,6 +326,8 @@ export interface StorageSummary {
   sources: { bytes: number; count: number }
   pending: { bytes: number; count: number }
   /** Saved versions of the portfolios: part of the database's bytes, never freed here. */
+  /** The saved product photos. */
+  photos?: { bytes: number; count: number }
   versions: { bytes: number; count: number }
   free: { bytes: number; backups: number; originals: number; pending: number; leftovers: number }
   rules: { backup_days: number; originals_per_source: number; pending_hours: number }

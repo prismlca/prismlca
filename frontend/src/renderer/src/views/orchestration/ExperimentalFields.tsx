@@ -32,6 +32,7 @@ export function ExperimentalFields(): JSX.Element | null {
 
 function OrchestrationFields(): JSX.Element {
   const on = useAppSettings().orchestrationEnabled === true
+  const photos = useAppSettings().productPhotosEnabled === true
   const [exists, setExists] = useState(false)
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -84,6 +85,25 @@ function OrchestrationFields(): JSX.Element {
         into product families, and let AI workers build and update one model per product. Unfinished and may
         change. Switching it on or off changes no model, and neither does removing its data below.
       </p>
+      {on ? (
+        <>
+          <label className="settings-field">
+            <span>Product photos from the web</span>
+            <input
+              type="checkbox"
+              style={{ width: 'auto' }}
+              checked={photos}
+              onChange={(e) => setAS({ productPhotosEnabled: e.target.checked })}
+            />
+          </label>
+          <p className="settings-hint">
+            Lets you fetch the photos a product list gives addresses for, on a click that names the servers.
+            Each server sees your IP address, the photo’s address and the PrismLCA version. The photos are
+            saved in the workspace. While this is on, an AI worker that builds or changes a product’s model
+            gets its photo, so the photo goes to your AI provider with the product’s other data.
+          </p>
+        </>
+      ) : null}
       {exists ? <StorageLine /> : null}
       {exists ? (
         <div className="settings-field">

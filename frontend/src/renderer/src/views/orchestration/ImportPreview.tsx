@@ -65,6 +65,12 @@ export default function ImportPreview({
           That changes no product and no model.
         </p>
       ) : null}
+      {s.photos ? (
+        <p className="hint-sm" aria-label="Photo addresses">
+          Photo addresses for {s.photos.toLocaleString('en')} {s.photos === 1 ? 'product' : 'products'}.
+          Importing fetches nothing; the Products tab offers to.
+        </p>
+      ) : null}
       {preview.private?.length ? (
         <p className="hint-sm" aria-label="Private columns">
           Private, no AI sees {preview.private.length === 1 ? 'it' : 'them'}: {preview.private.join(', ')}.

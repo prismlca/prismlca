@@ -32,6 +32,7 @@ from prism_lca.orchestration import product_doubts, version_rows
 from prism_lca.orchestration.normalize import (
     CONFIDENTIAL,
     CONTENT,
+    PHOTO,
     PRIVATE,
     SALES,
     UNREAD,
@@ -205,9 +206,10 @@ def newly(columns: dict[str, dict], previous: dict | None) -> set[str]:
 
 def carried(kept: dict, previous: dict | None, present: Iterable[str]) -> dict:
     """The mapping to store, with the columns the last one protected and this file lacks: when such a column is
-    delivered again, it is still protected."""
+    delivered again, it is still protected. So is the photo column: protecting it later has to reach its photos."""
     before = (previous or {}).get("columns") or {}
-    gone = {label: before[label] for label in labels(before) - set(present) - set(kept["columns"])}
+    photos = {label for label, spec in before.items() if spec.get("field") == PHOTO}
+    gone = {label: before[label] for label in (labels(before) | photos) - set(present) - set(kept["columns"])}
     return {**kept, "columns": {**kept["columns"], **gone}}
 
 

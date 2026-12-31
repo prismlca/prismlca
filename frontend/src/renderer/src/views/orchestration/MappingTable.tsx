@@ -12,6 +12,7 @@ import {
   IGNORE_FIELD,
   MAX_CATEGORY_LEVELS,
   PRIVATE_FIELD,
+  PHOTO_FIELD,
   PRODUCT_FIELDS,
   SALES_FIELDS,
   SUPPLIER_FIELDS,
@@ -56,6 +57,7 @@ export function keyOptions(mapping: Mapping): { id: string; label: string }[] {
     else if (
       spec.field !== IGNORE_FIELD &&
       spec.field !== 'category' &&
+      spec.field !== PHOTO_FIELD &&
       !isSupplierField(spec.field) &&
       !isConfidentialField(spec.field)
     )
@@ -94,6 +96,7 @@ export default function MappingTable({
   for (const [label, spec] of Object.entries(mapping.columns))
     if (
       (KIND.has(spec.field) && spec.field !== 'category') ||
+      spec.field === PHOTO_FIELD ||
       isSupplierField(spec.field) ||
       isSalesField(spec.field)
     )
@@ -163,6 +166,12 @@ export default function MappingTable({
                             {f.label}
                           </option>
                         ))}
+                        <option
+                          value={PHOTO_FIELD}
+                          disabled={taken.has(PHOTO_FIELD) && taken.get(PHOTO_FIELD) !== c.key}
+                        >
+                          Photo address
+                        </option>
                         <optgroup label="Supplier value (scoring only)">
                           {SUPPLIER_FIELDS.map((f) => (
                             <option

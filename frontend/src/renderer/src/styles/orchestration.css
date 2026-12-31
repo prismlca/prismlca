@@ -634,3 +634,12 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-concerns-panel ul, .orch-concerns ul { margin: 0; padding-left: 16px; }
 .orch-concerns-panel li + li, .orch-concerns li + li { margin-top: 4px; }
 .orch-concerns { margin: 4px 0 8px; font-size: var(--fs-sec); }
+
+/* Product photos: the servers in the question before a fetch, and the photo in a product's panel. */
+.orch-photo-hosts { list-style: none; margin: 0 0 12px; padding: 0; max-height: 240px; overflow-y: auto; }
+.orch-photo-hosts li { padding: 4px 0; overflow-wrap: anywhere; }
+.orch-photo-failures { flex-basis: 100%; font-size: var(--fs-sec); color: var(--muted); }
+.orch-photo-failures ul { margin: 4px 0 0; padding-left: 16px; }
+.orch-photo { margin: 8px 0; }
+.orch-photo img { display: block; max-width: 100%; max-height: 260px; border: 1px solid var(--border); border-radius: var(--r-sm); }
+.orch-photo-state { display: block; }

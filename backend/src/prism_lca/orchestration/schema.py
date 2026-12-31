@@ -873,6 +873,26 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE attempt ADD COLUMN opened TEXT;  -- JSON: datasets, and whether the list is whole; NULL: not kept
     """,
+    # 23 — product photos: the addresses lists delivered, and what was saved from them (photos.py).
+    """
+    CREATE TABLE product_photo (
+      id TEXT PRIMARY KEY,                  -- ph-…
+      product_id TEXT NOT NULL REFERENCES product(id),
+      url TEXT NOT NULL,                    -- as delivered; no product data, so no revision holds it
+      current INTEGER NOT NULL,             -- 1: the address of the latest delivery
+      state TEXT NOT NULL CHECK (state IN ('waiting','saved','failed')),
+      reason TEXT,                          -- why it failed
+      sha256 TEXT,                          -- of the saved file, photos/<sha256>.jpg
+      bytes INTEGER,
+      width INTEGER,
+      height INTEGER,
+      source_sha256 TEXT,                   -- of what the server sent, before it was encoded anew
+      source_type TEXT,
+      delivered_at TEXT NOT NULL,
+      fetched_at TEXT,
+      UNIQUE (product_id, url)
+    );
+    """,
 ]
 
 VERSION = len(MIGRATIONS)
