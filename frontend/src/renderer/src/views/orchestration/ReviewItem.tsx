@@ -13,7 +13,7 @@ import { resultText, type AfterBuild, type ReviewItem as Item } from './reviewAp
 import DoubtNotes from './DoubtNotes'
 import ReferenceLines from './ReferenceLines'
 import ScoreReasons, { LightChip } from './ScoreReasons'
-import { ConcernsMark, ConcernsText, OpenPoints } from './WorkerConcerns'
+import { ConcernsMark, ConcernsText, CopiedConcernsText, OpenPoints } from './WorkerConcerns'
 
 /** That no run built the model as it is, and what changed since one did. */
 export function AfterBuildLine({ after }: { after: AfterBuild }): JSX.Element {
@@ -172,6 +172,7 @@ export default function ReviewItem({
       {open ? (
         <div className="orch-review-more">
           <ConcernsText of={e} />
+          <CopiedConcernsText of={e} />
           <ScoreReasons reasons={e.reasons} />
           {e.summary && e.kind === 'published' ? (
             <div className="orch-review-summary">

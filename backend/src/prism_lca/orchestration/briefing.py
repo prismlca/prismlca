@@ -35,7 +35,7 @@ from prism_lca.orchestration import (
     store,
 )
 from prism_lca.orchestration.knowledge_reach import with_reach
-from prism_lca.orchestration.precedents import package_records
+from prism_lca.orchestration.precedents import copied_concerns, package_records
 from prism_lca.orchestration.profile import indicators
 from prism_lca.orchestration.runs import previous_attempt
 
@@ -110,12 +110,17 @@ def for_task(task_id: str) -> dict:
             "outdated": None if task["strategy"] or pilot_revision.last(task["plan"])
             else _outdated(conn, task["binding_id"]),
             "revision": pilot_revision.briefed(conn, task),
+            # The concerns about the model this one is a copy of, each to be answered in the finish; only while the
+            # model is being built (below).
+            "copied_concerns": [],
             # When its worker may say the product belongs to another family: what it compares the product with
             # (family_report.py); None when it may not.
             "family_check": family_report.check_of(conn, task),
         }
         # A work order's reviewer is told the settings the model was built under, not those of the order's run.
         out["built_under"] = model_past.built_under(conn, task["binding_id"]) if task["strategy"] == "agent" else None
+        if not (task["strategy"] or out["outdated"] or out["revision"]):
+            out["copied_concerns"] = copied_concerns(conn, out["start"], task["binding_id"])
         # What was said about delivered values that look wrong: the data themselves stay as delivered.
         out["product"]["doubts"] = product_doubts.of_task(conn, task["portfolio_id"], task["product_id"],
                                                           out["product"]["fields"])

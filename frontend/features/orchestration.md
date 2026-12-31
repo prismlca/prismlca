@@ -279,7 +279,10 @@ page writes a model.
   about <product>", "A concern of the worker about <product>" for one). Hovering or focusing the mark shows them,
   Escape closes them, a click opens the product. No mark: the worker named none, or built the model before workers
   were asked (its one sentence on the score then stands in the opened review item). Concerns never count in the
-  priority. The same mark is in the review's rows and at a pilot waiting for release. Where the
+  priority. The same mark is in the review's rows and at a pilot waiting for release. A model that
+  started as a copy also answers the concerns about the model it was copied from: "Concerns about the model it was
+  copied from", under the worker's own in the "Product" panel and the opened review item, lists each with
+  what the worker said: it holds here too, it is settled, with why, or no answer. Where the
   table has little room (a product open beside it at 1600 px), "Brand", "Key" and "Size" fold into a line under
   the product's name, so "Model", "Review" and "Own score" stay in view. The
   "Product" panel's "Review" part shows the worker's concerns and why, with "Accept this model" while it waits; its "Reference values"

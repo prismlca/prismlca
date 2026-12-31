@@ -13,7 +13,7 @@ import ReferenceLines from './ReferenceLines'
 import { reviewApi, type ProductScore } from './reviewApi'
 import ScoreReasons, { LightChip } from './ScoreReasons'
 import SupplierValueFields from './SupplierValueFields'
-import { ConcernsText } from './WorkerConcerns'
+import { ConcernsText, CopiedConcernsText } from './WorkerConcerns'
 
 interface Props {
   portfolioId: string
@@ -57,6 +57,7 @@ export default function ProductReview({
             {score.self_score != null ? ` · the worker's own score ${score.self_score}` : ''}
           </p>
           <ConcernsText of={score} />
+          <CopiedConcernsText of={score} />
           <ScoreReasons reasons={score.reasons} />
           {score.after_build && score.state !== 'stale' ? <AfterBuildLine after={score.after_build} /> : null}
         </>

@@ -31,6 +31,7 @@ import { precedents } from './consistencyRecords'
 import { allowedSources, auditLines, briefingText, readModelNow } from './briefing'
 import { chatMessages, createChat, modelBrief, ownChat, type Transport } from './coreCalls'
 import { DEFAULT_CAP_USD, MIN_ATTEMPT_USD, usd, type Admission } from './costs'
+import { CopiedConcerns } from './copiedConcerns'
 import { discarder } from './discardCopy'
 import { reportWrongFamily } from './wrongFamily'
 import { runGates } from './gates'
@@ -244,6 +245,7 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
     // A work order's worker is handed them too, and may answer them.
     const changed = b.revision?.entries ?? b.work_order?.changed_entries ?? []
     if (knowledgeOn) shown.briefed(changed)
+    const copied = b.copied_concerns?.length ? new CopiedConcerns(b.copied_concerns) : undefined
     const usage = attemptUsage({ api, attemptId: attempt.id, monthly: env.monthly, onBooked: env.booked })
     const ctx = headlessContext({
       // The turn's tools write through this one: a rewritten comment keeps its assumption blocks.
@@ -265,6 +267,7 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
           recheck: recheck?.map((k) => ({ id: String(k.id), version: Number(k.version) })),
           answersEntries: changed.length > 0,
           wroteEntry: env.wroteEntry,
+          copiedConcerns: copied,
           ...(b.start?.strategy === 'copy' && b.start.precedent && !b.work_order && !b.outdated && !b.revision
             ? {
                 discardCopy: discarder({
@@ -274,7 +277,10 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
                   turn,
                   profile,
                   start: b.start!,
-                  onEmptied: (database) => env.emit({ chatId, type: 'refresh', database, graph: true })
+                  onEmptied: (database) => {
+                    copied?.lift()
+                    env.emit({ chatId, type: 'refresh', database, graph: true })
+                  }
                 })
               }
             : {}),

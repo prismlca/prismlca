@@ -119,6 +119,29 @@ export function ConcernsText({ of }: { of: WorkerWords }): JSX.Element | null {
   ) : null
 }
 
+/** What the worker said to each concern about the model its own was copied from. One that holds is listed too,
+ *  though the worker names it above in its own words: nothing ties the two together, so leaving it out could hide
+ *  one the worker did not name. */
+export function CopiedConcernsText({ of }: { of: WorkerWords }): JSX.Element | null {
+  if (!of.copied_concerns?.length) return null
+  return (
+    <div
+      className="orch-review-summary orch-concerns"
+      role="group"
+      aria-label="Concerns about the model it was copied from"
+    >
+      <h5>Concerns about the model it was copied from</h5>
+      <Sentences
+        of={of.copied_concerns.map(({ concern, result, reason }) =>
+          result === 'unanswered'
+            ? `${concern} The worker did not say whether it holds here.`
+            : `${concern} ${result === 'settled' ? 'Settled here:' : 'Holds here too.'} ${reason}`.trim()
+        )}
+      />
+    </div>
+  )
+}
+
 export function OpenPoints({ of }: { of: WorkerWords }): JSX.Element | null {
   if (!of.open_points?.length) return null
   return (

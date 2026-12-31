@@ -110,12 +110,21 @@ class KnowledgeAnswer(BaseModel):
     conflicts_with: list[str] = Field(default_factory=list, max_length=knowledge_conflicts.MAX_NAMED)
 
 
+class CopiedConcern(BaseModel):
+    """What the worker of a copied model said to one concern about the model it was copied from."""
+    concern: str = Field(max_length=500)
+    #: ``unanswered``: asked, and the worker finished without saying.
+    result: Literal["holds", "settled", "unanswered"]
+    reason: str = Field(default="", max_length=1000)
+
+
 class FinishBody(BaseModel):
     status: str
     summary: str = Field(default="", max_length=4000)
     self_score: int | None = Field(default=None, ge=0, le=100)
     #: What the person who decides on the model has to know about it, one sentence each; usually few or none.
     concerns: list[Annotated[str, Field(max_length=500)]] = Field(default_factory=list, max_length=4)
+    copied_concerns: list[CopiedConcern] = Field(default_factory=list, max_length=4)
     open_points: list[str] = Field(default_factory=list, max_length=30)
     knowledge: list[KnowledgeAnswer] = Field(default_factory=list, max_length=500)
 

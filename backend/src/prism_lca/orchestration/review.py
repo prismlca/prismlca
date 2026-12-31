@@ -391,7 +391,8 @@ def far_off_references(conn: sqlite3.Connection, portfolio_id: str, product_ids:
 
 #: What a worker says about its model beside its score, for a person to read; the priority does not weigh it.
 #: ``concerns`` is None for a model from before workers named any: its one sentence is in ``self_reason``.
-SAID = ("concerns", "open_points", "self_reason")
+#: ``copied_concerns``: what became of the concerns about the model it was copied from, empty for one built new.
+SAID = ("concerns", "copied_concerns", "open_points", "self_reason")
 
 
 def _said(finish: dict) -> dict:

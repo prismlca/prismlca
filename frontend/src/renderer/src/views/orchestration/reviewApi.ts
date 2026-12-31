@@ -84,6 +84,12 @@ export interface BackPreview {
 export interface WorkerWords {
   /** Up to four sentences for the person who decides; null for a model from before workers named concerns. */
   concerns?: string[] | null
+  /** For a model that started as a copy: what became of the concerns about the copied model. */
+  copied_concerns?: Array<{
+    concern: string
+    result: 'holds' | 'settled' | 'unanswered'
+    reason: string
+  }> | null
   open_points?: string[] | null
   /** Older models only: one sentence on the score. */
   self_reason?: string | null

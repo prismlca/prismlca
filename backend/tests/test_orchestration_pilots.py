@@ -182,6 +182,7 @@ def test_a_run_builds_its_pilots_first_waits_for_their_release_and_its_followers
     brief = _ok(client.get(f"{API}/tasks/{follower['id']}/briefing", headers=H))
     assert brief["role"] == "follower" and brief["start"]["strategy"] == "copy"
     assert [a["statement"] for a in brief["start"]["precedent"]["assumptions"]] == ["The cap weighs 3 g."]
+    assert brief["start"]["precedent"]["concerns"] == brief["copied_concerns"] == ["Two cap masses are stated."]
 
     # Adapting: the inherited assumption recorded again for this product settles it.
     attempt = _ok(client.post(f"{API}/tasks/{follower['id']}/attempts",
@@ -561,22 +562,38 @@ def test_a_run_goes_by_proposed_families_as_by_confirmed_ones(client, project):
 
 
 def test_a_follower_discards_its_copy_with_the_reason_and_builds_anew(client, project):
+    from prism_lca.orchestration import store
+
     pid, by_name = _setup(client, pilots_per_family=1)
     shampoo = [i for n, i in by_name.items() if n.startswith("Shampoo")]
     run = _ok(client.post(f"{API}/portfolios/{pid}/runs", json={"product_ids": shampoo}, headers=H))["run"]
-    built = _build(client, _take(client, run["id"]), assume=[{"code": "p1", "statement": "The cap weighs 3 g."}],
+    pilot = _take(client, run["id"])
+    assert _ok(client.get(f"{API}/tasks/{pilot['id']}/briefing", headers=H))["copied_concerns"] == []
+    built = _build(client, pilot, assume=[{"code": "p1", "statement": "The cap weighs 3 g."}],
                    knowledge={"topic": "Bottle material", "statement": "HDPE.", "basis": "Labels.",
                               "estimated": False})
     assert _take(client, run["id"]) is None
     _ok(client.post(f"{API}/runs/{run['id']}/release", json={}, headers=H))
     follower = _take(client, run["id"])
     start = _ok(client.post(f"{API}/tasks/{follower['id']}/start", headers=H))
+
+    def copied() -> list[str]:
+        return _ok(client.get(f"{API}/tasks/{follower['id']}/briefing", headers=H))["copied_concerns"]
+
+    # The first briefing is read before the copy is made.
+    assert copied() == ["Two cap masses are stated."]
     _ok(client.post("/api/v1/databases/foreground/duplicate",
                     json={"source": built["database"], "name": "Copy", "birth": "op-copy"}, headers=H))
     _ok(client.post(f"{API}/tasks/{follower['id']}/bind",
                     json={"lease": follower["lease"], "database": "Copy", "birth": "op-copy"}, headers=H))
+    assert copied() == ["Two cap masses are stated."]  # bound, and what it came with not recorded yet
     _ok(client.post(f"{API}/tasks/{follower['id']}/inherit",
                     json={"lease": follower["lease"], "mapping": {"processes": {"p1": "p1-copy"}}}, headers=H))
+    # The original is revised since and its concern gone; the copy still holds what it was made from.
+    with store.writing() as conn:
+        conn.execute("UPDATE attempt SET finish = json_set(finish, '$.concerns', json('[]')) WHERE id = ?",
+                     (built["attempt"],))
+    assert copied() == ["Two cap masses are stated."]
     attempt = _ok(client.post(f"{API}/tasks/{follower['id']}/attempts",
                               json={"lease": follower["lease"], "turn_id": "t-f", "chat_id": "cf"}, headers=H))["id"]
     url = f"{API}/tasks/{follower['id']}/discard-copy"
@@ -586,8 +603,6 @@ def test_a_follower_discards_its_copy_with_the_reason_and_builds_anew(client, pr
     why = "Five of its seven inputs are for a liquid shampoo; this is a solid bar."
     # The main process asks first — which records nothing yet but marks the model index stale —, then empties the
     # model, then has the discard recorded, which marks the index again.
-    from prism_lca.orchestration import store
-
     def fresh_index() -> None:
         with store.writing() as conn:
             conn.execute("INSERT OR REPLACE INTO idx_model (model, fingerprint, stale, indexed_at) "
@@ -618,6 +633,7 @@ def test_a_follower_discards_its_copy_with_the_reason_and_builds_anew(client, pr
     assert now["strategy"] == "new" and now["precedent"] == start["precedent"]
     assert now["discarded"]["reason"] == why and now["discarded"]["from"] == built["database"]
     assert _ok(client.get(f"{API}/tasks/{follower['id']}/briefing", headers=H))["start"]["strategy"] == "new"
+    assert copied() == []  # nothing of the copied model is left to doubt
     # Asked again (its answer lost, or the emptying failed): the same model, nothing recorded twice.
     again = _ok(client.post(url, json={"attempt_id": attempt, "reason": why}, headers=H))
     assert again["already"] is True and again["database"] == "Copy"
