@@ -67,15 +67,24 @@ describe('review_model leaves evidence a gate can trust', () => {
 
   it('names a part shortened to fit, without calling the dossier incomplete', async () => {
     // A second review of the same model would shorten it alike, so a check that asked for one would
-    // ask in vain: the tree of any model of a few dozen processes is longer than the dossier allows.
+    // ask in vain.
+    const ch = Array.from({ length: 400 }, (_, i) => ({
+      db: 'ecoinvent',
+      n: `dataset ${i} ${'long name '.repeat(9)}`,
+      imp: 0.5,
+      x: `u${i}`
+    }))
     const { out, calls } = await review({
       args: { code: 'p1', method: ['IPCC 2021', 'GWP100'] },
-      hotspots: { tree: 'x'.repeat(9_000) }
+      hotspots: { meta: { total: 200 }, tree: { db: 'shelf', n: 'shelf', imp: 200, ch } }
     })
     expect(logPost(calls)).toMatchObject({ gaps: [], complete: true })
-    expect(logPost(calls).cuts).toEqual(['hotspots: cut at 8,000 characters'])
+    const cuts = logPost(calls).cuts
+    expect(cuts[0]).toMatch(
+      /^hotspots: \d+ of 400 inputs left out for length, each at most 0\.3 % of the result$/
+    )
     // The model reading the answer still learns that it was cut.
-    expect(out.gaps).toEqual(['hotspots: cut at 8,000 characters'])
+    expect(out.gaps).toEqual(cuts)
   })
 
   it('still reviews when the hash cannot be had, and the log entry carries none', async () => {
