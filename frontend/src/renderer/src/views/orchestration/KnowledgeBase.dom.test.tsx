@@ -103,6 +103,10 @@ describe('the knowledge base', () => {
     const panel = await screen.findByRole('region', { name: 'Knowledge entry K-0001' })
     await within(panel).findByText('Shampoo bottles are HDPE.')
     fireEvent.click(within(panel).getByRole('button', { name: 'Correct the entry' }))
+    // The topic is what a worker sees first: one that states the old answer has to go with it.
+    fireEvent.change(within(panel).getByLabelText('Corrected topic'), {
+      target: { value: 'Bottle material: PET' }
+    })
     fireEvent.change(within(panel).getByLabelText('Corrected statement'), {
       target: { value: 'Shampoo bottles are PET.' }
     })
@@ -111,9 +115,14 @@ describe('the knowledge base', () => {
     })
     fireEvent.click(within(panel).getByRole('button', { name: 'Save correction' }))
     await waitFor(() => expect(replace).toHaveBeenCalled())
-    const sent = replace.mock.calls[0][0] as { version: number; reason: string; entry: { statement: string } }
+    const sent = replace.mock.calls[0][0] as {
+      version: number
+      reason: string
+      entry: { topic: string; statement: string }
+    }
     expect(sent.version).toBe(1)
     expect(sent.reason).toBe('The supplier sheet says PET.')
+    expect(sent.entry.topic).toBe('Bottle material: PET')
     expect(sent.entry.statement).toBe('Shampoo bottles are PET.')
     const affected = await within(panel).findByRole('status', { name: 'Models affected' })
     expect(affected.textContent).toContain('1 model used an earlier version')

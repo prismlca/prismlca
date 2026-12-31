@@ -482,6 +482,11 @@ def replace(conn: sqlite3.Connection, kid: str, version: Any, raw: dict, reason:
     fields = _fields(raw, old.get("scope", {}).get("family") or None, base=old)
     _known_family(conn, row["portfolio_id"], fields, before=old.get("scope", {}).get("family"))
     topic_sig, key_sig, _similar = _check_unique(conn, row["portfolio_id"], fields, kid, [kid])
+    # The release of a family finds its playbook by topic and scope (pilot_release._playbook): under others the next
+    # release would write a second playbook beside it, and the followers would read both.
+    if row["family_key"] and norm(old["topic"]) == norm(PLAYBOOK_TOPIC) and topic_sig != row["topic_sig"]:
+        raise Refusal(f"A family's playbook keeps the topic “{PLAYBOOK_TOPIC}” and its family: the next release "
+                      "replaces it by them. Correct its statement instead.")
     if shown is not None:
         _read_before_correcting(conn, row, fields, shown, author, room)
     body = {**fields, "author": author}

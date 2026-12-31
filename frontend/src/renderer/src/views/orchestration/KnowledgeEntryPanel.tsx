@@ -87,7 +87,14 @@ export default function KnowledgeEntryPanel({
 }: Props): JSX.Element {
   const [entry, setEntry] = useState<KnowledgeDetail | null>(null)
   const [mode, setMode] = useState<'correct' | 'withdraw' | null>(null)
-  const [draft, setDraft] = useState({ statement: '', value: '', unit: '', basis: '', estimated: true })
+  const [draft, setDraft] = useState({
+    topic: '',
+    statement: '',
+    value: '',
+    unit: '',
+    basis: '',
+    estimated: true
+  })
   const [reason, setReason] = useState('')
   const [affected, setAffected] = useState<UsingModel[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -100,6 +107,7 @@ export default function KnowledgeEntryPanel({
       if (asked.current !== id || e.id !== id) return
       setEntry(e)
       setDraft({
+        topic: e.topic ?? '',
         statement: e.statement ?? '',
         value: e.value == null ? '' : String(e.value),
         unit: e.unit ?? '',
@@ -134,6 +142,7 @@ export default function KnowledgeEntryPanel({
               entry.id,
               entry.version,
               {
+                topic: draft.topic,
                 statement: draft.statement,
                 value: draft.value.trim() === '' ? null : Number(draft.value),
                 unit: draft.unit,
@@ -217,6 +226,15 @@ export default function KnowledgeEntryPanel({
       ) : null}
       {mode === 'correct' ? (
         <div className="orch-knowledge-form">
+          <label className="orch-field">
+            <span>Topic</span>
+            <input
+              className="orch-input wide"
+              aria-label="Corrected topic"
+              value={draft.topic}
+              onChange={(e) => setDraft({ ...draft, topic: e.target.value })}
+            />
+          </label>
           <label className="orch-field">
             <span>Statement</span>
             <textarea

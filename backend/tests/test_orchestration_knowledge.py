@@ -227,6 +227,27 @@ def test_a_worker_corrects_its_own_entry_whatever_it_has_not_read(client, projec
     assert _replace(client, a["attempt"], "K-0001", 3, statement="82 %.")["code"] == "knowledge_unread"
 
 
+def test_a_person_corrects_the_topic_but_a_playbook_stays_where_a_release_finds_it(client, project):
+    pid, ids = _setup(client)
+    (a,) = _in_hand(client, pid, ids[:1])
+    _write(client, a["attempt"], topic="Bottle: a tray", statement="It is a pouch.")
+    _write(client, a["attempt"], topic="Playbook", statement="Bottle first.", scope={"family": "Shampoo"})
+
+    def correct(kid, **entry):
+        return _ok(client.post(f"{API}/knowledge/{kid}/replace", headers=H,
+                               json={"version": 1, "entry": entry, "reason": "It named the old answer."}))
+
+    out = correct("K-0001", topic="Bottle: a pouch")["entry"]
+    assert out["topic"] == "Bottle: a pouch" and out["statement"] == "It is a pouch."
+    # The next release finds the playbook by its topic and scope: moved, it would get a second one beside it.
+    for moved in ({"topic": "Order of work"}, {"scope": {"family": "all"}},
+                  {"scope": {"family": "Shampoo", "material": "PET"}}):
+        assert "keeps the topic “Playbook”" in correct("K-0002", **moved)["refused"]
+    by_worker = _replace(client, a["attempt"], "K-0002", 1, scope={"material": "PET"})
+    assert "keeps the topic “Playbook”" in by_worker["refused"]
+    assert correct("K-0002", topic="playbook", statement="Cap first.")["entry"]["version"] == 2
+
+
 def test_a_correction_of_anothers_entry_brings_all_its_family_holds_in_one_refusal(client, project):
     pid, ids = _setup(client)
     a, b = _in_hand(client, pid, ids[:2])

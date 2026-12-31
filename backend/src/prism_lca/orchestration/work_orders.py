@@ -332,7 +332,8 @@ def run_dry(order_id: str) -> dict:
         _draft(row)
     if _plan_text(row) is None:
         raise PrismError("Write the plan first: what should change in every target model — or describe the change "
-                         "and hand every target to the AI worker.", code="plan_invalid", status_code=400)
+                         "and hand every target to the AI worker.", code="plan_invalid", status_code=400,
+                         hint="To hand them over, set Ambiguous targets to “go to the AI worker”.")
     plan = wp.parse(_load(row["plan"])) if row["plan"] else None
     began = now_iso()
     picked = selection.select(row["portfolio_id"], row["selection"])
