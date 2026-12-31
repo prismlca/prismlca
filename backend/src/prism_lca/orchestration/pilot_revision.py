@@ -204,8 +204,14 @@ def briefed(conn: sqlite3.Connection, task: sqlite3.Row) -> dict | None:
     r = last(task["plan"])
     if r is None:
         return None
+    return {"note": r["note"], "after": r["after"], "spent": r["spent"], "entries": as_they_stand(conn, r["entries"]),
+            "complete": r["was"]["binding"] != "incomplete"}
+
+
+def as_they_stand(conn: sqlite3.Connection, changed: list[dict]) -> list[dict]:
+    """Changed entries (:func:`changed_entries`) as a worker reads them: as the model used each, and as it stands."""
     entries = []
-    for e in r["entries"]:
+    for e in changed:
         now = conn.execute("SELECT * FROM knowledge WHERE id = ?", (e["id"],)).fetchone()
         if now is None:
             continue
@@ -217,8 +223,7 @@ def briefed(conn: sqlite3.Connection, task: sqlite3.Row) -> dict | None:
                         "was": (_load(old["body"]) if old else {}).get("statement"),
                         "withdrawn": (body.get("withdrawn") or {}).get("reason") or "no reason given"
                         if now["state"] != "active" else None})
-    return {"note": r["note"], "after": r["after"], "spent": r["spent"], "entries": entries,
-            "complete": r["was"]["binding"] != "incomplete"}
+    return entries
 
 
 def _answers(raw: Any) -> dict[str, dict]:
@@ -264,13 +269,15 @@ def unclear(task: sqlite3.Row, raw: Any) -> list[str]:
 
 def settle_uses(conn: sqlite3.Connection, task: sqlite3.Row, raw: Any) -> list[str]:
     """At the publish of a revision, before what the model is built against is read: take back the uses of the changed
-    entries its worker answered "not_applicable", unless the model used the entry anew since. The ids taken back."""
-    r = last(task["plan"])
-    if not r or not r["entries"]:
-        return []
+    entries its worker answered "not_applicable", unless the model used the entry anew since. The same for a work order's
+    worker, which is handed the changed entries as they stand and may leave them unanswered: its answer counts at the
+    version in force. The ids taken back."""
     given = _answers(raw)
+    order = task["strategy"] == "agent"
+    asked = {e["id"] for e in (last(task["plan"]) or {}).get("entries") or []}
     gone = [e["id"] for e in changed_entries(conn, task["binding_id"])
-            if e["id"] in {x["id"] for x in r["entries"]} and (given.get(e["id"]) or {}).get("result") == "not_applicable"]
+            if (a := given.get(e["id"])) and a.get("result") == "not_applicable"
+            and (a.get("version") == e["version"] if order else e["id"] in asked)]
     for kid in gone:
         conn.execute("DELETE FROM knowledge_use WHERE binding_id = ? AND knowledge_id = ?", (task["binding_id"], kid))
     if gone:

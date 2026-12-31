@@ -27,6 +27,7 @@ from prism_lca.orchestration import (
     backups,
     family_report,
     knowledge,
+    model_past,
     pilot_revision,
     product_doubts,
     returning,
@@ -113,6 +114,8 @@ def for_task(task_id: str) -> dict:
             # (family_report.py); None when it may not.
             "family_check": family_report.check_of(conn, task),
         }
+        # A work order's reviewer is told the settings the model was built under, not those of the order's run.
+        out["built_under"] = model_past.built_under(conn, task["binding_id"]) if task["strategy"] == "agent" else None
         # What was said about delivered values that look wrong: the data themselves stay as delivered.
         out["product"]["doubts"] = product_doubts.of_task(conn, task["portfolio_id"], task["product_id"],
                                                           out["product"]["fields"])
@@ -193,12 +196,17 @@ def work_order_of(task_id: str) -> dict | None:
 
                 diff = _without_supplier(conn, row["product_id"], fields_diff(json.loads(built["normalized"]),
                                                                               json.loads(now["normalized"])))
+        changed = [] if row["origin"] == "knowledge" or not row["binding_id"] else pilot_revision.as_they_stand(
+            conn, pilot_revision.changed_entries(conn, row["binding_id"]))
     handed_in = was is not None and was["state"] in HANDED_IN
     return {"title": row["title"], "intent": row["intent"], "origin": row["origin"], "plan": _json(row["plan"]),
             "question": _json(row["question"]), "found": _json(row["detail"]), "ops": _json(row["ops"]) or [],
             "product_changes": diff, "handed_in": handed_in,
             # A knowledge re-check: the entries its start froze for this model, each to be answered in the finish.
             "knowledge": (_json(row["entries"]) or []) if row["origin"] == "knowledge" else None,
+            # For any other order: the entries the model uses that changed since, which a worker told only that its model
+            # is outdated would have to guess.
+            "changed_entries": changed,
             "edited": _edited_since_built([*earlier, (was, before)]) if handed_in else None}
 
 

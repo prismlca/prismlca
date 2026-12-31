@@ -101,3 +101,25 @@ export function changedEntriesBlock(entries: ChangedEntry[]): string {
     '</changed_entries>'
   ].join('\n')
 }
+
+/** `<changed_entries>` for a work order: what its model being outdated comes from, when it comes from the knowledge
+ *  base. The order may be about something else, so an entry is taken up only where the order asks for it. */
+export function orderEntriesBlock(entries: ChangedEntry[]): string {
+  return [
+    '<changed_entries>',
+    'Knowledge entries this model uses that were corrected or withdrawn since; the model counts as outdated until each',
+    'is settled:',
+    ...entries.flatMap(changedLine),
+    'If the work order asks to bring the model up to date, or is about one of these entries, settle it: read it as it',
+    'stands now and its scope, then compare it with the model and the product data. Otherwise leave it and do not',
+    'answer it.',
+    '- It holds for this product: change the model where it now says something else, call apply with its present version,',
+    '  and answer "applied" ("satisfied" when nothing in the model had to change).',
+    '- It never concerned this product, was withdrawn, or no longer holds for it: do not apply it. What rested on it in the',
+    '  model gets its basis from the product data, another entry, or an assumption you record with assume; what never',
+    '  did stays as it is. Answer "not_applicable" and say why: the model is then no longer outdated for it.',
+    '- You cannot settle it: leave that part of the model as it is and answer "unclear" with the reason.',
+    'Answers go into finish: knowledge: [{id, version, result, reason}], with the version you see here.',
+    '</changed_entries>'
+  ].join('\n')
+}

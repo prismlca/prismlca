@@ -235,7 +235,8 @@ def inherit(task_id: str, lease: int, mapping: dict, markers: list[str] | None =
             "WHERE created_at <= ? GROUP BY knowledge_id) v ON v.knowledge_id = u.knowledge_id WHERE u.binding_id = ?",
             (t["binding_id"], task_id, now_iso(), copied, precedent["binding_id"])
         ).rowcount
-        conn.execute("UPDATE binding SET cloned_from = ? WHERE id = ?", (json.dumps(precedent), t["binding_id"]))
+        conn.execute("UPDATE binding SET cloned_from = ? WHERE id = ?",
+                     (json.dumps({**precedent, "copied_at": copied}), t["binding_id"]))
         event(conn, t["run_id"], task_id, "inherited", {"assumptions": taken, "knowledge": uses,
                                                         "from": precedent.get("database")})
     return {"assumptions": taken, "knowledge": uses}

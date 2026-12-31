@@ -868,6 +868,11 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX sorting_ledger_run ON sorting_ledger(run_id);
     """,
+    # 22 — which datasets an attempt's chat had opened when it ended: the reviewer of a copy, or of a model a later
+    # run changes, is told what was read before (model_past.py).
+    """
+    ALTER TABLE attempt ADD COLUMN opened TEXT;  -- JSON: datasets, and whether the list is whole; NULL: not kept
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

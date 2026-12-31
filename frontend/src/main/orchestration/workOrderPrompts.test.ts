@@ -162,6 +162,40 @@ describe('an AI worker changing a model for a work order', () => {
     expect(text).not.toContain('<start>')
     expect(text).not.toContain('the study matches the profile')
   })
+
+  it('names the knowledge entries its model is outdated for, only where the profile lets it use them', () => {
+    const entry = {
+      id: 'K-0007',
+      topic: 'Cap material',
+      statement: 'Caps of single portions are PE.',
+      version: 2,
+      used: 1,
+      was: 'Caps are PP.',
+      how: 'cap of the bottle',
+      withdrawn: null
+    }
+    const told = (allowed_sources: string[], changed_entries = [entry]): string =>
+      briefingText(
+        {
+          run: { id: 'r', title: 'Outdated models', settings: {} },
+          task: { id: 't', attempts: 0, chat_id: null },
+          product: { id: 'p', key: 'A-1', revision: 'r2', fields: { name: 'Shampoo Mild' }, provenance: {} },
+          profile: { rev: 1, body: { methods: [['test', 'gwp']], allowed_sources } },
+          rules: { rev: 1, rules: [], skills: [] },
+          family: { key: 'Shampoo', path: ['Shampoo'] },
+          knowledge: [],
+          previous_attempt: null,
+          work_order: { ...order, changed_entries }
+        } as Briefing,
+        { model: 'm-mild', capUsd: 1 }
+      )
+    const text = told(['product data', 'knowledge base'])
+    expect(text).toContain('K-0007')
+    expect(text).toContain('Before, your model used v1 (cap of the bottle): Caps are PP.')
+    expect(text).toContain('Answer "not_applicable" and say why')
+    expect(told(['product data'])).not.toContain('K-0007')
+    expect(told(['product data', 'knowledge base'], [])).not.toContain('<changed_entries>')
+  })
 })
 
 describe('an AI worker maintaining a model a person changed by hand', () => {

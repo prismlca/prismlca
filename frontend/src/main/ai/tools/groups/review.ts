@@ -7,7 +7,7 @@ import type { Tool, ToolCtx } from '../context'
 import { num, obj, str, strArr } from '../schema'
 import { S, capText } from '../format'
 import { linkedHotspots, needsALook } from '../advice/hotspots'
-import { unopenedHotspots } from '../advice/opened'
+import { neverOpened } from '../advice/opened'
 import { previousReviewOf, previousReviewSection } from './reviewHistory'
 import { modelFingerprint, notRunAgain, reviewFailed, reviewSucceeded } from './reviewFailure'
 import { hotspotsSection } from './reviewHotspots'
@@ -176,8 +176,7 @@ export const reviewTools: Tool[] = [
       // the linked markets, a market whose producer was read would be handed over as never looked
       // at. Then the section is left out and named as a gap, like any other part that failed.
       const unopened =
-        (await part('datasets nobody looked at', () => unopenedHotspots(ctx, hotspots?.tree, db, 'throw'))) ??
-        []
+        (await part('datasets nobody looked at', () => neverOpened(ctx, hotspots?.tree, db))) ?? []
 
       // What the biggest datasets say about themselves, quoted INTO the dossier — because the
       // reviewer cannot look anything up. "DATASETS NOBODY LOOKED AT" (below) tells it that nobody
@@ -233,13 +232,14 @@ export const reviewTools: Tool[] = [
       )
       const researched = researchSection(research)
 
-      // This chat's own previous review of the model, if it ran one (reviewHistory.ts).
+      // This chat's own previous review of the model; in a batch run, else the model's last one (reviewHistory.ts).
       const previous = ctx.chatId
         ? previousReviewOf(
             await part('previous review', () =>
               ctx.api('GET', `/api/v1/provenance/review?database=${encodeURIComponent(db)}`)
             ),
-            ctx.chatId
+            ctx.chatId,
+            !!ctx.reviewPast
           )
         : null
 
@@ -282,7 +282,7 @@ export const reviewTools: Tool[] = [
           ? 'DATASETS NOBODY LOOKED AT: these background datasets are linked directly by a ' +
             'foreground process, each is among the biggest contributors to the result (above 10 %, ' +
             'or in the top 8 with at least 2 %), and the assistant never ' +
-            'opened any of them (no get_process_details call in this chat), so nothing it wrote about ' +
+            `opened any of them (no get_process_details call in this chat${ctx.reviewPast ? ', nor by anyone who built the model before it' : ''}), so nothing it wrote about ` +
             'them can rest on more than their names — ' +
             unopened
               .map((u) => `${u.name} [${u.database}] ${Math.round(u.cumulative_share * 100)} %`)
@@ -290,7 +290,7 @@ export const reviewTools: Tool[] = [
             '. This is a measured fact, not an inference: raise it, and say for each one what reading ' +
             'it could still change.'
           : '',
-        previous ? previousReviewSection(previous) : '',
+        previous ? previousReviewSection(previous, previous.chat !== ctx.chatId) : '',
         gaps.length || cuts.length ? `GAPS IN THIS DOSSIER: ${[...gaps, ...cuts].join('; ')}` : ''
       ]
         .filter(Boolean)

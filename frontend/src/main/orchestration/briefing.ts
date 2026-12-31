@@ -12,7 +12,7 @@ import { auditOfTurn, graph, parameters, referenceCandidates, type Transport } f
 import { familyCheckBlock } from './familyCheck'
 import { copyStartBlock, precedentBlock } from './precedentBriefing'
 import { productBlock } from './productBriefing'
-import { changedEntriesBlock, revisionBlock } from './revisionBriefing'
+import { changedEntriesBlock, orderEntriesBlock, revisionBlock } from './revisionBriefing'
 import type { Briefing, PreviousAttempt, Profile } from './runRecords'
 import { entryLine } from './knowledgeLines'
 import { editedBlock, workOrderBlock } from './workOrderBriefing'
@@ -260,6 +260,9 @@ function workOrderBlocks(b: Briefing, x: BriefingExtras): string[] {
   return [
     ...(x.modelNow ? [modelNowBlock(x.model, x.modelNow), ''] : []),
     workOrderBlock(w, x.model),
+    ...(w.changed_entries?.length && allowedSources(b.profile.body).includes('knowledge base')
+      ? ['', orderEntriesBlock(w.changed_entries)]
+      : []),
     ...(w.edited ? ['', editedBlock(w.edited, !!prev?.inherited && !!x.audit?.length)] : []),
     ...(prev ? ['', previousBlock(prev, x.audit ?? [], w.handed_in ? 'worked' : 'unfinished')] : [])
   ]
