@@ -166,14 +166,33 @@ Actions:
   anything. family: the family it belongs to, or "none". The run deletes this model and ends this
   attempt; a person decides where the product belongs, and it is built there. reason: what the product
   is and why it does not belong; a person reads it.
-- finish {status, summary, self_score, self_reason, open_points?, knowledge?, kept_entries?}: exactly once, at the end; the
+- finish {status, summary, self_score, concerns, open_points?, knowledge?, kept_entries?}: exactly once, at the end; the
   run ends with this call. status: "done" (model complete), "deferred" (it cannot be modelled responsibly
   yet — say why), or "waiting" (a decision need is open). self_score: 0–100, how far you would trust this
-  model in a customer report, with one sentence why. knowledge: only when the briefing hands you entries
+  model in a customer report. concerns: a list of what the person who decides on this model has to know about
+  THIS product before accepting it, because it may make the result wrong or misleading and they would not
+  expect it: product data that contradict each other and leave open which is right, a result that does not
+  fit the product's siblings, a dataset that fits badly. One sentence of at most 25 words each, at most 4.
+  A delivered value that is wrong is not one: report it with doubt_data before you finish, and do not repeat
+  it here. Leave out what holds for any model built from a product list: that a recipe, material, mass, origin
+  or energy figure is estimated, undeclared or still to be confirmed, and how far it moves the result; the
+  assumptions show that. Often there is nothing: then send an empty list. knowledge: only when the briefing hands you entries
   to answer (<work_order> or <changed_entries>) — one answer for each. kept_entries: [{id, reason}], only when a
   review said an entry you wrote breaks a setting and you left it as it is: why.`
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+
+/** At most this many concerns in a finish; the schema refuses more, so the worker picks which ones matter. */
+const MAX_CONCERNS = 4
+
+/** The concerns of a finish: a missing list is an empty one, a blank sentence is none. */
+const sentences = (v: unknown): string[] =>
+  Array.isArray(v)
+    ? v
+        .map((s) => text(s).slice(0, 500))
+        .filter(Boolean)
+        .slice(0, MAX_CONCERNS)
+    : []
 const asJson = (v: unknown): string => JSON.stringify(v)
 
 function rulesText(rules: Briefing['rules']): string {
@@ -314,7 +333,8 @@ export function orchestrationTool(deps: ToolDeps): Tool {
         if (!summary) return 'finish needs a summary: what the model holds, and what it leaves open.'
         const score = Number(args.self_score)
         if (!Number.isInteger(score) || score < 0 || score > 100)
-          return 'finish needs self_score, a whole number from 0 to 100, and self_reason in one sentence.'
+          return 'finish needs self_score, a whole number from 0 to 100.'
+        const concerns = sentences(args.concerns)
         const openPoints = Array.isArray(args.open_points) ? args.open_points.map(String).slice(0, 30) : []
         const asked = await deps.objections?.unanswered(args.kept_entries)
         if (asked) return asked
@@ -325,7 +345,7 @@ export function orchestrationTool(deps: ToolDeps): Tool {
             status,
             summary,
             self_score: score,
-            self_reason: text(args.self_reason),
+            concerns,
             open_points: openPoints,
             ...(deps.recheck || deps.answersEntries ? { knowledge: answers(args.knowledge) } : {})
           })
@@ -422,7 +442,7 @@ export function orchestrationTool(deps: ToolDeps): Tool {
             status: { type: 'string', enum: [...STATUSES] },
             summary: { type: 'string' },
             self_score: { type: 'integer', minimum: 0, maximum: 100 },
-            self_reason: { type: 'string' },
+            concerns: { type: 'array', maxItems: MAX_CONCERNS, items: { type: 'string' } },
             open_points: { type: 'array', items: { type: 'string' } },
             kept_entries: {
               type: 'array',

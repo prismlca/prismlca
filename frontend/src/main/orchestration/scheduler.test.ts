@@ -65,7 +65,7 @@ const answered = (cost = 0.2): ChatTurnResult =>
 /** The worker calls finish, as the model would through its tool. */
 async function finish(ctx: ChatTurnContext, status = 'done'): Promise<void> {
   const tool = ctx.policy!.tools!.orchestration
-  await tool.run({ action: 'finish', status, summary: 'Built.', self_score: 60, self_reason: 'ok' }, {
+  await tool.run({ action: 'finish', status, summary: 'Built.', self_score: 60, concerns: [] }, {
     activeDb: 'Shampoo'
   } as unknown as ToolCtx)
 }
@@ -362,7 +362,7 @@ describe('a batch run', () => {
           status: 'done',
           summary: 'Cap set to PP.',
           self_score: 60,
-          self_reason: 'ok',
+          concerns: [],
           knowledge: [answer]
         },
         { activeDb: 'Shampoo' } as unknown as ToolCtx

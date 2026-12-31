@@ -269,7 +269,7 @@ def test_a_pilot_its_own_worker_hardly_trusts_holds_its_family(client, project, 
     run_id, task, family = _pilot(client, own_score=own_score)
     assert family["standing"] == standing
     if standing == "held":
-        assert [r["why"] for r in family["reasons"]] == ["its own score is only 30 of 100: ok"]
+        assert [r["why"] for r in family["reasons"]] == ["its own score is only 30 of 100"]
         assert _take(client, run_id) is None
         run = _run(client, run_id)
         assert (run["state"], run["waiting_for_release"], run["pilots"]["held"]) == ("interrupted", True, 1)

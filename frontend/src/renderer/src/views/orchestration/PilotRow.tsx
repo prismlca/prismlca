@@ -10,6 +10,7 @@ import ReferenceLines from './ReferenceLines'
 import { resultText, type ProductScore } from './reviewApi'
 import { MODEL_STATE_LABEL, TASK_STATE, usd } from './runApi'
 import { LightChip } from './ScoreReasons'
+import { ConcernsMark } from './WorkerConcerns'
 
 interface Props {
   pilot: Family['pilots'][number]
@@ -49,6 +50,7 @@ export default function PilotRow({ pilot: t, score, choice: c, onChoose, onOpen 
         {own != null ? (
           <span className="orch-pilot-fig">the worker&apos;s own score {own} of 100</span>
         ) : null}
+        <ConcernsMark concerns={t.concerns ?? score?.concerns} product={product} />
         <span className="orch-pilot-fig">{usd(t.cost_usd)}</span>
       </div>
       {t.built?.per_quantity ? (

@@ -225,8 +225,9 @@ page writes a model.
   assumptions lists them under it, a list named after the reason — "Review findings left open" (each with its
   grade, "F1 · Blocking", heaviest first; "Worth a look" and "Run settings" are listed but add no points),
   "Assumptions", each labelled with how far its plausible range moves the lead result ("moves it up to 3%", the range
-  beside it) or, without a calculated range, with its input's share of it);
-  then the worker's summary, in its own words), the lead result, the worker's own score, "Open the model
+  beside it) or, without a calculated range, with its input's share of it); above them "The worker's concerns",
+  below them the worker's summary, in its own words, and "Points the worker left open"), the lead result, the
+  worker's own score with the mark of its concerns (see the product table), "Open the model
   <product>", "Accept <product>", "Select <product> for accepting".
 - Results tab: tiles ("Products with a result", "Models" by state, "Review priority" by light), then the chart
   "Results by family": one dot per product, the family's median as a line and its literature range where it has one, families
@@ -273,10 +274,15 @@ page writes a model.
   after), "Search the comparison", "Show products without a change too"; "Read today again" reads today's side anew.
 - "Version reminder": one line with "Save version …" in the import's preview and above a work order's Start, only while
   the portfolio has finished models and one changed since the last version. It stops nothing.
-- The product table's "Review" column shows the priority in its colour, "Own score" the worker's. Where the
+- The product table's "Review" column shows the priority in its colour, "Own score" the worker's, with a mark where
+  the worker named concerns: up to four sentences the person who decides should know ("2 concerns of the worker
+  about <product>", "A concern of the worker about <product>" for one). Hovering or focusing the mark shows them,
+  Escape closes them, a click opens the product. No mark: the worker named none, or built the model before workers
+  were asked (its one sentence on the score then stands in the opened review item). Concerns never count in the
+  priority. The same mark is in the review's rows and at a pilot waiting for release. Where the
   table has little room (a product open beside it at 1600 px), "Brand", "Key" and "Size" fold into a line under
   the product's name, so "Model", "Review" and "Own score" stay in view. The
-  "Product" panel's "Review" part shows why, with "Accept this model" while it waits; its "Reference values"
+  "Product" panel's "Review" part shows the worker's concerns and why, with "Accept this model" while it waits; its "Reference values"
   part shows how the model stands against its family's anchor, its supplier value and its family's literature
   range (one line each), "Preview as anchor" ("Anchor model": how far it is from the family's median and how
   many models would be off it, "Anchor tolerance", "Make it the anchor" — "Accept and make it the anchor" while

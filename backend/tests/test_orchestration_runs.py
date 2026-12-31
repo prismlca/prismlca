@@ -62,7 +62,7 @@ def _attempt(client, task, n=1, headers=H) -> dict:
 
 def _finish(client, attempt_id, status, headers=H):
     return client.post(f"{API}/attempts/{attempt_id}/finish",
-                       json={"status": status, "summary": "built", "self_score": 70, "self_reason": "ok"},
+                       json={"status": status, "summary": "built", "self_score": 70},
                        headers=headers)
 
 

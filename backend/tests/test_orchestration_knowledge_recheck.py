@@ -34,7 +34,7 @@ def _entry(client, pid, topic: str, family: str | None = "Shampoo") -> str:
 
 def _publish(client, held, shown: dict[str, int], answers: list[dict] | None = None, headers=None) -> dict:
     task, attempt = held["task"], held["attempt"]
-    finish = {"status": "done", "summary": "built", "self_score": 70, "self_reason": "ok"}
+    finish = {"status": "done", "summary": "built", "self_score": 70}
     if answers is not None:
         finish["knowledge"] = answers
     _ok(client.post(f"{API}/attempts/{attempt}/finish", json=finish, headers=headers or H))

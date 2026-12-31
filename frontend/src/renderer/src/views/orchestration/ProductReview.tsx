@@ -1,5 +1,5 @@
 /**
- * The review part of the product panel: the model's light and priority with why, the worker's own score,
+ * The review part of the product panel: the model's light and priority with why, the worker's own score and concerns,
  * what changed since a run built it when it went back to review without one, Accept while the model waits for
  * review, how the model stands against its references, making it its family's anchor, and the product's supplier
  * value.
@@ -13,6 +13,7 @@ import ReferenceLines from './ReferenceLines'
 import { reviewApi, type ProductScore } from './reviewApi'
 import ScoreReasons, { LightChip } from './ScoreReasons'
 import SupplierValueFields from './SupplierValueFields'
+import { ConcernsText } from './WorkerConcerns'
 
 interface Props {
   portfolioId: string
@@ -55,6 +56,7 @@ export default function ProductReview({
             100
             {score.self_score != null ? ` · the worker's own score ${score.self_score}` : ''}
           </p>
+          <ConcernsText of={score} />
           <ScoreReasons reasons={score.reasons} />
           {score.after_build && score.state !== 'stale' ? <AfterBuildLine after={score.after_build} /> : null}
         </>

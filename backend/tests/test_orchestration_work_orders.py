@@ -697,7 +697,7 @@ def _agent_publishes(client, order_id, run_h) -> dict:
     attempt = _ok(client.post(f"{API}/tasks/{task['id']}/attempts", headers=run_h, json={
         "lease": task["lease"], "turn_id": f"turn-{task['id'][:8]}", "chat_id": "c1"}))
     _ok(client.post(f"{API}/attempts/{attempt['id']}/finish", headers=run_h, json={
-        "status": "done", "summary": "done", "self_score": 70, "self_reason": "ok"}))
+        "status": "done", "summary": "done", "self_score": 70}))
     _ok(client.post(f"{API}/attempts/{attempt['id']}/end", json={"outcome": "answered", "cost_usd": 0}, headers=run_h))
     _ok(client.post(f"{API}/tasks/{task['id']}/after-turn", json={"lease": task["lease"], "attempt_id": attempt["id"]},
                     headers=run_h))

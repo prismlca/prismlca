@@ -74,7 +74,7 @@ def _start(client, task, name=None) -> tuple[str, str]:
 
 def _end(client, task, attempt, status, self_score=70):
     _ok(client.post(f"{API}/attempts/{attempt}/finish",
-                    json={"status": status, "summary": "built", "self_score": self_score, "self_reason": "ok"},
+                    json={"status": status, "summary": "built", "self_score": self_score},
                     headers=H))
     _ok(client.post(f"{API}/attempts/{attempt}/end", json={"outcome": "answered", "cost_usd": 0.3}, headers=H))
     return _ok(client.post(f"{API}/tasks/{task['id']}/after-turn", json={"lease": task["lease"], "attempt_id": attempt},
@@ -365,7 +365,7 @@ def test_a_later_run_takes_the_open_questions_over(client, project):
     a2 = _ok(client.post(f"{API}/tasks/{t2['id']}/attempts",
                          json={"lease": t2["lease"], "turn_id": "t-later", "chat_id": "c"}, headers=H))["id"]
     refused = client.post(f"{API}/attempts/{a2}/finish",
-                          json={"status": "done", "summary": "x", "self_score": 50, "self_reason": "x"}, headers=H)
+                          json={"status": "done", "summary": "x", "self_score": 50}, headers=H)
     assert refused.status_code == 409 and refused.json()["error"]["code"] == "finish_open_decision"
     _end(client, t2, a2, "waiting")
     _ok(client.post(f"{API}/portfolios/{pid}/decisions/{need['id']}/answer", json={"answer": "PP"}, headers=H))

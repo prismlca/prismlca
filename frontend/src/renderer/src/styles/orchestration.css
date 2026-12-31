@@ -624,3 +624,13 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
   .orch-body > .orch-detail { width: 320px; }
 }
 .orch-product-table td.orch-name { min-width: 150px; overflow-wrap: break-word; }
+
+/* A worker's concerns: the mark beside its own score, the panel over the page, and the sentences written out. */
+.orch-concerns-mark { display: inline-flex; align-items: center; vertical-align: -2px; margin-left: 6px; padding: 1px; border: none; border-radius: var(--r-sm); background: none; color: var(--wait); cursor: help; }
+.orch-concerns-mark:hover { background: var(--gold-soft); }
+.orch-concerns-mark:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+.orch-review-row .orch-concerns-mark, .orch-pilot-line .orch-concerns-mark { margin-left: 0; }
+.orch-concerns-panel { position: fixed; z-index: 60; width: max-content; max-width: 420px; padding: 8px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow); font-size: var(--fs-sec); line-height: 1.45; color: var(--text); pointer-events: none; }
+.orch-concerns-panel ul, .orch-concerns ul { margin: 0; padding-left: 16px; }
+.orch-concerns-panel li + li, .orch-concerns li + li { margin-top: 4px; }
+.orch-concerns { margin: 4px 0 8px; font-size: var(--fs-sec); }

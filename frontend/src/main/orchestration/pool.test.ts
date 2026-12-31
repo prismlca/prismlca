@@ -65,7 +65,7 @@ const stopped = (): ChatTurnResult =>
 
 async function finish(ctx: ChatTurnContext, db: string): Promise<void> {
   await ctx.policy!.tools!.orchestration.run(
-    { action: 'finish', status: 'done', summary: 'Built.', self_score: 60, self_reason: 'ok' },
+    { action: 'finish', status: 'done', summary: 'Built.', self_score: 60, concerns: [] },
     { activeDb: db } as unknown as ToolCtx
   )
 }

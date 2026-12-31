@@ -34,7 +34,7 @@ from prism_lca.errors import PrismError
 from prism_lca.orchestration import results, scoring, store
 from prism_lca.orchestration.portfolios import check_portfolio
 
-CONTRACT_VERSION = 3
+CONTRACT_VERSION = 4
 LAYOUTS = ("long", "wide")
 FORMATS = ("xlsx", "csv")
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -86,8 +86,10 @@ MEANING = {
     "supplier_tolerance": "How far from the supplier value a result may be without counting in the review priority, as "
                           "a factor either way.",
     "supplier_source": "Where the supplier value comes from.",
+    "worker_concerns": "What the model's worker wants the person deciding on it to know, one sentence each, ' | ' "
+                       "between them; empty when it named nothing.",
 }
-#: The supplier value's columns, at the end of both layouts.
+#: The supplier value's columns, near the end of both layouts.
 SUPPLIER_COLUMNS = ["supplier_value", "supplier_unit", "supplier_per", "supplier_indicator_key", "supplier_boundary",
                     "supplier_tolerance", "supplier_source"]
 
@@ -97,14 +99,14 @@ LONG_COLUMNS = [
     "model_fingerprint", "product_revision_id", "profile_revision", "background", "reference_amount",
     "reference_unit", "reference_name", "indicator_key", "indicator", "value", "unit", "value_per_quantity",
     "quantity_basis", "value_origin", "accepted_at", "accepted_by", "run_id", "task_id", "review_light",
-    "review_priority", "worker_score", "note", "after_build", *SUPPLIER_COLUMNS,
+    "review_priority", "worker_score", "note", "after_build", *SUPPLIER_COLUMNS, "worker_concerns",
 ]
 #: One row per product; one column per indicator follows these, headed "<indicator> [<unit>]".
 WIDE_COLUMNS = [
     "contract_version", "product_id", "product_key", "product_name", "family", "status", "model",
     "model_fingerprint", "product_revision_id", "profile_revision", "background", "reference_amount",
     "reference_unit", "reference_name", "value_origin", "accepted_at", "accepted_by", "run_id", "task_id",
-    "review_light", "review_priority", "worker_score", "note", "after_build", *SUPPLIER_COLUMNS,
+    "review_light", "review_priority", "worker_score", "note", "after_build", *SUPPLIER_COLUMNS, "worker_concerns",
 ]
 
 
@@ -144,6 +146,7 @@ def _product(e: dict) -> dict:
         "review_light": e.get("light") or "", "review_priority": e.get("priority"), "worker_score": e.get("self_score"),
         "note": "" if e["values"] else results.why_empty(e),
         "after_build": "; ".join((e.get("after_build") or {}).get("changes") or []) if published else "",
+        "worker_concerns": " | ".join(e.get("concerns") or []),
     } | _supplier(e)
 
 

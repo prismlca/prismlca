@@ -80,7 +80,7 @@ def _write(client, attempt, **entry) -> dict:
 def _publish(client, held) -> dict:
     task, attempt = held["task"], held["attempt"]
     _ok(client.post(f"{API}/attempts/{attempt}/finish",
-                    json={"status": "done", "summary": "built", "self_score": 70, "self_reason": "ok"}, headers=H))
+                    json={"status": "done", "summary": "built", "self_score": 70}, headers=H))
     _ok(client.post(f"{API}/attempts/{attempt}/end", json={"outcome": "answered", "cost_usd": 0.1}, headers=H))
     _ok(client.post(f"{API}/tasks/{task['id']}/after-turn", json={"lease": task["lease"], "attempt_id": attempt},
                     headers=H))

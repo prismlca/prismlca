@@ -29,14 +29,14 @@ from prism_lca.engine import reservation
 from prism_lca.errors import PrismError
 from prism_lca.orchestration import results, results_export, store
 
-CONTRACT_VERSION = 3
+CONTRACT_VERSION = 4
 LONG = [
     "contract_version", "product_id", "product_key", "product_name", "family", "status", "model",
     "model_fingerprint", "product_revision_id", "profile_revision", "background", "reference_amount",
     "reference_unit", "reference_name", "indicator_key", "indicator", "value", "unit", "value_per_quantity",
     "quantity_basis", "value_origin", "accepted_at", "accepted_by", "run_id", "task_id", "review_light",
     "review_priority", "worker_score", "note", "after_build", "supplier_value", "supplier_unit", "supplier_per",
-    "supplier_indicator_key", "supplier_boundary", "supplier_tolerance", "supplier_source",
+    "supplier_indicator_key", "supplier_boundary", "supplier_tolerance", "supplier_source", "worker_concerns",
 ]
 WIDE = [
     "contract_version", "product_id", "product_key", "product_name", "family", "status", "model",
@@ -44,6 +44,7 @@ WIDE = [
     "reference_unit", "reference_name", "value_origin", "accepted_at", "accepted_by", "run_id", "task_id",
     "review_light", "review_priority", "worker_score", "note", "after_build", "supplier_value", "supplier_unit",
     "supplier_per", "supplier_indicator_key", "supplier_boundary", "supplier_tolerance", "supplier_source",
+    "worker_concerns",
 ]
 
 

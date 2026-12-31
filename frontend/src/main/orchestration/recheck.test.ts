@@ -58,7 +58,7 @@ const done = {
   status: 'done',
   summary: 'Checked.',
   self_score: 70,
-  self_reason: 'ok'
+  concerns: []
 }
 
 describe('a knowledge re-check', () => {
