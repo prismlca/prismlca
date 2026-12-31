@@ -17,7 +17,7 @@ import sqlite3
 from typing import Any
 
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import review, scoring, store
+from prism_lca.orchestration import pilot_marks, review, scoring, store
 from prism_lca.orchestration.portfolios import check_portfolio, contains_pattern
 
 #: The most products one page of the results table holds.
@@ -175,6 +175,7 @@ def table(portfolio_id: str, *, q: str | None = None, family: str | None = None,
                              status_code=404)
         check_portfolio(conn, portfolio_id)
         g = gather(conn, portfolio_id)
+        marks = pilot_marks.of_portfolio(conn, portfolio_id)
         matching = _matching(conn, portfolio_id, q) if q and q.strip() else None
     entries = [e for e in g["entries"] if (matching is None or e["product_id"] in matching)
                and (family is None or (e["family"] or "") == family)]
@@ -182,7 +183,7 @@ def table(portfolio_id: str, *, q: str | None = None, family: str | None = None,
     for e in ordered(entries)[offset:offset + limit]:
         rows.append({
             "product_id": e["product_id"], "key": e["key"], "name": e["name"], "family": e["family"],
-            "model": e.get("model"), "state": state(e), "light": e.get("light"), "priority": e.get("priority"),
+            "pilot": marks.get(e["product_id"]), "model": e.get("model"), "state": state(e), "light": e.get("light"), "priority": e.get("priority"),
             "self_score": e.get("self_score"), "reference": e.get("reference"), "chat_id": e.get("chat_id"),
             "values": {k: {"score": v.get("score"), "unit": v.get("unit"), "origin": v["origin"]}
                        for k, v in e["values"].items()},

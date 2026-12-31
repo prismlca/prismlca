@@ -7,6 +7,7 @@
  */
 import { useState } from 'react'
 
+import PilotChip from './PilotChip'
 import { MODEL_STATE_LABEL } from './runApi'
 import { resultText, type AfterBuild, type ReviewItem as Item } from './reviewApi'
 import ReferenceLines from './ReferenceLines'
@@ -78,6 +79,7 @@ export default function ReviewItem({
         >
           {name}
         </button>
+        <PilotChip pilot={e.pilot} />
         {e.family ? <span className="hint-sm">{e.family}</span> : null}
         {e.confident_but_odd ? (
           <span className="orch-chip warn" title="The worker trusted this model; the signals do not">

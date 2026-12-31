@@ -206,9 +206,11 @@ def list_products(
     limit: int = Query(default=200, ge=1, le=portfolios.MAX_PAGE),
     ids_only: bool = False,
     family_behind: bool = False,
+    pilots: bool = False,
 ) -> dict:
     return portfolios.products(portfolio_id, node=node, q=q, classification=classification, delivery=delivery,
-                               sort=sort, offset=offset, limit=limit, ids_only=ids_only, behind=family_behind)
+                               sort=sort, offset=offset, limit=limit, ids_only=ids_only, behind=family_behind,
+                               pilots=pilots)
 
 
 @router.get("/portfolios/{portfolio_id}/products/{product_id}", summary="A product with its revisions")

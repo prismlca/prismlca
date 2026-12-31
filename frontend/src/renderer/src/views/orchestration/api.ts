@@ -55,6 +55,13 @@ export interface Quantity {
   unit: string
 }
 
+/** A model built as the pilot of a family: which family, in which run, and why it was chosen. */
+export interface PilotMark {
+  family: string
+  run: string
+  why: string | null
+}
+
 export interface ProductRow {
   id: string
   key: string
@@ -82,6 +89,8 @@ export interface ProductRow {
   source: string
   /** The model a batch run built for the product, and where it stands; null before any run. */
   model: { database: string; state: string; stale_reason?: string | null } | null
+  /** Set when that model was built as its family's pilot; the list says it, a product's detail does not. */
+  pilot?: PilotMark | null
 }
 
 export interface FieldChange {
@@ -322,6 +331,8 @@ export interface ProductQuery {
   delivery?: 'present' | 'missing' | null
   /** Only products whose name or category changed since their family was set. */
   family_behind?: true | null
+  /** Only products whose model was built as its family's pilot. */
+  pilots?: true | null
   sort?: 'name' | 'key' | 'family' | 'classification'
 }
 

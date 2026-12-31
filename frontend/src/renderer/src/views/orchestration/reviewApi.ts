@@ -6,6 +6,7 @@
  * answering are refused while a batch run holds the workspace: a person pauses the run first.
  */
 import { api } from '../../lib/api'
+import type { PilotMark } from './api'
 
 const BASE = '/api/v1/orchestration'
 const pf = (id: string): string => `${BASE}/portfolios/${encodeURIComponent(id)}`
@@ -99,6 +100,8 @@ export interface ReviewItem {
   stale_reason: string | null
   /** Its name or category changed since its family was set. */
   family_behind?: boolean
+  /** Its model was built as its family's pilot. */
+  pilot?: PilotMark | null
   chat_id: string | null
   note: string | null
   lead_result: { score: number | null; unit: string } | null
@@ -191,6 +194,8 @@ export interface ResultRow {
   key: string
   name: string | null
   family: string | null
+  /** Its model was built as its family's pilot. */
+  pilot?: PilotMark | null
   model: string | null
   state: string
   light: Light | null

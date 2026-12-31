@@ -30,10 +30,14 @@ page writes a model.
   every proposal of the portfolio as confirmed — a proposed family is in use either way); the
   "Product tree" ("All products", categories, families in italics, "Without a place"; "New node", "Rename
   node" or a double-click, "Remove node" for empty nodes); the "Products" table with "Search products",
-  "Classification state", "Missing only" and, while there are any, "New name or category (n)" — products whose
+  "Classification state", "Missing only", "Pilots only" (products whose model was built as the pilot of its family;
+  "Select all n matching" takes just these) and, while there are any, "New name or category (n)" — products whose
   name or category a delivery changed since their family was set, marked "check" beside the family with what the
   product was then; setting a family or "Confirm" on the ticked products settles it, "Confirm all proposals" does
-  not —; ticking rows shows the "Selected products" bar ("Move to node",
+  not —; a model built as its family's pilot has the mark "Pilot" beside the product's name, here, in the review
+  queue and in "Results per product" (which family, which run and why in its title; followers, products without a
+  family and saved versions have none; it stays when a work order maintains the model, and goes when a later run
+  builds the model as a follower); ticking rows shows the "Selected products" bar ("Move to node",
   "Family" + "Set family", "Confirm", "Unclassifiable", "Back to pending", "Build models"; with every row of a
   page ticked — "Select all products on this page" — "Select all N matching" ticks the matches on every page);
   a row opens the "Product" panel (data with the column each value came from — and, for a value that reads two

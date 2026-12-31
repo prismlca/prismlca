@@ -36,6 +36,7 @@ from prism_lca.orchestration import (
     best_seller,
     confidential,
     family_behind,
+    pilot_marks,
     reference_check,
     references,
     scoring,
@@ -554,7 +555,7 @@ def _item(e: dict) -> dict:
     keys = ("product_id", "key", "name", "family", "binding_id", "model", "state", "kind", "priority", "light",
             "reasons", "self_score", "self_reason", "summary", "stale_reason", "chat_id", "task_id", "note",
             "lead_result", "per_quantity", "reference_check", "accepted_at", "task_state", "run_title",
-            "after_build", "family_behind")
+            "after_build", "family_behind", "pilot")
     return {k: e.get(k) for k in keys}
 
 
@@ -579,7 +580,10 @@ def queue(portfolio_id: str, *, group: str | None = None, offset: int = 0, limit
         decisions = _decision_groups(conn, portfolio_id)
         pilots = _pilot_runs(conn, portfolio_id)
         sellers = _best_sellers(conn, portfolio_id, ev["entries"])
+        marks = pilot_marks.of_portfolio(conn, portfolio_id)
     entries = ev["entries"]
+    for e in entries:
+        e["pilot"] = marks.get(e["product_id"])
     # Models given back to review without a run (returning.py) wait in a group of their own, each to be looked at:
     # in no other group, and never among the green ones "accept all green" takes.
     everything = [e for e in entries if e["kind"] == "published" and e.get("state") == "needs_review"]
