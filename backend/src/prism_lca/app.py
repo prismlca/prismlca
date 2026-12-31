@@ -323,9 +323,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # One-time: migrate legacy project-global parameters/groups/scenarios to per-model scope.
     # No-op (and un-marked, so it retries) until at least one foreground model exists.
     try:
-        from prism_lca.engine import params as _params
+        from prism_lca.engine import param_migration
 
-        _params.migrate_project_to_models()
+        param_migration.migrate_project_to_models()
     except Exception as exc:  # noqa: BLE001 - never let a migration block startup
         _log.swallowed(exc, "create_app")
     # Build the property/unit vocabulary in the background (cached to disk after the first scan).

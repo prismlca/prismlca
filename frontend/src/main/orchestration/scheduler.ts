@@ -134,3 +134,11 @@ export async function takeOverTask(runId: string, taskId: string): Promise<boole
   const run = mine(runId)
   return run ? run.takeOver(taskId) : false
 }
+
+/** Try one product again while the run works. False when this process does not work on the run. */
+export async function retryInRun(runId: string, taskId: string): Promise<boolean> {
+  const run = mine(runId)
+  if (!run) return false
+  await run.retry(taskId)
+  return true
+}

@@ -7,7 +7,7 @@ import logging
 from functools import partial
 
 from prism_lca import _log
-from prism_lca.engine import reference_rank, workspace_gate
+from prism_lca.engine import model_writes, reference_rank, workspace_gate
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.engine.guardrails import is_read_only, set_read_only
 from prism_lca.engine.library import is_library
@@ -355,9 +355,9 @@ class BrightwayRepository(LcaRepository):
         set_read_only(name, False)  # foreground databases are writable
         # A model now exists — run the (guarded) legacy param migration if it was waiting.
         try:
-            from prism_lca.engine import params as _params
+            from prism_lca.engine import param_migration
 
-            _params.migrate_project_to_models()
+            param_migration.migrate_project_to_models()
         except Exception as exc:  # noqa: BLE001 - never let migration block model creation
             _log.swallowed(exc, "create_foreground_database")
         return DatabaseInfo(name=name, node_count=0, read_only=False, kind="foreground")
@@ -380,7 +380,6 @@ class BrightwayRepository(LcaRepository):
         ``birth`` id the copy is registered with it and marked pending until the last step is done: an
         interrupted copy is found by its birth id and known to be half made."""
         from prism_lca.engine import model as _model
-        from prism_lca.engine.difference_pairing import COPIED_FROM
         from prism_lca.engine.study import COMPARED_WITH, StudyMetaStore
         from prism_lca.engine.tags import TagStore
 
@@ -405,48 +404,8 @@ class BrightwayRepository(LcaRepository):
         set_read_only(name, False)
         tags = TagStore()
 
-        for act in src_db:
-            new_code = code_map[act.key[1]]
-            new = target.new_activity(
-                code=new_code, name=act.get("name"),
-                unit=act.get("unit") or "unit", location=safe_location(act.get("location")) or "GLO",
-            )
-            # Full copy of the remaining stored fields — comment, ISO documentation
-            # (prism_doc), classifications, reference product … — not just the basics.
-            for k, v in dict(act).items():
-                if k not in ("database", "code", "id", "name", "unit", "location", "exchanges"):
-                    new[k] = v
-            reference_rank.follow_codes(new, code_map)
-            new["type"] = act.get("type") or "process"
-            # Where it came from, for whatever later compares the copy with its original: the codes are new.
-            new[COPIED_FROM] = act.key[1]
-            new.save()
-            for tag in tags.list_for(source, act.key[1]):
-                tags.add(name, new_code, tag["dimension"], tag["value"])
-        # Second pass: recreate exchanges with internal links remapped to the copies.
-        for act in src_db:
-            new = target.get(code_map[act.key[1]])
-            for ex in act.exchanges():
-                if ex.get("type") == "production":
-                    target_input = new
-                elif ex.input.key[0] == source and ex.input.key[1] in code_map:
-                    target_input = target.get(code_map[ex.input.key[1]])  # internal → copy
-                else:
-                    target_input = ex.input  # background / biosphere → shared
-                ne = new.new_edge(input=target_input, amount=ex.get("amount"), type=ex.get("type"))
-                # Full copy: formula, uncertainty, pedigree, comment, properties — not just amount.
-                for k, v in _model.exchange_extra_fields(ex).items():
-                    if k != COPIED_FROM:  # an older copy's record names another model's exchange
-                        ne[k] = v
-                ne["prism_uid"] = _model.new_uid()
-                if ex.get("prism_uid"):
-                    ne[COPIED_FROM] = ex["prism_uid"]
-                ne.save()
-                if ex.get("prism_uid"):  # an input's own tag follows it under the copy's key
-                    old = TagStore.exchange_code(act.key[1], ex["prism_uid"])
-                    for tag in tags.list_for(source, old):
-                        tags.set_tag(name, TagStore.exchange_code(new.key[1], ne["prism_uid"]),
-                                     tag["dimension"], tag["value"])
+        with model_writes.one_transaction():
+            self._copy_rows(src_db, target, code_map, tags)
 
         # The tag groups are the model's own: the copy starts with its original's colours, value orders
         # and prepared values, not with a list rebuilt from what happens to be tagged.
@@ -469,7 +428,8 @@ class BrightwayRepository(LcaRepository):
         from prism_lca.engine.scenarios import ScenarioStore
 
         gid_map = parameter_groups.copy(source, name)  # {old group id: new group id}
-        _params.copy_params(source, name, group_id_map=gid_map)
+        with model_writes.one_transaction():
+            _params.copy_params(source, name, group_id_map=gid_map)
         ScenarioStore().copy(source, name)
 
         # The research log is where the copied masses and figures come from: the health check lists its
@@ -488,12 +448,64 @@ class BrightwayRepository(LcaRepository):
         # Must run after `copy_params`, because the formulas resolve against the copy's own
         # parameters. The same trap is already handled on the activity-duplicate, model-rename and
         # sheet-import paths.
-        _params.reregister_database_groups(name)
+        with model_writes.one_transaction():
+            _params.reregister_database_groups(name)
 
         if birth:  # the copy is whole
             bd.databases[name].pop(COPY_PENDING_KEY, None)
             bd.databases.flush()
         return DatabaseInfo(name=name, node_count=len(target), read_only=False, kind="foreground")
+
+    @staticmethod
+    def _copy_rows(src_db, target, code_map: dict[str, str], tags) -> None:
+        """The processes of ``src_db`` and their exchanges as rows of ``target``, with their tags. ``code_map``:
+        old code to new code."""
+        from prism_lca.engine import model as _model
+        from prism_lca.engine.difference_pairing import COPIED_FROM
+        from prism_lca.engine.tags import TagStore
+
+        for act in src_db:
+            new_code = code_map[act.key[1]]
+            new = target.new_activity(
+                code=new_code, name=act.get("name"),
+                unit=act.get("unit") or "unit", location=safe_location(act.get("location")) or "GLO",
+            )
+            # Full copy of the remaining stored fields — comment, ISO documentation
+            # (prism_doc), classifications, reference product … — not just the basics.
+            for k, v in dict(act).items():
+                if k not in ("database", "code", "id", "name", "unit", "location", "exchanges"):
+                    new[k] = v
+            reference_rank.follow_codes(new, code_map)
+            new["type"] = act.get("type") or "process"
+            # Where it came from, for whatever later compares the copy with its original: the codes are new.
+            new[COPIED_FROM] = act.key[1]
+            new.save()
+            for tag in tags.list_for(src_db.name, act.key[1]):
+                tags.add(target.name, new_code, tag["dimension"], tag["value"])
+        # Second pass: recreate exchanges with internal links remapped to the copies.
+        for act in src_db:
+            new = target.get(code_map[act.key[1]])
+            for ex in act.exchanges():
+                if ex.get("type") == "production":
+                    target_input = new
+                elif ex.input.key[0] == src_db.name and ex.input.key[1] in code_map:
+                    target_input = target.get(code_map[ex.input.key[1]])  # internal → copy
+                else:
+                    target_input = ex.input  # background / biosphere → shared
+                ne = new.new_edge(input=target_input, amount=ex.get("amount"), type=ex.get("type"))
+                # Full copy: formula, uncertainty, pedigree, comment, properties — not just amount.
+                for k, v in _model.exchange_extra_fields(ex).items():
+                    if k != COPIED_FROM:  # an older copy's record names another model's exchange
+                        ne[k] = v
+                ne["prism_uid"] = _model.new_uid()
+                if ex.get("prism_uid"):
+                    ne[COPIED_FROM] = ex["prism_uid"]
+                ne.save()
+                if ex.get("prism_uid"):  # an input's own tag follows it under the copy's key
+                    old = TagStore.exchange_code(act.key[1], ex["prism_uid"])
+                    for tag in tags.list_for(src_db.name, old):
+                        tags.set_tag(target.name, TagStore.exchange_code(new.key[1], ne["prism_uid"]),
+                                     tag["dimension"], tag["value"])
 
     def rename_foreground_database(self, source: str, name: str) -> RenamedDatabase:
         """Rename a foreground model in place (activity codes are preserved). What is keyed by the old name

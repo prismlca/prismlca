@@ -152,7 +152,9 @@ page writes a model.
   and hands its model to you while the others go on. "Batch health" shows "Checks that failed" repeatedly,
   "Open questions" many products ask and "Cost per part of a turn", three tables side by side. "Products of
   the batch run" lists every product (role — "Pilot", "Follower" or "Follower, copy", why in its title —,
-  state, model, attempts, cost, note) with "Open the chat of …" and "Take over …", in pages, with "Which
+  state, model, attempts, cost, note) with "Open the chat of …" and "Take over …", and "Try <product> again" on one
+  that stopped before any attempt (its model could not be made; attempts 0): the run takes it again, a paused run
+  after Resume, and once the run has ended it asks for a new run over that product; in pages, with "Which
   products of the run" ("All", "Working", "Need you", "Waiting", "Finished", "Taken over or cancelled") and
   "Search the run's products".
 - Pilot release ("Pilot release" on the run board, while a run waits with "Pilots built" instead of

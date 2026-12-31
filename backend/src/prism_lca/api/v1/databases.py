@@ -15,6 +15,7 @@ from prism_lca.engine import (
     model_from_archive,
     model_names,
     model_scope,
+    param_window,
 )
 from prism_lca.repository.base import DatabaseInfo, RenamedDatabase
 
@@ -156,11 +157,13 @@ def create_foreground(request: Request, body: CreateForegroundRequest) -> Databa
     response_model=DatabaseInfo,
     summary="Duplicate a foreground model into a new writable database",
 )
-@edit_lane.route
 def duplicate_foreground(request: Request, body: DuplicateForegroundRequest) -> DatabaseInfo:
+    # In the shared pool: it waits for a calculation that has the source in a scenario, and the edits do not wait
+    # with it.
     model_scope.assert_no_new_model("copy a model")
     model_names.assert_allowed(body.name)
-    with commands.project_guard():
+    with edit_lane.in_starting_workspace(), param_window.at_baseline(body.source), commands.project_guard():
+        commands.assert_expected_project()
         info = request.app.state.repository.duplicate_foreground_database(body.source, body.name, birth=body.birth)
     # The new model starts with one line and looks like it came from nothing, while all of its
     # substance came from `source`. `related` is what lets its history say so.

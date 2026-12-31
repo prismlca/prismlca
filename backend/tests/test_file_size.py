@@ -45,7 +45,7 @@ CEILINGS: dict[str, int] = {
     "prism_lca/engine/report_staleness.py": 1568,
     # 1273, raised to its count: `list_params` takes the parameter groups a caller has read already (the fingerprint
     # of many models reads the file once) — a keyword of the function itself, nothing that could live elsewhere.
-    "prism_lca/engine/params.py": 1301,
+    "prism_lca/engine/params.py": 1217,
     "prism_lca/search/service.py": 1105,  # 1080, after the folding of regional variants moved to collapse.py
     "prism_lca/engine/backgrounds/flow_mapping.py": 1300,  # 1275
     "prism_lca/engine/dataimport/session.py": 1274,  # 1249

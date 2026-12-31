@@ -55,7 +55,9 @@ vi.mock('./gates', () => ({
 
 const { RunHost } = await import('../ai/runHost')
 const admission = await import('../ai/providers/admission')
-const { activeRunId, cancelRun, liveRun, pauseRun, startRun, stopRun } = await import('./scheduler')
+const { activeRunId, cancelRun, liveRun, pauseRun, retryInRun, startRun, stopRun } = await import(
+  './scheduler'
+)
 const { registerRunIpc } = await import('./runIpc')
 
 const answered = (cost = 0.2): ChatTurnResult =>
@@ -279,6 +281,25 @@ describe('a batch run with several workers', () => {
     expect(paths.indexOf(`/api/v1/orchestration/attempts/${task('t-1').attempts[0]}/end`)).toBeLessThan(
       paths.indexOf('/api/v1/reservation/hand-over')
     )
+  })
+
+  it('a product tried again while the run works is taken by a worker that had nothing left to do', async () => {
+    const { w, task, chatOf, api } = poolWorld({ products: 3, workers: 2 })
+    // Its model could not be made: no attempt, and a person has to look.
+    task('t-3').state = 'needs_attention'
+    await start(api)
+    await turnsOpen(2)
+    open(chatOf('P1'))
+    await vi.waitFor(() => expect(task('t-1').state).toBe('finished'))
+    expect(await retryInRun('another run', 't-3')).toBe(false)
+    expect(await retryInRun('run-1', 't-3')).toBe(true)
+    // Beside the product still being built, not after it.
+    await turnsOpen(2)
+    open(chatOf('P2'))
+    open(chatOf('P3'))
+    await settled()
+    expect(task('t-3').state).toBe('finished')
+    expect(w.run.state).toBe('done')
   })
 
   it('a product’s own Stop pauses that product alone; the run then waits for it', async () => {

@@ -50,6 +50,7 @@ import {
   startRun,
   releaseInRun,
   stopRun,
+  retryInRun,
   takeOverTask,
   type SchedulerDeps
 } from './scheduler'
@@ -377,6 +378,14 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
       const out = await takeOverTask(runId, taskId)
       if (out === false) await tasks.takeOver(deps.apiRequest, taskId)
       return out
+    })
+  )
+
+  /** Try a product again that stopped before a worker began on it. A paused run takes it with its Resume. */
+  ipcMain.handle(
+    'orchestration:run:retry-task',
+    answer(async (runId: string, taskId: string) => {
+      if (!(await retryInRun(runId, taskId))) await tasks.retry(deps.apiRequest, taskId)
     })
   )
 

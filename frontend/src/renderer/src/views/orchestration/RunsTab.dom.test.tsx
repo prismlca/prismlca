@@ -184,6 +184,10 @@ function mount(opts: {
     cancelRun: vi.fn(async () => ({})),
     resumeRun: vi.fn(async () => ({ runId: 'r1' })),
     takeOverTask: vi.fn(async () => ({})),
+    retryTask: vi.fn(async () => ({})),
+    previewRun: vi.fn(async (_portfolioId: string, _ids: string[]) => ({
+      error: 'Not planned in this test.'
+    })),
     runPilots: vi.fn(async () => (opts.pilots ?? pilotView) as typeof pilotView),
     releasePilots: vi.fn(async (_runId: string, _decisions: unknown) => ({ runId: 'r1' }))
   }
@@ -261,6 +265,37 @@ describe('the run board', () => {
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel remaining' })
     )
     await waitFor(() => expect(calls.cancelRun).toHaveBeenCalledWith('r1'))
+  })
+
+  describe('a product that stopped before any attempt', () => {
+    const stopped = {
+      ...run('running').tasks[1],
+      state: 'needs_attention',
+      attempts: 0,
+      note: 'The model “Shampoo” could not be copied as this product’s start: database is locked'
+    }
+    const tried = { ...run('running').tasks[0], state: 'needs_attention', attempts: 3 }
+    const again = `Try ${stopped.product_name} again`
+
+    it('is tried again in its run, and one a worker tried is not', async () => {
+      const { calls } = mount({ state: 'interrupted', active: null, extra: { tasks: [tried, stopped] } })
+      fireEvent.click(await screen.findByRole('button', { name: again }))
+      await waitFor(() => expect(calls.retryTask).toHaveBeenCalledWith('r1', stopped.id))
+      expect(screen.getAllByRole('button', { name: /^Try .* again$/ })).toHaveLength(1)
+    })
+
+    it('is asked about as a new run once its run has ended', async () => {
+      const { calls } = mount({ state: 'done', active: null, extra: { tasks: [stopped] } })
+      fireEvent.click(await screen.findByRole('button', { name: again }))
+      await waitFor(() => expect(calls.previewRun).toHaveBeenCalledWith('pf', [stopped.product_id], []))
+      expect(calls.retryTask).not.toHaveBeenCalled()
+    })
+
+    it('is left to the follow-up in a work order’s run', async () => {
+      mount({ state: 'done', active: null, extra: { tasks: [stopped], kind: 'maintenance' } })
+      await screen.findByText(stopped.note)
+      expect(screen.queryByRole('button', { name: again })).toBeNull()
+    })
   })
 
   it('says why a paused run waits and offers Resume', async () => {

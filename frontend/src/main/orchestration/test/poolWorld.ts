@@ -190,6 +190,11 @@ export function poolWorld(o: PoolOptions) {
         t.binding!.state = 'needs_review'
         return { binding_state: 'needs_review', changed: [] }
       }
+      if (action === 'retry') {
+        t.state = w.run.state === 'running' ? 'queued' : 'interrupted'
+        t.lease += 1
+        return record(t)
+      }
       if (action === 'take-over') {
         if (!['finished', 'taken_over', 'cancelled'].includes(t.state)) {
           t.state = 'taken_over'

@@ -458,7 +458,7 @@ def test_rename_and_delete_model_move_params(client, token, project):
 def test_migration_project_globals_to_models(client, token, project):
     """The one-time migration copies legacy project-global parameters into every foreground model
     and deletes the originals; it is idempotent."""
-    from prism_lca.engine import params as _p
+    from prism_lca.engine import param_migration
     from prism_lca.engine.bootstrap import get_bd
 
     db_a, db_b = _fg(client, token), _fg(client, token)
@@ -472,13 +472,13 @@ def test_migration_project_globals_to_models(client, token, project):
     if marker.exists():
         marker.unlink()
 
-    assert _p.migrate_project_to_models() is True
+    assert param_migration.migrate_project_to_models() is True
     # Copied into BOTH models, original ProjectParameter gone.
     assert next(p for p in _plist(client, token, db_a) if p["name"] == "legacy")["amount"] == 7.0
     assert next(p for p in _plist(client, token, db_b) if p["name"] == "legacy")["amount"] == 7.0
     assert ProjectParameter.select().count() == 0
     # Idempotent: a second run is a no-op.
-    assert _p.migrate_project_to_models() is False
+    assert param_migration.migrate_project_to_models() is False
 
 
 def test_a_parameter_behind_a_parameter_is_not_reported_as_unused(client, token, project):

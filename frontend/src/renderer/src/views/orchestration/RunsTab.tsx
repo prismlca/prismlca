@@ -65,6 +65,7 @@ export default function RunsTab({ portfolioId, onGoToChat }: Props): JSX.Element
       confirmLabel: 'Take over',
       onConfirm: () => void act(() => orchestration.takeOverTask(run.id, taskId))
     })
+  const ended = run.state === 'done' || run.state === 'cancelled'
   const askCancel = (): void =>
     setConfirm({
       title: 'Cancel the rest of this run?',
@@ -122,9 +123,15 @@ export default function RunsTab({ portfolioId, onGoToChat }: Props): JSX.Element
           runId={run.id}
           counts={run.counts}
           version={`${run.updated_at}|${JSON.stringify(run.counts)}`}
-          ended={run.state === 'done' || run.state === 'cancelled'}
+          ended={ended}
           onOpen={onGoToChat}
           onTakeOver={askTakeOver}
+          onRetry={
+            run.kind === 'maintenance'
+              ? undefined
+              : (t) =>
+                  void (ended ? build.ask([t.product_id]) : act(() => orchestration.retryTask(run.id, t.id)))
+          }
         />
       </section>
       {confirm ? <ConfirmDialog spec={confirm} onClose={() => setConfirm(null)} /> : null}
