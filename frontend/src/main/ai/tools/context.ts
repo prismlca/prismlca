@@ -137,6 +137,8 @@ export interface ToolCtx {
    * has seen an earlier answer compares it (orchestration/knowledgeShown.ts). Absent outside the chat's loop.
    */
   round?: number
+  /** No reply follows this round's: a tool that would answer with a question decides without it. */
+  lastRound?: boolean
   /**
    * Every round whose tool answers the model never read: the loop dropped them to fit the context before its
    * next reply (agent.ts, the overflow rescue), leaving a summary in their place. Kept for the whole run, so a

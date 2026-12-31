@@ -235,8 +235,10 @@ def inherit(task_id: str, lease: int, mapping: dict, markers: list[str] | None =
             "WHERE created_at <= ? GROUP BY knowledge_id) v ON v.knowledge_id = u.knowledge_id WHERE u.binding_id = ?",
             (t["binding_id"], task_id, now_iso(), copied, precedent["binding_id"])
         ).rowcount
-        conn.execute("UPDATE binding SET cloned_from = ? WHERE id = ?",
-                     (json.dumps({**precedent, "copied_at": copied}), t["binding_id"]))
+        # Recorded once: asked again later, the original may have been revised, the copy still holds what it came with.
+        kept = {**precedent, "copied_at": copied, "concerns": _concerns_of(conn, precedent["binding_id"])}
+        conn.execute("UPDATE binding SET cloned_from = COALESCE(cloned_from, ?) WHERE id = ?",
+                     (json.dumps(kept, ensure_ascii=False), t["binding_id"]))
         event(conn, t["run_id"], task_id, "inherited", {"assumptions": taken, "knowledge": uses,
                                                         "from": precedent.get("database")})
     return {"assumptions": taken, "knowledge": uses}
@@ -316,12 +318,33 @@ def _fresh(conn: sqlite3.Connection) -> str:
             return candidate
 
 
+def _concerns_of(conn: sqlite3.Connection, binding_id: str) -> list[str]:
+    """What the worker that last handed the model in wanted the person deciding on it to know."""
+    row = conn.execute("SELECT a.finish FROM binding b JOIN attempt a ON a.id = b.attempt_id WHERE b.id = ?",
+                       (binding_id,)).fetchone()
+    return ((_load(row["finish"]) if row else None) or {}).get("concerns") or []
+
+
+def copied_concerns(conn: sqlite3.Connection, start: dict | None, binding_id: str | None) -> list[str]:
+    """The concerns about the model the task's model is, or is about to be made, a copy of: its worker says of each
+    whether it holds for the copy too. As they stood when the copy was made (:func:`inherit`), whatever its original
+    became since, and by the binding, so that a later run that takes up an unfinished copy still asks. A discarded
+    copy has neither that record nor a start that says copy."""
+    row = conn.execute("SELECT cloned_from FROM binding WHERE id = ?", (binding_id,)).fetchone() if binding_id else None
+    source = _load(row["cloned_from"]) if row else None
+    if source is None and start and start.get("strategy") == "copy":  # no copy yet, or one not recorded yet
+        source = start.get("precedent")
+    if not source:
+        return []
+    return source["concerns"] if "concerns" in source else _concerns_of(conn, source["binding_id"])
+
+
 def package_records(binding_id: str) -> dict:
-    """What the orchestration knows of a precedent's model, for its package: assumptions and knowledge used.
-    (The model's own structure and results are read from the core by the main process.)"""
+    """What the orchestration knows of a precedent's model, for its package: assumptions, knowledge used and its
+    worker's concerns. (The model's own structure and results are read from the core by the main process.)"""
     with store.reading() as conn:
         if conn is None:
-            return {"assumptions": [], "knowledge": []}
+            return {"assumptions": [], "knowledge": [], "concerns": []}
         assumptions = [
             {"marker": a["marker"] or a["id"], "statement": a["statement"], **_plain(_load(a["body"]))}
             for a in standing_assumptions(conn, binding_id)
@@ -333,7 +356,8 @@ def package_records(binding_id: str) -> dict:
                 "SELECT u.knowledge_id, u.version, k.body, k.state, k.version AS now FROM knowledge_use u JOIN "
                 "knowledge k ON k.id = u.knowledge_id WHERE u.binding_id = ? ORDER BY u.knowledge_id", (binding_id,))
         ]
-    return {"assumptions": assumptions, "knowledge": knowledge_used}
+        concerns = _concerns_of(conn, binding_id)
+    return {"assumptions": assumptions, "knowledge": knowledge_used, "concerns": concerns}
 
 
 def for_tool(task_id: str, query: str | None) -> list[dict]:

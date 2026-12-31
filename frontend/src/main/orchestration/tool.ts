@@ -13,6 +13,7 @@ import { CoreError, type Transport } from './coreCalls'
 import { renderAssumption } from './assumptions'
 import { consistencyAction } from './consistencyActions'
 import { doubtData } from './productDoubts'
+import { CONCERN_RESULTS, type CopiedConcerns } from './copiedConcerns'
 import type { EntryObjections } from './entryObjections'
 import { KnowledgeShown, answerRoom, type ShownEntry } from './knowledgeShown'
 import { attempts, tasks, type Briefing } from './runRecords'
@@ -41,6 +42,9 @@ export interface ToolDeps {
   /** What the reviews said against the entries this pilot wrote (entryObjections.ts); absent for a worker whose
    *  reviews do not read them. */
   objections?: EntryObjections
+  /** The concerns about the model this one was copied from, to answer in finish (copiedConcerns.ts); absent for a
+   *  model that is no copy. */
+  copiedConcerns?: CopiedConcerns
   /** The briefing hands entries to answer in finish without closing the knowledge base (revisionBriefing.ts). */
   answersEntries?: boolean
   /** Told when the worker wrote or corrected an entry: which families it concerns is sorted then (knowledgeSorting.ts). */
@@ -166,8 +170,8 @@ Actions:
   anything. family: the family it belongs to, or "none". The run deletes this model and ends this
   attempt; a person decides where the product belongs, and it is built there. reason: what the product
   is and why it does not belong; a person reads it.
-- finish {status, summary, self_score, concerns, open_points?, knowledge?, kept_entries?}: exactly once, at the end; the
-  run ends with this call. status: "done" (model complete), "deferred" (it cannot be modelled responsibly
+- finish {status, summary, self_score, concerns, copied_concerns?, open_points?, knowledge?, kept_entries?}: exactly
+  once, at the end; the run ends with this call. status: "done" (model complete), "deferred" (it cannot be modelled responsibly
   yet — say why), or "waiting" (a decision need is open). self_score: 0–100, how far you would trust this
   model in a customer report. concerns: a list of what the person who decides on this model has to know about
   THIS product before accepting it, because it may make the result wrong or misleading and they would not
@@ -176,7 +180,8 @@ Actions:
   A delivered value that is wrong is not one: report it with doubt_data before you finish, and do not repeat
   it here. Leave out what holds for any model built from a product list: that a recipe, material, mass, origin
   or energy figure is estimated, undeclared or still to be confirmed, and how far it moves the result; the
-  assumptions show that. Often there is nothing: then send an empty list. knowledge: only when the briefing hands you entries
+  assumptions show that. Often there is nothing: then send an empty list. copied_concerns: only when the briefing
+  has <copied_concerns> — one answer for each, and one that holds belongs in concerns, whatever kind it is. knowledge: only when the briefing hands you entries
   to answer (<work_order> or <changed_entries>) — one answer for each. kept_entries: [{id, reason}], only when a
   review said an entry you wrote breaks a setting and you left it as it is: why.`
 
@@ -335,6 +340,12 @@ export function orchestrationTool(deps: ToolDeps): Tool {
         if (!Number.isInteger(score) || score < 0 || score > 100)
           return 'finish needs self_score, a whole number from 0 to 100.'
         const concerns = sentences(args.concerns)
+        const doubts = deps.copiedConcerns
+        // Only of a model handed in as complete: a later attempt on any other is asked again. And only while the
+        // worker can still answer: a finish refused in the last round would be lost.
+        const left =
+          status === 'done' && !ctx.lastRound ? doubts?.unanswered(args.copied_concerns, concerns) : null
+        if (left) return left
         const openPoints = Array.isArray(args.open_points) ? args.open_points.map(String).slice(0, 30) : []
         const asked = await deps.objections?.unanswered(args.kept_entries)
         if (asked) return asked
@@ -346,6 +357,7 @@ export function orchestrationTool(deps: ToolDeps): Tool {
             summary,
             self_score: score,
             concerns,
+            ...(doubts ? { copied_concerns: doubts.answers(args.copied_concerns) } : {}),
             open_points: openPoints,
             ...(deps.recheck || deps.answersEntries ? { knowledge: answers(args.knowledge) } : {})
           })
@@ -443,6 +455,19 @@ export function orchestrationTool(deps: ToolDeps): Tool {
             summary: { type: 'string' },
             self_score: { type: 'integer', minimum: 0, maximum: 100 },
             concerns: { type: 'array', maxItems: MAX_CONCERNS, items: { type: 'string' } },
+            copied_concerns: {
+              type: 'array',
+              description: 'finish, when the briefing has <copied_concerns>: one answer for each.',
+              items: {
+                type: 'object',
+                properties: {
+                  n: { type: 'integer', minimum: 1, description: "The concern's number there." },
+                  result: { type: 'string', enum: [...CONCERN_RESULTS] },
+                  reason: { type: 'string', description: 'With "settled": what is different in this model.' }
+                },
+                required: ['n', 'result']
+              }
+            },
             open_points: { type: 'array', items: { type: 'string' } },
             kept_entries: {
               type: 'array',

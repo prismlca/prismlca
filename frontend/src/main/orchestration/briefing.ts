@@ -9,6 +9,7 @@
  */
 import { asSold } from './asSold'
 import { auditOfTurn, graph, parameters, referenceCandidates, type Transport } from './coreCalls'
+import { copiedConcernsBlock } from './copiedConcerns'
 import { familyCheckBlock } from './familyCheck'
 import { copyStartBlock, precedentBlock } from './precedentBriefing'
 import { productBlock } from './productBriefing'
@@ -234,15 +235,19 @@ function roleLine(b: Briefing): string[] {
 function startBlocks(b: Briefing, x: BriefingExtras): string[] {
   const prev = b.previous_attempt
   const r = b.revision
+  const doubted = copiedConcernsBlock(b.copied_concerns)
+  const concerns = doubted.length ? ['', ...doubted] : []
   if (x.modelNow && (prev || b.outdated || r))
     return [
       modelNowBlock(x.model, x.modelNow),
       ...(b.outdated ? ['', outdatedBlock(b.outdated)] : []),
       ...(r ? ['', revisionBlock(r, allowedSources(b.profile.body).includes('knowledge base'))] : []),
       ...(r?.entries.length ? ['', changedEntriesBlock(r.entries)] : []),
-      ...(prev ? ['', previousBlock(prev, x.audit ?? [], b.outdated ? 'built' : 'unfinished')] : [])
+      ...(prev ? ['', previousBlock(prev, x.audit ?? [], b.outdated ? 'built' : 'unfinished')] : []),
+      ...concerns
     ]
-  if (b.start?.strategy === 'copy' && b.start.precedent) return [copyStartBlock(x.model, b.start)]
+  if (b.start?.strategy === 'copy' && b.start.precedent)
+    return [copyStartBlock(x.model, b.start), ...concerns]
   const empty = [
     '<start>',
     `The model “${x.model}” is empty except for its study, which the run filled in from the profile.`,

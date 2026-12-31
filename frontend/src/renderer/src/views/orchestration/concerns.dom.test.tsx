@@ -165,6 +165,51 @@ describe('the concerns written out', () => {
   })
 })
 
+describe('the concerns about the copied model', () => {
+  const NAME = 'Concerns about the model it was copied from'
+  const lines = (extra: Partial<ProductScore>): string[] => {
+    render(
+      <ProductReview portfolioId="f" productId="p" score={score(extra)} methods={[]} onChanged={() => {}} />
+    )
+    const group = screen.queryByRole('group', { name: NAME })
+    const said = group
+      ? within(group)
+          .getAllByRole('listitem')
+          .map((l) => l.textContent!)
+      : []
+    cleanup()
+    return said
+  }
+
+  it('list what the worker said to each, those that hold too, and leave no heading without any', () => {
+    const copied_concerns = [
+      { concern: 'Wax is a proxy.', result: 'holds' as const, reason: '' },
+      { concern: 'Glass is a guess.', result: 'settled' as const, reason: 'Its mass is delivered.' },
+      { concern: 'Two sizes are stated.', result: 'unanswered' as const, reason: '' }
+    ]
+    expect(lines({ concerns: TWO, copied_concerns })).toEqual([
+      'Wax is a proxy. Holds here too.',
+      'Glass is a guess. Settled here: Its mass is delivered.',
+      'Two sizes are stated. The worker did not say whether it holds here.'
+    ])
+    expect(lines({ concerns: TWO })).toEqual([])
+  })
+
+  it('stand in an opened review item too', () => {
+    render(
+      <ReviewItem
+        item={item({
+          concerns: [],
+          copied_concerns: [{ concern: 'Glass is a guess.', result: 'settled', reason: 'Weighed.' }]
+        })}
+        onOpen={() => {}}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Why Candle has its priority' }))
+    expect(screen.getByRole('group', { name: NAME }).textContent).toContain('Settled here: Weighed.')
+  })
+})
+
 describe('a pilot waiting for its release', () => {
   const pilot = (concerns: string[]): void => {
     render(

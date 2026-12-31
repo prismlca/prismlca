@@ -39,6 +39,8 @@ export interface Precedent {
   near_duplicate: boolean
   assumptions?: Array<{ marker: string; statement: string; value?: number; unit?: string; basis?: string }>
   knowledge?: Array<{ id: string; version: number; topic: string; current: boolean }>
+  /** What its worker wanted the person deciding on it to know. */
+  concerns?: string[]
 }
 
 /** How a task's model starts, decided once (backend precedents.start_of). */

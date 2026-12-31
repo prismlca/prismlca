@@ -158,6 +158,9 @@ export interface Briefing {
   role?: 'pilot' | 'follower'
   /** How the model started (precedents.py); with the precedent's records when it has one. */
   start?: TaskStart | null
+  /** The concerns about the model this one is a copy of (backend precedents.py `copied_concerns`); empty for a model
+   *  built new, and for one that is maintained, revised or brought up to date. */
+  copied_concerns?: string[]
   /** For an AI worker that changes an existing model: its work order (briefing.py `work_order_of`). */
   work_order?: WorkOrderBrief | null
   /** The settings that model was built under (backend model_past.py `built_under`); null for any other task. */

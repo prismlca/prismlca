@@ -1087,6 +1087,7 @@ export async function runAgent(req: AgentRequest, deps: AgentDeps): Promise<Agen
   try {
     for (let round = 0; round < maxRounds; round++) {
       session.ctx.round = round // every call of this round's reply runs before the model reads its answers
+      session.ctx.lastRound = round === maxRounds - 1
       if (req.signal.aborted) return await finish('cancelled', true)
       if (costStopped) {
         // A sub-agent tripped the breaker inside the last round: no further model round starts on

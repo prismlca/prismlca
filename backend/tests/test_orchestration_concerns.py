@@ -101,6 +101,32 @@ def test_a_hardly_trusted_pilot_holds_its_family_with_what_its_worker_said(clien
     assert [r["why"] for r in family["reasons"]] == [f"its own score is only 30 of 100{quoted}"]
 
 
+def test_what_became_of_a_copied_models_concerns_reaches_the_review_and_leaves_the_priority_alone(client, project):
+    pid, by_name = _setup(client, SHAMPOOS[:2])
+    built = _build_all(client, pid, list(by_name.values()), lambda n: _signals(0.25, errors=2, open_findings=1, grade="blocking"))
+    before = _ok(client.get(f"{API}/portfolios/{pid}/scores", headers=H))["scores"]
+    said = [{"concern": ODD, "result": "settled", "reason": "This list names no dye."}]
+    _finish_as(built["Shampoo 1"]["attempt"], copied_concerns=said)
+    after = _ok(client.get(f"{API}/portfolios/{pid}/scores", headers=H))["scores"][by_name["Shampoo 1"]]
+    assert after["copied_concerns"] == said and after["priority"] == before[by_name["Shampoo 1"]]["priority"]
+    assert {n: i["copied_concerns"] for n, i in _items(client, pid).items()} == {"Shampoo 1": said, "Shampoo 2": []}
+
+
+def test_a_finish_keeps_the_answers_to_the_copied_concerns(client, project):
+    _, _, run_id = _start_run(client, family="Shampoo")
+    task = _take(client, run_id)
+    _, attempt = _begin(client, task)
+    body = {"status": "done", "summary": "built", "self_score": 70}
+    said = [{"concern": ODD, "result": "unanswered", "reason": ""}]
+    wrong = [{**said[0], "result": "gone"}]
+    assert client.post(f"{API}/attempts/{attempt}/finish", json={**body, "copied_concerns": wrong},
+                       headers=H).status_code == 422
+    _ok(client.post(f"{API}/attempts/{attempt}/finish", json={**body, "copied_concerns": said}, headers=H))
+    with store.reading() as conn:
+        kept = json.loads(conn.execute("SELECT finish FROM attempt WHERE id = ?", (attempt,)).fetchone()[0])
+    assert kept["copied_concerns"] == said
+
+
 def test_a_finish_takes_at_most_four_concerns(client, project):
     _, _, run_id = _start_run(client, family="Shampoo")
     task = _take(client, run_id)

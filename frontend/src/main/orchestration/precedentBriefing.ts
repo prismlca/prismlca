@@ -75,6 +75,12 @@ export function precedentBlock(start: TaskStart, brief: string): string {
     brief.replace(/^# .*\n/, '').trim(),
     ...(assumptions.length ? ['Its assumptions:', ...assumptions.map((a) => `- ${a.statement}`)] : []),
     ...usedLines(p),
+    ...(p.concerns?.length
+      ? [
+          'Concerns its worker gave the person who decides on it. In finish, name those that hold for your model too:',
+          ...p.concerns.map((c) => `- ${c}`)
+        ]
+      : []),
     '</precedent>'
   ].join('\n')
 }
