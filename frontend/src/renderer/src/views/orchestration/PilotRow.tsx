@@ -5,6 +5,7 @@
  */
 import ClampText from './ClampText'
 import { canRevise, type Choice, type Family } from './pilotDecisions'
+import DoubtNotes from './DoubtNotes'
 import ReferenceLines from './ReferenceLines'
 import { resultText, type ProductScore } from './reviewApi'
 import { MODEL_STATE_LABEL, TASK_STATE, usd } from './runApi'
@@ -56,6 +57,7 @@ export default function PilotRow({ pilot: t, score, choice: c, onChoose, onOpen 
           {t.built.per_quantity.basis}
         </div>
       ) : null}
+      <DoubtNotes doubts={null} why={t.built?.quantity_doubt} />
       <ReferenceLines
         checks={(t.built?.checks as ProductScore['reference_check']) ?? score?.reference_check}
       />

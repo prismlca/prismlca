@@ -12,6 +12,7 @@ import type { Tool, ToolCtx } from '../ai/tools'
 import { CoreError, type Transport } from './coreCalls'
 import { renderAssumption } from './assumptions'
 import { consistencyAction } from './consistencyActions'
+import { doubtData } from './productDoubts'
 import type { EntryObjections } from './entryObjections'
 import { KnowledgeShown, answerRoom, type ShownEntry } from './knowledgeShown'
 import { attempts, tasks, type Briefing } from './runRecords'
@@ -63,6 +64,7 @@ const ACTIONS = [
   'rules',
   'assume',
   'need_decision',
+  'doubt_data',
   'discard_copy',
   'wrong_family',
   'finish'
@@ -141,6 +143,13 @@ Actions:
   similar decision, the call is refused with it: same_as: "<its id>" joins it (one answer settles both),
   distinct_from: ["<its id>"] asks yours as a different choice. A decision need is answered only after
   this run: go on with everything that does not depend on it, then finish with status "waiting".
+- doubt_data {field, likely, reason}: a value delivered for this product is wrong, as its other data show (a
+  volume the gross weight cannot hold, a count that contradicts the name). field: its name in <product>, e.g.
+  "volume"; likely: the value you take for right, with its unit; reason: what shows it. This changes no
+  data and answers nothing: a person checks it and has the product list corrected. So it always comes with
+  a second call: assume where the other data settle the value (model with that one), need_decision where
+  they do not. An assumption or an answer alone leaves the wrong value in the list, and results per litre
+  or kg wrong. Not for a missing value, and not for one you would only like confirmed.
 - discard_copy {reason}: only when your model started as a copy (<start kind="copy"> in the briefing)
   and more than half of its background inputs would have to be replaced by datasets for something else
   for THIS product, not just given other amounts. The copy is emptied, its inherited assumptions are
@@ -277,6 +286,8 @@ export function orchestrationTool(deps: ToolDeps): Tool {
           'status "waiting".'
         )
       }
+      case 'doubt_data':
+        return doubtData(args, deps)
       case 'discard_copy': {
         if (!deps.discardCopy) return 'Your model did not start as a copy: there is no copy to discard.'
         const reason = text(args.reason)
@@ -399,6 +410,11 @@ export function orchestrationTool(deps: ToolDeps): Tool {
             consequence: { type: 'string' },
             options: { type: 'array', items: { type: 'string' } },
             info_needed: { type: 'string' },
+            field: { type: 'string', description: 'doubt_data: the delivered field, as <product> names it.' },
+            likely: {
+              type: 'string',
+              description: 'doubt_data: the right value as you take it, with its unit.'
+            },
             status: { type: 'string', enum: [...STATUSES] },
             summary: { type: 'string' },
             self_score: { type: 'integer', minimum: 0, maximum: 100 },

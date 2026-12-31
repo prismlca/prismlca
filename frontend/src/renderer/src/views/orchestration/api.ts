@@ -1,6 +1,7 @@
 /** The orchestration page's calls to the backend (`/api/v1/orchestration`), typed. */
 import { api } from '../../lib/api'
 import type { MappingColumnSpec, NumberFormat, PathOrder } from '../../../../shared/orchestration'
+import type { ProductDoubt } from './doubtsApi'
 
 export type Classification = 'pending' | 'proposed' | 'confirmed' | 'unclassifiable'
 export const CLASSIFICATIONS: Classification[] = ['pending', 'proposed', 'confirmed', 'unclassifiable']
@@ -117,6 +118,8 @@ export interface ProductDetail extends ProductRow {
     }
   >
   raw: Record<string, unknown>
+  /** What was said of delivered values that look wrong; the fields stay as delivered. */
+  doubts?: ProductDoubt[]
   /** What no model sees: the sales figures and the private columns. */
   confidential?: {
     revenue?: { value: number; unit: string | null }

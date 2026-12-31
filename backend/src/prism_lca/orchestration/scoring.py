@@ -292,8 +292,8 @@ def outlier_points(value: float | None, median: float | None, members: int, basi
 
 
 def packed_alike(one: dict, other: dict) -> bool:
-    """Whether two products' packaging weighs about the same per content, from their quantities (review.py
-    ``quantities_in``): gross weight per kg, else per l. True where the data cannot tell."""
+    """Whether two products' packaging weighs about the same per content, from their quantities
+    (quantities.py): gross weight per kg, else per l. True where the data cannot tell."""
     unit = next((u for u in ("kg", "l") if one.get(u) and other.get(u)), None)
     if unit is None or not one.get("gross_kg") or not other.get("gross_kg"):
         return True

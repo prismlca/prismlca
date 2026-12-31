@@ -28,7 +28,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import version_rows
+from prism_lca.orchestration import product_doubts, version_rows
 from prism_lca.orchestration.normalize import (
     CONFIDENTIAL,
     CONTENT,
@@ -37,6 +37,7 @@ from prism_lca.orchestration.normalize import (
     UNREAD,
     clean_text,
     content_hash,
+    diff,
     external_key,
     figure_text,
     normalize,
@@ -315,6 +316,8 @@ def withdraw(conn: sqlite3.Connection, source_id: str, hidden: set[str],
         raw = {k: v for k, v in cells.items() if k not in hidden}
         if held := sorted(k for k in hidden if cells.get(k) not in (None, "")):
             version_rows.withdrawn(conn, r["id"], held, before.get("category_hints") != fields.get("category_hints"))
+        if fields != before:
+            product_doubts.forget(conn, r["product_id"], [c["field"] for c in diff(before, fields)])
         if fields != before or keys[r["product_id"]] != r["external_key"]:
             touched.add(r["product_id"])
             gone = sorted(k for k in before if k not in ("extra", UNREAD) and before[k] != fields.get(k))

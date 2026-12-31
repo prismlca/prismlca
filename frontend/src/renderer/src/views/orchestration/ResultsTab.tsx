@@ -133,6 +133,14 @@ export default function ResultsTab({ portfolioId, onGoToChat }: Props): JSX.Elem
                 <td>{f.family ?? <i>without a family</i>}</td>
                 <td className="orch-num">
                   {f.with_result} of {f.products}
+                  {f.doubtful ? (
+                    <div
+                      className="hint-sm"
+                      title="Their delivered quantity is confirmed wrong; see the review queue"
+                    >
+                      {f.doubtful} not per kg, l or other unit
+                    </div>
+                  ) : null}
                 </td>
                 <td className="orch-num">{spreadText(f.per_piece, f.unit ?? '')}</td>
                 <td className="orch-num">{spreadText(f.per_kg, f.unit ?? '')}</td>

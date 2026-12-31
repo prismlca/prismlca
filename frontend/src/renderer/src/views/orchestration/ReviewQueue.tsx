@@ -1,6 +1,6 @@
 /**
  * The review queue of a portfolio: what asks for a person, most urgent first — pilots waiting for their
- * release, decisions several products wait for, red models (and those the checks gave up on), models the
+ * release, decisions several products wait for, delivered values in doubt, red models (and those the checks gave up on), models the
  * worker trusted that the signals do not, models off their references, a fixed sample of the green and
  * yellow ones, the other yellow ones, deferred and outdated products, each group a page at a time; first the
  * models given back to review without a run, which "accept all green" leaves out. Models are accepted one at a
@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState } from 'react'
 import ConfirmDialog, { type ConfirmSpec } from '../ConfirmDialog'
 import { acceptText } from './acceptText'
 import { backActions } from './backToReview'
+import DoubtList from './DoubtList'
 import Pager from './Pager'
 import QueueDecisions from './QueueDecisions'
 import ReviewItem from './ReviewItem'
@@ -76,8 +77,17 @@ interface Props {
 const onlyRunsBringBack = (shown: ReviewItemData[], count: number): boolean =>
   shown.length === count && shown.every((e) => !!e.needs_run?.length)
 
-/** What the tab's count says: models waiting for review, decisions to answer, pilots to release. */
-export const queueCount = (q: Queue): number => q.counts.waiting + q.counts.decisions + q.counts.pilots
+/** The doubts an open decision asks about, each with its decision: judged there, and counted once. */
+const askedDoubts = (q: Queue): Record<string, string> =>
+  Object.fromEntries(q.decisions.flatMap((g) => (g.doubts ?? []).map((d) => [d.id, g.group_id])))
+
+/** What the tab's count says: models waiting for review, decisions to answer, pilots to release, delivered values to
+ *  judge. */
+export const queueCount = (q: Queue): number =>
+  q.counts.waiting +
+  q.counts.decisions +
+  q.counts.pilots +
+  Math.max(0, (q.counts.doubts ?? 0) - Object.keys(askedDoubts(q)).length)
 
 export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCount }: Props): JSX.Element {
   const [q, setQ] = useState<Queue | null>(null)
@@ -234,6 +244,15 @@ export default function ReviewQueue({ portfolioId, onGoToChat, onOpenRuns, onCou
           say={setOutcome}
         />
       ) : null}
+
+      <DoubtList
+        portfolioId={portfolioId}
+        stamp={q}
+        busy={busy}
+        asked={askedDoubts(q)}
+        run={run}
+        onError={fail}
+      />
 
       {GROUPS.filter((g) => q.counts[g.key]).map((g) => (
         <section key={g.key} className="orch-board-section" aria-label={g.title}>

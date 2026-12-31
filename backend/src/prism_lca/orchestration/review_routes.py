@@ -25,6 +25,7 @@ from prism_lca.orchestration import (
     store,
 )
 from prism_lca.orchestration.deps import DEPENDENCIES
+from prism_lca.orchestration.doubt_routes import DoubtVerdict
 from prism_lca.orchestration.portfolios import check_portfolio
 
 router = APIRouter(prefix="/orchestration", tags=["orchestration"], dependencies=DEPENDENCIES)
@@ -54,6 +55,8 @@ class SettleBody(LeaseBody):
 class AnswerBody(BaseModel):
     answer: str = Field(min_length=1, max_length=decisions.MAX_ANSWER)
     save_as_knowledge: bool = False
+    #: What the person says of the delivered values the waiting workers doubt.
+    verdicts: list[DoubtVerdict] = Field(default_factory=list, max_length=500)
 
 
 class FamilyAnswerBody(BaseModel):
@@ -197,7 +200,8 @@ def back_settle(task_id: str, body: SettleBody) -> dict:
 @router.post("/portfolios/{portfolio_id}/decisions/{group_id}/answer",
              summary="Answer a decision need for every product of its group")
 def answer(portfolio_id: str, group_id: str, body: AnswerBody) -> dict:
-    return decisions.answer(portfolio_id, group_id, body.answer, PERSON, body.save_as_knowledge)
+    return decisions.answer(portfolio_id, group_id, body.answer, PERSON, body.save_as_knowledge,
+                            [v.model_dump() for v in body.verdicts])
 
 
 @router.post("/portfolios/{portfolio_id}/decisions/{group_id}/family",

@@ -809,6 +809,24 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX tree_folder_portfolio ON tree_folder(portfolio_id);
     """,
+    # 20 — delivered values that look wrong, beside the product data (product_doubts.py).
+    """
+    CREATE TABLE product_doubt (
+      id TEXT PRIMARY KEY,                  -- V-…
+      product_id TEXT NOT NULL REFERENCES product(id),
+      field TEXT NOT NULL,                  -- a normalised field, or 'extra.<column>'
+      delivered TEXT NOT NULL,              -- JSON: the value in doubt; it holds for every revision that has it
+      likely TEXT NOT NULL,                 -- what the worker takes for right
+      reason TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('suspected','wrong','right')),
+      right_value TEXT NOT NULL DEFAULT '', -- a person's, with 'wrong'; never calculated with
+      attempt_id TEXT NOT NULL,             -- no reference: the doubt outlives its run's records
+      created_at TEXT NOT NULL,
+      judged_at TEXT,
+      judged_by TEXT,
+      UNIQUE (product_id, field, delivered)
+    );
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

@@ -49,12 +49,14 @@ def unit_factor(source: str, target: str) -> float | None:
 _BASIS_WORD = {"kg": "net mass", "l": "volume", "m²": "area", "m": "length"}
 
 
-def per_piece(score: float, reference: dict, quantities: dict[str, Any]) -> tuple[float | None, str]:
+def per_piece(score: float, reference: dict, quantities: dict[str, Any],
+              delivered: dict[str, Any] | None = None) -> tuple[float | None, str]:
     """The model's result for one piece as sold: a model of a mass, volume, area or length (1 kg, 250 ml, 1 meter) is
     scaled by the product data's quantity in the same basis, one of the unit the product data count the content in
     (1 Wl of a pack of 20 Wl) by that count, a model of n pieces divided by n. None with the reason when the product
     data cannot convert it. A unit that means a piece is always the product as sold, also where the content is
-    counted in pieces: that is what a profile's functional unit asks for."""
+    counted in pieces: that is what a profile's functional unit asks for. ``delivered`` are the quantities with those
+    confirmed as wrong: a model of a counted unit whose count is one of these is not taken for the whole pack."""
     unit = str(reference.get("unit") or "").strip()
     amount = reference.get("amount")
     if scoring.reference_basis(unit):
@@ -66,9 +68,15 @@ def per_piece(score: float, reference: dict, quantities: dict[str, Any]) -> tupl
                           "the model's reference amount is not known")
         return per * quantities[basis], ""
     pieces = amount if isinstance(amount, int | float) and not isinstance(amount, bool) and amount > 0 else 1.0
-    count = quantities.get("count")
-    if count and not scoring.is_piece(unit) and scoring.basis_key(unit) == scoring.basis_key(count["unit"]):
+    count, listed = quantities.get("count"), (delivered or {}).get("count")
+
+    def by(c: dict | None) -> bool:
+        return bool(c) and not scoring.is_piece(unit) and scoring.basis_key(unit) == scoring.basis_key(c["unit"])
+
+    if by(count):
         return score / float(pieces) * count["value"], ""
+    if by(listed):
+        return None, f"the model is for {pieces:g} {unit} and the product data give no count to scale it to one piece"
     return score / float(pieces), ""
 
 
@@ -136,7 +144,7 @@ def _supplier(e: dict, sv: dict, boundary: str) -> dict:
                           f"{result.get('unit') or 'no unit'}."}
     if sv["per"] == references.PIECE:
         built, why = per_piece(float(result["score"]), (e.get("signals") or {}).get("reference") or {},
-                               e.get("quantities") or {})
+                               e.get("quantities") or {}, e.get("delivered_quantities") or {})
     else:
         per, basis = scoring.per_quantity(result["score"], _quantity_per(e, sv["per"]),
                                           (e.get("signals") or {}).get("reference"))
@@ -145,6 +153,7 @@ def _supplier(e: dict, sv: dict, boundary: str) -> dict:
             built, why = None, (f"the model's result is per {basis}" if per is not None
                                 else "the product data give no quantity to put the result per")
     if built is None:
+        why = f"{why}; {e['withheld']}" if e.get("withheld") else why
         return {"kind": "supplier", "state": "not_comparable", "detail": f"Not comparable: {why}."}
     built *= factor
     t, v = sv["tolerance"], sv["value"]
@@ -173,11 +182,20 @@ def _anchor_band(anchors: list[dict]) -> tuple[float, float]:
     return min(lows), max(highs)
 
 
+def _withheld(kind: str, e: dict) -> dict | None:
+    """A model without a result per quantity is not checked; one that has none because a delivered value is confirmed
+    wrong says so."""
+    return {"kind": kind, "state": "not_comparable", "detail": f"Not comparable: {e['withheld']}."} \
+        if e.get("quantity_doubt") else None
+
+
 def _anchor(e: dict, anchors: list[dict]) -> dict | None:
     """The model's result per its basis against the anchor band of its family at that basis."""
     pq = e.get("per_quantity")
-    if not anchors or not pq:
+    if not anchors:
         return None
+    if not pq:
+        return _withheld("anchor", e)
     if any(a["binding_id"] == e.get("binding_id") for a in anchors):
         return {"kind": "anchor", "state": "is_anchor", "detail": "This model is its family's anchor."}
     same = [a for a in anchors if scoring.basis_key(a["basis"]) == scoring.basis_key(pq["basis"])]
@@ -203,8 +221,10 @@ def _anchor(e: dict, anchors: list[dict]) -> dict | None:
 def _literature(e: dict, row: dict | None) -> dict | None:
     """The model's result per its basis against its family's literature range at that basis."""
     pq = e.get("per_quantity")
-    if not row or not pq:
+    if not row:
         return None
+    if not pq:
+        return _withheld("literature", e)
     rng = next((r for r in row["ranges"] if scoring.basis_key(r["basis"]) == scoring.basis_key(pq["basis"])), None)
     if rng is None:
         return {"kind": "literature", "state": "not_comparable",
@@ -259,7 +279,8 @@ def gather(conn: sqlite3.Connection, portfolio_id: str, body: dict, entries: lis
             continue
         per, basis = scoring.per_quantity(row["score"], e.get("quantity"), (e.get("signals") or {}).get("reference"))
         if per is None:
-            resting.append(a | {"rests": "Its product data give no quantity to put its result per."})
+            resting.append(a | {"rests": e.get("quantity_doubt") or
+                                "Its product data give no quantity to put its result per."})
             continue
         anchors.setdefault(a["family"], []).append(a | {"value": per, "basis": basis,
                                                        "tolerance": a["tolerance"] or default})

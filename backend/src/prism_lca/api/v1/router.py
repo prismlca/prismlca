@@ -36,6 +36,7 @@ from prism_lca.api.v1 import (
     views,
 )
 from prism_lca.orchestration import assortment_routes as orchestration_assortment
+from prism_lca.orchestration import doubt_routes as orchestration_doubts
 from prism_lca.orchestration import knowledge_routes as orchestration_knowledge
 from prism_lca.orchestration import precheck_routes as orchestration_precheck
 from prism_lca.orchestration import reference_routes as orchestration_references
@@ -94,6 +95,7 @@ api_router.include_router(orchestration_precheck.router)
 api_router.include_router(orchestration_knowledge.router)
 # …and the review of what was built: priorities, the queue, accepting, answers, results.
 api_router.include_router(orchestration_review.router)
+api_router.include_router(orchestration_doubts.router)
 api_router.include_router(orchestration_references.router)
 api_router.include_router(orchestration_assortment.router)
 api_router.include_router(orchestration_versions.router)

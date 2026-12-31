@@ -73,7 +73,7 @@ MEANING = {
     "review_light": "The review light when exported: red, yellow or green.",
     "review_priority": "The review priority when exported (0–100); higher is looked at first.",
     "worker_score": "The worker's own score of its model (0–100).",
-    "note": "Why a value or the whole product is empty.",
+    "note": "Why a value, its value_per_quantity or the whole product is empty.",
     "after_build": "Empty for a model as a run built it. For one given back to review without a run (its indicators "
                    "changed, or it was edited outside a run): what had changed since a run built it, '; ' between "
                    "the changes.",
@@ -162,7 +162,7 @@ def long_rows(g: dict) -> list[list]:
             v = e["values"].get(key) if key else None
             score = v.get("score") if v else None
             per, basis = scoring.per_quantity(score, e.get("quantity"), e.get("reference_parts")) if v else (None, None)
-            note = "" if score is not None else "No finite result." if v else \
+            note = (e.get("quantity_doubt") or "") if score is not None else "No finite result." if v else \
                 "The profile does not tick this indicator; only the supplier value is filed under it." \
                 if key and key not in g["methods"] else results.why_empty(e)
             row = base | {

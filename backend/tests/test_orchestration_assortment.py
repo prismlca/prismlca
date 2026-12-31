@@ -139,12 +139,12 @@ def test_a_pack_that_changed_its_size_and_another_boundary_do_not_count(client, 
 def _one(units, unit=None, column="Units sold", reference=("unit", 1), score=2.0, now=None, revenue=None):
     now = {"kg": 0.5} if now is None else now
     e = {"product_id": "p", "key": "k", "name": "n", "family": None, "kind": "published", "state": "accepted",
-         "values": {"m": {"score": score, "unit": "kg CO2-Eq", "origin": "accepted"}}, "quantities": now,
+         "values": {"m": {"score": score, "unit": "kg CO2-Eq", "origin": "accepted"}}, "quantities": now, "delivered_quantities": now,
          "signals": {"reference": {"unit": reference[0], "amount": reference[1]}}}
     d = {"snapshot": "s", "file": "f", "column": column, "at": ""}
     figures = {"units": {"value": units, "unit": unit, "snapshot": "s"}} | (
         {"revenue": {"value": revenue[0], "unit": revenue[1], "snapshot": "s"}} if revenue else {})
-    return assortment._line(e, {"node_id": None, "quantities": now}, figures, {"units": d, "revenue": d}, "m",
+    return assortment._line(e, {"node_id": None, "quantities": now, "delivered": now, "withheld": None}, figures, {"units": d, "revenue": d}, "m",
                             "kg CO2-Eq", "", {})
 
 

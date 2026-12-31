@@ -20,7 +20,6 @@ from prism_lca.orchestration import (
     pilots,
     reference_check,
     references,
-    review,
     scoring,
 )
 from prism_lca.orchestration.connectors.base import Column, SchemaSample, SourceRecord
@@ -37,6 +36,7 @@ from prism_lca.orchestration.normalize import (
     unit_kind,
     unit_symbol,
 )
+from prism_lca.orchestration.quantities import quantities_in
 
 
 # -- reading a cell ------------------------------------------------------------------------------------------
@@ -108,13 +108,9 @@ def test_a_model_or_a_supplier_value_per_a_spelled_out_unit_meets_the_product():
 
 
 def test_a_count_kept_before_its_unit_was_read_compares_as_the_quantity_it_is():
-    known = object.__new__(review._Portfolio)
-    known._revisions = {"old": '{"count": {"value": 5, "unit": "Liter"}}',
-                        "both": '{"volume": {"value": 2, "unit": "l"}, "count": {"value": 5, "unit": "Liter"}}',
-                        "loads": '{"count": {"value": 20, "unit": "Wl"}}'}
-    assert known.quantities("old") == {"l": 5}
-    assert known.quantities("both") == {"l": 2}
-    assert known.quantities("loads") == {"count": {"value": 20, "unit": "Wl"}}
+    assert quantities_in({"count": {"value": 5, "unit": "Liter"}}) == {"l": 5}
+    assert quantities_in({"volume": {"value": 2, "unit": "l"}, "count": {"value": 5, "unit": "Liter"}}) == {"l": 2}
+    assert quantities_in({"count": {"value": 20, "unit": "Wl"}}) == {"count": {"value": 20, "unit": "Wl"}}
 
 
 def test_an_area_or_length_is_no_count_and_a_count_column_says_so():

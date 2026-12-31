@@ -33,6 +33,7 @@ const LEFT_OUT: Record<string, string> = {
   boundary: 'with a result for another system boundary',
   size_changed: 'whose pack size changed since the model was built',
   not_convertible: 'whose result cannot be put per piece sold',
+  doubtful: 'whose delivered quantity is confirmed wrong',
   other_unit: 'with a result in another unit'
 }
 
