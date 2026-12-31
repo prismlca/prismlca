@@ -2,8 +2,16 @@
  * Setup for the `dom` project only. The `node` project loads none of this and stays as fast as it was.
  */
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterEach } from 'vitest'
+
+// `waitFor` and `findBy…` give up after one second of wall clock by default, and the test's own work counts:
+// a file's first `getByRole` takes 0.1 s on an idle machine and can pass a second beside other suites. When
+// that second passes inside one look, the timers can run before React has drawn an answer that is already
+// there, and the wait fails without ever looking at it. Three seconds leave room for that. The limit holds per
+// wait and stays below vitest's five for the whole test, so a single wait that really fails still reports what
+// it saw.
+configure({ asyncUtilTimeout: 3000 })
 
 // MUST be explicit. Testing Library only registers its own auto-cleanup when it finds a GLOBAL
 // `afterEach`, and this project deliberately runs with `globals: false` (every existing test imports
