@@ -73,6 +73,7 @@ def for_task(task_id: str) -> dict:
         # The family the run was planned with (pilots, release, precedents); a product moved to another
         # family since is built there by a later run.
         family = task["family_key"] or (product["family_key"] if product else None)
+        entries = knowledge.search(conn, task["portfolio_id"], family, None, limit=None)
         out: dict[str, Any] = {
             "run": {"id": task["run_id"], "title": task["title"], "settings": json.loads(task["settings"]),
                     "portfolio_id": task["portfolio_id"]},
@@ -94,8 +95,9 @@ def for_task(task_id: str) -> dict:
                 ],
             },
             "family": {"key": family, "path": _family_path(conn, product["node_id"] if product else None)},
-            "knowledge": with_reach(conn, task["portfolio_id"],
-                                    knowledge.search(conn, task["portfolio_id"], family, None), task["product_id"]),
+            "knowledge": with_reach(conn, task["portfolio_id"], entries[:knowledge.MAX_HITS], task["product_id"]),
+            # What found no room, by its topic: the worker searches for what it needs of it.
+            "knowledge_more": [{"id": e["id"], "topic": e["topic"]} for e in entries[knowledge.MAX_HITS:]],
             # Pilot or follower, and how its model started (precedents.start_of decides it before the
             # first briefing; a retry is briefed with the same precedent).
             "role": task["role"] or "pilot",

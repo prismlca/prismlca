@@ -48,6 +48,8 @@ export interface RunRecord {
   id: string
   portfolio_id: string
   title: string
+  /** "build" for a run that builds models; else what its work order does. */
+  kind?: string
   state: string
   settings: Record<string, unknown>
   spent_usd: number
@@ -150,6 +152,8 @@ export interface Briefing {
   }
   family: { key: string | null; path: string[] }
   knowledge: Array<Record<string, unknown>>
+  /** Entries that may concern the product and found no room among those, by topic. */
+  knowledge_more?: Array<{ id: string; topic: string }>
   previous_attempt: PreviousAttempt | null
   role?: 'pilot' | 'follower'
   /** How the model started (precedents.py); with the precedent's records when it has one. */

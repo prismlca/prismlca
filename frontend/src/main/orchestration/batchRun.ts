@@ -23,6 +23,7 @@ import { PROVIDER_CAPS } from '../../shared/providerCaps'
 import { pilots } from './consistencyRecords'
 import { handOver, releaseWorkspace, type Transport } from './coreCalls'
 import { LEGS_AT_ONCE, type BudgetBook } from './costs'
+import { RunSorter } from './knowledgeSorting'
 import { workPlan } from './maintenanceWork'
 import { workRecompute } from './recomputeWork'
 import { researchPhase } from './referencePhase'
@@ -88,9 +89,12 @@ export class BatchRun {
    *  worker's hand or the person's, never both. */
   private serialQueue: Promise<unknown> = Promise.resolve()
   private readonly api: Transport
-  /** Stop now ends the literature research of the run's first phase too (referencePhase.ts). */
-  private readonly researchStop = new AbortController()
+  /** Stop now ends the run's own requests too: its research (referencePhase.ts) and its sorting. */
+  private readonly ownStop = new AbortController()
   private researching: string[] = []
+  /** Which families the entries its workers write concern (knowledgeSorting.ts). */
+  private readonly sorter: RunSorter
+  private sorting = 0
   done: Promise<void> = Promise.resolve()
 
   constructor(
@@ -105,6 +109,20 @@ export class BatchRun {
   ) {
     this.slots = workers
     this.api = withToken(deps.apiRequest, token)
+    this.sorter = new RunSorter({
+      api: this.api,
+      runId,
+      provider,
+      book,
+      signal: this.ownStop.signal,
+      taking: this.taking,
+      monthly: deps.recordUsage,
+      over: () => this.abortAll('budget', book.overNote()),
+      onChange: (open) => {
+        this.sorting = open
+        this.notifySoon()
+      }
+    })
   }
 
   // -- the run's operations ---------------------------------------------------------------------------
@@ -196,7 +214,8 @@ export class BatchRun {
         costUsd: h.cost
       })),
       waitingForBudget: [...this.budgetWaits.values()],
-      researching: this.researching
+      researching: this.researching,
+      sorting: this.sorting
     }
   }
 
@@ -209,6 +228,7 @@ export class BatchRun {
     // request of the app to this provider — a chat beside the run included — waits for the same slots.
     setLimit(this.provider, this.workers * LEGS_AT_ONCE)
     try {
+      this.sorter.start()
       await this.researchFirst()
       await Promise.all(Array.from({ length: this.workers }, (_, n) => this.worker(n)))
     } finally {
@@ -230,7 +250,7 @@ export class BatchRun {
           api: this.api,
           run,
           book: this.book,
-          signal: this.researchStop.signal,
+          signal: this.ownStop.signal,
           taking: this.taking,
           monthly: this.deps.recordUsage,
           over: () => this.abortAll('budget', this.book.overNote()),
@@ -251,6 +271,12 @@ export class BatchRun {
     try {
       // A worker beyond the slots left after an overload ends with the product it has.
       while (n < this.slots && this.taking()) {
+        // With nothing in hand the run is about to brief its first products, or to end, and its end counts which
+        // models an entry leaves behind (backend knowledge_recheck.py): both want the entries sorted.
+        if (!this.inHand.size) {
+          await this.sorter.settled()
+          if (!this.taking()) break
+        }
         const task = await this.serial(() => this.take())
         if (task === SKIP) continue
         if (!task) {
@@ -388,7 +414,8 @@ export class BatchRun {
         if (this.book.over()) this.abortAll('budget', this.book.overNote())
         this.notifySoon()
       },
-      settled: (total) => this.book.release(h.task.id, total)
+      settled: (total) => this.book.release(h.task.id, total),
+      wroteEntry: () => this.sorter.wrote()
     }
   }
 
@@ -407,7 +434,7 @@ export class BatchRun {
 
   private abortAll(rule: PauseRule, note: string): void {
     this.setHalt({ rule, note, now: true })
-    this.researchStop.abort()
+    this.ownStop.abort()
     for (const h of this.inHand.values()) if (h.chatId) void this.deps.host.cancel(h.chatId)
   }
 
@@ -511,6 +538,7 @@ export class BatchRun {
         await runs.setState(this.api, this.runId, 'interrupted', why.note, why.rule).catch(() => undefined)
       }
     }
+    await this.sorter.settled()
     await releaseWorkspace(this.deps.apiRequest, this.token).catch(() => undefined)
     for (const chatId of [...this.driven]) this.undrive(chatId)
     if (this.notifyTimer) clearTimeout(this.notifyTimer)

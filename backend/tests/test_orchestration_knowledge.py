@@ -98,7 +98,7 @@ def test_two_products_at_once_never_leave_two_answers_to_one_question(client, pr
     pid, ids = _setup(client)
     _ok(client.post(f"{API}/portfolios/{pid}/classify/decide",
                     json={"product_ids": ids[-1:], "family": "Soap", "state": "confirmed"}, headers=H))
-    a, b = _in_hand(client, pid, ids[:2])
+    a, b, c = _in_hand(client, pid, ids)
     first = _write(client, a["attempt"], topic="Water share of a shampoo", statement="About 80 % water.",
                    key="composition.water_fraction", value=0.8, unit="kg/kg")["entry"]
     assert first["id"] == "K-0001" and first["scope"]["family"] == "Shampoo"  # the writer's family by default
@@ -112,12 +112,16 @@ def test_two_products_at_once_never_leave_two_answers_to_one_question(client, pr
     other = _write(client, b["attempt"], topic="Water share of a shampoo bottle", statement="None.",
                    distinct_from=["K-0001"])
     assert other["entry"]["id"] == "K-0002"
-    # Another family's scope does not meet this one: no refusal. The family is named as the portfolio spells it.
-    soap = _write(client, b["attempt"], topic="Water share of a shampoo", statement="Soap: 30 %.",
-                  scope={"family": "soap"}, key="composition.water_fraction", value=0.3, unit="kg/kg")
+    # Another family's entry nobody has sorted yet does not meet this one: no refusal.
+    soap = _write(client, c["attempt"], topic="Water share of a shampoo", statement="Soap: 30 %.",
+                  key="composition.water_fraction", value=0.3, unit="kg/kg")
     assert soap["entry"]["scope"]["family"] == "Soap"
-    # A family no product has would hold for none: refused, with the families there are.
-    nowhere = _write(client, b["attempt"], topic="Shampoo thickener", statement="Salt.", scope={"family": "Hair care"})
+    # A worker names no family: one it gives all the same is dropped, and the entry belongs to its own.
+    named = _write(client, b["attempt"], topic="Shampoo thickener", statement="Salt.", scope={"family": "all"})
+    assert named["entry"]["scope"]["family"] == "Shampoo"
+    # A person names one: a family no product has would hold for none, and is refused with those there are.
+    nowhere = _ok(client.post(f"{API}/portfolios/{pid}/knowledge", headers=H, json={"entry": {
+        "topic": "Pump", "statement": "PP.", "basis": "x", "estimated": True, "scope": {"family": "Hair care"}}}))
     assert nowhere["code"] == "knowledge_invalid"
     assert 'Its families: "Shampoo", "Soap"' in nowhere["refused"]
     # Each writer's model uses what it wrote.
@@ -158,21 +162,25 @@ def test_a_worker_writes_only_once_it_has_read_what_others_wrote_for_its_family(
     changed = _write(client, a["attempt"], topic="Fragrance proxy", statement="Organic chemical, unspecified.",
                      shown={"K-0001": 1, "K-0002": 1, "K-0003": 1})
     assert changed["code"] == "knowledge_unread" and [e["id"] for e in changed["entries"]] == ["K-0001"]
-    # An entry for every family meets every family: the soap entry is named too.
-    general = _write(client, a["attempt"], topic="Base datasets for washing products", scope={"family": "all"},
-                     statement="Soap production for soap bases.", shown={"K-0001": 2, "K-0002": 1, "K-0003": 1})
-    assert general["code"] == "knowledge_unread" and [e["id"] for e in general["entries"]] == ["K-0004"]
+    # Once the soap entry is known to concern shampoos too, it is one to read; not decided, it holds no write up.
+    seen = {"K-0001": 2, "K-0002": 1, "K-0003": 1}
+    assert _write(client, a["attempt"], topic="Dyestuff dataset choice", statement="Organic chemical.",
+                  shown=seen)["entry"]["id"] == "K-0005"
+    _ok(client.post(f"{API}/knowledge/K-0004/families", headers=H,
+                    json={"version": 1, "families": ["Shampoo"], "concerns": True}))
+    shared = _write(client, a["attempt"], topic="Preservative substance", statement="Organic chemical.", shown=seen)
+    assert shared["code"] == "knowledge_unread" and [e["id"] for e in shared["entries"]] == ["K-0004"]
     # A person writes without such a count and is never refused for it; for a worker, a person's entry is one to
     # read like any other, and a withdrawn one is none.
     person = _ok(client.post(f"{API}/portfolios/{pid}/knowledge",
                              json={"entry": {"topic": "Electricity mix", "statement": "Country of sale.",
                                              "basis": "Profile.", "estimated": False, "scope": {"family": "all"}}},
                              headers=H))["entry"]
-    assert person["id"] == "K-0005"
+    assert person["id"] == "K-0006"
     _ok(client.post(f"{API}/knowledge/K-0004/withdraw", json={"version": 1, "reason": "Wrong dataset."}, headers=H))
     seen_all = {"K-0001": 2, "K-0002": 1, "K-0003": 1}
     by_person = _write(client, a["attempt"], topic="Filling energy per kilogram", statement="0.1 kWh/kg.", shown=seen_all)
-    assert by_person["code"] == "knowledge_unread" and [e["id"] for e in by_person["entries"]] == ["K-0005"]
+    assert by_person["code"] == "knowledge_unread" and [e["id"] for e in by_person["entries"]] == ["K-0006"]
     # A worker's call without the count is not one the route takes.
     bare = client.post(f"{API}/attempts/{a['attempt']}/knowledge", headers=H,
                        json={"entry": {"topic": "Pallet", "statement": "x", "basis": "b", "estimated": True}})
@@ -253,15 +261,18 @@ def test_a_correction_waits_until_the_worker_has_read_the_entry_and_what_its_new
     # Naming the version does not show what the entry says: the entry itself comes back to be read.
     first = replace(b["attempt"], {}, statement="PET.")
     assert first["code"] == "knowledge_unread" and [e["id"] for e in first["entries"]] == ["K-0001"]
-    # Widened to every family, the correction meets the soap entry, which b has not read.
-    wider = replace(b["attempt"], {"K-0001": 1}, statement="PET.", scope={"family": "all"})
-    assert wider["code"] == "knowledge_unread" and [e["id"] for e in wider["entries"]] == ["K-0002"]
     assert replace(b["attempt"], {"K-0001": 1}, statement="PET.")["entry"]["version"] == 2
-    # Moved to another family, the entry is still one to read: the soap worker has read its own family only.
-    moved = _ok(client.post(f"{API}/attempts/{c['attempt']}/knowledge/K-0001/replace", headers=H, json={
-        "version": 2, "entry": {"scope": {"family": "Soap"}}, "reason": "Soap bottles.",
-        "shown": [{"id": "K-0002", "version": 1}]}))
-    assert moved["code"] == "knowledge_unread" and [e["id"] for e in moved["entries"]] == ["K-0001"]
+
+    # From another family: still one to read first, and the correction leaves it in the family it was written in.
+    def from_soap(shown):
+        return _ok(client.post(f"{API}/attempts/{c['attempt']}/knowledge/K-0001/replace", headers=H, json={
+            "version": 2, "entry": {"statement": "rPET.", "scope": {"family": "Soap", "material": "PET"}},
+            "reason": "The bottles are recycled.", "shown": [{"id": k, "version": v} for k, v in shown.items()]}))
+
+    unread = from_soap({"K-0002": 1})
+    assert unread["code"] == "knowledge_unread" and [e["id"] for e in unread["entries"]] == ["K-0001"]
+    corrected = from_soap({"K-0002": 1, "K-0001": 2})["entry"]
+    assert corrected["scope"]["family"] == "Shampoo" and corrected["scope"]["material"] == "PET"
 
 
 def test_the_unread_entries_come_closest_first_and_the_rest_at_the_next_call(client, project, monkeypatch):
@@ -377,9 +388,11 @@ def test_a_worker_sees_on_every_entry_how_many_other_products_a_correction_would
 
     # The writer's own model is not among those a correction sends back; the family's products are what it is of.
     own = _write(client, a["attempt"], topic="Bottle material", statement="The bottle is HDPE.")["entry"]
-    assert own["used_by"] == "0 of 2 products"
-    everyone = _write(client, soap["attempt"], topic="Transport to stores", statement="Bottle by lorry, 300 km.",
-                      scope={"family": "all"})["entry"]
+    assert own["used_by"] == "0 of 3 products"  # nobody has said yet that it does not concern the soap
+    assert "written_in" not in own
+    _ok(client.post(f"{API}/knowledge/K-0001/families", headers=H,
+                    json={"version": 1, "families": ["Soap"], "concerns": False}))
+    everyone = _write(client, soap["attempt"], topic="Transport to stores", statement="Bottle by lorry, 300 km.")["entry"]
     assert everyone["used_by"] == "0 of 3 products"
     assert reach(a) == {"K-0001": "0 of 2 products", "K-0002": "1 of 3 products"}
     assert reach(b) == {"K-0001": "1 of 2 products", "K-0002": "1 of 3 products"}
@@ -398,7 +411,10 @@ def test_a_worker_sees_on_every_entry_how_many_other_products_a_correction_would
     out = _ok(client.post(f"{API}/attempts/{b['attempt']}/knowledge/K-0001/replace",
                           json={"version": 1, "entry": {"statement": "The bottle is PET."}, "reason": "The label.",
                                 "shown": read_all()}, headers=H))
-    assert [m["database"] for m in out["affected"]] == ["Model 0"] and out["entry"]["used_by"] == "1 of 2 products"
+    assert [m["database"] for m in out["affected"]] == ["Model 0"] and out["entry"]["used_by"] == "1 of 3 products"
+    # Corrected, the entry is unsorted again; a person decides anew.
+    _ok(client.post(f"{API}/knowledge/K-0001/families", headers=H,
+                    json={"version": 2, "families": ["Soap"], "concerns": False}))
     # A product that moved to another family still uses the entry: it counts in both numbers, never "2 of 1".
     _ok(client.post(f"{API}/portfolios/{pid}/classify/decide",
                     json={"product_ids": ids[:1], "family": "Soap", "state": "confirmed"}, headers=H))

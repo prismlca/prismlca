@@ -14,6 +14,8 @@ const B = '/api/v1/orchestration'
 /** One page of entries as the backend answers it. */
 const page = (entries: unknown[]) => ({ entries, total: entries.length, offset: 0, limit: 200 })
 
+/** A person's entry for one family: nothing to sort. */
+const families = { list: [], fixed: true, by_worker: false }
 const entry = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
   version: 1,
@@ -70,6 +72,7 @@ function mount() {
       [`POST ${B}/portfolios/pf/knowledge/seen`]: seen,
       [`GET ${B}/knowledge/K-0001`]: {
         ...entry('K-0001'),
+        families,
         history: [{ version: 1, reason: null, created_at: '2026-12-05T18:00:00Z' }],
         models: [{ ...model, state: 'accepted' }]
       },
@@ -151,8 +154,8 @@ describe('the knowledge base', () => {
       routes: {
         [`GET ${B}/portfolios/pf/knowledge-conflicts`]: { conflicts: [] },
         [`GET ${B}/portfolios/pf/knowledge`]: { ...page(entries), unseen: 0 },
-        [`GET ${B}/knowledge/K-0001`]: { ...entries[0], history: [], models: [] },
-        [`GET ${B}/knowledge/K-0002`]: { ...entries[1], history: [], models: [] }
+        [`GET ${B}/knowledge/K-0001`]: { ...entries[0], history: [], models: [], families },
+        [`GET ${B}/knowledge/K-0002`]: { ...entries[1], history: [], models: [], families }
       }
     })
     const table = await screen.findByRole('table', { name: 'Knowledge entries' })
@@ -184,7 +187,7 @@ describe('the knowledge base', () => {
         [`GET ${B}/portfolios/pf/knowledge-conflicts`]: { conflicts: [] },
         [`GET ${B}/portfolios/pf/knowledge`]: { ...page([entry('K-0001'), fresh]), unseen: 1 },
         [`GET ${B}/knowledge/K-0001`]: () => new Promise((r) => (late = r)),
-        [`GET ${B}/knowledge/K-0002`]: { ...fresh, version: 3, history: [], models: [] },
+        [`GET ${B}/knowledge/K-0002`]: { ...fresh, version: 3, history: [], models: [], families },
         [`POST ${B}/knowledge/K-0002/replace`]: replace
       }
     })
@@ -192,7 +195,7 @@ describe('the knowledge base', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open knowledge entry K-0002' }))
     const panel = await screen.findByRole('region', { name: 'Knowledge entry K-0002' })
     await within(panel).findByText('Caps are PP.')
-    late({ ...entry('K-0001'), history: [], models: [] })
+    late({ ...entry('K-0001'), history: [], models: [], families })
     await new Promise((r) => setTimeout(r, 0))
     expect(within(panel).queryByText('Shampoo bottles are HDPE.')).toBeNull()
     fireEvent.click(within(panel).getByRole('button', { name: 'Withdraw the entry' }))

@@ -18,6 +18,7 @@ from prism_lca.orchestration import (
     entry_objections,
     knowledge,
     knowledge_conflicts,
+    knowledge_families,
     pilot_release,
     pilots,
     precedents,
@@ -185,6 +186,66 @@ def withdraw_knowledge(kid: str, body: WithdrawBody) -> dict:
             return knowledge.withdraw(conn, kid, body.version, body.reason, PERSON)
         except knowledge.Refusal as r:
             return _refused(r)
+
+
+class SortingCost(BaseModel):
+    run_id: str | None = Field(default=None, max_length=80)
+    request_id: str | None = Field(default=None, max_length=200)
+    model: str | None = Field(default=None, max_length=200)
+    cost_usd: float | None = None
+    prompt: int | None = None
+    cached: int | None = None
+    completion: int | None = None
+
+
+class FamiliesBody(BaseModel):
+    version: int = Field(ge=1)
+    families: list[str] = Field(min_length=1, max_length=5000)
+    concerns: bool
+
+
+@router.post("/knowledge/{kid}/families", summary="Say whether an entry concerns these families")
+def decide_families(kid: str, body: FamiliesBody) -> dict:
+    return knowledge_families.decide(kid, body.version, body.families, body.concerns)
+
+
+@router.get("/portfolios/{portfolio_id}/knowledge-sorting", summary="The entries whose families are still to be sorted")
+def sorting_pending(portfolio_id: str) -> dict:
+    return knowledge_families.pending(portfolio_id)
+
+
+class SortingAnswer(BaseModel):
+    id: str = Field(max_length=40)
+    version: int = Field(ge=1)
+    asked: list[str] = Field(max_length=5000)
+    every: bool = False
+    concerns: list[str] = Field(default_factory=list, max_length=5000)
+    # "not" is a word of the language.
+    excluded: list[str] = Field(default_factory=list, max_length=5000)
+    reason: str = Field(default="", max_length=2000)
+
+
+class SortingBody(BaseModel):
+    model: str = Field(max_length=200)
+    #: What each family was when the question was put; an answer about one that changed since is not taken.
+    states: dict[str, str]
+    answers: list[SortingAnswer] = Field(max_length=500)
+
+
+@router.post("/portfolios/{portfolio_id}/knowledge-sorting", summary="Record which families entries concern")
+def sorting_record(portfolio_id: str, body: SortingBody) -> dict:
+    return knowledge_families.record(portfolio_id, body.model, body.states, [a.model_dump() for a in body.answers])
+
+
+@router.get("/portfolios/{portfolio_id}/knowledge-sorting/kept-back",
+            summary="The entries finished models are not checked against, sorted out for their family")
+def sorting_kept_back(portfolio_id: str) -> dict:
+    return {"entries": knowledge_families.kept_back(portfolio_id)}
+
+
+@router.post("/portfolios/{portfolio_id}/knowledge-sorting/ledger", summary="Book one request that sorted entries")
+def sorting_book(portfolio_id: str, body: SortingCost) -> dict:
+    return knowledge_families.book(portfolio_id, body.run_id, body.model_dump())
 
 
 @router.post("/portfolios/{portfolio_id}/knowledge/seen", summary="Mark workers' entries as read by a person")

@@ -68,6 +68,8 @@ export interface TaskEnv {
   booked: (cost: number, spentNow: number | null) => void
   /** The attempt is over at this total (its own count): nothing is held back for it any more. */
   settled: (totalUsd: number) => void
+  /** The worker wrote or corrected a knowledge entry. */
+  wroteEntry?: () => void
 }
 
 /** The product's cap: a pilot's, or a follower's — one that starts from what its family's pilots settled,
@@ -261,6 +263,7 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
           shown,
           recheck: recheck?.map((k) => ({ id: String(k.id), version: Number(k.version) })),
           answersEntries: changed.length > 0,
+          wroteEntry: env.wroteEntry,
           ...(b.start?.strategy === 'copy' && b.start.precedent && !b.work_order && !b.outdated && !b.revision
             ? {
                 discardCopy: discarder({

@@ -827,6 +827,47 @@ MIGRATIONS: list[str] = [
       UNIQUE (product_id, field, delivered)
     );
     """,
+    # 21 — which families an entry concerns, as a language model sorted it or a person said (knowledge_families.py).
+    """
+    ALTER TABLE knowledge ADD COLUMN spread INTEGER NOT NULL DEFAULT 0;  -- 1: a worker's; it may concern families
+                                            --   beyond family_key, the one it was written in
+    UPDATE knowledge SET spread = 1 WHERE family_key IS NULL AND author_role IN ('pilot','follower');
+    CREATE TABLE knowledge_family (
+      knowledge_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      family_key TEXT NOT NULL,             -- '*': every family, those still to come included
+      concerns TEXT NOT NULL CHECK (concerns IN ('yes','no','unsure')),
+      said_by TEXT NOT NULL CHECK (said_by IN ('ai','person')),
+      reason TEXT,                          -- the model's one sentence, the same for all families of its answer
+      model TEXT,
+      at TEXT NOT NULL,
+      PRIMARY KEY (knowledge_id, version, family_key)
+    );
+    CREATE INDEX knowledge_family_name ON knowledge_family(family_key);
+    -- A "no" was said of the products the family had then: another one, or other product data, and it is asked again.
+    CREATE TRIGGER knowledge_family_joined AFTER INSERT ON product WHEN NEW.family_key IS NOT NULL BEGIN
+      DELETE FROM knowledge_family WHERE family_key = NEW.family_key AND concerns = 'no' AND said_by = 'ai'
+        AND knowledge_id IN (SELECT id FROM knowledge WHERE portfolio_id = NEW.portfolio_id);
+    END;
+    CREATE TRIGGER knowledge_family_changed AFTER UPDATE OF family_key, current_revision_id ON product
+      WHEN NEW.family_key IS NOT NULL AND (NEW.family_key IS NOT OLD.family_key
+        OR NEW.current_revision_id IS NOT OLD.current_revision_id) BEGIN
+      DELETE FROM knowledge_family WHERE family_key = NEW.family_key AND concerns = 'no' AND said_by = 'ai'
+        AND knowledge_id IN (SELECT id FROM knowledge WHERE portfolio_id = NEW.portfolio_id);
+    END;
+    CREATE TABLE sorting_ledger (            -- one row per provider request that sorted entries
+      request_id TEXT PRIMARY KEY,
+      run_id TEXT,                          -- empty: asked for on the Knowledge tab, outside a run
+      portfolio_id TEXT NOT NULL,
+      model TEXT NOT NULL,
+      cost_usd REAL NOT NULL DEFAULT 0,
+      prompt INTEGER NOT NULL DEFAULT 0,
+      cached INTEGER NOT NULL DEFAULT 0,
+      completion INTEGER NOT NULL DEFAULT 0,
+      at TEXT NOT NULL
+    );
+    CREATE INDEX sorting_ledger_run ON sorting_ledger(run_id);
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

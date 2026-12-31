@@ -6,7 +6,7 @@ briefing and the whole entries in the tool's answers, as the main process counte
 ``knowledge``: applied, already satisfied, not applicable). A re-check's worker changes the model only for the
 entries it was handed, so what else it was shown closes nothing; a profile that does not let workers use the
 knowledge base shows them none. An entry is **open** for a model while it holds for
-the model's family, or for every family, at a version the model has not seen. Nothing else closes it: a
+the model's family (knowledge_families.py), at a version the model has not seen. Nothing else closes it: a
 ``knowledge_use`` row alone proves nothing, since ``apply`` writes one at once, also in an attempt that fails.
 
 One kind of row stands on no worker: ``precheck``, for the entries of a model a person left out of a re-check because
@@ -27,7 +27,7 @@ import sqlite3
 from typing import Any
 
 from prism_lca.engine._store import now_iso
-from prism_lca.orchestration import knowledge, knowledge_conflicts
+from prism_lca.orchestration import knowledge, knowledge_conflicts, knowledge_families
 
 #: How a model came to have seen an entry; ``unclear`` is a re-check's answer that closes nothing.
 HOW = ("shown", "applied", "satisfied", "not_applicable")
@@ -35,16 +35,18 @@ HOW = ("shown", "applied", "satisfied", "not_applicable")
 PRECHECK = "precheck"
 ANSWERS = ("applied", "satisfied", "not_applicable", "unclear")
 
-#: The entries open for the model of binding ``b``, product ``p`` (a WHERE clause over ``knowledge k``): not seen, and
+#: The entries the model of binding ``b``, product ``p``, has not seen (a WHERE clause over ``knowledge k``), and that are
 #: not kept back because the model reported a contradiction of it that is still open (knowledge_conflicts.py).
-OPEN = (
-    "k.portfolio_id = p.portfolio_id AND k.state = 'active' AND (k.family_key IS NULL OR k.family_key = p.family_key) "
+UNSEEN = (
+    "k.portfolio_id = p.portfolio_id AND k.state = 'active' "
     "AND NOT EXISTS (SELECT 1 FROM knowledge_seen s WHERE s.binding_id = b.id AND s.knowledge_id = k.id "
     "AND s.version = k.version AND s.product_revision_id = b.product_revision_id AND s.family_key IS p.family_key "
     f"AND (s.how != '{PRECHECK}' OR (s.product_revision_id = p.current_revision_id AND s.fingerprint = "
     "(SELECT im.fingerprint FROM idx_model im WHERE im.model = b.database AND im.stale = 0)))) "
     f"AND NOT EXISTS ({knowledge_conflicts.HELD})"
 )
+#: Of those, the ones that may concern the product's family (knowledge_families.py): what is open for the model.
+OPEN = f"{UNSEEN} AND {knowledge_families.concerns('p.family_key')}"
 
 
 def source_allowed(profile_body: dict | None) -> bool:
@@ -54,12 +56,12 @@ def source_allowed(profile_body: dict | None) -> bool:
 
 
 def open_entries(conn: sqlite3.Connection, binding_id: str) -> list[dict]:
-    """The entries open for a published model, its family's before the general ones, oldest first; [] for a model
+    """The entries open for a published model, its family's before the others, oldest first; [] for a model
     that was never published (it has seen nothing yet, and nothing of it is built to check against)."""
     rows = conn.execute(
         f"SELECT k.* FROM binding b JOIN product p ON p.id = b.product_id JOIN knowledge k ON {OPEN} "
         "WHERE b.id = ? AND b.state != 'deleted' AND b.attempt_id IS NOT NULL "
-        "ORDER BY k.family_key IS NULL, k.created_at, k.id", (binding_id,)).fetchall()
+        "ORDER BY k.family_key IS NOT p.family_key, k.created_at, k.id", (binding_id,)).fetchall()
     return [knowledge.brief(r) for r in rows]
 
 

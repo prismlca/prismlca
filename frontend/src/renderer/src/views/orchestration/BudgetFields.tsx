@@ -8,7 +8,11 @@ import type { ProfileBody } from './api'
 import { Row } from './ProfileRow'
 
 const ROLES: { key: keyof ProfileBody['roles'] & string; label: string; hint?: string }[] = [
-  { key: 'classify', label: 'Classification' },
+  {
+    key: 'classify',
+    label: 'Classification',
+    hint: 'Proposes the product families, and sorts which families each knowledge entry concerns.'
+  },
   { key: 'pilot', label: 'Pilot models' },
   { key: 'follower', label: 'Following models' },
   {

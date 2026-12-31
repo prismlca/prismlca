@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { localTime } from './api'
+import EntryFamilies from './EntryFamilies'
 import EntryObjection from './EntryObjection'
 import { MODEL_STATE_LABEL } from './runApi'
 import { filterString, type WorkOrderSeed } from './workOrderApi'
@@ -178,8 +179,19 @@ export default function KnowledgeEntryPanel({
             </dd>
           </>
         ) : null}
-        <dt>Holds for</dt>
-        <dd>{scopeText(entry.scope)}</dd>
+        {entry.families.by_worker ? (
+          entry.scope.family ? (
+            <>
+              <dt>Written in</dt>
+              <dd>{scopeText(entry.scope)}</dd>
+            </>
+          ) : null
+        ) : (
+          <>
+            <dt>Holds for</dt>
+            <dd>{scopeText(entry.scope)}</dd>
+          </>
+        )}
         <dt>Basis</dt>
         <dd>
           {readableText(entry.basis ?? '', entry.datasets)}{' '}
@@ -284,6 +296,14 @@ export default function KnowledgeEntryPanel({
           <Models models={affected} onGoToChat={onGoToChat} />
         </div>
       ) : null}
+      <EntryFamilies
+        entry={entry}
+        onChanged={(families) => {
+          setEntry({ ...entry, families })
+          onChanged()
+        }}
+        onError={setError}
+      />
       <h5>Models that used it</h5>
       <Models models={entry.models} onGoToChat={onGoToChat} />
       {onWorkOrder && entry.models.length ? (

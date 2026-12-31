@@ -21,7 +21,9 @@ export function entryDetails(k: Record<string, unknown>): string {
   if (k.estimated === true) parts.push('an estimate')
   if (k.estimated === false) parts.push('a source states it')
   const scope = (k.scope && typeof k.scope === 'object' ? k.scope : {}) as Record<string, unknown>
-  if (scope.family === '') parts.push('every family')
+  // Written in another family, or for all of them: the reader judges whether it fits its product.
+  if (has(k.written_in)) parts.push(`written in the family ${String(k.written_in)}`)
+  else if (scope.family === '') parts.push('every family')
   const narrow = ['material', 'process', 'region', 'period'].filter((p) => has(scope[p]))
   if (narrow.length) parts.push(`only for ${narrow.map((p) => `${p} ${String(scope[p])}`).join(', ')}`)
   // How far a correction would reach (knowledge_reach.py); the tool's description says what it counts.

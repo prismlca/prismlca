@@ -19,7 +19,9 @@ import { useAppSettings } from '../../lib/appSettings'
 import type { ConfirmSpec } from '../ConfirmDialog'
 import FilterEditor from './FilterEditor'
 import PlanEditor from './PlanEditor'
+import KeptBackEntries from './KeptBackEntries'
 import PrecheckBar from './PrecheckBar'
+import SortingBar from './SortingBar'
 import { usePrecheckRun } from './precheckRun'
 import { workOrderText } from './runPreview'
 import WorkTargets from './WorkTargets'
@@ -268,11 +270,11 @@ export default function WorkOrdersTab({
               <section className="orch-wo-section" aria-label="What the AI worker does">
                 <h4>Change</h4>
                 <p className="hint-sm">
-                  Each target is a published model with knowledge entries it has not seen yet: written or
-                  corrected for its family, or for every family, after it was built. The AI worker checks the
-                  model against each of them, changes it where an entry holds for it, and answers every entry.
-                  The knowledge base stays as it is during the run; an entry written after the start waits for
-                  the next check.
+                  Each target is a published model with knowledge entries that may concern its family and were
+                  written or corrected after it was built. That does not make the model wrong: often nothing
+                  has to change. The AI worker checks the model against each of them, changes it where an
+                  entry holds for it, and answers every entry. The knowledge base stays as it is during the
+                  run; an entry written after the start waits for the next check.
                 </p>
               </section>
             ) : (
@@ -338,6 +340,26 @@ export default function WorkOrdersTab({
               </div>
               {draftState && order.dry_run_current && order.targets_total ? (
                 <VersionReminder portfolioId={portfolioId} />
+              ) : null}
+              {order.origin === 'knowledge' && draftState ? (
+                <>
+                  <SortingBar
+                    portfolioId={portfolioId}
+                    version={order.dry_run.at}
+                    disabled={busy !== null || prechecking}
+                    provider={provider}
+                    onConfirm={onConfirm}
+                    onSorted={dryRun}
+                    onError={setError}
+                  />
+                  <KeptBackEntries
+                    portfolioId={portfolioId}
+                    version={order.dry_run.at}
+                    disabled={busy !== null || prechecking}
+                    onIncluded={dryRun}
+                    onError={setError}
+                  />
+                </>
               ) : null}
               <PrecheckBar
                 key={order.id}

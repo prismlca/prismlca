@@ -86,9 +86,15 @@ export async function consistencyAction(
     case 'knowledge_write': {
       if (!text(args.topic) || !text(args.statement))
         return 'knowledge_write needs topic (the question, in a few words) and statement (the answer).'
-      return asJson(
-        await knowledge.write(deps.api, deps.attemptId, entryOf(args), ids(args.distinct_from), reading)
+      const out = await knowledge.write(
+        deps.api,
+        deps.attemptId,
+        entryOf(args),
+        ids(args.distinct_from),
+        reading
       )
+      if (!('refused' in out)) deps.wroteEntry?.()
+      return asJson(out)
     }
     case 'knowledge_replace': {
       const v = version(args.version)
@@ -105,7 +111,9 @@ export async function consistencyAction(
         text(args.reason),
         reading
       )
-      return asJson('refused' in out ? out : correctionAnswer(out))
+      if ('refused' in out) return asJson(out)
+      deps.wroteEntry?.()
+      return asJson(correctionAnswer(out))
     }
     case 'apply': {
       const v = version(args.version)

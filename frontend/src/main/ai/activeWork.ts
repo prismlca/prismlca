@@ -15,7 +15,8 @@ export function activeWork(
   importMatching: boolean,
   classifying = false,
   building = false,
-  prechecking = false
+  prechecking = false,
+  sorting = false
 ): string[] {
   const waiting = [...waitingChats].filter(Boolean)
   const working = [...runKeys].filter((k) => !waiting.some((c) => k === c || k.startsWith(`${c}:`)))
@@ -26,5 +27,6 @@ export function activeWork(
   if (classifying) work.push('the assistant classifying products')
   if (building) work.push('a batch run building models')
   if (prechecking) work.push('the assistant pre-checking models')
+  if (sorting) work.push('the assistant sorting knowledge entries')
   return work
 }

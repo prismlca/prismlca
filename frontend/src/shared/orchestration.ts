@@ -54,6 +54,29 @@ export interface PrecheckEstimate {
   error?: string
 }
 
+/** Where sorting the knowledge entries by family stands; sent as it goes (`orchestration:sorting-progress`). */
+export interface SortingProgress {
+  portfolioId: string
+  /** Questions answered, of those that were open. */
+  done: number
+  total: number
+}
+
+export interface SortingOutcome extends SortingProgress {
+  spentUsd: number
+  /** Why entries are left unsorted: stopped, cost limit, a provider error, an unreadable reply. */
+  error?: string
+}
+
+/** What sorting the open entries would ask and cost, said before it starts. */
+export interface SortingEstimate {
+  entries: number
+  modelLabel: string
+  /** Dollars, low to high; null when the model's price is not known here. */
+  usd: { low: number; high: number } | null
+  error?: string
+}
+
 /** What starting or resuming a batch run answers. */
 export interface RunStart {
   runId?: string
@@ -385,6 +408,8 @@ export interface RunLive {
   waitingForBudget: string[]
   /** Families whose literature range is being researched before the pilots start. */
   researching?: string[]
+  /** Questions open of the sorting of knowledge entries by family (main/orchestration/knowledgeSorting.ts). */
+  sorting?: number
 }
 
 /** Which end of a category path written into one cell is the top level (backend orchestration/normalize.py). */

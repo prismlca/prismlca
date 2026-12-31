@@ -111,7 +111,16 @@ function familyBlock(b: Briefing): string {
     : entries.length
       ? entries
       : ['No knowledge entries for this family yet.']
-  return [`<family path="${path}">`, ...knowledge, '</family>'].join('\n')
+  // By topic only: not read, so a write still shows them first (knowledgeShown.ts).
+  const more = entries.length ? (b.knowledge_more ?? []) : []
+  const rest = more.length
+    ? [
+        `${more.length} more may concern this product and are not shown; knowledge_search their topic when it comes up:`,
+        ...more.slice(0, MAX_LIST).map((k) => `- ${k.id} ${k.topic}`),
+        ...(more.length > MAX_LIST ? [`- … and ${more.length - MAX_LIST} more`] : [])
+      ]
+    : []
+  return [`<family path="${path}">`, ...knowledge, ...rest, '</family>'].join('\n')
 }
 
 function modelNowBlock(name: string, m: ModelNow): string {
