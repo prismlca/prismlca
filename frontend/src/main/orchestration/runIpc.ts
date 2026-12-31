@@ -36,6 +36,7 @@ import { DEFAULT_CAP_USD, followerCap, previewOf } from './costs'
 import { forecast, type Priced } from './forecast'
 import { runs, tasks, type Profile } from './runRecords'
 import { workerModel } from './taskWork'
+import { registerKnowledgeSortingIpc } from './knowledgeSortingIpc'
 import { registerPrecheckIpc } from './precheck'
 import { registerVersionIpc } from './versionIpc'
 import { registerWorkOrderIpc } from './workOrderIpc'
@@ -173,6 +174,7 @@ export function registerRunIpc(deps: AiIpcDeps, host: RunHost): { onBackendReady
   // A work order's run is a batch run too: started through the same scheduler.
   registerWorkOrderIpc(deps, scheduler)
   registerPrecheckIpc(deps)
+  registerKnowledgeSortingIpc(deps)
   registerVersionIpc(deps)
   registerReferenceIpc(deps, (portfolioId) =>
     deps.getWindow()?.webContents.send('orchestration:references-changed', portfolioId)

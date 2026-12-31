@@ -10,8 +10,11 @@ entry that only resembles an existing one in an overlapping scope (most of the t
 too, with the candidates, until the writer says it is a different matter (``distinct_from``): two entries
 that contradict each other never stand side by side unnoticed.
 
-**Read before writing.** A worker's new entry waits until the worker has read every entry that holds where it will:
-its family's and the general ones, or every family's for an entry for all. A correction of another worker's entry
+**Whom an entry is for.** A person names its family, or none for every family. A worker names no family: its entry
+belongs to the family it was written in, and which others it concerns is sorted afterwards (knowledge_families.py).
+
+**Read before writing.** A worker's new entry waits until the worker has read every entry that holds for its own
+family (knowledge_families.holding). A correction of another worker's entry
 waits for the same, that entry included; its own a worker corrects at any time.
 
 **Uses.** Applying an entry records which version a model used (``knowledge_use``, one row per entry and
@@ -32,7 +35,13 @@ from typing import Any
 
 from prism_lca.engine._store import now_iso
 from prism_lca.errors import PrismError
-from prism_lca.orchestration import cited_datasets, entry_objections, knowledge_conflicts, store
+from prism_lca.orchestration import (
+    cited_datasets,
+    entry_objections,
+    knowledge_conflicts,
+    knowledge_families,
+    store,
+)
 
 SCOPE_FIELDS = ("family", "material", "process", "region", "period")
 #: Said for a scope part that is empty: the entry holds for any.
@@ -202,11 +211,10 @@ def _fields(raw: dict, default_family: str | None, base: dict | None = None) -> 
     return out
 
 
-def _known_family(conn: sqlite3.Connection, portfolio_id: str, fields: dict, *, own: str | None,
+def _known_family(conn: sqlite3.Connection, portfolio_id: str, fields: dict, *,
                   before: str | None = None) -> None:
     """The family a scope names is one of the portfolio's, in its spelling: an entry for a family no product
-    has holds for none. A family the entry had already (``before``) stays, though its products moved on.
-    ``own``: the writer's family, which a scope without one takes."""
+    has holds for none. A family the entry had already (``before``) stays, though its products moved on."""
     named = fields["scope"]["family"]
     if not named or named == before:
         return
@@ -219,8 +227,7 @@ def _known_family(conn: sqlite3.Connection, portfolio_id: str, fields: dict, *, 
     listed = ", ".join(f'"{f}"' for f in families) or "none"
     raise Refusal(
         f'No family of this portfolio is called "{named}", so the entry would hold for no product. Its families: '
-        f'{listed}. ' + ('Name one of them, "all" for every family, or leave family out for your own.' if own else
-                          "Name one of them, or none for every family."),
+        f"{listed}. Name one of them, or none for every family.",
         code="knowledge_invalid")
 
 
@@ -233,7 +240,7 @@ def _product_specific(fields: dict, product: dict | None) -> bool:
 
 
 def _check_unique(conn: sqlite3.Connection, portfolio_id: str, fields: dict, skip: str | None,
-                  distinct_from: list[str]) -> tuple[str, str | None, list[sqlite3.Row]]:
+                  distinct_from: list[str], spread: bool = False) -> tuple[str, str | None, list[sqlite3.Row]]:
     """The entry's signatures and the active entries similar to it, after checking that no other active entry
     already answers its question (that refusal is raised here; what a similar entry asks of the writer is the
     caller's: :func:`_refuse` for a new entry, :func:`_read_before_correcting` for a correction)."""
@@ -253,6 +260,8 @@ def _check_unique(conn: sqlite3.Connection, portfolio_id: str, fields: dict, ski
                 f"{r['id']} (v{r['version']}) already settles this topic for this scope. Use apply with it, "
                 "or knowledge_replace naming its version and the reason it is wrong.", [brief(r)], "knowledge_exists")
     mine = _words(fields["topic"])
+    # Scopes meet by family where the families are one, or where the other entry holds for this one's.
+    reaching = knowledge_families.holding(conn, portfolio_id, fields["scope"]["family"] or None) if spread else set()
     similar = []
     for r in others:
         if r["id"] in distinct_from:
@@ -261,7 +270,10 @@ def _check_unique(conn: sqlite3.Connection, portfolio_id: str, fields: dict, ski
         theirs = _words(body.get("topic") or "")
         shared = len(mine & theirs) / max(1, min(len(mine), len(theirs)))
         same_key = fields["key"] and body.get("key") == fields["key"]
-        if (same_key or (mine and theirs and shared >= SIMILAR)) and _overlaps(fields["scope"], body.get("scope") or {}):
+        scope = body.get("scope") or {}
+        if r["id"] in reaching:
+            scope = {**scope, "family": ANY}
+        if (same_key or (mine and theirs and shared >= SIMILAR)) and _overlaps(fields["scope"], scope):
             similar.append(r)
     return topic_sig, key_sig, similar
 
@@ -274,19 +286,20 @@ def _has_read(row: sqlite3.Row, shown: dict[str, int], attempt_id: str | None) -
 
 def _unread(conn: sqlite3.Connection, portfolio_id: str, fields: dict, shown: dict[str, int],
             attempt_id: str | None, target: str | None = None) -> list[sqlite3.Row]:
-    """The active entries of the write's scope that the worker's attempt has not read at their current version
-    (``shown``: id -> version, as its tool counted what reached the model), closest to the write first.
+    """The active entries that hold for the write's family and that the worker's attempt has not read at their
+    current version (``shown``: id -> version, as its tool counted what reached the model), closest to the write first.
 
-    The scope is compared by family alone: the writer's family and the entries for every family, and for an entry
-    written for every family, all of them. Material and process are the workers' own words, and two spellings of one
+    The family alone decides (knowledge_families.py: its own entries, and those of others that concern it); for an
+    entry of every family, all of them count. Material and process are the workers' own words, and two spellings of one
     material would hide an entry the writer has to see. What this attempt wrote itself it has read. ``distinct_from``
     waives nothing here: it names ids, and a version written since is unread all the same. ``target``, the entry a
     correction replaces, is one to read whatever family it has now: a correction may move it to another."""
-    family = norm(fields["scope"]["family"])
+    family = fields["scope"]["family"]
+    reaching = knowledge_families.holding(conn, portfolio_id, family) if family else None
     unread = [r for r in conn.execute("SELECT * FROM knowledge WHERE portfolio_id = ? AND state = 'active'",
                                       (portfolio_id,))
               if not _has_read(r, shown, attempt_id)
-              and (r["id"] == target or not (family and r["family_key"] and norm(r["family_key"]) != family))]
+              and (r["id"] == target or reaching is None or r["id"] in reaching)]
     mine = _words(f"{fields['topic']} {fields['statement']}")
 
     def closeness(r: sqlite3.Row) -> float:
@@ -386,12 +399,14 @@ def write(conn: sqlite3.Connection, portfolio_id: str, raw: dict, author: dict, 
     scope at its current version. A person, a decision's answer and the pilots' release write without. ``room``: how
     many characters of entries one refusal may carry."""
     fields = _fields(raw, default_family)
-    _known_family(conn, portfolio_id, fields, own=default_family)
+    _known_family(conn, portfolio_id, fields)
     if _product_specific(fields, product):
         raise Refusal(
             "That names this product: a fact about one product is an assumption, recorded with assume. The "
             "knowledge base holds what other products will need too.", code="knowledge_product_specific")
-    topic_sig, key_sig, similar = _check_unique(conn, portfolio_id, fields, None, list(distinct_from or []))
+    # A worker's entry: which other families it concerns is sorted afterwards.
+    spread = author.get("kind") == "agent"
+    topic_sig, key_sig, similar = _check_unique(conn, portfolio_id, fields, None, list(distinct_from or []), spread)
     _refuse(similar, [] if shown is None else _unread(conn, portfolio_id, fields, shown, author.get("attempt_id")),
             list(distinct_from or []), room)
     kid, now = _next_id(conn), now_iso()
@@ -399,11 +414,11 @@ def write(conn: sqlite3.Connection, portfolio_id: str, raw: dict, author: dict, 
     family = fields["scope"]["family"] or None
     conn.execute(
         "INSERT INTO knowledge (id, portfolio_id, family_key, version, state, body, created_at, created_by, key_sig, "
-        "topic_sig, author_role, author_task_id, run_id, seen_at, updated_at) "
-        "VALUES (?, ?, ?, 1, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "topic_sig, author_role, author_task_id, run_id, seen_at, updated_at, spread) "
+        "VALUES (?, ?, ?, 1, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (kid, portfolio_id, family, _dump(body), now, author.get("label") or author.get("kind") or "",
          key_sig, topic_sig, author.get("role"), author.get("task_id"), author.get("run_id"),
-         now if author.get("kind") == "person" else None, now),
+         now if author.get("kind") == "person" else None, now, int(spread)),
     )
     _insert_version(conn, kid, 1, body, None)
     return entry_of(conn.execute("SELECT * FROM knowledge WHERE id = ?", (kid,)).fetchone())
@@ -465,21 +480,22 @@ def replace(conn: sqlite3.Connection, kid: str, version: Any, raw: dict, reason:
     why = _text(reason, "reason (why the entry was wrong)")
     old = json.loads(row["body"])
     fields = _fields(raw, old.get("scope", {}).get("family") or None, base=old)
-    _known_family(conn, row["portfolio_id"], fields, own=old.get("scope", {}).get("family") or None,
-                  before=old.get("scope", {}).get("family"))
+    _known_family(conn, row["portfolio_id"], fields, before=old.get("scope", {}).get("family"))
     topic_sig, key_sig, _similar = _check_unique(conn, row["portfolio_id"], fields, kid, [kid])
     if shown is not None:
         _read_before_correcting(conn, row, fields, shown, author, room)
     body = {**fields, "author": author}
     new_version = row["version"] + 1
+    # A person who names another family says whom it is for; otherwise whom it concerns is sorted anew.
+    spread = bool(row["spread"]) and fields["scope"]["family"] == (old.get("scope") or {}).get("family", ANY)
     # The writer of the version in force: a pilot's correction shows at its family's release, a follower's
     # among the followers' new entries, as a new entry of theirs would.
     conn.execute(
         "UPDATE knowledge SET version = ?, body = ?, key_sig = ?, topic_sig = ?, family_key = ?, updated_at = ?, "
-        "seen_at = ?, author_role = ?, author_task_id = ?, run_id = ? WHERE id = ? AND version = ?",
+        "seen_at = ?, author_role = ?, author_task_id = ?, run_id = ?, spread = ? WHERE id = ? AND version = ?",
         (new_version, _dump(body), key_sig, topic_sig, fields["scope"]["family"] or None, now_iso(),
          now_iso() if author.get("kind") == "person" else None, author.get("role"), author.get("task_id"),
-         author.get("run_id"), kid, row["version"]),
+         author.get("run_id"), int(spread), kid, row["version"]),
     )
     _insert_version(conn, kid, new_version, body, why)
     knowledge_conflicts.entry_moved(conn, kid)
@@ -540,15 +556,18 @@ def _uses(conn: sqlite3.Connection, portfolio_id: str) -> dict[str, int]:
 
 
 def search(conn: sqlite3.Connection, portfolio_id: str, family: str | None, query: str | None,
-           limit: int = MAX_HITS) -> list[dict]:
-    """Active entries for a product of ``family``: the family's own before the general ones, the closest to
-    the query first, at most ``limit``. Without a query, all that apply, oldest first — but the family's
-    playbook leads: a briefing reads it first, and as the newest entry of a family with many it would be
-    cut off."""
+           limit: int | None = MAX_HITS) -> list[dict]:
+    """Active entries for a product of ``family``: the family's own, then those that concern it, then those of which
+    nobody can say yet whether they do (knowledge_families.py); among them the closest to the query first, at most
+    ``limit``. Without a query, all that apply, oldest first — but the family's playbook leads: a briefing reads it
+    first, and as the newest entry of a family with many it would be cut off."""
     words = _words(query or "") or {w for w in norm(query or "").split() if len(w) > 2}
     out = []
-    for r in conn.execute("SELECT * FROM knowledge WHERE portfolio_id = ? AND state = 'active' "
-                          "AND (family_key IS NULL OR family_key = ?)", (portfolio_id, family or "")):
+    rank = {"home": 0, knowledge_families.YES: 1, "open": 2}
+    reaching = knowledge_families.concerning(conn, portfolio_id, family or None)
+    for r in conn.execute("SELECT * FROM knowledge WHERE portfolio_id = ? AND state = 'active'", (portfolio_id,)):
+        if r["id"] not in reaching:
+            continue
         e = entry_of(r)
         text = norm(" ".join(str(e.get(k) or "") for k in ("topic", "statement", "key", "basis"))
                     + " " + " ".join(str(v) for v in e["scope"].values()))
@@ -556,7 +575,7 @@ def search(conn: sqlite3.Connection, portfolio_id: str, family: str | None, quer
         if words and not hits:
             continue
         lead = 0 if not words and r["family_key"] and norm(e["topic"]) == norm(PLAYBOOK_TOPIC) else 1
-        out.append((lead, 0 if r["family_key"] else 1, -hits, r["created_at"], e))
+        out.append((lead, rank[reaching[r["id"]]], -hits, r["created_at"], e))
     return [e for *_, e in sorted(out, key=lambda t: t[:4])][:limit]
 
 
@@ -598,6 +617,10 @@ def listing(portfolio_id: str, query: str | None = None, group: str | None = Non
             out.sort(key=lambda e: -e["uses"])  # stable: equally used ones keep the list's order
         page = cited_datasets.with_names(conn, out[offset:offset + limit])
         entry_objections.attach(conn, portfolio_id, page)
+        reach = knowledge_families.reach(conn, portfolio_id)
+        for e in page:
+            if e["id"] in reach:
+                e["reach"] = reach[e["id"]]
     return {"entries": page, "total": len(out), "unseen": unseen, "offset": offset, "limit": limit}
 
 
@@ -627,7 +650,7 @@ def detail(kid: str) -> dict:
         models = affected(conn, kid, None)
         entry = cited_datasets.with_names(conn, [entry_of(row, len(models))])[0]
         entry_objections.attach(conn, row["portfolio_id"], [entry])
-        return {**entry, "history": history, "models": models}
+        return {**entry, "history": history, "models": models, "families": knowledge_families.of_entry(conn, row)}
 
 
 def mark_seen(portfolio_id: str, ids: list[str] | None) -> dict:

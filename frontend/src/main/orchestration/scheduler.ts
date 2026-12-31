@@ -15,6 +15,7 @@ import { BatchRun } from './batchRun'
 import { acquireWorkspace, CoreError, type Transport } from './coreCalls'
 import { BudgetBook, DEFAULT_CAP_USD, DEFAULT_WORKERS, MAX_WORKERS, surchargeOf } from './costs'
 import { runs } from './runRecords'
+import { sortingOutside } from './knowledgeSorting'
 import { researchingOutside } from './referenceResearch'
 import { OFF, onSwitchedOff } from './runs'
 
@@ -57,6 +58,8 @@ export async function startRun(deps: SchedulerDeps, runId: string): Promise<stri
   if (starting) return 'A batch run is starting in this workspace. Wait a moment.'
   if (researchingOutside())
     return 'A literature research is still working in this workspace (Results → Reference values). Wait for it to end.'
+  if (sortingOutside())
+    return 'Knowledge entries are being sorted by family in this workspace. Wait for that to end, or stop it on the Knowledge tab.'
   starting = true
   try {
     return await begin(deps, runId)

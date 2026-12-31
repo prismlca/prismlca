@@ -86,6 +86,12 @@ export default function RunWorkers({ live, now, onOpen, onTakeOver }: Props): JS
           family is done.
         </p>
       ) : null}
+      {live.sorting ? (
+        <p className="orch-card-foot">
+          Sorting knowledge entries by the families they concern: {live.sorting}{' '}
+          {live.sorting === 1 ? 'question' : 'questions'} open.
+        </p>
+      ) : null}
       {live.waitingForBudget.length ? (
         <p className="orch-card-foot">
           Waiting for budget: {live.waitingForBudget.join(', ')}. Each starts once the products being built

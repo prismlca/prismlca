@@ -43,6 +43,8 @@ export interface ToolDeps {
   objections?: EntryObjections
   /** The briefing hands entries to answer in finish without closing the knowledge base (revisionBriefing.ts). */
   answersEntries?: boolean
+  /** Told when the worker wrote or corrected an entry: which families it concerns is sorted then (knowledgeSorting.ts). */
+  wroteEntry?: () => void
   /** wrong_family, offered while the worker may report its product's family (wrongFamily.ts); absent otherwise. */
   wrongFamily?: (family: string, reason: string) => Promise<WrongFamilyAnswer>
 }
@@ -82,20 +84,23 @@ What you settle is recorded one of two ways, by who needs it:
 - assume: a fact about THIS product (its recipe shares, its pack mass). Written into your model as a
   marked block in a comment or a parameter's description; no other product sees it.
 - knowledge_write: a decision other products of this batch will need too. Stored in the knowledge base,
-  not in your model, and valid at once for every product in its scope.
+  not in your model, and valid at once: your family's workers read it, and those of every other family
+  it can concern.
 apply records neither: it notes that your model follows an entry that is already in the base.
 
 Actions:
 - knowledge_search {query, family?}: entries that apply, most specific first. Read the scope: an entry
   for "shampoo" does not apply to conditioner unless it says so. used_by, on every entry you are shown,
   is how far it reaches: "3 of 400 products" means the models of 3 other products use it, of the 400 it
-  is for (its family, or the whole batch for an entry for every family).
+  may concern. written_in names the family it was written in when that is not yours.
 - apply {id, version, how?}: your model uses this entry, at the version you read. Call it for every entry
   you rely on: if the entry is corrected later, your model is named for review.
 - knowledge_write {topic, statement, basis, estimated, key?, value?, unit?, low?, high?, scope?,
   distinct_from?}: share a decision other products of this batch will need too (a material, a typical
-  share, a transport route, a dataset choice); your model uses it. scope is {family?, material?,
-  process?, region?, period?}; family defaults to yours, "all" means every family. A number needs key
+  share, a transport route, a dataset choice); your model uses it. Which other
+  families it concerns is sorted out for you: name none, and write topic and statement so that a
+  worker of another family can tell what they settle. scope is {material?, process?, region?, period?},
+  only where the entry holds for less than that says. A number needs key
   (the quantity, e.g. "composition.water_fraction") and unit. estimated: true for an estimate, false
   when a source states it. If the base already answers the question, it refuses and names the
   entry: apply that one, or replace it. If yours is a different matter, write it again with
@@ -104,7 +109,7 @@ Actions:
 - knowledge_replace {id, version, reason, ...the fields that change}: correct an entry that is wrong for
   the products it is for, naming the version you read, with what shows it in reason. An entry that only
   does not fit THIS product is not wrong: leave it, and record what holds here with assume (or, when
-  other products need it too, write an entry with a narrower scope and distinct_from). A correction
+  other products need it too, write it as an entry of its own with distinct_from). A correction
   sends every other model that uses the entry back to a person for review: published and accepted ones
   at once, ones still being built when they are published. That needs nothing from you, but weigh it
   with used_by: the more models rest on the entry, the surer you have to be that it is wrong, and the
@@ -365,7 +370,6 @@ export function orchestrationTool(deps: ToolDeps): Tool {
             scope: {
               type: 'object',
               properties: {
-                family: { type: 'string' },
                 material: { type: 'string' },
                 process: { type: 'string' },
                 region: { type: 'string' },

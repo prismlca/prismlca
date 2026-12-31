@@ -80,7 +80,10 @@ page writes a model.
   "Check against newer knowledge" opens the draft "Newer knowledge" (the one that waits, or a new one; the label
   "newer knowledge") and runs its dry run: the filter `unchecked_knowledge` selects the published models with
   knowledge entries they have not seen yet, in place of "What should change" region "What the AI worker does" says
-  what happens, and each target lists "Knowledge entries to check" ("K-0012 (v1) Cap material"). After the dry run
+  what happens, and each target lists "Knowledge entries to check" ("K-0012 (v1) Cap material"). Entries sorted out
+  for a model's family are not among them: "<n> entries are not checked in some models" opens the list "Entries not
+  checked", each with its families and "Check K-… in these families after all", which runs the dry run again. While
+  entries are not sorted yet, the group "Sort knowledge by family" stands above it (Knowledge tab). After the dry run
   the group "Pre-check" offers "Pre-check with AI…": the click asks first ("Pre-check <n> models with AI?", with the
   model, the provider and about what it costs), "Pre-check" sends one request per model ("Pre-checking… 3 of 39",
   "Stop the pre-check"; Dry run and Start wait). Then each entry says "Pre-check: would change the model", "already
@@ -334,6 +337,14 @@ page writes a model.
   and answer with "Models affected" ("Open the model <name>"). "New work order for the models that used K-…"
   opens the Work orders tab with a new draft: the filter `uses_knowledge("K-…")` and the change in words, from
   the entry.
+  Entries a worker wrote say in "Holds for" how many families they concern ("Shampoo · 9 of 21 families, 2 open"). The
+  worker names none: during a run, a model (the profile's role "Classification") sorts each new or corrected entry,
+  and the run's page says "Sorting knowledge entries by the families they concern: 3 questions open". Opened, the
+  region "Families it concerns" counts them and gives the model's reason; "Show the families" lists each with where it
+  stands and "Leave out <family>" or "Include <family>". What a run did not sort — entries from before, a family that
+  came later or whose products changed, a request that failed — the group "Sort knowledge by family" counts, with "Sort
+  by family with AI…": the click asks first ("Sort <n> knowledge entries by family with AI?", with the model, the
+  provider and about what it costs), "Sort" sends the requests ("Sorting… 3 of 34", "Stop sorting").
   An entry a pilot wrote that its reviewer found breaking a setting of the run carries "Breaks <setting>" in the
   table until it changes; opened, "Reviewer’s objection to K-…" says which words, and that the entry was changed
   since or why the pilot left it. It holds nothing back.
@@ -638,6 +649,10 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   before. A re-check hands each target the entries open at its start (one written later waits for the next check),
   its workers write, correct and claim nothing in the knowledge base, and an accepted model the worker leaves as it
   was stays accepted.
+- Only a clear "no" keeps a knowledge entry from a family: its workers are then not shown it, and its finished models
+  not checked against it. An entry that is not sorted yet, or that the model is unsure about, counts as concerning the
+  family. A correction is sorted anew, and a family's "no" goes when it gets another product or other product data; a
+  person's choice stands above the model's until the entry is corrected. Entries a person wrote are never sorted.
 - A work order's draft is saved a moment after the last keystroke; there is no save button. A dry run made
   before the filter or the plan changed is "out of date", and Start stays off until it is run again; a model
   edited since the dry run makes Start refuse with its name.

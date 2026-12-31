@@ -12,6 +12,7 @@ import { AddIcon } from '../../components/icons'
 import KnowledgeEntryPanel from './KnowledgeEntryPanel'
 import KnowledgeConflicts from './KnowledgeConflicts'
 import Pager from './Pager'
+import SortingBar from './SortingBar'
 import {
   isRefused,
   knowledgeApi,
@@ -22,6 +23,9 @@ import {
   type KnowledgeEntry
 } from './knowledgeApi'
 import type { WorkOrderSeed } from './workOrderApi'
+import type { ConfirmSpec } from '../ConfirmDialog'
+import { PROVIDER_CAPS } from '../../../../shared/providerCaps'
+import { useAppSettings } from '../../lib/appSettings'
 
 interface Props {
   portfolioId: string
@@ -29,6 +33,8 @@ interface Props {
   /** Start a work order over the models that used an entry. */
   onWorkOrder?: (seed: WorkOrderSeed) => void
   onOpenProfile?: () => void
+  /** Asks before entries are sorted by family; without it the page offers no sorting. */
+  onConfirm?: (spec: ConfirmSpec) => void
   /** Counts the changes of the fixed rules beside it: each may end a contradiction. */
   rulesWritten?: number
   /** How many contradictions wait for a person, for the tab's label. */
@@ -43,9 +49,11 @@ export default function KnowledgeBase({
   onGoToChat,
   onWorkOrder,
   onOpenProfile,
+  onConfirm,
   rulesWritten,
   onConflicts
 }: Props): JSX.Element {
+  const provider = PROVIDER_CAPS[useAppSettings().provider ?? 'openrouter']?.name
   const [conflicts, setConflicts] = useState<KnowledgeConflict[]>([])
   const [entries, setEntries] = useState<KnowledgeEntry[] | null>(null)
   const [unseen, setUnseen] = useState(0)
@@ -167,6 +175,16 @@ export default function KnowledgeBase({
         onGoToChat={onGoToChat}
         onSettled={() => void loadConflicts()}
       />
+      {onConfirm ? (
+        <SortingBar
+          portfolioId={portfolioId}
+          version={entries}
+          provider={provider}
+          onConfirm={onConfirm}
+          onSorted={() => void load()}
+          onError={setError}
+        />
+      ) : null}
       <div className="orch-knowledge-bar">
         <input
           className="orch-input"
@@ -297,7 +315,7 @@ export default function KnowledgeBase({
                     </div>
                   </td>
                   <td>{valueText(e)}</td>
-                  <td>{scopeText(e.scope)}</td>
+                  <td>{scopeText(e.scope, e.reach)}</td>
                   <td>{e.author.label ?? e.author.kind ?? ''}</td>
                   <td className="orch-num">{e.uses ?? 0}</td>
                   {group ? (

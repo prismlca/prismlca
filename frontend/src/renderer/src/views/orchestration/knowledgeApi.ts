@@ -28,6 +28,8 @@ export interface KnowledgeEntry {
   updated_at: string
   /** The datasets its statement and basis cite by code, by name (backend cited_datasets.py). */
   datasets?: CitedDatasets
+  /** A worker's entry: in how many of the portfolio's families it holds, and for how many that is still open. */
+  reach?: { concerned: number; open: number; of: number }
   /** What the reviewer of the pilot that wrote it said against it. */
   objection?: EntryObjection
 }
@@ -52,6 +54,33 @@ export interface KnowledgeDetail extends KnowledgeEntry {
     value?: number
   }>
   models: UsingModel[]
+  families: EntryFamilies
+}
+
+/** Where an entry stands with a family: written in or for it, concerning it or not, a model that could not tell, or
+ *  nobody asked yet. Only `no` keeps it from the family's workers and models. */
+export interface FamilyStanding {
+  family: string
+  stands: 'home' | 'yes' | 'no' | 'unsure' | 'open'
+  by: 'ai' | 'person' | null
+  reason: string | null
+}
+
+export interface EntryFamilies {
+  list: FamilyStanding[]
+  /** A person wrote it for one family: there is nothing to sort. */
+  fixed: boolean
+  /** A worker's: whom it concerns is sorted, not named. */
+  by_worker: boolean
+}
+
+/** An entry that finished models are not checked against: sorted out for their families. */
+export interface KeptBack {
+  id: string
+  version: number
+  topic: string
+  families: string[]
+  models: number
 }
 
 /** One side of a contradiction: a knowledge entry as it reads now, or a profile setting or fixed rule. */
@@ -122,6 +151,26 @@ export const knowledgeApi = {
     api<Changed | Refused>('POST', `${B}/knowledge/${enc(id)}/replace`, { version, entry, reason }),
   withdraw: (id: string, version: number, reason: string) =>
     api<Changed | Refused>('POST', `${B}/knowledge/${enc(id)}/withdraw`, { version, reason }),
+  /** Say whether an entry concerns these families: above what the model sorted. */
+  decideFamilies: (id: string, version: number, families: string[], concerns: boolean) =>
+    api<EntryFamilies>('POST', `${B}/knowledge/${enc(id)}/families`, { version, families, concerns }),
+  /** How many entries no family, or not every family, is decided for. */
+  unsorted: async (portfolioId: string) =>
+    Object.keys(
+      (
+        await api<{ texts: Record<string, unknown> }>(
+          'GET',
+          `${B}/portfolios/${enc(portfolioId)}/knowledge-sorting`
+        )
+      ).texts
+    ).length,
+  keptBack: async (portfolioId: string) =>
+    (
+      await api<{ entries: KeptBack[] }>(
+        'GET',
+        `${B}/portfolios/${enc(portfolioId)}/knowledge-sorting/kept-back`
+      )
+    ).entries,
   conflicts: (portfolioId: string) =>
     api<{ conflicts: KnowledgeConflict[] }>('GET', `${B}/portfolios/${enc(portfolioId)}/knowledge-conflicts`),
   settle: (portfolioId: string, entry: string, other: string, note: string) =>
@@ -134,14 +183,20 @@ export const knowledgeApi = {
     api<{ seen: number }>('POST', `${B}/portfolios/${enc(portfolioId)}/knowledge/seen`, { ids })
 }
 
-/** An entry's scope in a few words: its family, or every family, then the other parts it names. */
-export function scopeText(scope: Record<string, string>): string {
+/** An entry's scope in a few words: its family, or every family, then the other parts it names. With `reach`, a
+ *  worker's entry: how many families it concerns, for its own is only where it was written. */
+export function scopeText(scope: Record<string, string>, reach?: KnowledgeEntry['reach']): string {
   // An entry without a family reaches the followers of every family, also when it names a process or a
   // material: that is said first, so a pilot release does not read like it concerns one family.
   const parts = Object.entries(scope)
     .filter(([k, v]) => v && k !== 'family')
     .map(([k, v]) => `${k} ${v}`)
-  return [scope.family || 'every family', ...parts].join(' · ')
+  if (!reach) return [scope.family || 'every family', ...parts].join(' · ')
+  const said = reach.concerned + reach.open >= reach.of && !reach.open
+  const families = said
+    ? 'every family'
+    : `${reach.concerned} of ${reach.of} families${reach.open ? `, ${reach.open} open` : ''}`
+  return [...(scope.family ? [scope.family] : []), families, ...parts].join(' · ')
 }
 
 /** The number an entry gives, with its range and unit, or nothing. */

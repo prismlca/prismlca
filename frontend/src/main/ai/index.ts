@@ -21,6 +21,7 @@ import { registerSettingsIpc } from '../ipc/settings'
 import type { AiIpcDeps, RunControllers } from '../ipc/shared'
 import { registerRunIpc } from '../orchestration/runIpc'
 import { batchRunning } from '../orchestration/scheduler'
+import { sortingOutside } from '../orchestration/knowledgeSorting'
 import { precheckRunning } from '../orchestration/precheck'
 import { classifyRunning, registerOrchestrationIpc } from '../orchestration/service'
 import { activeWork } from './activeWork'
@@ -83,7 +84,8 @@ export function registerAi(deps: MainDeps): {
       importMatchRunning(),
       classifyRunning(),
       batchRunning(),
-      precheckRunning()
+      precheckRunning(),
+      sortingOutside()
     )
   return { mcp, chat, batch, work }
 }

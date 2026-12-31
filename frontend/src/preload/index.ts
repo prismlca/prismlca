@@ -40,6 +40,9 @@ import type {
   PrecheckEstimate,
   PrecheckOutcome,
   PrecheckProgress,
+  SortingEstimate,
+  SortingOutcome,
+  SortingProgress,
   ProposalEstimate,
   ReleaseDecision,
   RestoreOutcome,
@@ -278,6 +281,17 @@ const api = {
       const listener = (_e: unknown, p: PrecheckProgress): void => fn(p)
       ipcRenderer.on('orchestration:precheck-progress', listener)
       return () => ipcRenderer.removeListener('orchestration:precheck-progress', listener)
+    },
+    /** Sorting the open knowledge entries by family (main/orchestration/knowledgeSortingIpc.ts), on a click. */
+    estimateSorting: (portfolioId: string) =>
+      ipcRenderer.invoke('orchestration:sorting:estimate', portfolioId) as Promise<SortingEstimate>,
+    sortKnowledge: (portfolioId: string) =>
+      ipcRenderer.invoke('orchestration:sorting', portfolioId) as Promise<SortingOutcome>,
+    stopSorting: () => ipcRenderer.invoke('orchestration:sorting:stop') as Promise<void>,
+    onSortingProgress: (fn: (p: SortingProgress) => void) => {
+      const listener = (_e: unknown, p: SortingProgress): void => fn(p)
+      ipcRenderer.on('orchestration:sorting-progress', listener)
+      return () => ipcRenderer.removeListener('orchestration:sorting-progress', listener)
     },
     /** Outdated models back to review without a run — these, or every one of the portfolio that may go: the run
      *  that calculates them again, started. */

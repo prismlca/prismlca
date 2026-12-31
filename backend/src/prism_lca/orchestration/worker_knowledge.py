@@ -45,6 +45,15 @@ def _author(ctx: dict) -> dict:
             "task_id": ctx["task_id"], "attempt_id": ctx["attempt_id"], "run_id": ctx["run_id"]}
 
 
+def _without_family(raw: dict) -> dict:
+    """An entry as a worker gives it, without a family: it belongs to the worker's, and which others it concerns is
+    sorted afterwards (knowledge_families.py)."""
+    scope = raw.get("scope")
+    if not isinstance(scope, dict):
+        return raw
+    return {**raw, "scope": {part: v for part, v in scope.items() if part != "family"}}
+
+
 def _reach(conn: sqlite3.Connection, ctx: dict, entries: list[dict]) -> list[dict]:
     return with_reach(conn, ctx["portfolio_id"], entries, ctx["product_id"])
 
@@ -52,7 +61,7 @@ def _reach(conn: sqlite3.Connection, ctx: dict, entries: list[dict]) -> list[dic
 #: Added for a worker where a refusal offers to correct the entry it names: the case that is no correction. A person,
 #: who gets the same refusals, writes for no one product.
 NOT_WRONG = ("An entry that only does not fit this product is not wrong: leave it, and record what holds here with assume "
-             "(or, when other products need it too, write it with a narrower scope and distinct_from).")
+             "(or, when other products need it too, write it as an entry of its own with distinct_from).")
 
 
 def _refused(conn: sqlite3.Connection, ctx: dict, r: knowledge.Refusal) -> dict:
@@ -115,7 +124,7 @@ def write(attempt_id: str, raw: dict, distinct_from: list[str], shown: dict[str,
         if refused := _read_only(conn, ctx) or _cites_range(conn, ctx, raw):
             return refused
         try:
-            entry = knowledge.write(conn, ctx["portfolio_id"], raw, _author(ctx), default_family=ctx["family"],
+            entry = knowledge.write(conn, ctx["portfolio_id"], _without_family(raw), _author(ctx), default_family=ctx["family"],
                                     product=ctx["product"], distinct_from=distinct_from, shown=shown, room=room)
         except knowledge.Refusal as r:
             return _refused(conn, ctx, r)
@@ -133,8 +142,8 @@ def replace(attempt_id: str, kid: str, version: Any, raw: dict, reason: Any, sho
         if refused := _read_only(conn, ctx) or _cites_range(conn, ctx, raw):
             return refused
         try:
-            out = knowledge.replace(conn, kid, version, raw, reason, _author(ctx), portfolio_id=ctx["portfolio_id"],
-                                    shown=shown, room=room)
+            out = knowledge.replace(conn, kid, version, _without_family(raw), reason, _author(ctx),
+                                    portfolio_id=ctx["portfolio_id"], shown=shown, room=room)
         except knowledge.Refusal as r:
             return _refused(conn, ctx, r)
         _use(conn, ctx, kid, out["entry"]["version"], "replaced by this model's worker")
@@ -165,7 +174,7 @@ def claim(attempt_id: str, topic: str, scope: object) -> dict:
         ctx = _context(conn, attempt_id)
         if refused := _read_only(conn, ctx):
             return refused
-        out = claims.claim(conn, ctx, topic, scope)
+        out = claims.claim(conn, ctx, topic, _without_family({"scope": scope})["scope"])
         if "entry" in out:
             out["entry"] = _reach(conn, ctx, [out["entry"]])[0]
         return out

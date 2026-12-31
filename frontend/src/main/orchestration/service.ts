@@ -10,10 +10,8 @@
  */
 import { ipcMain } from 'electron'
 
-import { getActiveProvider } from '../ai/providers/state'
-import { providerDefaults } from '../ai/roleDefaults'
 import { recordUsage } from '../ai/usage'
-import { modelForActive, type AiIpcDeps } from '../ipc/shared'
+import type { AiIpcDeps } from '../ipc/shared'
 import { getSettings } from '../settings'
 import type {
   ClassifyEstimate,
@@ -29,6 +27,7 @@ import {
   type ClassifyDecision,
   type ClassifyItem
 } from './classifyPrompt'
+import { classifyModel } from './classifyModel'
 import { BatchQueue, FamilyMemory, type KnownFamily } from './classifyBatches'
 import { adviseMapping } from './mappingPrompt'
 import { costOf, modelLabel, priceOf } from './pricing'
@@ -59,19 +58,6 @@ interface Pending {
   families: KnownFamily[]
 }
 
-/** The model a portfolio classifies with: its profile's choice, else the import matcher's, else the
- *  provider's default for matching. A choice made under another provider reads as not set. */
-async function classifyModel(deps: AiIpcDeps, portfolioId: string): Promise<string> {
-  const { status, body } = await deps.apiRequest('GET', `${base(portfolioId)}/profile`)
-  const chosen =
-    status < 400 ? (body as { body?: { roles?: { classify?: string } } } | null)?.body?.roles?.classify : ''
-  return (
-    modelForActive(chosen || undefined) ||
-    modelForActive(getSettings().matchModel) ||
-    providerDefaults(getActiveProvider()).match
-  )
-}
-
 async function loadPending(deps: AiIpcDeps, portfolioId: string): Promise<Pending | string> {
   const { status, body } = await deps.apiRequest('GET', `${base(portfolioId)}/classify/pending`)
   if (status >= 400)
@@ -98,7 +84,7 @@ export function registerOrchestrationIpc(deps: AiIpcDeps): void {
       if (!getSettings().orchestrationEnabled) return { ...empty, error: OFF }
       const pending = await loadPending(deps, portfolioId)
       if (typeof pending === 'string') return { ...empty, error: pending }
-      const model = await classifyModel(deps, portfolioId)
+      const model = await classifyModel(deps.apiRequest, portfolioId)
       const price = pending.items.length ? await priceOf(model) : null
       const usd = price ? costOf(estimateTokens(pending.items, pending.families), price) : null
       return { products: pending.items.length, model, modelLabel: modelLabel(model), usd }
@@ -120,7 +106,7 @@ export function registerOrchestrationIpc(deps: AiIpcDeps): void {
     if (typeof pending === 'string') return { ...progress, error: pending }
     progress.total = pending.items.length
     if (!pending.items.length) return progress
-    const model = await classifyModel(deps, portfolioId)
+    const model = await classifyModel(deps.apiRequest, portfolioId)
 
     const queue = new BatchQueue(pending.items, CLASSIFY_BATCH)
     const families = new FamilyMemory(pending.families)
@@ -254,7 +240,7 @@ export function registerOrchestrationIpc(deps: AiIpcDeps): void {
       const controller = new AbortController()
       const untrack = track(controller)
       try {
-        const model = await classifyModel(deps, portfolioId)
+        const model = await classifyModel(deps.apiRequest, portfolioId)
         // Switched off while the model was looked up: nothing goes out.
         if (controller.signal.aborted || !getSettings().orchestrationEnabled) {
           return { columns: {}, key: [], error: OFF }

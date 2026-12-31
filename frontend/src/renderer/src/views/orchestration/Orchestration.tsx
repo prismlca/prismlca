@@ -326,6 +326,7 @@ export default function Orchestration({
               <KnowledgeBase
                 portfolioId={open.id}
                 onGoToChat={onGoToChat}
+                onConfirm={setConfirm}
                 onOpenProfile={() => setTab('profile')}
                 onConflicts={setConflicts}
                 rulesWritten={rulesWritten}
