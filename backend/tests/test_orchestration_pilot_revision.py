@@ -61,7 +61,7 @@ def _attempt(client, task) -> str:
 
 def _finish(client, attempt, *answers, **more):
     return client.post(f"{API}/attempts/{attempt}/finish", headers=H, json={
-        "status": "done", "summary": "revised", "self_score": 80, "self_reason": "ok", "knowledge": list(answers), **more})
+        "status": "done", "summary": "revised", "self_score": 80, "knowledge": list(answers), **more})
 
 
 def _publish_revision(client, task, attempt) -> dict:

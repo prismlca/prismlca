@@ -317,6 +317,8 @@ export interface PilotSummary {
       }>
       reason: string | null
       finish_status: string | null
+      /** What its worker had doubts about; absent or null for a finish from before there were any. */
+      concerns?: string[] | null
       self_score: number | null
       summary: string | null
       /** The blocking findings its last AI review left open, in the reviewer's words. */

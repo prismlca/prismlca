@@ -108,7 +108,8 @@ def _extreme(conn: sqlite3.Connection, run_id: str, pilots_: list[sqlite3.Row]) 
         why = [pilot_revision.TO_BE_SEEN] if p["id"] in sent_back else []
         why += [off[p["product_id"]]] if p["product_id"] in off else []
         if p["self_score"] is not None and p["self_score"] <= HARDLY_TRUSTED:
-            said = " ".join(str(p["self_reason"] or "").split())
+            # An attempt from before workers named concerns gave one sentence on its score instead.
+            said = " ".join(" ".join(json.loads(p["concerns"] or "[]") or [str(p["self_reason"] or "")]).split())
             why.append(f"its own score is only {p['self_score']} of 100" + (f": {said[:MAX_REASON]}" if said else ""))
         if why:
             out[p["id"]] = "; ".join(why)
@@ -133,6 +134,7 @@ def undecided(conn: sqlite3.Connection, run_id: str) -> dict[str, dict]:
         "b.state AS model_state, "
         "json_extract(pr.normalized, '$.name') AS product, "
         "json_extract(a.finish, '$.self_score') AS self_score, json_extract(a.finish, '$.self_reason') AS self_reason, "
+        "json_extract(a.finish, '$.concerns') AS concerns, "
         "EXISTS (SELECT 1 FROM decision_need d WHERE d.task_id = t.id AND d.state = 'open' AND "
         "json_extract(d.body, '$.kind') = ?) AS elsewhere "
         "FROM task t LEFT JOIN binding b ON b.id = t.binding_id LEFT JOIN attempt a ON a.id = b.attempt_id "

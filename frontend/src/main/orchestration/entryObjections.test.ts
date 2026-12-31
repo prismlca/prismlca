@@ -128,7 +128,7 @@ function pilot(
     JSON.parse((await TOOL_BY_NAME.review_model.run({}, ctx)) as string) as Record<string, string>
   const finish = async (more: Record<string, unknown> = {}) =>
     policy.tools!.orchestration.run(
-      { action: 'finish', status: 'done', summary: 's', self_score: 70, self_reason: 'r', ...more },
+      { action: 'finish', status: 'done', summary: 's', self_score: 70, concerns: [], ...more },
       ctx
     )
   return { world, policy, review, finish }

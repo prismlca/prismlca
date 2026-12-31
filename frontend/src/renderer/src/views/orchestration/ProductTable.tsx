@@ -11,6 +11,7 @@ import PilotChip from './PilotChip'
 import type { ProductScore } from './reviewApi'
 import { MODEL_STATE_LABEL } from './runApi'
 import { LightChip } from './ScoreReasons'
+import { ConcernsMark } from './WorkerConcerns'
 
 export const STATE_LABEL: Record<Classification, string> = {
   pending: 'No family yet',
@@ -132,7 +133,10 @@ export default function ProductTable(p: Props): JSX.Element {
               <td>
                 <LightChip light={p.scores[r.id]?.light ?? null} priority={p.scores[r.id]?.priority} />
               </td>
-              <td className="orch-num">{p.scores[r.id]?.self_score ?? ''}</td>
+              <td className="orch-num">
+                {p.scores[r.id]?.self_score ?? ''}
+                <ConcernsMark concerns={p.scores[r.id]?.concerns} product={r.name ?? r.key} />
+              </td>
             </tr>
           ))}
         </tbody>

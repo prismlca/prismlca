@@ -70,7 +70,8 @@ def _build(client, task, *, knowledge=None, assume=None, during=None) -> dict:
                                     "statement": a["statement"], "basis": "Label."}, headers=H))
         _ok(client.post(f"{API}/assumptions/{row['id']}/rendered", headers=H))
     _ok(client.post(f"{API}/attempts/{attempt}/finish",
-                    json={"status": "done", "summary": "built", "self_score": 80, "self_reason": "ok"}, headers=H))
+                    json={"status": "done", "summary": "built", "self_score": 80,
+                          "concerns": ["Two cap masses are stated."]}, headers=H))
     _ok(client.post(f"{API}/attempts/{attempt}/end", json={"outcome": "answered", "cost_usd": 0.4}, headers=H))
     _ok(client.post(f"{API}/tasks/{task['id']}/after-turn", json={"lease": task["lease"], "attempt_id": attempt},
                     headers=H))
@@ -132,6 +133,8 @@ def test_a_run_builds_its_pilots_first_waits_for_their_release_and_its_followers
     assert [k["topic"] for k in families["Shampoo"]["knowledge"]] == ["Shampoo bottle material"]
     assert families["Shampoo"]["followers"] == 2 and families["Hand soap"]["followers"] == 1
     assert all(p["database"] and p["self_score"] == 80 for p in families["Shampoo"]["pilots"])
+    # Also for a pilot put aside, which the scores leave out: so they come from the same finish as its score.
+    assert all(p["concerns"] == ["Two cap masses are stated."] for p in families["Shampoo"]["pilots"])
     # Once for the run: the settings its pilots' reviewers doubted, and the pilots without a review to read.
     doubts = summary["setting_doubts"]
     assert (doubts["pilots"], doubts["read"], len(doubts["unread"])) == (4, 1, 3)
@@ -621,7 +624,7 @@ def test_a_follower_discards_its_copy_with_the_reason_and_builds_anew(client, pr
 
     # The review list counts it and shows the reason.
     _ok(client.post(f"{API}/attempts/{attempt}/finish",
-                    json={"status": "done", "summary": "built", "self_score": 70, "self_reason": "ok"}, headers=H))
+                    json={"status": "done", "summary": "built", "self_score": 70}, headers=H))
     _ok(client.post(f"{API}/attempts/{attempt}/end", json={"outcome": "answered", "cost_usd": 0.4}, headers=H))
     _ok(client.post(f"{API}/tasks/{follower['id']}/after-turn",
                     json={"lease": follower["lease"], "attempt_id": attempt}, headers=H))

@@ -389,6 +389,15 @@ def far_off_references(conn: sqlite3.Connection, portfolio_id: str, product_ids:
     return out
 
 
+#: What a worker says about its model beside its score, for a person to read; the priority does not weigh it.
+#: ``concerns`` is None for a model from before workers named any: its one sentence is in ``self_reason``.
+SAID = ("concerns", "open_points", "self_reason")
+
+
+def _said(finish: dict) -> dict:
+    return {k: finish.get(k) for k in SAID}
+
+
 def _entries(conn: sqlite3.Connection, portfolio_id: str, known: _Portfolio,
              only: set[str] | None = None) -> list[dict]:
     """Every product of the portfolio (with ``only``: these) with what its latest state gives a person to review."""
@@ -414,7 +423,7 @@ def _entries(conn: sqlite3.Connection, portfolio_id: str, known: _Portfolio,
             rounds, capped = known.attempt_facts(binding["task_id"])
             e.update(kind="published", signals=_load(binding["signals"]) or {}, gate_rounds=rounds, capped=capped,
                      discarded_copy=known.discarded(binding["id"]),
-                     self_score=finish.get("self_score"), self_reason=finish.get("self_reason"),
+                     self_score=finish.get("self_score"), **_said(finish),
                      summary=finish.get("summary"), chat_id=known.chats.get(binding["task_id"]),
                      task_id=binding["task_id"], fingerprint=binding["fingerprint"],
                      results=known.results(binding["database"], binding["fingerprint"]), **known.content(binding))
@@ -424,7 +433,7 @@ def _entries(conn: sqlite3.Connection, portfolio_id: str, known: _Portfolio,
         elif task is not None and task["state"] == "finished" and task["result"] == "deferred":
             finish = known.last_finish(task["id"])
             e.update(kind="deferred", task_id=task["id"], chat_id=task["chat_id"], summary=finish.get("summary"),
-                     self_score=finish.get("self_score"), self_reason=finish.get("self_reason"))
+                     self_score=finish.get("self_score"), **_said(finish))
         entries.append(e)
     return entries
 
@@ -516,7 +525,7 @@ def _score_all(entries: list[dict], refs: dict, limits: dict) -> None:
 # -- the queue -----------------------------------------------------------------------------------------
 def _item(e: dict) -> dict:
     keys = ("product_id", "key", "name", "family", "binding_id", "model", "state", "kind", "priority", "light",
-            "reasons", "self_score", "self_reason", "summary", "stale_reason", "chat_id", "task_id", "note",
+            "reasons", "self_score", *SAID, "summary", "stale_reason", "chat_id", "task_id", "note",
             "lead_result", "per_quantity", "reference_check", "accepted_at", "task_state", "run_title",
             "after_build", "family_behind", "pilot", "quantity_doubt", "doubts")
     return {k: e.get(k) for k in keys}
@@ -663,7 +672,8 @@ def scores(portfolio_id: str, ids: list[str] | None = None) -> dict:
         supplier = ev["refs"]["supplier"].get(e["product_id"])
         if e["kind"] in ("published", "attention") or supplier:
             out[e["product_id"]] = {"priority": e.get("priority"), "light": e.get("light"),
-                                    "self_score": e.get("self_score"), "reasons": e.get("reasons") or [],
+                                    "self_score": e.get("self_score"), **{k: e.get(k) for k in SAID},
+                                    "reasons": e.get("reasons") or [],
                                     "lead_result": e.get("lead_result"), "per_quantity": e.get("per_quantity"),
                                     "binding_id": e.get("binding_id"), "state": e.get("state"),
                                     "after_build": e.get("after_build"), "quantity_doubt": e.get("quantity_doubt"),

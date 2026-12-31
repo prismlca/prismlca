@@ -80,8 +80,17 @@ export interface BackPreview {
   why: Array<{ reason: string; models: number }>
 }
 
+/** What a worker says about its model beside its own score. The priority does not weigh any of it. */
+export interface WorkerWords {
+  /** Up to four sentences for the person who decides; null for a model from before workers named concerns. */
+  concerns?: string[] | null
+  open_points?: string[] | null
+  /** Older models only: one sentence on the score. */
+  self_reason?: string | null
+}
+
 /** A product as the queue shows it. */
-export interface ReviewItem {
+export interface ReviewItem extends WorkerWords {
   product_id: string
   key: string
   name: string | null
@@ -96,7 +105,6 @@ export interface ReviewItem {
   light: Light | null
   reasons: Reason[] | null
   self_score: number | null
-  self_reason: string | null
   summary: string | null
   stale_reason: string | null
   /** Its name or category changed since its family was set. */
@@ -163,7 +171,7 @@ export interface ReviewQueue {
   counts: Record<QueueGroup | 'decisions' | 'pilots' | 'waiting' | 'green', number> & { doubts?: number }
 }
 
-export interface ProductScore {
+export interface ProductScore extends WorkerWords {
   /** Given back to review without a run: what changed since a run built it. */
   after_build?: AfterBuild | null
   priority: number | null

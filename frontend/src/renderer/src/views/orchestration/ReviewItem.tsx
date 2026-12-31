@@ -1,6 +1,6 @@
 /**
  * One product in the review queue: its light and priority, the result of the lead indicator, the worker's
- * own score and summary, why it got its priority (on request), what changed since a run built it when it went
+ * own score, concerns and summary, why it got its priority (on request), what changed since a run built it when it went
  * back to review without one, and what a person can do with it — open the model with the worker's chat, accept
  * it, send an outdated one back to review where that needs no run (else what keeps it), or, for one the checks
  * gave up on, where to go next.
@@ -13,6 +13,7 @@ import { resultText, type AfterBuild, type ReviewItem as Item } from './reviewAp
 import DoubtNotes from './DoubtNotes'
 import ReferenceLines from './ReferenceLines'
 import ScoreReasons, { LightChip } from './ScoreReasons'
+import { ConcernsMark, ConcernsText, OpenPoints } from './WorkerConcerns'
 
 /** That no run built the model as it is, and what changed since one did. */
 export function AfterBuildLine({ after }: { after: AfterBuild }): JSX.Element {
@@ -114,6 +115,7 @@ export default function ReviewItem({
             own score {e.self_score}
           </span>
         ) : null}
+        <ConcernsMark concerns={e.concerns} product={name} />
         {e.model && e.chat_id ? (
           <button
             className="btn sm"
@@ -169,6 +171,7 @@ export default function ReviewItem({
       ) : null}
       {open ? (
         <div className="orch-review-more">
+          <ConcernsText of={e} />
           <ScoreReasons reasons={e.reasons} />
           {e.summary && e.kind === 'published' ? (
             <div className="orch-review-summary">
@@ -176,12 +179,7 @@ export default function ReviewItem({
               <p className="orch-pilot-summary">{e.summary}</p>
             </div>
           ) : null}
-          {e.self_reason ? (
-            <div className="orch-review-summary">
-              <h5>The worker&apos;s reason for its score</h5>
-              <p className="orch-pilot-summary">{e.self_reason}</p>
-            </div>
-          ) : null}
+          <OpenPoints of={e} />
         </div>
       ) : null}
     </li>

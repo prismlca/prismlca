@@ -384,6 +384,7 @@ def summary(run_id: str) -> dict:
                     "reason": (json.loads(t["plan"] or "{}")).get("why"),
                     "finish_status": last["finish_status"] if last else None,
                     "self_score": finish.get("self_score"), "summary": finish.get("summary"),
+                    "concerns": finish.get("concerns"),
                 })
             elif t["state"] in ("queued", "interrupted"):
                 f["followers"] += 1

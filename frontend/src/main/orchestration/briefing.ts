@@ -163,7 +163,7 @@ const EARLIER = {
 }
 
 function previousBlock(prev: PreviousAttempt, audit: string[], earlier: keyof typeof EARLIER): string {
-  const f = prev.finish as { summary?: string; self_score?: number; open_points?: string[] } | null
+  const f = prev.finish as { summary?: string; open_points?: string[]; concerns?: string[] } | null
   const lines = [`<previous_attempt n="${prev.n}"${prev.inherited ? ' run="earlier"' : ''}>`]
   if (prev.inherited) lines.push(EARLIER[earlier])
   lines.push(
@@ -172,6 +172,12 @@ function previousBlock(prev: PreviousAttempt, audit: string[], earlier: keyof ty
           (f?.open_points?.length ? ` Open points: ${f.open_points.join('; ')}.` : '')
       : `It ended without finish (${prev.outcome ?? prev.state}).`
   )
+  // Your finish replaces this one for the person who reviews the model, its concerns included.
+  if (f?.concerns?.length)
+    lines.push(
+      'Concerns it gave the person who decides on this model. In your finish, name again each that still holds:',
+      ...f.concerns.map((c) => `- ${c}`)
+    )
   if (prev.gate_report && !prev.gate_report.passed) {
     lines.push('The run checked the model and it did not pass:')
     for (const g of prev.gate_report.gates.filter((x) => !x.ok)) lines.push(`- ${g.gate}: ${g.detail}`)

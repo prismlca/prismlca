@@ -159,7 +159,7 @@ MIGRATIONS: list[str] = [
       state TEXT NOT NULL CHECK (state IN ('running','ended','interrupted')),
       outcome TEXT,                         -- how the turn ended (the chat's run outcome)
       finish_status TEXT CHECK (finish_status IN ('done','deferred','waiting')),
-      finish TEXT,                          -- JSON: summary, self_score, self_reason, open_points
+      finish TEXT,                          -- JSON: summary, self_score, concerns (older: self_reason), open_points
       gate_report TEXT,                     -- JSON: the gates' answer to this attempt
       cost_usd REAL NOT NULL DEFAULT 0,
       started_at TEXT NOT NULL,

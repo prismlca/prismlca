@@ -7,6 +7,7 @@ import { LOCKED_WAITS_MS, modelName, provision, studyPrefill } from './provision
 import type { Assumption, Briefing, TaskRecord } from './runRecords'
 import { fakeBackend, Refusal } from './test/fakeBackend'
 import { orchestrationTool } from './tool'
+import { validateToolArgs } from '../ai/argSchema'
 import type { ToolCtx } from '../ai/tools'
 
 /**
@@ -625,6 +626,33 @@ describe('the briefing', () => {
     expect(text).toContain('Budget for this product: $4.00.')
   })
 
+  it('hands a follow-up attempt the concerns of the last one, to name again those that still hold', () => {
+    const after = (finish: Record<string, unknown>): string =>
+      briefingText(
+        briefing({
+          previous_attempt: {
+            id: 'a-1',
+            n: 1,
+            turn_id: 'orc-1',
+            state: 'ended',
+            outcome: 'answered',
+            finish_status: 'done',
+            finish,
+            gate_report: null,
+            answers: []
+          }
+        }),
+        {
+          model: 'Shampoo',
+          capUsd: 2.5,
+          modelNow: { processes: [], links: 0, backgroundLinks: 0, reference: [], parameters: [] }
+        }
+      )
+    const text = after({ summary: 'Built.', concerns: ['Two burn times are stated.'] })
+    expect(text).toContain('name again each that still holds:\n- Two burn times are stated.')
+    expect(after({ summary: 'Built.', concerns: [] })).not.toContain('Concerns it gave')
+  })
+
   it('tells a follow-up attempt what is in the model now and what the last one left', () => {
     const text = briefingText(
       briefing({
@@ -710,13 +738,41 @@ describe('the orchestration tool', () => {
       sharePrecedents: true
     })
     const out = await tool.run(
-      { action: 'finish', status: 'done', summary: 'Built.', self_score: 70, self_reason: 'ok' },
+      { action: 'finish', status: 'done', summary: 'Built.', self_score: 70, concerns: [] },
       ctx
     )
     expect(out).toMatchObject({ terminal: true })
     expect(seen[0].body).toMatchObject({ status: 'done', self_score: 70 })
     expect(tool.effectOf?.({ action: 'finish' })).toBe('write')
     expect(tool.effectOf?.({ action: 'rules' })).toBe('read')
+  })
+
+  it('hands on what the worker names as concerns, blank ones left out, and asks for none', async () => {
+    const { api, seen } = fakeBackend({
+      'POST /api/v1/orchestration/attempts/a-1/finish': () => ({ recorded: true, status: 'done' })
+    })
+    const tool = orchestrationTool({
+      api,
+      taskId: 't-1',
+      attemptId: 'a-1',
+      rules: briefing().rules,
+      family: null,
+      knowledge: true,
+      sharePrecedents: true
+    })
+    const finish = { action: 'finish', status: 'done', summary: 'Built.', self_score: 70 }
+    await tool.run({ ...finish, concerns: [' Two burn times are stated. ', ''] }, ctx)
+    await tool.run({ ...finish, concerns: [] }, ctx)
+    await tool.run(finish, ctx)
+    expect(seen.map((s) => (s.body as { concerns: string[] }).concerns)).toEqual([
+      ['Two burn times are stated.'],
+      [],
+      []
+    ])
+    const problem = (concerns: string[]): string | null =>
+      validateToolArgs(tool.spec.function.name, tool.spec.function.parameters, { ...finish, concerns })
+    expect(problem(['a', 'b', 'c', 'd', 'e'])).toMatch(/at most 4 items/)
+    expect(problem([])).toBeNull()
   })
 
   it('does not end the attempt when done is refused for an open decision', async () => {

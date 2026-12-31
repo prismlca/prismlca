@@ -7,7 +7,7 @@ the orchestration file's lock, and publishing also the workspace's locks, which 
 """
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
@@ -113,7 +113,8 @@ class FinishBody(BaseModel):
     status: str
     summary: str = Field(default="", max_length=4000)
     self_score: int | None = Field(default=None, ge=0, le=100)
-    self_reason: str = Field(default="", max_length=1000)
+    #: What the person who decides on the model has to know about it, one sentence each; usually few or none.
+    concerns: list[Annotated[str, Field(max_length=500)]] = Field(default_factory=list, max_length=4)
     open_points: list[str] = Field(default_factory=list, max_length=30)
     knowledge: list[KnowledgeAnswer] = Field(default_factory=list, max_length=500)
 
