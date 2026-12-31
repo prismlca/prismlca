@@ -26,8 +26,7 @@
    Grouping for the model list. The mockup this follows used a grey pill for the header, a purple
    accent for the active card and emoji for the icons; all three are replaced here by the palette's
    own roles — navy for structure, green for "this is where it would land", the stroke icon set for
-   everything that was an emoji. The indent rail stays, because it is the part that actually says
-   "these belong to that". */
+   everything that was an emoji. */
 /* The Report rail's look, not the grey pills this started as: each folder is a
    group between full-width rules, its header a transparent row whose hover tint reaches the panel's
    edges. The negative inline margins pull the rules and the hover out into the panel's 12px padding
@@ -72,10 +71,8 @@
 .ov-folder-rename { flex: 1; min-width: 0; font: inherit; font-weight: 600; color: var(--text);
   padding: 1px 6px; border: 1px solid var(--green); border-radius: 5px; background: var(--surface); }
 .ov-folder-rename:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 24%, transparent); }
-/* No indent rail. The mockup had one, and it does say "these belong to that" — but it costs
-   eighteen pixels of a three-hundred-pixel panel on every card, and the folder header above them
-   already says the same thing. The cards keep the full width they had before
-   folders existed. */
+/* The cards keep the panel's full width on every level: an indent takes its pixels from the model names.
+   What says "these belong to that" is the block around them, at the end of this sheet. */
 .ov-folder-b { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; }
 .ov-folder-empty { padding: 7px 9px; border: 1px dashed var(--border); border-radius: 9px;
   color: var(--faint); font-size: var(--fs-label); }
@@ -114,8 +111,8 @@
 .act-icon.danger:hover { background: color-mix(in srgb, var(--bad) 14%, var(--surface)); color: var(--bad); }
 .act-icon:disabled { opacity: .45; cursor: default; }
 
-/* Four buttons beside the name cost about ninety pixels of a three-hundred-pixel panel, and the
-   folder indent took eighteen more — enough to break a study name over four lines. So they leave
+/* Four buttons beside the name cost about ninety pixels of a three-hundred-pixel panel — enough to
+   break a study name over four lines. So they leave
    the flow entirely and float over the card's top corner, which gives the name the full width at
    rest; hiding them in place would have freed nothing. Shown on focus-within as well, or the
    keyboard could reach a control nobody can see. */
@@ -425,11 +422,9 @@
 /* ---- Folders inside folders ----
    `--ov-in` is how many folders lie around this one. Bands keep the panel's full width and only their
    content steps in: the panel is three hundred pixels wide, and the hover and the drop outline read as one
-   row that way. The cards of a nested folder step in less than its name, for the same reason. */
+   row that way. The cards, the field for a new subfolder and a refusal do not step in at all. */
 .ov-folder .ov-folder { margin-top: -6px; border-bottom: none; }
 .ov-folder-h { position: relative; padding-left: calc(14px + var(--ov-in, 0) * 14px); }
-.ov-folder .ov-folder .ov-folder-b,
-.ov-folder .ov-folder > :is(.ov-folder-new, .ov-folder-err) { margin-left: calc(var(--ov-in, 0) * 8px); }
 .ov-folder-h.dragging { opacity: .45; }
 /* The folder to put a new one in stands under the name, across the row. */
 .ov-folder-new { flex-wrap: wrap; }
@@ -442,3 +437,21 @@
 .ov-folder-end.leaving { position: sticky; bottom: 0; z-index: 2; border-radius: var(--r);
   background: var(--surface); outline: 1px dashed var(--border-strong); }
 .ov-folder-end.leaving.over { background: var(--green-soft); outline-color: var(--green); }
+
+/* ---- Which folder the cards belong to ----
+   Cards that are equally wide on every level need something else to say whose they are: they lie on a tinted
+   block with a navy line at the panel's edge, and the block starts with the folder's name. An open folder
+   without subfolders is that block, heading included. Models that follow subfolders get a block of their own
+   (`.named`) that repeats the name, or they would read as the content of the subfolder above them. */
+.ov-folder.block, .ov-folder-b.named { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--navy); }
+.ov-folder-b.named { margin-inline: -12px; padding: 8px 12px 10px; border-top: 1px solid var(--border); }
+.ov-folder-under { display: flex; align-items: center; gap: 6px; padding: 0 2px 2px;
+  font-size: var(--fs-label); font-weight: 600; color: var(--muted); }
+.ov-folder-under svg { flex: none; width: 13px; height: 13px; }
+.ov-folder-under span { min-width: 0; overflow-wrap: anywhere; }
+/* The heading's hover is one step darker than the block it lies on, and leaves the line in sight. */
+.ov-folder.block > .ov-folder-h:hover { background: var(--surface-3); box-shadow: inset 3px 0 0 var(--navy); }
+.ov-folder.block > .ov-folder-h .ov-folder-acts { background: var(--surface-3); box-shadow: 0 0 0 4px var(--surface-3); }
+/* A drop target is green all the way through, the blocks inside it included. */
+.ov-folder.block.over { background: var(--green-soft); }
+.ov-folder.over :is(.ov-folder.block, .ov-folder-b.named) { background: none; }
