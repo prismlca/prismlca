@@ -432,10 +432,10 @@ def restore_and_close(database: str, baseline: dict[str, float], frame: dict) ->
 def read() -> dict | None:
     """The marker as it stands, or None if there is none."""
     p = path()
-    if not p.exists():
-        return None
     try:
         data = json.loads(held_files.read_text(p))
+    except FileNotFoundError:
+        return None
     except PermissionError as exc:
         # Held open by something else, not damaged: `recover` must leave it where it is.
         logger.warning("The parameter-window marker at %s is held open: %s", p, exc)
