@@ -18,6 +18,7 @@ import { PROVIDER_CAPS } from '../../../../shared/providerCaps'
 import { useAppSettings } from '../../lib/appSettings'
 import type { ConfirmSpec } from '../ConfirmDialog'
 import FilterEditor from './FilterEditor'
+import OrderKnowledge from './OrderKnowledge'
 import PlanEditor from './PlanEditor'
 import KeptBackEntries from './KeptBackEntries'
 import PrecheckBar from './PrecheckBar'
@@ -45,6 +46,8 @@ interface Props {
   seed?: WorkOrderSeed | null
   onSeedUsed?: () => void
   onOpenRuns: () => void
+  /** Show a knowledge entry on the Knowledge tab. */
+  onOpenEntry: (id: string) => void
   onConfirm: (spec: ConfirmSpec) => void
 }
 
@@ -59,6 +62,7 @@ export default function WorkOrdersTab({
   seed,
   onSeedUsed,
   onOpenRuns,
+  onOpenEntry,
   onConfirm
 }: Props): JSX.Element {
   const [rows, setRows] = useState<WorkOrderRow[]>([])
@@ -290,6 +294,7 @@ export default function WorkOrdersTab({
                 onAmbiguous={(mode) => edit({ ambiguous: mode }, true)}
               />
             )}
+            <OrderKnowledge changes={order.knowledge_changes ?? []} onOpen={onOpenEntry} />
             <section className="orch-wo-section" aria-label="Dry run">
               <div className="orch-wo-row">
                 <h4>Dry run</h4>

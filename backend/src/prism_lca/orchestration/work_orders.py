@@ -25,6 +25,7 @@ from prism_lca.orchestration import (
     family_behind,
     knowledge_precheck,
     knowledge_recheck,
+    order_knowledge,
     selection,
     storage,
     store,
@@ -186,6 +187,7 @@ def get(order_id: str) -> dict:
         runs = [dict(r) for r in conn.execute(
             "SELECT id, state, created_at FROM run WHERE work_order_id = ? ORDER BY created_at", (order_id,))]
         knowledge = row["origin"] == "knowledge"
+        changes = order_knowledge.changes(conn, order_id)
         prechecks = knowledge_precheck.verdicts(conn, order_id) if knowledge else {}
         precheck = knowledge_precheck.summary(conn, order_id) if knowledge else None
         # Before it starts, a family can still be corrected: its AI workers are briefed with the family of that moment.
@@ -200,7 +202,7 @@ def get(order_id: str) -> dict:
         "run_id": row["run_id"], "runs": runs, "targets": [_target(r, prechecks) for r in rows[:TARGET_PAGE]],
         "targets_total": len(rows), "counts": _counts(rows, outcomes),
         "answered_waiting": sum(1 for r, o in zip(rows, outcomes, strict=True) if r["choice"] and o == "needs_decision"),
-        "family_behind": behind, "precheck": precheck, "created_at": row["created_at"], "updated_at": row["updated_at"],
+        "family_behind": behind, "knowledge_changes": changes, "precheck": precheck, "created_at": row["created_at"], "updated_at": row["updated_at"],
     }
 
 

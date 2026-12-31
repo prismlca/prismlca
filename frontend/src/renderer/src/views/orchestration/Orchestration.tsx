@@ -56,6 +56,9 @@ export default function Orchestration({
   const [openId, setOpenId] = useState<string | null>(lastOpen)
   const [tab, setTab] = useState<Tab>('products')
   /** A new work order asked for from elsewhere on the page, with its filter. */
+  /** The knowledge entry a work order's page sent to the Knowledge tab; opening a tab by hand forgets it, and
+   *  another portfolio does not show it. */
+  const [entryShown, setEntryShown] = useState<{ id: string; portfolio: string } | null>(null)
   const [orderSeed, setOrderSeed] = useState<WorkOrderSeed | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [naming, setNaming] = useState<{ id: string | null; name: string } | null>(null)
@@ -275,7 +278,10 @@ export default function Orchestration({
                 role="tab"
                 className={`rtab${tab === key ? ' on' : ''}`}
                 aria-selected={tab === key}
-                onClick={() => setTab(key)}
+                onClick={() => {
+                  setEntryShown(null)
+                  setTab(key)
+                }}
               >
                 {label}
               </button>
@@ -295,6 +301,10 @@ export default function Orchestration({
               seed={orderSeed}
               onSeedUsed={() => setOrderSeed(null)}
               onOpenRuns={() => setTab('runs')}
+              onOpenEntry={(id) => {
+                setEntryShown({ id, portfolio: open.id })
+                setTab('knowledge')
+              }}
               onConfirm={setConfirm}
             />
           ) : tab === 'runs' ? (
@@ -330,6 +340,7 @@ export default function Orchestration({
                 onOpenProfile={() => setTab('profile')}
                 onConflicts={setConflicts}
                 rulesWritten={rulesWritten}
+                show={entryShown?.portfolio === open.id ? entryShown : null}
                 onWorkOrder={(seed) => {
                   setOrderSeed(seed)
                   setTab('orders')

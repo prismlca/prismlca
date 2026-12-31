@@ -100,6 +100,19 @@ export interface RecheckAnswer {
   conflicts_with?: string[]
 }
 
+export interface OrderKnowledgeChange {
+  id: string
+  version: number
+  corrected: boolean
+  topic: string | null
+  /** Why the entry was wrong; null for a new one. */
+  reason: string | null
+  /** How many models of products outside the order used the entry when it was corrected. */
+  outside: number
+  /** The entry still reads as the order's worker left it. */
+  current: boolean
+}
+
 export interface WorkOrder {
   id: string
   portfolio_id: string
@@ -122,6 +135,8 @@ export interface WorkOrder {
   /** For a draft "Product data updated": how many of the products to update have a new name or category since
    *  their family was set. */
   family_behind?: number
+  /** The knowledge entries the order's workers wrote or corrected, in the order they did. */
+  knowledge_changes?: OrderKnowledgeChange[]
   /** For a knowledge re-check: how many targets a pre-check found nothing to change in, how many it did or could not
    *  tell, how many have an entry without a verdict, how many a person left out on its word and how many more could
    *  be (not one with newer product data waiting), and what its requests cost. */

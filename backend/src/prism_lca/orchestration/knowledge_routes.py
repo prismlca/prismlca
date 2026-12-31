@@ -69,7 +69,8 @@ class ReplaceBody(BaseModel):
 
 
 class WorkerReplaceBody(ReplaceBody, Shown):
-    pass
+    #: In a work order: what shows the entry wrong for products the order does not cover (order_knowledge.py).
+    beyond_order: str = Field(default="", max_length=2000)
 
 
 class WithdrawBody(BaseModel):
@@ -271,7 +272,8 @@ def worker_write(attempt_id: str, body: WorkerWriteBody) -> dict:
 
 @router.post("/attempts/{attempt_id}/knowledge/{kid}/replace", summary="The worker corrects a knowledge entry")
 def worker_replace(attempt_id: str, kid: str, body: WorkerReplaceBody) -> dict:
-    return worker_knowledge.replace(attempt_id, kid, body.version, body.entry, body.reason, body.read(), body.room)
+    return worker_knowledge.replace(attempt_id, kid, body.version, body.entry, body.reason, body.read(), body.room,
+                                    body.beyond_order)
 
 
 @router.post("/attempts/{attempt_id}/knowledge/{kid}/apply", summary="The worker's model uses this entry")

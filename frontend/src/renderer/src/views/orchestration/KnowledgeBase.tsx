@@ -39,6 +39,8 @@ interface Props {
   rulesWritten?: number
   /** How many contradictions wait for a person, for the tab's label. */
   onConflicts?: (count: number) => void
+  /** An entry to open, asked for elsewhere on the page (a work order). */
+  show?: { id: string } | null
 }
 
 const EMPTY = { topic: '', statement: '', basis: '', family: '', estimated: true }
@@ -51,7 +53,8 @@ export default function KnowledgeBase({
   onOpenProfile,
   onConfirm,
   rulesWritten,
-  onConflicts
+  onConflicts,
+  show
 }: Props): JSX.Element {
   const provider = PROVIDER_CAPS[useAppSettings().provider ?? 'openrouter']?.name
   const [conflicts, setConflicts] = useState<KnowledgeConflict[]>([])
@@ -59,7 +62,7 @@ export default function KnowledgeBase({
   const [unseen, setUnseen] = useState(0)
   const [group, setGroup] = useState<'unseen' | null>(null)
   const [query, setQuery] = useState('')
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState<string | null>(show?.id ?? null)
   const [adding, setAdding] = useState<typeof EMPTY | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [offset, setOffset] = useState(0)
@@ -100,6 +103,11 @@ export default function KnowledgeBase({
   useEffect(() => {
     if (shown) base.current?.querySelector('tr.on, .orch-knowledge-off')?.scrollIntoView?.({ block: 'start' })
   }, [shown])
+  // One asked for from elsewhere: once the list stands, for the entry moves under its row then.
+  const listed = entries !== null
+  useEffect(() => {
+    if (show && listed) setShown(show)
+  }, [show, listed])
 
   const contradicted = (id: string): string =>
     conflicts

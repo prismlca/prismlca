@@ -634,10 +634,12 @@ def listing(portfolio_id: str, query: str | None = None, group: str | None = Non
 AUTHOR_FAMILY = ("COALESCE((SELECT COALESCE(a.family_key, '') FROM task a WHERE a.id = knowledge.author_task_id), "
                  "knowledge.family_key, '')")
 #: Entries of workers no person has looked at. A pilot's entry is one of them only where the run released its family
-#: itself (pilot_release.py); where a person releases it, the release shows the entry.
-_UNSEEN = ("state = 'active' AND seen_at IS NULL AND (author_role = 'follower' OR (author_role = 'pilot' AND EXISTS ("
+#: itself (pilot_release.py); where a person releases it, the release shows the entry. The worker of a work order
+#: counts as a pilot too, and no release follows it: its entries are among them always.
+_UNSEEN = ("state = 'active' AND seen_at IS NULL AND (author_role = 'follower' OR (author_role = 'pilot' AND ("
+           "EXISTS (SELECT 1 FROM run o WHERE o.id = knowledge.run_id AND o.kind = 'maintenance') OR EXISTS ("
            "SELECT 1 FROM pilot_release r WHERE r.run_id = knowledge.run_id AND r.released_by = 'auto' AND "
-           f"r.family_key = {AUTHOR_FAMILY})))")
+           f"r.family_key = {AUTHOR_FAMILY}))))")
 
 
 def detail(kid: str) -> dict:

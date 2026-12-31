@@ -79,7 +79,10 @@ page writes a model.
   ("Changed", "Unchanged", "Skipped", "Needs a decision", "Failed", the lead indicator before → after),
   "Restore the model of <product>" (asks first) for a changed or failed one ("Backup expired." once the
   keeping time removed it), "Run the answered targets" for decisions answered after the run (asks first like
-  Start when one goes to the AI worker), "Open in Runs".
+  Start when one goes to the AI worker), "Open in Runs". Where its AI workers wrote or corrected knowledge entries,
+  region "Shared knowledge changed" lists them ("new" or "corrected to v2", the reason, how many models outside the
+  order were built on the earlier version, "changed again since"); "Open knowledge entry K-…" there opens the entry on
+  the Knowledge tab.
   An import that changes products with a model proposes a draft "Product data updated" here (no plan: the AI
   worker updates each model to the new data), and their models ready for review or accepted turn "Outdated"
   ("The product data changed: volume."). While some of those products have a new name or category and still the

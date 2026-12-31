@@ -57,29 +57,32 @@ function mount(preview: Record<string, unknown>) {
     filterUsd: { low: 0.004, high: 0.07 },
     planUsd: { low: 0.012, high: 0.08 }
   }))
-  renderWithPrism(<WorkOrdersTab portfolioId="pf" onOpenRuns={() => {}} onConfirm={onConfirm} />, {
-    routes: {
-      [`GET ${B}/portfolios/pf/work-orders`]: [
-        {
-          id: 'wo1',
-          title: 'Recycled PET',
-          origin: 'user',
-          state: 'draft',
-          run_id: null,
-          run_state: null,
-          targets: 3
+  renderWithPrism(
+    <WorkOrdersTab portfolioId="pf" onOpenRuns={() => {}} onOpenEntry={() => {}} onConfirm={onConfirm} />,
+    {
+      routes: {
+        [`GET ${B}/portfolios/pf/work-orders`]: [
+          {
+            id: 'wo1',
+            title: 'Recycled PET',
+            origin: 'user',
+            state: 'draft',
+            run_id: null,
+            run_state: null,
+            targets: 3
+          }
+        ],
+        [`GET ${B}/work-orders/wo1`]: ORDER,
+        [`GET ${B}/work-orders/wo1/targets`]: { targets: [], total: 0, offset: 0, limit: 100 },
+        [`GET ${B}/portfolios/pf/selection`]: {
+          counts: { match: 3, no: 0, unknown: 0 },
+          matches: [],
+          unknown: []
         }
-      ],
-      [`GET ${B}/work-orders/wo1`]: ORDER,
-      [`GET ${B}/work-orders/wo1/targets`]: { targets: [], total: 0, offset: 0, limit: 100 },
-      [`GET ${B}/portfolios/pf/selection`]: {
-        counts: { match: 3, no: 0, unknown: 0 },
-        matches: [],
-        unknown: []
-      }
-    },
-    overrides: { orchestration: { previewWorkOrder, startWorkOrder, estimateProposals } }
-  })
+      },
+      overrides: { orchestration: { previewWorkOrder, startWorkOrder, estimateProposals } }
+    }
+  )
   return { onConfirm, startWorkOrder, previewWorkOrder, estimateProposals }
 }
 
