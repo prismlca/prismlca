@@ -649,6 +649,7 @@ def test_a_change_in_words_without_a_plan_goes_to_the_ai_worker_for_every_target
     assert _ok(r)["plan"] is None
     r = client.post(f"{API}/work-orders/{order['id']}/dry-run", headers=H)
     assert r.status_code == 400 and r.json()["error"]["code"] == "plan_invalid"
+    assert "Ambiguous targets" in r.json()["error"]["hint"]  # the control that hands them over
     _ok(client.post(f"{API}/work-orders/{order['id']}", json={"intent": "Use recycled PET for the bottle.",
                                                                "ambiguous": "agent"}, headers=H))
     order = _ok(client.post(f"{API}/work-orders/{order['id']}/dry-run", headers=H))

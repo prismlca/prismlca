@@ -346,7 +346,8 @@ page writes a model.
   statement cut to three lines, a dataset it cites by code shown by its name). An open entry ("Knowledge entry
   K-…") opens under its own row (one not on the page above the table) and shows its value, scope, basis, the
   models that used it and its history (dates as YYYY-MM-DD hh:mm);
-  "Correct the entry" and "Withdraw the entry" ask for a reason ("Why it was wrong", "Why it no longer holds")
+  "Correct the entry" changes its topic, statement, value and basis ("Corrected topic", "Corrected statement", …); it
+  and "Withdraw the entry" ask for a reason ("Why it was wrong", "Why it no longer holds")
   and answer with "Models affected" ("Open the model <name>"). "New work order for the models that used K-…"
   opens the Work orders tab with a new draft: the filter `uses_knowledge("K-…")` and the change in words, from
   the entry.
