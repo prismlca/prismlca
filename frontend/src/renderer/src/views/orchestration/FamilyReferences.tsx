@@ -111,7 +111,7 @@ export default function FamilyReferences({ portfolioId, rev, onChanged }: Props)
           off it.
         </span>
         <span className="spacer" />
-        <label className="orch-field inline">
+        <label className="orch-inline-field">
           <span>Anchor tolerance ×</span>
           <input
             className="orch-input num"
@@ -135,7 +135,7 @@ export default function FamilyReferences({ portfolioId, rev, onChanged }: Props)
         </div>
       ) : null}
       {preview ? (
-        <div className="wb-note" role="group" aria-label="Research preview">
+        <div className="orch-ask" role="group" aria-label="Research preview">
           {preview.p.off ? <p>{preview.p.off}</p> : null}
           <p>
             {toResearch.length
@@ -149,21 +149,23 @@ export default function FamilyReferences({ portfolioId, rev, onChanged }: Props)
               </li>
             ))}
           </ul>
-          <button
-            className="btn sm primary"
-            aria-label="Start the research"
-            disabled={busy || !toResearch.length || !!preview.p.off}
-            onClick={go}
-          >
-            {busy ? 'Researching…' : 'Research'}
-          </button>
-          <button className="btn sm" disabled={busy} onClick={() => setPreview(null)}>
-            Cancel
-          </button>
+          <div className="orch-ask-actions">
+            <button
+              className="btn sm primary"
+              aria-label="Start the research"
+              disabled={busy || !toResearch.length || !!preview.p.off}
+              onClick={go}
+            >
+              {busy ? 'Researching…' : 'Research'}
+            </button>
+            <button className="btn sm" disabled={busy} onClick={() => setPreview(null)}>
+              Cancel
+            </button>
+          </div>
         </div>
       ) : null}
       {names.length ? (
-        <table className="orch-table compact" aria-label="Reference values per family">
+        <table className="orch-table compact orch-references" aria-label="Reference values per family">
           <thead>
             <tr>
               <th>Family</th>

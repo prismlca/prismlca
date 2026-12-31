@@ -98,10 +98,12 @@ export default function RulesTab({
 
   return (
     <div className="orch-rules">
-      <p className="orch-rev">
-        Revision {state.rev || 'none yet'}
-        {state.history[0] ? ` · ${localTime(state.history[0].created_at)}` : ''}
-      </p>
+      {state.rev ? (
+        <p className="orch-rev">
+          Revision {state.rev}
+          {state.history[0] ? ` · ${localTime(state.history[0].created_at)}` : ''}
+        </p>
+      ) : null}
       {error ? (
         <div className="wb-error" onClick={() => setError(null)}>
           {error}
@@ -120,76 +122,81 @@ export default function RulesTab({
         </div>
       ) : null}
 
-      <h4>Skills</h4>
-      {listed.length ? (
-        <ul className="orch-skill-list">
-          {listed.map((s) => {
-            const f = frozen.get(s.id)
-            return (
-              <li key={s.id}>
-                <label className="orch-toggle">
-                  <input
-                    type="checkbox"
-                    checked={!!f}
-                    onChange={(e) =>
-                      void write(
-                        e.target.checked ? [...chosen, s.id] : chosen.filter((id) => id !== s.id),
-                        lines
-                      )
-                    }
-                  />
-                  {s.name}
-                </label>
-                {f && STATE_NOTE[f.state] ? (
-                  <span className={`orch-chip ${f.state}`}>{STATE_NOTE[f.state]}</span>
-                ) : null}
-                {s.description ? <span className="hint-sm"> {s.description}</span> : null}
-              </li>
-            )
-          })}
-        </ul>
-      ) : (
+      <section className="orch-form-card">
+        <h4>Skills</h4>
+        {listed.length ? (
+          <ul className="orch-skill-list">
+            {listed.map((s) => {
+              const f = frozen.get(s.id)
+              return (
+                <li key={s.id}>
+                  <label className="orch-toggle">
+                    <input
+                      type="checkbox"
+                      checked={!!f}
+                      onChange={(e) =>
+                        void write(
+                          e.target.checked ? [...chosen, s.id] : chosen.filter((id) => id !== s.id),
+                          lines
+                        )
+                      }
+                    />
+                    {s.name}
+                  </label>
+                  {f && STATE_NOTE[f.state] ? (
+                    <span className={`orch-chip ${f.state}`}>{STATE_NOTE[f.state]}</span>
+                  ) : null}
+                  {s.description ? <span className="hint-sm"> {s.description}</span> : null}
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
+          <p className="hint-sm">
+            No skills of your own yet. Write one under Settings → AI → Skills: house rules that hold for every
+            product, such as which materials or datasets to use.
+          </p>
+        )}
+      </section>
+      <section className="orch-form-card">
+        <h4>Rules of this portfolio</h4>
+        <ol className="orch-rule-lines">
+          {lines.map((r, i) => (
+            <li key={r.id ?? `new-${i}`}>
+              <span className="orch-rule-id">{r.id ?? 'new'}</span>
+              <textarea
+                className="orch-input wide"
+                aria-label={`Rule ${r.id ?? i + 1}`}
+                rows={1}
+                maxLength={2000}
+                value={r.text}
+                onChange={(e) =>
+                  setLines(lines.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))
+                }
+                onBlur={() => void write(chosen, lines)}
+              />
+              <button
+                className="act-icon danger"
+                aria-label={`Remove rule ${r.id ?? i + 1}`}
+                onClick={() => {
+                  const next = lines.filter((_, j) => j !== i)
+                  setLines(next)
+                  void write(chosen, next)
+                }}
+              >
+                <TrashIcon />
+              </button>
+            </li>
+          ))}
+        </ol>
+        <button className="btn sm ico-label" onClick={() => setLines([...lines, { text: '' }])}>
+          <AddIcon /> Rule
+        </button>
         <p className="hint-sm">
-          No skills of your own yet. Write one under Settings → AI → Skills: house rules that hold for every
-          product, such as which materials or datasets to use.
+          One rule per line, such as “Electricity: German consumption mix” or “Caps are polypropylene unless
+          the data says otherwise”. A rule keeps its number when others are removed.
         </p>
-      )}
-
-      <h4>Rules of this portfolio</h4>
-      <ol className="orch-rule-lines">
-        {lines.map((r, i) => (
-          <li key={r.id ?? `new-${i}`}>
-            <span className="orch-rule-id">{r.id ?? 'new'}</span>
-            <textarea
-              className="orch-input wide"
-              aria-label={`Rule ${r.id ?? i + 1}`}
-              rows={1}
-              maxLength={2000}
-              value={r.text}
-              onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
-              onBlur={() => void write(chosen, lines)}
-            />
-            <button
-              className="act-icon danger"
-              aria-label={`Remove rule ${r.id ?? i + 1}`}
-              onClick={() => {
-                const next = lines.filter((_, j) => j !== i)
-                setLines(next)
-                void write(chosen, next)
-              }}
-            >
-              <TrashIcon />
-            </button>
-          </li>
-        ))}
-      </ol>
-      <button className="btn sm ico-label" onClick={() => setLines([...lines, { text: '' }])}>
-        <AddIcon /> Rule
-      </button>
-      <p className="hint-sm">
-        One rule per line, such as “Electricity: German consumption mix” or “Caps are polypropylene unless the
-        data says otherwise”. A rule keeps its number when others are removed.
-      </p>
+      </section>
       {question ? <ConfirmDialog spec={question} onClose={() => setQuestion(null)} /> : null}
     </div>
   )

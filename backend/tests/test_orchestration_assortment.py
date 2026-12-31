@@ -219,6 +219,6 @@ def test_nothing_but_its_route_and_export_reads_the_footprint():
     readers = {p.name for p in src.rglob("*.py") if re.search(
         r"^\s*(?:from .*import .*\bassortment\w*\b|import .*\bassortment|assortment\w*,$)|orchestration\.assortment",
         p.read_text(encoding="utf-8"), re.M)}
-    assert readers == {"assortment_routes.py", "assortment_export.py", "router.py"}, (
+    assert readers == {"assortment_routes.py", "assortment_chart.py", "assortment_export.py", "router.py"}, (
         "The assortment's footprint gives sales figures away. It may be shown to a person and nothing else: no "
         "briefing, no filter and no tool's answer may read it.")

@@ -103,9 +103,11 @@ export default function AutoReleased({
         </table>
       </div>
       {shown.length < released.length ? (
-        <button className="link-btn orch-quiet-link" onClick={() => setAll(true)}>
-          Show all {released.length} families
-        </button>
+        <div className="orch-more">
+          <button className="link-btn orch-quiet-link" onClick={() => setAll(true)}>
+            Show all {released.length} families
+          </button>
+        </div>
       ) : null}
     </section>
   )

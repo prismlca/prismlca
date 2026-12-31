@@ -231,7 +231,7 @@ export default function WorkOrdersTab({
           </div>
         ) : null}
         {!order ? (
-          <p className="empty">
+          <p className="orch-empty">
             A work order changes many models at once: choose the products with a filter, say what should
             change, look at the dry run, then start it.
           </p>

@@ -19,6 +19,7 @@ from prism_lca.orchestration import (
     family_report,
     references,
     results,
+    results_chart,
     results_export,
     returning,
     review,
@@ -220,6 +221,12 @@ def results_table(
 ) -> dict:
     """``family=`` (empty) lists the products without a family."""
     return results.table(portfolio_id, q=q, family=family, offset=offset, limit=limit)
+
+
+@router.get("/portfolios/{portfolio_id}/results/chart", summary="Every product's result for one indicator, for the chart")
+def results_chart_data(portfolio_id: str, method: str | None = Query(default=None, max_length=2000)) -> dict:
+    """``method``: an indicator's key, else the lead indicator."""
+    return results_chart.chart(portfolio_id, method)
 
 
 # A GET: exporting writes nothing here, so it works while a run holds the workspace.

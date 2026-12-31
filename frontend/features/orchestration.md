@@ -228,7 +228,10 @@ page writes a model.
   beside it) or, without a calculated range, with its input's share of it);
   then the worker's summary, in its own words), the lead result, the worker's own score, "Open the model
   <product>", "Accept <product>", "Select <product> for accepting".
-- Results tab: "Spread per family" (median, lowest and highest of the lead indicator, per piece as built,
+- Results tab: tiles ("Products with a result", "Models" by state, "Review priority" by light), then the chart
+  "Results by family": one dot per product, the family's median as a line and its literature range where it has one, families
+  by name; the indicator and the basis (per piece as built, per kg …) are chosen over it, a click on a dot opens the
+  model, and the button beside them saves the picture as PNG. Then "Spread per family" (median, lowest and highest of the lead indicator, per piece as built,
   per kg, per l and "Per other unit" — per m² or m where the data declare the content as an area or a length,
   per wash load or piece where they declare it only as a count, one spread per unit; a model whose delivered quantity
   is confirmed wrong is in none of these, and its family says "<n> not per kg, l or other unit") and "Results per product" (each indicator; a product without a result says why; 100
@@ -243,13 +246,17 @@ page writes a model.
   tolerance", "Research missing literature ranges" and "Research <family>" ("Research <family> again" once it was): each first shows the "Research
   preview" (what the search is told for each family, never a brand or product name, the families left out with
   why, and the expected cost), and only "Start the research" sends anything.
-- Assortment tab: the footprint of everything sold — units sold times the result per piece. "Indicator" (the lead
+- Assortment tab: the footprint of everything sold — units sold times the result per piece — or, with "One of each"
+  instead of "Units sold", of one piece of every product; without units sold it opens on "One of each". "Where the
+  footprint comes from" draws the tree below the open node as a "Treemap" or a "Sunburst" (a click on a category or
+  family opens it; the button beside them saves a PNG), "Largest products" lists the heaviest with their share and the running
+  total, and "Footprint against revenue" sets both shares side by side over the products that have both. "Indicator" (the lead
   one first), the tiles "Footprint of the units sold", "Products in the sum", "Per revenue" and "Per kg or l sold", what is
   left out and why, and the file, column and day the units come from. "Contributions": the nodes of the product tree
   below the open one, the largest first, each with "Open <node>"; "Place in the assortment" leads back up. "Products
   here": the products placed directly in the open node, 100 a page, each with its units, its result per unit sold, or
   why it is not in the sum; "size in doubt" instead of a ratio where the delivered quantity is confirmed wrong. "Export XLSX" and "Export CSV" hold sales figures, which the results export never does.
-  Without a delivery that has a "Units sold" column the tab says how to bring one in.
+  Without a delivery that has a "Units sold" column the tab counts one of each and says how to bring one in.
 - Versions tab ("Versions"): the whole portfolio kept under a name, saved by hand only. "Save version …" (off until a
   model is finished) asks for "Version name" (suggested: the next number with the year, "v2_2026") and "Version note",
   says how many finished models it keeps, and shows how many are read while it saves; until then nothing in the workspace
@@ -452,7 +459,7 @@ node scripts/control-prism.mjs click "role=tab:Results"
 node scripts/control-prism.mjs wait visible "role=table:Spread per family"
 ```
 
-Open the assortment (says how to bring units sold in until a list has the column):
+Open the assortment (one empty card until a model has a result; without units sold it counts one of each):
 
 ```sh
 node scripts/control-prism.mjs click "role=tab:Assortment"

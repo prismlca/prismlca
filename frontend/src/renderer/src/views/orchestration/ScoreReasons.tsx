@@ -32,17 +32,19 @@ export default function ScoreReasons({ reasons }: { reasons: Reason[] | null | u
       {shown.map((r, i) => (
         <li key={`${r.signal}-${i}`}>
           <span className="orch-reason-points">{r.points ? `+${r.points}` : ''}</span>
-          <b>{SIGNAL_LABEL[r.signal] ?? r.signal}</b>
-          {r.detail ? <span className="orch-reason-detail"> {r.detail}</span> : null}
-          {r.items?.length ? (
-            <ul className="orch-reason-items" aria-label={SIGNAL_LABEL[r.signal] ?? r.signal}>
-              {r.items.map((it, j) => (
-                <li key={j}>
-                  <span className="orch-reason-item-label">{it.label}</span> {it.text}
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          <div>
+            <b>{SIGNAL_LABEL[r.signal] ?? r.signal}</b>
+            {r.detail ? <span className="orch-reason-detail"> {r.detail}</span> : null}
+            {r.items?.length ? (
+              <ul className="orch-reason-items" aria-label={SIGNAL_LABEL[r.signal] ?? r.signal}>
+                {r.items.map((it, j) => (
+                  <li key={j}>
+                    <span className="orch-reason-item-label">{it.label}</span> <span>{it.text}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
         </li>
       ))}
     </ul>

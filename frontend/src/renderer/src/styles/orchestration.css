@@ -475,3 +475,152 @@ textarea.orch-input { resize: vertical; line-height: 1.45; }
 .orch-doubt-note { margin: 4px 0 0; }
 .orch-doubt-note.suspected { color: var(--wait); }
 .orch-doubt-note.wrong { color: var(--bad); }
+
+/* -- charts of the assortment and the results (AssortmentCharts.tsx, ResultsOverview.tsx) -- */
+.orch-charts { flex: none; display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr); gap: 12px; }
+.orch-chart-card { min-width: 0; display: flex; flex-direction: column; padding: 10px 12px 12px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--r-md); }
+.orch-chart-card h4 { margin: 0; }
+.orch-chart-card > .hint-sm { margin: 3px 0 8px; }
+.orch-chart-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.orch-charts.three .orch-chart-main { grid-row: span 2; }
+.orch-tree-chart { flex: 1; min-height: 440px; }
+.orch-bars { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sec); }
+.orch-bars th { padding: 0 0 4px 10px; font-size: var(--fs-label); font-weight: 600; color: var(--muted); text-align: right; }
+.orch-bars th:first-child { width: 48%; padding-left: 0; text-align: left; }
+.orch-bars th:nth-child(2) { width: 25%; }
+.orch-bars.pair th:first-child { width: 34%; }
+.orch-bars.pair th:nth-child(2) { width: auto; }
+.orch-bars.pair th:last-child { width: 58px; }
+.orch-bars td { padding: 4px 0 0 10px; text-align: right; vertical-align: top; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.orch-bars td:first-child { padding-left: 0; text-align: left; }
+.orch-bars td:first-child > :first-child { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.orch-bars .orch-bar { height: 5px; margin: 3px 0 2px; }
+.orch-bars.pair td { padding-top: 5px; line-height: 1.25; }
+.orch-bars.pair td:first-child { overflow: hidden; text-overflow: ellipsis; }
+.orch-bars.pair td:last-child { font-size: var(--fs-label); }
+.orch-bars.pair td:last-child span { display: block; color: var(--muted); }
+.orch-bars.pair .orch-bar { height: 6px; margin: 4px 0; }
+.orch-sr th { height: 0; padding-top: 0; padding-bottom: 0; line-height: 0; font-size: 0; }
+/* By the room of the page, not of the window: the picture takes the full width, the lists stand under it. */
+.orch-results { container-type: inline-size; container-name: orchresults; }
+@container orchresults (max-width: 1250px) {
+  .orch-charts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); }
+  .orch-charts .orch-chart-main { grid-column: 1 / -1; grid-row: auto; }
+  .orch-charts.three .orch-chart-main { grid-row: auto; }
+}
+.orch-bar .bad, .orch-legend .bad { background: var(--bad); }
+.orch-bar .wait { background: var(--border-strong); }
+.orch-legend .held { background: color-mix(in srgb, var(--navy) 35%, var(--surface-3)); }
+.orch-legend .dot { border-radius: 50%; }
+.orch-legend .median { width: 2px; height: 11px; margin: 0 6px 0 3px; vertical-align: -1px; background: var(--text); }
+.orch-legend .range { width: 14px; opacity: .4; }
+.orch-chart-card > .orch-legend { margin: 6px 0 4px; }
+
+/* -- one rhythm for the pages of the mode ---------------------------------------------------------------- */
+/* Every page starts at the same distance from the tab line, and its parts stand 12px apart. */
+.orch-review, .orch-results, .orch-wo-list, .orch-wo-main, .orch-board { padding-top: 12px; }
+.orch-results > *, .orch-review > * { flex: none; }
+.orch-results > .orch-tiles, .orch-results > .orch-crumbs { margin: 0; }
+.orch-results > .orch-tiles { border-radius: var(--r-md); }
+.orch-version-strip { top: -12px; }
+.orch-review > .orch-board-section, .orch-results > .orch-board-section { padding: 10px 12px 12px; }
+/* A hint inside a line of controls sits on the line; over a table or a list it keeps its distance. */
+.orch-view :is(.orch-review-bar, .orch-review-row, .orch-filters, .orch-wo-row, .orch-wo-head, .orch-card-head, .orch-knowledge-bar, .orch-supplier, .orch-legend) > .hint-sm { margin: 0; }
+.orch-view h4 + .hint-sm { margin-top: 0; }
+.orch-view .hint-sm:has(+ :is(.orch-table, .orch-table-wrap, .orch-review-list)) { margin-bottom: 8px; }
+.orch-results .orch-table-wrap { border-radius: var(--r-sm); }
+.orch-results .orch-table.compact { width: 100%; }
+.orch-notes { display: flex; flex-direction: column; gap: 3px; }
+.orch-notes .hint-sm, .orch-results .orch-note { margin: 0; }
+.orch-results .orch-note { padding: 8px 12px; border: 0; border-radius: var(--r-md); cursor: default; }
+/* A page with nothing on it yet: the same card as before the first portfolio. */
+.orch-empty { box-sizing: border-box; width: min(560px, 100%); flex: none; margin: 40px auto; padding: 24px 28px; text-align: center; color: var(--muted);
+  font-size: var(--fs-body); line-height: 1.55; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); }
+
+/* Products: the ticked rows are seen, and the pilot mark on the open one too. */
+.orch-table tbody tr.picked:not(.on) { background: color-mix(in srgb, var(--navy-soft) 45%, var(--surface)); }
+.orch-table tbody tr.on .orch-chip.pilot { background: var(--surface); }
+.orch-selection .orch-select { max-width: 240px; }
+.orch-run-head .link-btn { font-size: var(--fs-sec); }
+
+/* The review queue as one list with lines between, not a box each. */
+.orch-review-list { gap: 0; border: 1px solid var(--border); border-radius: var(--r-sm); }
+.orch-review-list > .orch-review-item { padding: 5px 10px; border: 0; border-radius: 0; }
+.orch-review-list > .orch-review-item + .orch-review-item { border-top: 1px solid var(--border); }
+.orch-review-list > .orch-review-item:hover { background: var(--surface-2); }
+.orch-review-list > .orch-review-item.open { padding-bottom: 12px; background: var(--surface-2); }
+.orch-review-row .orch-chip { margin-left: 0; }
+.orch-review-row .orch-light { min-width: 22px; }
+.orch-accept { color: var(--green-ink); border-color: color-mix(in srgb, var(--green-ink) 45%, var(--border)); }
+.orch-accept:hover:not(:disabled) { background: var(--green-soft); }
+.orch-review-more { max-width: 120ch; }
+.orch-review-more .orch-pilot-summary { max-width: none; margin: 0; font-size: var(--fs-sec); line-height: 1.5; }
+.orch-review-summary h5 { margin: 10px 0 2px; font-size: var(--fs-sec); font-weight: 600; }
+/* Why a priority: the points in a column of their own, the text beside them; what a reason counts, aligned. */
+.orch-reasons > li { display: flex; gap: 8px; margin: 5px 0; line-height: 1.45; }
+.orch-reasons > li > div { flex: 1; min-width: 0; }
+.orch-reason-points { flex: none; width: 28px; text-align: right; }
+.orch-reason-items { margin: 2px 0 0; }
+.orch-reason-items li { display: flex; gap: 8px; }
+.orch-reason-item-label { flex: none; min-width: 112px; }
+.orch-detail .orch-reason-item-label { min-width: 0; }
+.orch-run-tasks td .orch-chip { vertical-align: 0; }
+.orch-run-database { margin-left: 6px; color: var(--muted); }
+
+/* Reference values: a question before money is spent, and the studies inside their column. */
+.orch-ask { margin: 10px 0; padding: 10px 14px 12px; background: var(--navy-soft); color: var(--navy); border-radius: var(--r-sm); font-size: var(--fs-sec); line-height: 1.5; }
+.orch-ask p { margin: 0 0 6px; max-width: 120ch; }
+.orch-ask ul { margin: 0 0 10px; padding-left: 18px; }
+.orch-ask-actions { display: flex; gap: 8px; }
+.orch-inline-field { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: var(--fs-sec); }
+.orch-inline-field .orch-input.num { width: 60px; }
+.orch-review-bar + .orch-references { margin-top: 10px; }
+.orch-references td { vertical-align: top; white-space: normal; }
+.orch-references td:nth-child(2) { width: 50%; }
+.orch-references td:last-child { text-align: right; white-space: nowrap; }
+.orch-reference-detail { margin-top: 2px; font-size: var(--fs-sec); overflow-wrap: anywhere; }
+.orch-reference-detail > summary { color: var(--muted); cursor: pointer; }
+.orch-reference-studies { margin: 6px 0; padding-left: 18px; }
+.orch-reference-studies li { margin: 4px 0; }
+.orch-reference-studies .link-btn { text-align: left; }
+
+/* Profile, rules and knowledge: a card per group, the scrollbar at the edge of the page. */
+.orch-profile, .orch-knowledge-tab { padding-top: 12px; }
+.orch-profile { max-width: none; }
+.orch-profile > *, .orch-rules > * { box-sizing: border-box; max-width: 860px; }
+.orch-rules { max-width: none; padding-top: 0; }
+.orch-profile > .orch-rev, .orch-rules > .orch-rev { margin: 0 0 10px; }
+.orch-form-card { margin-bottom: 12px; padding: 12px 16px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+.orch-form-card h4 { margin: 0 0 6px; }
+.orch-knowledge { box-sizing: border-box; max-width: 1240px; padding: 12px 16px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+.orch-knowledge > h4:first-child { margin-top: 0; }
+.orch-knowledge-tab { padding-left: 2px; padding-right: 2px; }
+.orch-knowledge-tab > .orch-rules { padding-left: 0; padding-right: 0; }
+.orch-knowledge-tab > .orch-rules > * { max-width: 1240px; }
+.orch-card-table > .orch-table :is(th, td):first-child { padding-left: 12px; }
+.orch-view .orch-board-section > .hint-sm:first-child { margin-top: 0; }
+.orch-thresholds > .hint-sm { margin: 0; }
+/* What a row adds under its name stands under the name, past the box to tick and the light. */
+.orch-review-item > :is(.orch-reference-line, .hint-sm, .orch-pilot-summary, .orch-doubt-note, .orch-after-build) { margin-left: 61px; }
+.orch-review-item > .orch-review-more { margin-left: 61px; }
+/* The product panel is narrow: what a reason counts runs on as text instead of in two columns. */
+.orch-detail .orch-reason-items li { display: block; margin: 3px 0; }
+.orch-detail .orch-reason-item-label { display: inline; font-weight: 600; }
+/* Messages stand between the parts of a page as cards of their own, not as a bar glued to the next one. */
+.orch-view :is(.wb-error, .wb-note) { border-bottom: 0; border-radius: var(--r-md); padding: 8px 12px; }
+.orch-view :is(.orch-products, .orch-profile, .orch-rules, .orch-knowledge) > :is(.wb-error, .wb-note) { margin-bottom: 10px; }
+/* Controls over a page keep to one line at the usual window width, and no table makes the page wider than it is. */
+.orch-review-bar > .orch-select, .orch-chart-head > .orch-select { max-width: 380px; }
+.orch-results .orch-review-bar > .hint-sm:first-child { flex: 1 1 240px; }
+.orch-results .orch-table.compact td { white-space: normal; }
+.orch-results > .orch-board-section > .orch-table, .orch-references { overflow-wrap: break-word; }
+/* With a product open beside them, the tree and the panel give the table what it needs, and the search keeps its room. */
+.orch-products { container-type: inline-size; container-name: orchpage; }
+.orch-filters { flex-wrap: wrap; }
+.orch-filters input[type="search"] { flex-basis: 180px; }
+@container orchpage (max-width: 1150px) {
+  .orch-body:has(> .orch-detail) .orch-tree { width: 180px; }
+  .orch-body > .orch-detail { width: 320px; }
+}
+.orch-product-table td.orch-name { min-width: 150px; overflow-wrap: break-word; }

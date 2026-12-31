@@ -82,7 +82,7 @@ export default function ProductTable(p: Props): JSX.Element {
           {p.rows.map((r) => (
             <tr
               key={r.id}
-              className={`${p.openId === r.id ? 'on' : ''}${r.delivery === 'missing' ? ' missing' : ''}`}
+              className={`${p.openId === r.id ? 'on' : ''}${p.selected.has(r.id) ? ' picked' : ''}${r.delivery === 'missing' ? ' missing' : ''}`}
               onClick={() => p.onOpen(r.id)}
             >
               <td className="orch-check" onClick={(e) => e.stopPropagation()}>

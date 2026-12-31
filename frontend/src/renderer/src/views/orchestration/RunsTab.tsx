@@ -49,7 +49,9 @@ export default function RunsTab({ portfolioId, onGoToChat }: Props): JSX.Element
 
   if (!run)
     return (
-      <p className="empty">No batch run yet. Select products on the Products tab and choose Build models.</p>
+      <p className="orch-empty">
+        No batch run yet. Select products on the Products tab and choose Build models.
+      </p>
     )
 
   const orchestration = window.prism.orchestration

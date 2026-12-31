@@ -344,6 +344,12 @@ export const reviewApi = {
     ),
   clearSupplier: (productId: string) =>
     api<{ supplier: null }>('DELETE', `${BASE}/products/${encodeURIComponent(productId)}/supplier-value`),
+  /** Every product's result for one indicator (null: the lead one), for the chart. */
+  resultsChart: (portfolioId: string, method: string | null) =>
+    api<ResultsChartData>(
+      'GET',
+      `${pf(portfolioId)}/results/chart${method ? `?${new URLSearchParams({ method })}` : ''}`
+    ),
   /** A page of the products with their results; `family: ''` = products without a family. The spread per
    * family and the indicators always cover the whole portfolio. */
   results: (
@@ -369,6 +375,33 @@ export const reviewApi = {
 }
 
 /** A method as the page names it: its last two parts, the whole in the title. */
+export interface ResultPoint {
+  product_id: string
+  name: string
+  family: string | null
+  state: string
+  light: Light | null
+  model: string | null
+  chat_id: string | null
+  /** As built, in the chart's unit. */
+  score: number
+  per_quantity: { value: number; basis: string } | null
+}
+
+export interface ResultsChartData {
+  methods: string[][]
+  method_keys: string[]
+  method: string | null
+  unit: string
+  products: number
+  states: Record<string, number>
+  lights: Partial<Record<Light, number>>
+  points: ResultPoint[]
+  /** Products whose result is in a unit the axis does not have. */
+  other_unit: number
+  ranges: { family: string; basis: string; low: number | null; high: number | null; studies: number }[]
+}
+
 export const methodName = (m: string[] | null | undefined): string =>
   m && m.length ? m.slice(-2).join(' › ') : ''
 
