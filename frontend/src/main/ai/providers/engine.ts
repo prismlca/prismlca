@@ -160,7 +160,6 @@ export async function* runChatStream<S>(
   opts: StreamChatOpts,
   key: string
 ): AsyncGenerator<StreamEvent> {
-  const { url, headers, body } = transport.buildRequest(opts, key)
   // Stop ends the wait as well as the ceiling does; only Stop ends it quietly.
   const waitSignal =
     opts.budget && opts.signal ? AbortSignal.any([opts.signal, opts.budget]) : (opts.budget ?? opts.signal)
@@ -185,7 +184,11 @@ export async function* runChatStream<S>(
     try {
       if (opts.signal?.aborted) return
       if (opts.budget?.aborted) throw failed?.error ?? new AiProviderError(BUDGET_SPENT, 'aborted')
-      outcome = yield* sendOnce(transport, opts, { url, headers, body }, randomUUID())
+      // Built here and not once up front: a request may have waited minutes, and what the user switched off
+      // meanwhile must not go out with it. Nothing changed, nothing differs: the builders are pure, so the
+      // text stays the same byte for byte and the provider's prompt cache holds.
+      opts.beforeSend?.()
+      outcome = yield* sendOnce(transport, opts, transport.buildRequest(opts, key), randomUUID())
     } finally {
       release()
     }

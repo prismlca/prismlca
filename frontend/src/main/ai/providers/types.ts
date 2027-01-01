@@ -338,6 +338,10 @@ export interface StreamChatOpts {
    *  when absent). A caller with a clock of its own passes less than that clock, so its deadline never
    *  fires in the middle of a pause and reads as "out of time" when the network was the trouble. */
   retry?: Partial<RetryWindows>
+  /** Called right before every attempt, once all waiting is over and before its request is built: the last
+   *  moment to take out of `messages` what may no longer be sent. Changes the message objects in place,
+   *  because a continued reply (client.ts) sends them in a list of its own. */
+  beforeSend?: () => void
 }
 
 export interface TranscribeOpts {
