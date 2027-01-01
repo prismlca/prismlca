@@ -108,3 +108,11 @@ export function photoStub(text: string): string | null {
     ? `[The product photo was set aside to fit the context and cannot be shown again. ${STILL}`
     : null
 }
+
+/** For `StreamChatOpts.beforeSend`: asks the switch before every attempt of a request, because one may have waited
+ *  minutes for the provider since the last, and takes the photos out once it is off. */
+export function photoGuard(messages: ChatMessage[], allowed: (() => boolean) | undefined): () => void {
+  return () => {
+    if (allowed?.() === false) dropPhotos(messages)
+  }
+}
