@@ -172,8 +172,9 @@ function recheckBlock(w: WorkOrderBrief, model: string): string {
     '  ["K-0005"], ["profile: system boundary"] or ["rule R3"]: a person resolves it there. Name only what says',
     '  the opposite. An entry that is unclear for another reason (data are missing, it can be read two ways, it',
     '  does not fit the product data) contradicts none of these: leave conflicts_with out.',
-    'Where the model has a different value already: one the product data or the profile gives stays, and the',
-    'entry is "unclear"; any other (an assumption, an earlier choice) gives way to the entry.',
+    "Where the model has a different value already: one the product data, the product's photo or the profile gives",
+    'stays, and the entry is "unclear"; so does a material the model assumes from the form on the photo. Any other',
+    '(an assumption, an earlier choice) gives way to the entry.',
     ...((w.knowledge ?? []).some((k) => Array.isArray(k.notes) && k.notes.length)
       ? [
           "A person's note under an entry says how it goes together with what it seemed to contradict: follow it."
