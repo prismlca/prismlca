@@ -40,6 +40,7 @@ import { maintenance } from './maintenanceRecords'
 import { KnowledgeShown, type ShownEntry } from './knowledgeShown'
 import { collectSignals, type Measured } from './reviewSignals'
 import { workerPhoto } from './photos/workerPhoto'
+import { copiedInProgress } from './precedentBriefing'
 import { provision } from './provision'
 import { providerFault } from './providerFault'
 import { attempts, tasks, type Briefing, type Profile, type TaskRecord } from './runRecords'
@@ -255,7 +256,8 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
       // The profile's review model runs review_model; without one (or one of another provider), Settings'.
       review: modelForActive(profile.roles?.review) || undefined
     }))
-    const photo = await workerPhoto(api, b.product)
+    const copy = copiedInProgress(b)
+    const photo = await workerPhoto(api, b.product, copy?.product_id)
     const seesPhoto = !!photo && findModel(roles.model, env.provider).vision
     // What a person asks for in an order of their own; one the program wrote names no value of a photo.
     const order = b.work_order?.origin === 'user' ? b.work_order.intent || b.work_order.title : undefined
@@ -280,7 +282,7 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
           answersEntries: changed.length > 0,
           wroteEntry: env.wroteEntry,
           copiedConcerns: copied,
-          ...(b.start?.strategy === 'copy' && b.start.precedent && !b.work_order && !b.outdated && !b.revision
+          ...(copy
             ? {
                 discardCopy: discarder({
                   api,

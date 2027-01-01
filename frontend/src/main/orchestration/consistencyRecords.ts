@@ -33,6 +33,7 @@ export type Refused = { refused: string; code: string; entries: KnowledgeEntry[]
 export interface Precedent {
   binding_id: string
   database: string
+  product_id?: string
   product: string | null
   family: string
   state: string

@@ -7,8 +7,16 @@
  * Text a model reads, so English, and tested on a model before it changed.
  */
 import type { Precedent, TaskStart } from './consistencyRecords'
+import type { Briefing } from './runRecords'
 
 const MAX_ITEMS = 30
+
+/** The released model this one is a copy of, while it is still being built from it: nothing for a model that was handed
+ *  in already (a work order, an outdated model, a revision), which is this product's own by then. */
+export function copiedInProgress(b: Briefing): Precedent | undefined {
+  if (b.start?.strategy !== 'copy' || b.work_order || b.outdated || b.revision) return undefined
+  return b.start.precedent
+}
 
 function origin(p: Precedent): string {
   const who = p.product ? `the model of “${p.product}”` : 'a model'
