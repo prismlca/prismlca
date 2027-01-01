@@ -1417,6 +1417,22 @@ describe('errors', () => {
     expect(anthropicTransport.retryable(429, '')).toBe(true)
   })
 
+  it('treats a reached spending limit as billing and says when access returns', () => {
+    const body = (message: string): string =>
+      JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message } })
+    const limit = body(
+      'You have reached your specified API usage limits. You will regain access on 2030-02-01 at 00:00 UTC.'
+    )
+    const e = anthropicTransport.translateStatus(400, limit)
+    expect(e.code).toBe('credits')
+    expect(e.message).toContain('access returns on 2030-02-01 at 00:00 UTC. Raise it')
+    expect(anthropicTransport.retryable(400, limit)).toBe(false)
+    const workspace = 'You have reached your specified workspace API usage limits.'
+    expect(anthropicTransport.translateStatus(400, body(workspace)).code).toBe('credits')
+    // A request that is only too large for some limit is no billing stop.
+    expect(err(400, 'invalid_request_error', 'max_tokens is above the limit').code).toBe('http')
+  })
+
   it('retries an overloaded API before the first byte', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.useFakeTimers({ toFake: ['setTimeout'] })
