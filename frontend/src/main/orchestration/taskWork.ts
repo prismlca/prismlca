@@ -257,6 +257,8 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
     }))
     const photo = await workerPhoto(api, b.product)
     const seesPhoto = !!photo && findModel(roles.model, env.provider).vision
+    // What a person asks for in an order of their own; one the program wrote names no value of a photo.
+    const order = b.work_order?.origin === 'user' ? b.work_order.intent || b.work_order.title : undefined
     const ctx = headlessContext({
       // The turn's tools write through this one: a rewritten comment keeps its assumption blocks.
       api: keepingBlocks(api, task.id),
@@ -304,7 +306,7 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
         b.work_order ? null : profile,
         b.role !== 'follower',
         b.built_under,
-        seesPhoto
+        seesPhoto ? { product: b.product, order } : undefined
       ),
       skills,
       preferredBackground: profile.background?.database || undefined
@@ -317,7 +319,7 @@ export async function workTask(env: TaskEnv, task: TaskRecord): Promise<TaskOutc
       activeDb: db,
       history,
       userText: text,
-      photo,
+      photo: photo && { ...photo, ordered: !!order },
       maxCostUsd: left,
       webSearch: web,
       webSearchAllowed: web,

@@ -12,6 +12,7 @@ import { getSettings } from '../settings'
 import { copiedTextsFirst } from './copiedTexts'
 import { EntryObjections } from './entryObjections'
 import { reviewFrame } from './reviewFrame'
+import { photoSection, type PhotoSeen } from './reviewPhoto'
 import { rangeCheck } from './reviewReference'
 import { tasks, type Briefing, type Profile } from './runRecords'
 import { orchestrationTool, type ToolDeps } from './tool'
@@ -83,11 +84,12 @@ function splitAfterFirstRule(rules: string): [string, string] {
  * been built under an earlier one, and is to leave alone what it was not sent for — a reviewer told to hold
  * today's settings against that model would send the worker after the rest. Its reviews are told the settings the
  * model was built under instead (`builtUnder`): without any, the reviewer takes them for this model's own choices, and
- * the goal, word for word the same in every model, was the gravest finding of nearly every work order.
+ * the goal, word for word the same in every model, was the gravest finding of nearly every work order. Where no
+ * settings are on record either, they still hear of the photo.
  *
  * Every review also knows what was read and reviewed before this chat (`reviewPast`).
  *
- * `photo`: the worker sees a photo of the product, which its reviewer does not and has to know.
+ * `photo`: the worker sees a photo of the product, which its reviewer does not and has to know (reviewPhoto.ts).
  *
  * A pilot's reviews are also asked about the knowledge entries it wrote (`pilot`; entryObjections.ts).
  */
@@ -96,13 +98,15 @@ export function batchPolicy(
   profile: Profile | null,
   pilot = false,
   builtUnder: Briefing['built_under'] = null,
-  photo = false
+  photo?: PhotoSeen
 ): UnattendedPolicy {
   const frame = profile
     ? reviewFrame(profile, deps.rules.rules, photo)
     : builtUnder
       ? reviewFrame(builtUnder.profile, builtUnder.rules, photo)
-      : null
+      : photo
+        ? { text: photoSection(photo), tags: {} }
+        : null
   const objections =
     profile && frame && pilot && deps.knowledge && !deps.recheck
       ? new EntryObjections(deps.api, deps, frame.tags)

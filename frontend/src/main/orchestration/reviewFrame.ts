@@ -24,6 +24,7 @@
  */
 import { asSold } from './asSold'
 import { allowedSources } from './briefing'
+import { photoSection, type PhotoSeen } from './reviewPhoto'
 import type { Briefing, Profile } from './runRecords'
 
 const GATE_BOUNDARIES = new Set(['cradle-to-gate', 'gate-to-gate'])
@@ -95,18 +96,12 @@ export function frameSettings(p: Profile, rules: Briefing['rules']['rules'] = []
     .map(([name, words, v], i) => ({ tag: `S${i + 1}`, name, line: `- [S${i + 1}] ${words}: ${v}` }))
 }
 
-/** The builder had a photo of the product and the reviewer has none: without this, a pack read off it looks invented. */
-const PHOTO =
-  "The builder also had the product's photo, which you do not see. The form of the pack taken from it (source " +
-  '"product photo") is delivered data: do not call it unsourced or ask for proof. A photo shows no mass, no ' +
-  'exact material and nothing inside a closed pack: one of these given with the photo as its only source is a finding.'
-
 /** The dossier's section about the run, and the short name of each setting by its tag — recorded with the
  *  review, so what a tag meant stays readable after the profile has changed. */
 export function reviewFrame(
   p: Profile,
   rules: Briefing['rules']['rules'] = [],
-  photo = false
+  photo?: PhotoSeen
 ): { text: string; tags: Record<string, string> } {
   const settings = frameSettings(p, rules)
   const text = [
@@ -126,7 +121,7 @@ export function reviewFrame(
       'from one — another functional unit, a stage outside the boundary, a source that is not allowed, a ' +
       'default used although the product has the value, a text that claims more than the goal above — is a ' +
       'finding of its own, in the group it deserves. So is every error in what the builder did within them.',
-    ...(photo ? [PHOTO] : [])
+    ...(photo ? [photoSection(photo)] : [])
   ].join('\n')
   return { text, tags: Object.fromEntries(settings.map((s) => [s.tag, s.name])) }
 }
