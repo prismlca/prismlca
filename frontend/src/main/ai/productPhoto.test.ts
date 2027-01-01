@@ -38,6 +38,24 @@ describe('photoParts', () => {
     expect(JSON.stringify(messages)).toBe(once)
   })
 
+  it('puts the copied product’s photo beside the own one, and takes both out together', () => {
+    const both = photoParts({ ...PHOTO, copiedFrom: 'COPY' }, { vision: true })
+    expect(both.map((p) => p.type)).toEqual(['image_url', 'text', 'image_url', 'text'])
+    expect(both[2]).toEqual({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,COPY' } })
+    expect(both[3].text).toContain('not of yours')
+    expect(photoParts({ ...PHOTO, copiedFrom: 'COPY' }, { vision: false })).toHaveLength(1)
+    expect(stubForPartText(String(both[3].text))).toContain('set aside')
+    const attached = { type: 'image_url', image_url: { url: 'data:image/png;base64,AA' } }
+    const messages = [
+      { role: 'user', content: [{ type: 'text', text: 'briefing' }, ...both, attached] }
+    ] as ChatMessage[]
+    dropPhotos(messages)
+    const left = JSON.stringify(messages)
+    expect(left).not.toMatch(/9j|COPY|copied model/)
+    expect(messages[0].content).toHaveLength(3)
+    expect(messages[0].content).toContainEqual(attached)
+  })
+
   it('leaves the briefing standing when the context is compacted', () => {
     const briefing = '<product id="p1">cat food</product>'
     const messages = [

@@ -10,6 +10,10 @@
  * state, then the photo, then everything taken from other products. A photo comes after the text because it may show
  * an older pack, another variety or another size.
  *
+ * A model that began as a copy comes with the photo of the product it was copied from, too. The copy says what was seen
+ * on THAT photo in a dozen texts ("the product photo shows a seamed rim"), and a worker that has only its own picture
+ * reads the same into it; with the two side by side it sees where the packs differ.
+ *
  * The caption's first line is what the compaction recognises (contextBudget.ts): the picture goes, the briefing in the
  * same message stays.
  *
@@ -25,9 +29,18 @@ export interface ProductPhoto {
   current: boolean
   /** The attempt carries out a person's work order, which may ask for the photo's value against the data. */
   ordered?: boolean
+  /** The photo of the product whose model this one is a copy of, as a JPEG like the other. */
+  copiedFrom?: string
 }
 
 const FIRST = '[photo of the product]'
+const COPIED = "[photo of the copied model's product]"
+
+const COPIED_CAPTION = [
+  COPIED,
+  'The picture above is the photo of the product your model was copied from, not of yours. Use it for one thing: to see ' +
+    'where the two packs differ in form, build and closure. Nothing printed on it is data for your product.'
+].join('\n')
 
 /** What stays of the caption when the picture goes: a later edit must not turn the order of what counts around. */
 const STILL =
@@ -85,7 +98,13 @@ export function photoParts(
     ]
   return [
     { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${photo.data_b64}` } },
-    { type: 'text', text: caption(photo) }
+    { type: 'text', text: caption(photo) },
+    ...(photo.copiedFrom
+      ? [
+          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${photo.copiedFrom}` } },
+          { type: 'text', text: COPIED_CAPTION }
+        ]
+      : [])
   ]
 }
 
@@ -94,16 +113,23 @@ export function photoParts(
 export function dropPhotos(messages: ChatMessage[]): void {
   for (const m of messages) {
     if (!Array.isArray(m.content)) continue
-    const at = m.content.findIndex((p) => typeof p.text === 'string' && p.text.startsWith(FIRST))
-    if (at < 0) continue
-    m.content = m.content.flatMap((p, i) =>
-      i === at ? [{ type: 'text', text: OFF }] : i === at - 1 && p.type === 'image_url' ? [] : [p]
-    )
+    const parts = m.content
+    const starts = (i: number, first: string): boolean => {
+      const text = parts[i]?.text
+      return typeof text === 'string' && text.startsWith(first)
+    }
+    if (!parts.some((_, i) => starts(i, FIRST) || starts(i, COPIED))) continue
+    m.content = parts.flatMap((p, i) => {
+      if (starts(i, FIRST)) return [{ type: 'text', text: OFF }]
+      if (starts(i, COPIED)) return []
+      return p.type === 'image_url' && (starts(i + 1, FIRST) || starts(i + 1, COPIED)) ? [] : [p]
+    })
   }
 }
 
 /** What stands for the photo once it is compacted away, or null when the text is not its caption. */
 export function photoStub(text: string): string | null {
+  if (text.startsWith(COPIED)) return "[The photo of the copied model's product was set aside with it.]"
   return text.startsWith(FIRST)
     ? `[The product photo was set aside to fit the context and cannot be shown again. ${STILL}`
     : null
