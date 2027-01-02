@@ -16,7 +16,7 @@ from test_orchestration_work_orders import _setup as _order_setup
 from test_orchestration_work_orders import _targets
 
 from prism_lca.engine import model_fingerprint, reservation
-from prism_lca.orchestration import briefing, knowledge_recheck, schema, store
+from prism_lca.orchestration import briefing, knowledge_recheck, knowledge_seen, schema, store
 
 
 @pytest.fixture(autouse=True)
@@ -101,6 +101,50 @@ def test_a_publish_records_what_its_worker_was_shown_and_the_rest_stays_open(cli
     with store.writing() as conn:
         conn.execute("UPDATE binding SET product_revision_id = 'other' WHERE id = ?", (first,))
     assert _open(first) == [(cap, 2), (pump, 1), (general, 1)]
+
+
+def test_a_work_order_closes_only_what_its_worker_applied_or_the_model_had_seen(client, project):
+    """Its worker may have been told to change nothing else: an entry it was merely shown is still to be checked."""
+    pid, ids = _setup(client)
+    cap, pump = _entry(client, pid, "Cap material"), _entry(client, pid, "Pump weight")
+    held = _in_hand(client, pid, ids[:1])[0]
+    _publish(client, held, {cap: 1})
+    binding, task = _binding(held["task"]["id"]), held["task"]["id"]
+    late = _entry(client, pid, "Lorry leg")
+    with store.writing() as conn:
+        conn.execute("INSERT INTO work_order (id, portfolio_id, title, origin, state, created_at, updated_at) "
+                     "VALUES ('wo-1', ?, 'Recycled PET', 'user', 'started', '2026-01-01', '2026-01-01')", (pid,))
+        conn.execute("UPDATE run SET work_order_id = 'wo-1' WHERE id = (SELECT run_id FROM task WHERE id = ?)", (task,))
+        # The order came with new product data: what the model had seen is seen again under them.
+        conn.execute("UPDATE knowledge_seen SET product_revision_id = 'older' WHERE binding_id = ?", (binding,))
+        conn.execute("INSERT INTO knowledge_use (knowledge_id, version, binding_id, attempt_id, inherited) "
+                     "VALUES (?, 1, ?, ?, 0)", (pump, binding, held["attempt"]))
+        knowledge_seen.record(conn, binding, task, held["attempt"], {cap: 1, pump: 1, late: 1})
+    assert _open(binding) == [(late, 1)]
+
+    # What a build before this rule recorded for such an order is opened again, and nothing else.
+    with store.writing() as conn:
+        conn.execute("INSERT INTO knowledge_seen (binding_id, knowledge_id, version, how, task_id, product_revision_id, "
+                     "family_key, at) SELECT b.id, ?, 1, 'shown', ?, b.product_revision_id, p.family_key, '2026-01-01' "
+                     "FROM binding b JOIN product p ON p.id = b.product_id WHERE b.id = ?", (late, task, binding))
+    assert _open(binding) == []
+    with store.writing() as conn:
+        # The cap was seen before the order, so it stays. The late entry an earlier order had only shown: no evidence.
+        # A later backup holds the same wrong row as the record.
+        rows = [dict(r) for r in conn.execute("SELECT * FROM knowledge_seen WHERE binding_id = ?", (binding,))]
+        for number, (kind, seen) in enumerate((("before_task", [{**r, "task_id": "t-build"} if r["knowledge_id"] == cap else r
+                                                                for r in rows if r["knowledge_id"] != pump]),
+                                               ("before_restore", rows))):
+            conn.execute("INSERT INTO backup (id, kind, task_id, binding_id, model, birth, content, sha256, binding, "
+                         "results, assumptions, knowledge, created_at, seen) VALUES (?, ?, ?, ?, 'm', 'b', 'c', 's', '{}', "
+                         "'[]', '[]', '[]', '2026-01-01', ?)", (f"bk-{number}", kind, task, binding, json.dumps(seen)))
+    with store.held():
+        raw = sqlite3.connect(store.data_dir() / store.DB_NAME)
+        raw.executescript(next(m for m in schema.MIGRATIONS if "DELETE FROM knowledge_seen" in m))
+        kept = [{s["knowledge_id"] for s in json.loads(r[0])} for r in raw.execute("SELECT seen FROM backup ORDER BY id")]
+        raw.close()
+    assert _open(binding) == [(late, 1)]
+    assert kept == [{cap}, {cap, pump}]
 
 
 def ids_by_name(client, pid) -> dict[str, str]:

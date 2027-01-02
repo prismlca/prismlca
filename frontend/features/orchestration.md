@@ -102,7 +102,9 @@ page writes a model.
   followed", "does not apply" or "unclear", with the reason; the group counts the models with nothing to change, and
   "Which targets" filters by it ("Pre-check: nothing to change (n)"). It is advice until "Leave <n> models out"
   is clicked: then those targets are "Left out" ("No AI worker: the pre-check found nothing to change.") and Start gives them no AI
-  worker (result "Skipped") and counts their entries as seen by the pre-check. "Check all again" and, per target,
+  worker (result "Skipped") and counts their entries as seen by the pre-check. Once every model is checked, "Update the <n>
+  affected models…" does both in one: it leaves those out and asks to start the AI worker on the rest; cancelling the
+  question puts them back. "Check all again" and, per target,
   "Check <product> after all" take it back before the start; a new dry run keeps it. A verdict, and what was left out
   on its word, goes when the model, its product data, its family or the entry changes. Start asks like
   any order whose targets go to the AI worker. After the run each target's result lists "What the AI worker
@@ -679,7 +681,8 @@ node scripts/control-prism.mjs wait text "css=.modal-backdrop" "was removed"
   unit, method factors, functional unit, system boundary and life-cycle stages; else the cell says what is missing.
   Another background is named and does not prevent a difference.
 - What a model has seen of the knowledge base is recorded when it is published: the entries its worker was shown,
-  each at its version, under the product data and the family of that moment. An entry stays open for the model
+  each at its version, under the product data and the family of that moment. A work order is the exception: its worker
+  may have been told to change nothing else, so only an entry it applied closes. An entry stays open for the model
   until then, or until a re-check's worker has answered it applied, already followed or not applicable; a
   correction, new product data or another family open it again, a restored model has seen again what it had seen
   before. A re-check hands each target the entries open at its start (one written later waits for the next check),

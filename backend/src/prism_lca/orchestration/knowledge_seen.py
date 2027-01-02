@@ -4,7 +4,9 @@ A model has seen an entry at a version when a run published it with that entry s
 briefing and the whole entries in the tool's answers, as the main process counted what reached the model
 (``knowledgeShown.ts``) — or applied by it, or judged by the worker of a knowledge re-check (a work order of origin
 ``knowledge``: applied, already satisfied, not applicable). A re-check's worker changes the model only for the
-entries it was handed, so what else it was shown closes nothing; a profile that does not let workers use the
+entries it was handed, so what else it was shown closes nothing. The worker of any other work order changes what the
+order asks for and may have been told to change nothing else: shown to it, an entry the model had not seen before
+stays open, and only an apply closes it. A profile that does not let workers use the
 knowledge base shows them none. An entry is **open** for a model while it holds for
 the model's family (knowledge_families.py), at a version the model has not seen. Nothing else closes it: a
 ``knowledge_use`` row alone proves nothing, since ``apply`` writes one at once, also in an attempt that fails.
@@ -70,7 +72,8 @@ def record(conn: sqlite3.Connection, binding_id: str, task_id: str, attempt_id: 
     """What a published attempt has seen, in the publishing transaction, after the binding took its new product
     revision. ``shown``: id → version as the main process counted it; ``frozen``: the entries a knowledge re-check
     handed this attempt (None for any other attempt), which count only by their ``answers`` (``unclear`` or none
-    leaves one open) — in a re-check nothing counts as shown. What an ``unclear`` answer contradicts is marked
+    leaves one open) — in a re-check nothing counts as shown, in another work order only what the model had seen before
+    (under other product data, say). What an ``unclear`` answer contradicts is marked
     (knowledge_conflicts.py). The entries this attempt applied are recorded as
     applied. Ids that are no entry of the model's portfolio, or versions it
     never had, are left out: the list comes from the main process."""
@@ -79,12 +82,16 @@ def record(conn: sqlite3.Connection, binding_id: str, task_id: str, attempt_id: 
     if ctx is None:
         return
     recheck = frozen is not None
+    in_order = not recheck and _in_work_order(conn, task_id)
+    before = {(r[0], r[1]) for r in conn.execute(
+        "SELECT knowledge_id, version FROM knowledge_seen WHERE binding_id = ? AND how != ?", (binding_id, PRECHECK))
+              } if in_order else set()
     frozen = frozen or {}
     known = {r["id"]: r["version"] for r in conn.execute(
         "SELECT id, version FROM knowledge WHERE portfolio_id = ?", (ctx["portfolio_id"],))}
     rows: dict[tuple[str, int], tuple[str, str | None]] = {}
     for kid, version in ({} if recheck else shown).items():
-        if kid in known and 1 <= version <= known[kid] and frozen.get(kid) != version:
+        if kid in known and 1 <= version <= known[kid] and (not in_order or (kid, version) in before):
             rows[(kid, version)] = ("shown", None)
     applied = {(u["knowledge_id"], u["version"]) for u in conn.execute(
         "SELECT knowledge_id, version FROM knowledge_use WHERE binding_id = ? AND attempt_id = ?",
@@ -118,6 +125,11 @@ def record(conn: sqlite3.Connection, binding_id: str, task_id: str, attempt_id: 
         f"OR knowledge_seen.how = '{PRECHECK}'",
         [(binding_id, kid, version, how, reason, task_id, attempt_id, ctx["product_revision_id"], ctx["family_key"], at)
          for (kid, version), (how, reason) in rows.items()])
+
+
+def _in_work_order(conn: sqlite3.Connection, task_id: str) -> bool:
+    return conn.execute("SELECT 1 FROM task t JOIN run r ON r.id = t.run_id WHERE t.id = ? AND "
+                        "r.work_order_id IS NOT NULL", (task_id,)).fetchone() is not None
 
 
 def in_recheck(conn: sqlite3.Connection, task_id: str) -> bool:
