@@ -23,6 +23,14 @@ export const OUTCOME_LABEL: Record<Outcome, string> = {
   returned: 'Back in review'
 }
 
+/** The models a finished pre-check leaves to the AI worker once those with nothing to change are left out; 0 while one
+ *  is not checked yet, or none is left. Where a person left some out already, the others are theirs to have checked. */
+export function affectedModels(order: WorkOrder): number {
+  const p = order.precheck
+  if (!p || p.open || order.state !== 'draft') return 0
+  return p.nothing + p.work - (p.left_out || p.can_leave_out)
+}
+
 const show = (v: unknown): string =>
   v === null || v === undefined || v === '' ? '(empty)' : typeof v === 'string' ? v : JSON.stringify(v)
 

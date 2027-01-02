@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react'
 import { StopIcon } from '../../components/icons'
 import type { ConfirmSpec } from '../ConfirmDialog'
 import { costPhrase } from './estimateText'
+import { affectedModels } from './workOrderText'
 import { dismissPrecheck, startPrecheck, stopPrecheck, usePrecheckRun } from './precheckRun'
 import { workOrderApi, type WorkOrder } from './workOrderApi'
 
@@ -21,13 +22,15 @@ interface Props {
   onConfirm: (spec: ConfirmSpec) => void
   onOrder: (order: WorkOrder) => void
   onReload: () => void
+  /** Leaves out the models with nothing to change and asks to start the others. */
+  onUpdate: () => void
   onError: (message: string) => void
 }
 
 const models = (n: number): string => (n === 1 ? '1 model' : `${n.toLocaleString('en')} models`)
 
 export default function PrecheckBar(props: Props): JSX.Element | null {
-  const { order, disabled, provider, onConfirm, onOrder, onReload, onError } = props
+  const { order, disabled, provider, onConfirm, onOrder, onReload, onUpdate, onError } = props
   const run = usePrecheckRun()
   const [asking, setAsking] = useState(false)
   const [leaving, setLeaving] = useState(false)
@@ -80,6 +83,7 @@ export default function PrecheckBar(props: Props): JSX.Element | null {
       .finally(() => setLeaving(false))
   }
 
+  const affected = affectedModels(order)
   const still = disabled || leaving || busy || !order.dry_run_current
   const advice = p.left_out
     ? ` ${models(p.left_out)} left out: Start gives ${p.left_out === 1 ? 'it' : 'them'} no AI worker and counts ` +
@@ -109,6 +113,17 @@ export default function PrecheckBar(props: Props): JSX.Element | null {
           onClick={() => leaveOut(true)}
         >
           Leave {p.left_out ? models(p.can_leave_out).replace(' ', ' more ') : models(p.can_leave_out)} out
+        </button>
+      ) : null}
+      {affected ? (
+        <button
+          className="btn sm primary"
+          disabled={still}
+          title="Leaves the models with nothing to change out and starts the AI worker on the others; asks first"
+          onClick={onUpdate}
+        >
+          Update the{' '}
+          {affected === 1 ? '1 affected model' : `${affected.toLocaleString('en')} affected models`}…
         </button>
       ) : null}
       {draft && p.left_out ? (

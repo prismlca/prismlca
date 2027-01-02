@@ -37,7 +37,13 @@ function mount(o: WorkOrder, estimate: Record<string, unknown> = {}) {
     onPrecheckProgress: () => () => {}
   }
   ;(window as unknown as { prism: unknown }).prism = { orchestration }
-  const on = { confirm: vi.fn<(s: ConfirmSpec) => void>(), order: vi.fn(), reload: vi.fn(), error: vi.fn() }
+  const on = {
+    confirm: vi.fn<(s: ConfirmSpec) => void>(),
+    order: vi.fn(),
+    reload: vi.fn(),
+    update: vi.fn(),
+    error: vi.fn()
+  }
   render(
     <PrecheckBar
       order={o}
@@ -46,6 +52,7 @@ function mount(o: WorkOrder, estimate: Record<string, unknown> = {}) {
       onConfirm={on.confirm}
       onOrder={on.order}
       onReload={on.reload}
+      onUpdate={on.update}
       onError={on.error}
     />
   )
@@ -108,6 +115,21 @@ describe('the pre-check of a knowledge re-check', () => {
   it('offers the rest once some are left out', () => {
     mount(order({ ...NONE, nothing: 14, open: 0, left_out: 13, can_leave_out: 1 }))
     expect(screen.getByRole('button', { name: 'Leave 1 more model out' })).toBeTruthy()
+  })
+
+  it('offers to update the affected models in one step once every model is checked', () => {
+    const m = mount(order({ ...NONE, nothing: 177, work: 72, open: 0, can_leave_out: 175 }))
+    // Two with nothing to change cannot be left out (newer product data waits): they go along.
+    fireEvent.click(screen.getByRole('button', { name: 'Update the 74 affected models…' }))
+    expect(m.update).toHaveBeenCalledTimes(1)
+    for (const p of [
+      { nothing: 10, work: 3, open: 2, can_leave_out: 10 },
+      { nothing: 14, work: 0, open: 0, can_leave_out: 14 }
+    ]) {
+      cleanup()
+      mount(order({ ...NONE, ...p }))
+      expect(screen.queryByRole('button', { name: /^Update the/ })).toBeNull()
+    }
   })
 
   it('gives one model left out to the worker after all, only before the start', async () => {

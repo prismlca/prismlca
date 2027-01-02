@@ -893,6 +893,32 @@ MIGRATIONS: list[str] = [
       UNIQUE (product_id, url)
     );
     """,
+    # 24 — an entry a work order's worker was only shown is open again: the order may have told it to change nothing
+    # else (knowledge_seen.py). What it applied stays closed, and so does what the model had seen before the order, as
+    # the backup taken then says. The backups' own copies of the record lose the same rows: a restore puts them back.
+    """
+    CREATE TEMP TABLE order_task AS
+      SELECT t.id FROM task t JOIN run r ON r.id = t.run_id JOIN work_order w ON w.id = r.work_order_id
+      WHERE w.origin != 'knowledge';
+    CREATE TEMP TABLE seen_before AS
+      SELECT b.task_id || '/' || json_extract(j.value, '$.knowledge_id') || '/' || json_extract(j.value, '$.version') AS key
+      FROM backup b, json_each(b.seen) j
+      WHERE b.kind = 'before_task' AND b.seen IS NOT NULL AND json_extract(j.value, '$.how') != 'precheck'
+        -- what an earlier order alone showed is no evidence either
+        AND NOT (json_extract(j.value, '$.how') = 'shown'
+          AND COALESCE(json_extract(j.value, '$.task_id'), '') IN (SELECT id FROM order_task));
+    DELETE FROM knowledge_seen WHERE how = 'shown' AND task_id IN (SELECT id FROM order_task)
+      AND task_id || '/' || knowledge_id || '/' || version NOT IN (SELECT key FROM seen_before);
+    UPDATE backup SET seen = (
+      SELECT json_group_array(json(j.value)) FROM json_each(backup.seen) j
+      WHERE NOT (json_extract(j.value, '$.how') = 'shown'
+        AND COALESCE(json_extract(j.value, '$.task_id'), '') IN (SELECT id FROM order_task)
+        AND json_extract(j.value, '$.task_id') || '/' || json_extract(j.value, '$.knowledge_id') || '/'
+          || json_extract(j.value, '$.version') NOT IN (SELECT key FROM seen_before)))
+      WHERE seen IS NOT NULL;
+    DROP TABLE order_task;
+    DROP TABLE seen_before;
+    """,
 ]
 
 VERSION = len(MIGRATIONS)

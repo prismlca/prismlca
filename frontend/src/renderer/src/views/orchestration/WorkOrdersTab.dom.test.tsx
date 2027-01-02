@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import { renderWithPrism } from '../../test/render'
 import type { ConfirmSpec } from '../ConfirmDialog'
+import { workOrderApi, type WorkOrder } from './workOrderApi'
 import WorkOrdersTab from './WorkOrdersTab'
 
 /**
@@ -47,7 +48,7 @@ const PREVIEW = {
   modelLabel: 'Claude Sonnet'
 }
 
-function mount(preview: Record<string, unknown>) {
+function mount(preview: Record<string, unknown>, order: unknown = ORDER) {
   const onConfirm = vi.fn<(spec: ConfirmSpec) => void>()
   const startWorkOrder = vi.fn(async () => ({ runId: 'r1' }))
   const previewWorkOrder = vi.fn(async () => preview)
@@ -72,7 +73,7 @@ function mount(preview: Record<string, unknown>) {
             targets: 3
           }
         ],
-        [`GET ${B}/work-orders/wo1`]: ORDER,
+        [`GET ${B}/work-orders/wo1`]: order,
         [`GET ${B}/work-orders/wo1/targets`]: { targets: [], total: 0, offset: 0, limit: 100 },
         [`GET ${B}/portfolios/pf/selection`]: {
           counts: { match: 3, no: 0, unknown: 0 },
@@ -114,6 +115,40 @@ describe('starting a work order', () => {
     fireEvent.click(within(dry).getByRole('button', { name: 'Start' }))
     await waitFor(() => expect(view.startWorkOrder).toHaveBeenCalledWith('wo1', { ai: 0, queued: 3 }))
     expect(view.onConfirm).not.toHaveBeenCalled()
+  })
+
+  it('updates the affected models: leaves the others out, asks, and gives them back on Cancel', async () => {
+    const precheck = { nothing: 1, work: 2, open: 0, left_out: 0, can_leave_out: 1, spent_usd: 0.1 }
+    const checked = { ...ORDER, origin: 'knowledge', precheck } as unknown as WorkOrder
+    const marked = { ...checked, precheck: { ...precheck, left_out: 1, can_leave_out: 0 } } as WorkOrder
+    const leaveOut = vi
+      .spyOn(workOrderApi, 'leaveOut')
+      .mockImplementation(async (_id, out) => (out ? marked : checked))
+    const view = mount(PREVIEW, checked)
+    await openOrder()
+    fireEvent.click(screen.getByRole('button', { name: 'Update the 2 affected models…' }))
+    await waitFor(() => expect(view.onConfirm).toHaveBeenCalled())
+    expect(leaveOut.mock.calls).toEqual([['wo1', true]])
+    expect(view.startWorkOrder).not.toHaveBeenCalled()
+    view.onConfirm.mock.calls[0][0].onCancel?.()
+    await waitFor(() => expect(leaveOut).toHaveBeenLastCalledWith('wo1', false))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Update the 2 affected models…' }))
+    await waitFor(() => expect(view.onConfirm).toHaveBeenCalledTimes(2))
+    view.onConfirm.mock.calls[1][0].onConfirm()
+    await waitFor(() => expect(view.startWorkOrder).toHaveBeenCalledWith('wo1', { ai: 2, queued: 3 }))
+    cleanup()
+
+    // One the person took back ("Check … after all") is not left out again behind their back.
+    leaveOut.mockClear()
+    const chosen = { ...precheck, nothing: 3, left_out: 2, can_leave_out: 1 }
+    const again = mount(PREVIEW, { ...checked, precheck: chosen })
+    await openOrder()
+    fireEvent.click(screen.getByRole('button', { name: 'Update the 3 affected models…' }))
+    await waitFor(() => expect(again.onConfirm).toHaveBeenCalled())
+    again.onConfirm.mock.calls[0][0].onCancel?.()
+    expect(leaveOut).not.toHaveBeenCalled()
+    leaveOut.mockRestore()
   })
 
   it('names the model and about what a proposal costs on its button', async () => {

@@ -30,7 +30,7 @@ import { useProposalEstimate } from './useProposalEstimate'
 import VersionReminder from './VersionReminder'
 import { useWorkOrderDraft } from './useWorkOrderDraft'
 import { workOrderApi, type WorkOrder, type WorkOrderRow, type WorkOrderSeed } from './workOrderApi'
-import { OUTCOME_LABEL, verdictLabels } from './workOrderText'
+import { affectedModels, OUTCOME_LABEL, verdictLabels } from './workOrderText'
 
 const ORIGIN_LABEL: Record<WorkOrder['origin'], string> = {
   user: '',
@@ -144,7 +144,9 @@ export default function WorkOrdersTab({
       if (saved) show(await workOrderApi.dryRun(saved.id))
     })
 
-  const start = (follow = false): void =>
+  /** ``affected``: first leaves out what the pre-check found nothing to change in, and takes that back unless it
+   *  starts. What a person left out already is their choice: then it marks nothing. */
+  const start = (follow = false, affected = false): void =>
     act('start', async () => {
       // The draft as shown is what starts: an edit still waiting is saved first, and outdates the dry run.
       const saved = await flush()
@@ -152,8 +154,16 @@ export default function WorkOrdersTab({
       if (!follow && !saved.dry_run_current)
         throw new Error('The work order changed after its dry run: run the dry run again, then start it.')
       const orch = window.prism.orchestration
+      const marks = affected && !saved.precheck?.left_out && !!saved.precheck?.can_leave_out
+      if (marks) show(await workOrderApi.leaveOut(saved.id, true))
+      const undo = async (): Promise<void> => {
+        if (marks) show(await workOrderApi.leaveOut(saved.id, false))
+      }
       const preview = await orch.previewWorkOrder(saved.id, follow)
-      if (preview.error) throw new Error(preview.error)
+      if (preview.error) {
+        await undo()
+        throw new Error(preview.error)
+      }
       // The start names what was shown: the backend refuses it when more targets would go to an AI worker or
       // run beside it by now (a run that held a product ended in between), and the next Start shows it.
       const go = async (): Promise<void> => {
@@ -171,6 +181,7 @@ export default function WorkOrdersTab({
         title: follow ? 'Run the answered targets?' : `Start “${saved.title}”?`,
         message: workOrderText(preview, provider),
         confirmLabel: follow ? 'Run the answered targets' : 'Start',
+        onCancel: () => void undo().catch((e: unknown) => setError(message(e))),
         onConfirm: () => act('start', go)
       })
     })
@@ -313,7 +324,7 @@ export default function WorkOrdersTab({
                       {busy === 'dry' ? 'Running…' : 'Dry run'}
                     </button>
                     <button
-                      className="btn sm primary"
+                      className={affectedModels(order) ? 'btn sm' : 'btn sm primary'}
                       disabled={
                         busy !== null ||
                         prechecking ||
@@ -374,6 +385,7 @@ export default function WorkOrdersTab({
                 onConfirm={onConfirm}
                 onOrder={show}
                 onReload={() => open(order.id)}
+                onUpdate={() => start(false, true)}
                 onError={setError}
               />
               <WorkTargets
