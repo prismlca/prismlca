@@ -97,9 +97,9 @@ def _LCA():
 _LCA_LOCK = LcaLock()  # engine/lca_lock.py: one holder at a time; the split path processes beside a reader
 # Logical-invalidation generation: how often anything that may move a matrix changed, anywhere. Bumping an int
 # is atomic under the GIL, so invalidation never has to wait on _LCA_LOCK (a mutation must not wait behind a long
-# traversal in another thread). The factorisation cache itself no longer keys on it — it reads its hull's own
-# marks (engine/lca_generation.py); this stays for readers that only need to know "did anything change while I
-# read" (sensitivity_fast).
+# traversal in another thread). Nothing computes by it: the factorisation cache and the sensitivity runs ask
+# whether their OWN databases changed (engine/lca_generation.py, :func:`serves`), because in a batch run some
+# model changes at every moment. It records that a write announced itself, which the tests check.
 _CACHE_GEN = 0
 # The MODEL generation: what the user's model actually is, as opposed to what the matrices
 # currently hold. A scenario compute applies parameter overrides, solves, and restores the baseline
@@ -140,6 +140,14 @@ def get_lca(demand: dict, method: tuple):
         lca.lcia()  # build the characterisation matrix + first score
     lca_cache.store(project, prepared.hull, lca, m, prepared.stamp)
     return lca
+
+
+def serves(system, demand: dict) -> bool:
+    """Whether ``system`` is still what :func:`get_lca` would answer ``demand`` from: nothing its databases hold
+    was written since it was built. An edit of another model does not count. Hold _LCA_LOCK."""
+    project = str(get_bd().projects.current)
+    entry = lca_cache.lookup(project, lca_inputs.hull(lca_inputs.demand_databases(demand)), demand)
+    return entry is not None and entry.lca is system
 
 
 def _adjoint_unit_impacts(lca, cf_by_method: list[tuple]):
@@ -224,13 +232,6 @@ def invalidating_what_changes() -> Iterator[None]:
             yield
     finally:
         invalidate_lca_cache(databases=changed)
-
-
-def cache_generation() -> int:
-    """How often the MATRICES changed, for the factorisation caches. Includes the reversible
-    scenario/sensitivity windows — do not key anything long-lived on this; use
-    :func:`model_generation`."""
-    return _CACHE_GEN
 
 
 def model_generation() -> int:

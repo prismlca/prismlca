@@ -89,7 +89,9 @@ def test_profile_revisions_are_immutable_and_validated(client, project):
     assert client.post(f"{API}/portfolios/{pid}/profile", json={"body": body}, headers=H).json()["created"] is False
     cur = client.get(f"{API}/portfolios/{pid}/profile", headers=H).json()
     assert cur["body"]["future_key"] == {"kept": True}
-    bad = dict(body, concurrency=12)
+    most = client.post(f"{API}/portfolios/{pid}/profile", json={"body": dict(body, concurrency=12)}, headers=H)
+    assert most.status_code == 200 and most.json()["created"] is True
+    bad = dict(body, concurrency=13)
     r = client.post(f"{API}/portfolios/{pid}/profile", json={"body": bad}, headers=H)
     assert r.status_code == 400 and "Products at a time" in r.json()["error"]["message"]
     bad = dict(body, background={"database": "not-here"})

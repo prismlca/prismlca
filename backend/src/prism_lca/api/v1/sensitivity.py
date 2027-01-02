@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from prism_lca.api.v1.deps import MethodRef, require_token
-from prism_lca.engine import sensitivity, sensitivity_jobs
+from prism_lca.engine import sensitivity, sensitivity_jobs, sensitivity_ranges
 
 router = APIRouter(prefix="/calc/sensitivity", tags=["calc"], dependencies=[Depends(require_token)])
 
@@ -46,6 +46,19 @@ class CurveRequest(BaseModel):
     values: list[float]
     #: One curve per entry: a scenario id, or null for the baseline. Omitted: the baseline alone.
     scenarios: list[str | None] | None = None
+    amount: float = 1.0
+
+
+class RangeOf(BaseModel):
+    param: str
+    values: list[float] = Field(min_length=1)
+
+
+class RangesRequest(BaseModel):
+    database: str
+    code: str
+    method: MethodRef
+    ranges: list[RangeOf]
     amount: float = 1.0
 
 
@@ -103,6 +116,12 @@ def tornado(body: TornadoRequest) -> dict:
 @router.post("/curve", summary="One indicator across values of one parameter, per variant (waits)")
 def curve(body: CurveRequest) -> dict:
     return _curve(body)
+
+
+@router.post("/ranges", summary="One indicator at a few values of each of several parameters, in one run (waits)")
+def ranges(body: RangesRequest) -> dict:
+    return sensitivity_ranges.ranges(
+        body.database, body.code, body.method, [(r.param, r.values) for r in body.ranges], body.amount)
 
 
 @router.post("/jobs", summary="Start a tornado or a parameter curve as a background job")

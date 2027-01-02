@@ -39,6 +39,8 @@ DEFAULT_STAGES = ["raw materials", "manufacturing", "packaging", "distribution",
 #: Products a batch run builds at a time when the profile names no number: the profile page's starting value, and
 #: what a run reads from a revision written before the setting existed (runs.py ``get_run``).
 DEFAULT_CONCURRENCY = 4
+#: The most it may name (frontend shared/orchestration.ts, MAX_WORKERS).
+MAX_CONCURRENCY = 12
 
 
 def default_body(backgrounds: list[str]) -> dict:
@@ -207,8 +209,8 @@ def validate(body: Any, backgrounds: list[str]) -> dict:
     roles = body.get("roles") or {}
     out["roles"] = {role: _text(roles.get(role), f"The {role} model", 200) for role in ROLES}
     concurrency = body.get("concurrency", DEFAULT_CONCURRENCY)
-    if isinstance(concurrency, bool) or not isinstance(concurrency, int) or not 1 <= concurrency <= 8:
-        raise _bad("Products at a time is a whole number from 1 to 8.")
+    if isinstance(concurrency, bool) or not isinstance(concurrency, int) or not 1 <= concurrency <= MAX_CONCURRENCY:
+        raise _bad(f"Products at a time is a whole number from 1 to {MAX_CONCURRENCY}.")
     out["concurrency"] = concurrency
     out["budget_usd"] = _number(body.get("budget_usd", 0), "The budget", 0, 1e6)
     caps = body.get("cost_cap_per_product_usd") or {}

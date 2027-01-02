@@ -395,6 +395,10 @@ export type WorkerStep =
   | 'stopping'
   | 'handing over'
 
+/** Products a batch run builds at a time at most, whatever its profile says (the backend refuses more:
+ *  orchestration/profile_format.py, MAX_CONCURRENCY). */
+export const MAX_WORKERS = 12
+
 /** The run this process works on, as it is now — what the backend's records cannot say yet. */
 export interface RunLive {
   runId: string

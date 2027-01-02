@@ -45,7 +45,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from prism_lca import _log
-from prism_lca.engine import lca, params
+from prism_lca.engine import lca, lca_generation, lca_inputs, params
 from prism_lca.errors import PrismError
 
 #: How closely the starting point's score must agree with the factorised one — relative to the largest of
@@ -58,6 +58,9 @@ DENSE_MAX = 800
 #: The block (the model's processes and any outside process that uses one of their products) may not grow
 #: past this; a model that large is written step by step.
 BLOCK_MAX = 5000
+#: How often the model is read when an edit of it, or of a database it draws on, lands in between. Writing the steps
+#: instead holds the LCA lock for minutes, so a second look is the cheaper answer.
+READ_TRIES = 3
 
 #: Off: every run writes its steps into the model. The tests of the write path switch it off.
 ENABLED = True
@@ -265,18 +268,26 @@ def build(database: str, code: str, methods: list[tuple], amount: float) -> Fast
     if not ENABLED:
         return None
     with lca._LCA_LOCK:
-        generation = lca.cache_generation()
-        try:
-            fast = _build(database, code, methods, amount)
-        except _Unsupported as exc:
-            _log.swallowed(exc, "sensitivity_fast.build")
-            return None
-        if lca.cache_generation() != generation:  # an edit landed while we read: the parts may not match
-            return None
-        return fast
+        for _ in range(READ_TRIES):
+            hull = lca_inputs.hull({database})
+            before = lca_generation.model_stamp(hull)
+            fast = refused = None
+            try:
+                fast = _build(database, code, methods, amount)
+            except _Unsupported as exc:
+                refused = exc
+            if lca_generation.model_stamp(hull) != before:
+                continue  # also when it was refused: what did not match may be the edit
+            if refused is not None:
+                _log.swallowed(refused, "sensitivity_fast.build")
+                return None
+            if fast is not None:
+                return fast
+        return None  # edited each time while we read: the parts may not match
 
 
-def _build(database: str, code: str, methods: list[tuple], amount: float) -> FastModel:
+def _build(database: str, code: str, methods: list[tuple], amount: float) -> FastModel | None:
+    """The parts read once; None when the system they were read from went out of date meanwhile."""
     from prism_lca.engine.model import get_activity
 
     act = get_activity(database, code)
@@ -287,7 +298,7 @@ def _build(database: str, code: str, methods: list[tuple], amount: float) -> Fas
     for m in methods:
         current = lca.get_lca(demand, m)
         if system is not None and current is not system:
-            raise _Unsupported("the factorised system changed between two indicators")
+            return None
         system = current
         reference.append(float(system.score))
         cfs.append(np.asarray(system.characterization_matrix.sum(axis=0), dtype=np.float64).ravel().copy())
@@ -342,7 +353,7 @@ def _build(database: str, code: str, methods: list[tuple], amount: float) -> Fas
     if fast._sign(fast.stored) * amount != demand[act.id]:
         raise _Unsupported("the demand sign read here is not the one the factorised system was solved for")
     _self_check(fast, system, a_ff, cols[:own])
-    return fast
+    return fast if lca.serves(system, demand) else None
 
 
 def _block(system, tech, database: str) -> tuple[list[int], list[int], int]:

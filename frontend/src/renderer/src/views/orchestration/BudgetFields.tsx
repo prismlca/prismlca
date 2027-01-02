@@ -3,6 +3,7 @@
  * of a pilot and of a follower side by side, the run's budget and how many products it builds at once. None
  * of these reaches a model already built: a change here never outdates one (backend basis.py, RUN_ONLY).
  */
+import { MAX_WORKERS } from '../../../../shared/orchestration'
 import { successorOf } from '../../../../shared/retiredModels'
 import type { ProfileBody } from './api'
 import { Row } from './ProfileRow'
@@ -103,13 +104,13 @@ export default function BudgetFields({ draft, offered, edit, apply }: Props): JS
       </Row>
       <Row
         label="Products at a time"
-        hint="How many products a batch run builds side by side, 1 to 8. More is faster and spends faster."
+        hint={`How many products a batch run builds side by side, 1 to ${MAX_WORKERS}. More is faster and spends faster.`}
       >
         <input
           className="orch-input num"
           type="number"
           min={1}
-          max={8}
+          max={MAX_WORKERS}
           step={1}
           aria-label="Products at a time"
           value={draft.concurrency}

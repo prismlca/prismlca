@@ -20,7 +20,14 @@ import threading
 
 import pytest
 
-from prism_lca.engine import lca, param_window, params, sensitivity, sensitivity_fast
+from prism_lca.engine import (
+    lca,
+    param_window,
+    params,
+    sensitivity,
+    sensitivity_fast,
+    sensitivity_ranges,
+)
 from prism_lca.engine.bootstrap import get_bd
 from prism_lca.errors import PrismError
 
@@ -184,6 +191,85 @@ def test_a_product_used_outside_the_model_widens_the_block(client, token, projec
     _same_tornado(*pair)
 
 
+@pytest.mark.parametrize("fast", [True, False])
+def test_ranges_give_what_a_curve_per_parameter_gives(client, token, project, monkeypatch, fast):
+    """In one run for all: each parameter alone at its values, the ones before it back where they were."""
+    _model(client, token)
+    builds: list[int] = []
+    real = sensitivity_fast.build
+    monkeypatch.setattr(sensitivity_fast, "ENABLED", fast)
+    monkeypatch.setattr(sensitivity_fast, "build", lambda *a: builds.append(1) or real(*a))
+    asked = [("n_parts", [3.0, 5.0]), ("steel_kg", [0.2, 0.9]), ("no_such", [1.0]), ("r_share", [2.0]), ("leak", [0.001])]
+    out = sensitivity_ranges.ranges(DB, "product", GWP, asked)
+    assert len(builds) == 1
+    assert [r["param"] for r in out["ranges"]] == [name for name, _ in asked]
+    assert "no parameter" in out["ranges"][2]["error"] and "Not allowed" in out["ranges"][3]["error"]
+    for (name, values), got in zip(asked, out["ranges"], strict=True):
+        if "error" in got:
+            continue
+        (curve,) = sensitivity.curve(DB, "product", GWP, name, values)["curves"]
+        assert _close(out["score"], curve["origin"]["score"]) and got["origin"] == curve["origin"]["value"]
+        assert all(_close(a, b) for a, b in zip(got["scores"], curve["scores"], strict=True))
+    assert not param_window.path().exists()
+
+
+@pytest.mark.parametrize("fast", [True, False])
+def test_a_range_whose_formula_fails_leaves_the_others(client, token, project, monkeypatch, fast):
+    """Written into the model, the failing step leaves it half changed: it has to be back before the next one."""
+    _model(client, token)
+    r = client.post("/api/v1/params", json={"database": DB, "name": "d", "formula": "6 / (4 - kwh_part)"}, headers=token)
+    assert r.status_code == 200, r.text
+    before = params.snapshot_all(DB), params.snapshot_formulas(DB)
+    monkeypatch.setattr(sensitivity_fast, "ENABLED", fast)
+    asked = [("steel_kg", [0.2, 0.9]), ("kwh_part", [2.0, 4.0]), ("n_parts", [3.0, 5.0])]
+    r = client.post("/api/v1/calc/sensitivity/ranges", headers=token, json={
+        "database": DB, "code": "product", "method": list(GWP),
+        "ranges": [{"param": p, "values": v} for p, v in asked]})
+    assert r.status_code == 200, r.text
+    first, failed, last = r.json()["ranges"]
+    assert failed["param"] == "kwh_part" and failed["error"] and "scores" not in failed
+    for got, (name, values) in ((first, asked[0]), (last, asked[2])):
+        (curve,) = sensitivity.curve(DB, "product", GWP, name, values)["curves"]
+        assert all(_close(a, b) for a, b in zip(got["scores"], curve["scores"], strict=True))
+    assert (params.snapshot_all(DB), params.snapshot_formulas(DB)) == before
+    assert not param_window.path().exists()
+    assert lca._LCA_LOCK.acquire(timeout=1)
+    lca._LCA_LOCK.release()
+
+
+def test_ranges_are_not_mixed_from_two_states_of_the_model(client, token, project, monkeypatch):
+    """After a failed step the run is left and a new one opened: an edit in between is not a parameter's effect."""
+    _model(client, token)
+    client.post("/api/v1/params", json={"database": DB, "name": "d", "formula": "6 / (4 - kwh_part)"}, headers=token)
+    monkeypatch.setattr(sensitivity_fast, "ENABLED", False)
+    real = sensitivity_ranges._Session.__exit__
+
+    def edited(self, *args):
+        """Another formula of the same value: neither the parameters nor the score give the edit away."""
+        real(self, *args)
+        r = client.post("/api/v1/params", headers=token,
+                        json={"database": DB, "name": "d", "formula": "6 / (4 - kwh_part) * 1"})
+        assert r.status_code == 200, r.text
+
+    monkeypatch.setattr(sensitivity_ranges._Session, "__exit__", edited)
+    with pytest.raises(PrismError) as err:
+        sensitivity_ranges.ranges(DB, "product", GWP, [("kwh_part", [4.0]), ("n_parts", [3.0])])
+    assert err.value.code == "model_changed"
+
+
+def test_a_failed_crash_marker_stops_the_ranges(client, token, project, monkeypatch):
+    _model(client, token)
+    monkeypatch.setattr(sensitivity_fast, "ENABLED", False)
+
+    def refused(*_args, **_kwargs):
+        raise PrismError("The marker could not be written.", code="param_window_marker_failed")
+
+    monkeypatch.setattr(param_window, "set_overrides", refused)
+    with pytest.raises(PrismError) as err:
+        sensitivity_ranges.ranges(DB, "product", GWP, [("n_parts", [3.0])])
+    assert err.value.code == "param_window_marker_failed"
+
+
 def test_a_fast_run_writes_nothing_and_lets_other_calculations_through(client, token, project, monkeypatch):
     _model(client, token)
 
@@ -241,18 +327,62 @@ def test_a_stored_amount_the_formulas_do_not_give_leaves_the_run_to_the_written_
         assert sensitivity_fast.build(DB, "waste", [GWP], 1.0) is None
 
 
-def test_an_edit_during_the_build_drops_the_fast_path(client, token, project, monkeypatch):
-    _model(client, token)
-    real = sensitivity_fast._build
+def _editing(monkeypatch, edit, times: int) -> list[int]:
+    """Let ``edit`` land during each of the first ``times`` reads of the model; the list counts the reads."""
+    real = sensitivity_fast._entries
+    reads: list[int] = []
 
-    def edited(*args, **kwargs):
+    def read(*args, **kwargs):
         out = real(*args, **kwargs)
-        lca.invalidate_lca_cache()  # what a parameter edit does, without the lock
+        reads.append(1)
+        if len(reads) <= times:
+            edit()
         return out
 
-    monkeypatch.setattr(sensitivity_fast, "_build", edited)
+    monkeypatch.setattr(sensitivity_fast, "_entries", read)
+    return reads
+
+
+def _touch(database: str, code: str) -> None:
+    """Save one exchange of a process, as an edit does, and announce the change of its database."""
+    exc = next(e for e in get_bd().get_activity((database, code)).exchanges() if e["type"] != "production")
+    exc["amount"] *= 1.5
+    exc.save()
+    lca.invalidate_lca_cache(databases=[database])
+
+
+def test_an_edit_of_another_model_during_the_build_keeps_the_fast_path(client, token, project, monkeypatch):
+    _model(client, token)
+    get_bd().Database("other").write({("other", "x"): {"name": "x", "unit": "kg", "exchanges": [
+        {"input": ("other", "x"), "amount": 1, "type": "production"},
+        {"input": ("bg", "steel"), "amount": 1, "type": "technosphere"}]}})
+    reads = _editing(monkeypatch, lambda: _touch("other", "x"), times=99)
+    with lca._LCA_LOCK:
+        assert sensitivity_fast.build(DB, "product", [GWP, CH4], 1.0) is not None
+    assert len(reads) == 1
+
+
+@pytest.mark.parametrize("edited", [(DB, "recycle"), ("bg", "steel")])
+def test_an_edit_during_the_build_is_read_again(client, token, project, monkeypatch, edited):
+    """Of the model or of a database it draws on: the first read may mix two states, the second does not."""
+    _model(client, token)
+    reads = _editing(monkeypatch, lambda: _touch(*edited), times=1)
+    with lca._LCA_LOCK:
+        assert sensitivity_fast.build(DB, "product", [GWP], 1.0) is not None
+    assert len(reads) == 2
+
+
+@pytest.mark.parametrize("edit", [
+    lambda: lca.invalidate_lca_cache(),
+    lambda: lca.invalidate_lca_cache(databases=[DB]),  # a parameter no exchange uses marks no database
+    lambda: _touch("bg", "steel"),
+])
+def test_a_model_edited_at_every_read_leaves_the_run_to_the_written_steps(client, token, project, monkeypatch, edit):
+    _model(client, token)
+    reads = _editing(monkeypatch, edit, times=99)
     with lca._LCA_LOCK:
         assert sensitivity_fast.build(DB, "product", [GWP], 1.0) is None
+    assert len(reads) == sensitivity_fast.READ_TRIES
 
 
 def test_a_formula_that_fails_at_a_step_says_so(client, token, project):

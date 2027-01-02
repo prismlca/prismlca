@@ -14,8 +14,10 @@ const assumed = (id: string, name: string, body: Record<string, unknown>): Assum
   body,
   state: 'rendered'
 })
-const answer = (scores: number[], extra = {}) => ({
-  curves: [{ origin: { value: 1, score: 2 }, scores, ...extra }]
+const at = (scores: number[], extra = {}): { param: string; scores: number[]; breaks?: unknown[] } => ({
+  param: 'p',
+  scores,
+  ...extra
 })
 
 describe('the unit an assumption is stated in', () => {
@@ -48,54 +50,68 @@ describe('the unit an assumption is stated in', () => {
 
 describe('the move of a range', () => {
   it('is the larger side, relative to the result the model has', () => {
-    expect(moveOf(answer([1.9, 2.3]))).toBeCloseTo(0.15)
-    expect(moveOf({ curves: [{ origin: { value: 1, score: -2 }, scores: [-1, -2] }] })).toBeCloseTo(0.5)
+    expect(moveOf(2, at([1.9, 2.3]))).toBeCloseTo(0.15)
+    expect(moveOf(-2, at([-1, -2]))).toBeCloseTo(0.5)
   })
 
   it('is unknown when a bound breaks another parameter’s rule, a score is missing or the result is zero', () => {
-    expect(moveOf(answer([1.9, 2.3], { breaks: [{ at: 1 }] }))).toBeNull()
-    expect(moveOf(answer([1.9, NaN]))).toBeNull()
-    expect(moveOf({ curves: [{ origin: { value: 1, score: 0 }, scores: [1, 2] }] })).toBeNull()
-    expect(moveOf(null)).toBeNull()
+    expect(moveOf(2, at([1.9, 2.3], { breaks: [{ at: 1 }] }))).toBeNull()
+    expect(moveOf(2, at([1.9, NaN]))).toBeNull()
+    expect(moveOf(0, at([1, 2]))).toBeNull()
+    expect(moveOf(undefined, undefined)).toBeNull()
   })
 
-  it('is asked for in the parameter’s unit, only where value, range and parameter fit', async () => {
+  const range = { value: 0.25, low: 0.2, high: 0.3, unit: 'g' }
+  const held = new Map([
+    ['tablet', { value: 0.00025, unit: 'kg' }],
+    ['other', { value: 7 }],
+    ['refused', { value: 0.25 }]
+  ])
+
+  it('is asked for in the parameter’s unit, in one run for all, only where value, range and parameter fit', async () => {
     const { api, seen } = fakeBackend({
-      'POST /api/v1/calc/sensitivity/curve': (body: unknown) => {
-        if ((body as { param: string }).param === 'refused') throw new Refusal(400, 'Not allowed.', 'param')
-        return answer([1.8, 2.1])
-      }
+      'POST /api/v1/calc/sensitivity/ranges': () => ({
+        score: 2,
+        ranges: [
+          { param: 'refused', error: 'Not allowed.' },
+          { param: 'tablet', scores: [1.8, 2.1] }
+        ]
+      })
     })
-    const range = { value: 0.25, low: 0.2, high: 0.3, unit: 'g' }
-    const moves = await movesOf(
-      api,
-      'Shampoo',
-      'sold',
-      ['GWP'],
-      [
-        assumed('A-1', 'tablet', range),
-        assumed('A-2', 'tablet', { value: 0.25 }),
-        assumed('A-3', 'other', range),
-        assumed('A-4', 'gone', range),
-        assumed('A-5', 'refused', range),
-        { ...assumed('A-6', '', range), target: { kind: 'process', database: 'Shampoo', code: 'p' } }
-      ],
-      new Map([
-        ['tablet', { value: 0.00025, unit: 'kg' }],
-        ['other', { value: 7 }],
-        ['refused', { value: 0.25 }]
-      ])
-    )
+    const standing = [
+      assumed('A-5', 'refused', { ...range, unit: undefined }),
+      assumed('A-1', 'tablet', range),
+      assumed('A-2', 'tablet', { value: 0.25 }),
+      assumed('A-3', 'other', range),
+      assumed('A-4', 'gone', range),
+      { ...assumed('A-6', '', range), target: { kind: 'process' as const, database: 'Shampoo', code: 'p' } }
+    ]
+    const moves = await movesOf(api, 'Shampoo', 'sold', ['GWP'], standing, held)
     expect([...moves]).toEqual([['A-1', expect.closeTo(0.1)]])
-    expect(seen).toHaveLength(2)
+    expect(seen).toHaveLength(1)
     expect(seen[0].body).toMatchObject({
       database: 'Shampoo',
       code: 'sold',
       method: ['GWP'],
-      param: 'tablet'
+      ranges: [{ param: 'refused' }, { param: 'tablet' }]
     })
-    const values = (seen[0].body as { values: number[] }).values
+    const values = (seen[0].body as { ranges: Array<{ values: number[] }> }).ranges[1].values
     expect(values[0]).toBeCloseTo(0.0002)
     expect(values[1]).toBeCloseTo(0.0003)
+  })
+
+  it('asks nothing when no range fits, and stays unknown when the run fails', async () => {
+    const { api, seen } = fakeBackend({
+      'POST /api/v1/calc/sensitivity/ranges': () => {
+        throw new Refusal(400, 'No system.', 'lca')
+      }
+    })
+    expect((await movesOf(api, 'Shampoo', 'sold', ['GWP'], [assumed('A-4', 'gone', range)], held)).size).toBe(
+      0
+    )
+    expect(seen).toHaveLength(0)
+    expect(
+      (await movesOf(api, 'Shampoo', 'sold', ['GWP'], [assumed('A-1', 'tablet', range)], held)).size
+    ).toBe(0)
   })
 })

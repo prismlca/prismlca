@@ -84,8 +84,8 @@ const CORE_CALLS: Record<string, string> = {
     'the share of the lead result each standing assumption’s input carries, for the review priority (a read)',
   'POST /api/v1/calc/sensitivity/tornado':
     'the share of the lead result each standing parameter assumption carries, for the review priority (the model is put back)',
-  'POST /api/v1/calc/sensitivity/curve':
-    'how far the plausible range of a parameter assumption moves the lead result, for the review priority (the model is put back)',
+  'POST /api/v1/calc/sensitivity/ranges':
+    'how far the plausible range of each parameter assumption moves the lead result, for the review priority (the model is put back)',
   'GET /api/v1/provenance/review':
     'whether the worker’s chat has reviewed its model yet, before the copied texts are shown',
   'GET /api/v1/provenance/review/': 'the review gate reads the review’s evidence',
