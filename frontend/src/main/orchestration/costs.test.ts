@@ -41,6 +41,11 @@ describe('the preview of a run', () => {
     expect(previewOf(profile, 1, 0, 0).workers).toBe(1)
   })
 
+  it('builds up to twelve products at a time, and no more', () => {
+    expect(previewOf({ ...profile, concurrency: 12 }, 23, 0, 0).workers).toBe(12)
+    expect(previewOf({ ...profile, concurrency: 13 }, 23, 0, 0).workers).toBe(12)
+  })
+
   it('names where a cap comes from when the profile leaves it at 0', () => {
     expect(previewOf({}, 2, 0, 0)).toMatchObject({ capUsd: 4, capSource: 'default', workers: 2 })
     expect(followerCap({ cost_cap_per_product_usd: { pilot: 2 } })).toEqual({ usd: 2, source: 'pilot' })

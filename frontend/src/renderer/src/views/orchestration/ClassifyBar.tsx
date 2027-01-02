@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react'
 
 import { StopIcon } from '../../components/icons'
+import { useAppSettings } from '../../lib/appSettings'
 import type { ClassifyEstimate } from '../../../../shared/orchestration'
 import type { Classification } from './api'
 import { dismissOutcome, startClassify, stopClassify, useClassifyRun } from './classifyRun'
@@ -29,6 +30,8 @@ export default function ClassifyBar({
   const mine = run.portfolioId === portfolioId
   const busy = run.running && mine
   const [estimate, setEstimate] = useState<ClassifyEstimate | null>(null)
+  // Both decide which model proposes (main orchestration/classifyModel.ts), and Settings opens over this page.
+  const { provider, matchModel } = useAppSettings()
 
   useEffect(() => {
     let live = true
@@ -42,7 +45,7 @@ export default function ClassifyBar({
     return () => {
       live = false
     }
-  }, [portfolioId, counts.pending, run.running])
+  }, [portfolioId, counts.pending, run.running, provider, matchModel])
 
   useEffect(() => {
     if (mine && run.finished) onFinished()

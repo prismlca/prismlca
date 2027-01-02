@@ -345,7 +345,7 @@ page writes a model.
   unit), the sheet stays open on them, each with its row and reason, until "Close".
 - Profile tab: every field applies when it is left and makes a new revision ("Revision N" and its local time
   at the top). Rows with several controls are named groups ("Allowed sources", "Indicators", "Distribution"):
-  `"role=group:Allowed sources >> role=checkbox:web research"`. "Products at a time" (1 to 8, 4 at first) sets
+  `"role=group:Allowed sources >> role=checkbox:web research"`. "Products at a time" (1 to 12, 4 at first) sets
   how many products a batch run builds side by side. Under "Models and budget" a model per role ("Classification
   model", "Pilot models model", "Following models model", "AI review model" — the model that checks every built
   model, "Literature research model"), "Cost cap per pilot in USD" and "Cost cap per follower in USD" side by side,
